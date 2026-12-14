@@ -144,10 +144,13 @@ jobs:
         run: |
           source scripts/lib/resolve-smithy-build-versions.sh "$GITHUB_WORKSPACE"
           repository=https://central.sonatype.com/repository/maven-snapshots/com/jacoby6000
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 30 \
-            "$repository/smithplates-plugin/$SMITHPLATES_VERSION/maven-metadata.xml" \
-            --output "$RUNNER_TEMP/snapshot-metadata.xml"
-          grep -Fq "<version>$SMITHPLATES_VERSION</version>" "$RUNNER_TEMP/snapshot-metadata.xml"
+          artifact="$repository/smithplates-plugin/$SMITHPLATES_VERSION/smithplates-plugin-$SMITHPLATES_VERSION"
+          for ext in pom jar; do
+            curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 30 \
+              "$artifact.$ext" --output "$RUNNER_TEMP/smithplates-plugin.$ext"
+          done
+          grep -Fq "<version>$SMITHPLATES_VERSION</version>" "$RUNNER_TEMP/smithplates-plugin.pom"
+          jar tf "$RUNNER_TEMP/smithplates-plugin.jar" > /dev/null
           echo "value=$SMITHPLATES_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Report published coordinates
