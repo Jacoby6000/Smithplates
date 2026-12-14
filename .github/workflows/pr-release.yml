@@ -128,13 +128,7 @@ jobs:
         if: steps.gate.outputs.proceed == 'true'
         uses: ./.github/actions/setup-release
 
-      - name: Resolve version
-        if: steps.gate.outputs.proceed == 'true'
-        id: version
-        run: |
-          source scripts/lib/resolve-smithy-build-versions.sh "$GITHUB_WORKSPACE"
-          echo "value=$SMITHPLATES_VERSION" >> "$GITHUB_OUTPUT"
-
+      # Start the sbt server with the release environment before querying its version.
       - name: Publish snapshot
         if: steps.gate.outputs.proceed == 'true'
         run: sbtn ci-release
@@ -143,6 +137,18 @@ jobs:
           PGP_SECRET: ${{ secrets.PGP_SECRET }}
           SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
           SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+
+      - name: Verify published snapshot
+        if: steps.gate.outputs.proceed == 'true'
+        id: version
+        run: |
+          source scripts/lib/resolve-smithy-build-versions.sh "$GITHUB_WORKSPACE"
+          repository=https://central.sonatype.com/repository/maven-snapshots/com/jacoby6000
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 30 \
+            "$repository/smithplates-plugin/$SMITHPLATES_VERSION/maven-metadata.xml" \
+            --output "$RUNNER_TEMP/snapshot-metadata.xml"
+          grep -Fq "<version>$SMITHPLATES_VERSION</version>" "$RUNNER_TEMP/snapshot-metadata.xml"
+          echo "value=$SMITHPLATES_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Report published coordinates
         if: steps.gate.outputs.proceed == 'true'
