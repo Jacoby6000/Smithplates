@@ -7,12 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-14
+
 ### Added
 
 - Opt-in [Python OpenTelemetry](docs/usage/python-opentelemetry.md) for HTTP,
   WebSockets and SQL. Set `plugins.smithplates.python.openTelemetry.enabled`
   to `true`, regenerate and install `opentelemetry-api>=1.30,<2`. Applications
   configure providers and export. Existing builds remain disabled by default.
+- W3C trace propagation across FastAPI routes, sync and async HTTPX/HTTPX2
+  clients and WebSocket handshakes. SQLite and PostgreSQL repositories
+  inherit the active context.
+- Metrics independent of trace sampling, including `smithplates.http.failures.*`,
+  WebSocket activity, row counts and transaction outcomes. See the
+  [two-service collector example](example/python-otel/).
+
+### Fixed
+
+- PR snapshot publishing now verifies the plugin POM and JAR before reporting success.
 
 ## [0.9.0] - 2026-10-09
 
@@ -317,7 +329,8 @@ WebSockets, and related generated-output fixes.
 Previous stable release before the language-neutral codegen epic.
 See git history `v0.2.5` for the full 0.2.x line.
 
-[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/Jacoby6000/Smithplates/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.7.1...v0.8.0

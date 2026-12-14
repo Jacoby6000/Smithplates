@@ -6,7 +6,7 @@ a request through handwritten code, async HTTPX and SQLite.
 
 ## Enable or migrate
 
-Use a plugin version with this feature. Merge this fragment into
+Use Smithplates 0.10.0 or later. Merge this fragment into
 `plugins.smithplates.python` in [configuration](configuration.md), keeping
 your existing targets and output paths:
 

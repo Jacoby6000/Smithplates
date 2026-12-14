@@ -1,13 +1,11 @@
 # Two services, one trace
 
 Use JDK 17, Smithy CLI 1.71.0, jq, uv, Python 3.12+, Docker and curl.
-Run each command from `example/python-otel/`. Set `SMITHPLATES_VERSION` to
-the exact [Maven Central version](https://central.sonatype.com/artifact/com.jacoby6000/smithplates-plugin)
-whose [release notes](../../CHANGELOG.md) include Python OpenTelemetry.
-Versions through 0.9.0 predate this option.
+Run each command from `example/python-otel/`. Python OpenTelemetry requires
+[Smithplates 0.10.0](../../CHANGELOG.md) or later.
 
 ```bash
-bash generate.sh "$SMITHPLATES_VERSION"
+bash generate.sh 0.10.0
 uv sync --locked
 ```
 
