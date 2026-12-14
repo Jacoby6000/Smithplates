@@ -1,5 +1,8 @@
 # HTTP plugin
 
+For optional FastAPI, HTTPX/HTTPX2 and WebSocket tracing and metrics, see
+[Python OpenTelemetry](python-opentelemetry.md).
+
 For bundled Rust async reqwest clients, see [Rust configuration, usage and
 limitations](rust-http-client.md). Rust has no bundled server or WebSocket target.
 

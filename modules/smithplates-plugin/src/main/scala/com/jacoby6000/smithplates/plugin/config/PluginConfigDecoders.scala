@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.plugin.config
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.json.StrictJsonDecoding.makeStrict
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.plugin.HttpClientMode
 import com.jacoby6000.smithplates.plugin.HttpClientTarget
 import com.jacoby6000.smithplates.plugin.HttpLanguageTarget
@@ -14,6 +15,7 @@ import com.jacoby6000.smithplates.plugin.SqlServiceOutputEntry
 import com.jacoby6000.smithplates.sql.SqlValidated
 import com.jacoby6000.smithplates.sql.model.InvalidPluginConfig
 import io.circe.Decoder
+import io.circe.Json
 import io.circe.generic.semiauto.deriveDecoder
 
 /** Circe decoders for smithplates plugin configuration JSON. */
@@ -43,6 +45,41 @@ object PluginConfigDecoders {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+
+    /** Keep the enable switch separate until all target overrides have been applied. */
+    final case class TelemetryDefaults(enabled: Boolean = false, traces: Boolean = true, metrics: Boolean = true) {
+      def effective: OpenTelemetrySettings = OpenTelemetrySettings(enabled && traces, enabled && metrics)
+
+      def resolve(languageId: String, path: String, parent: Json): SqlValidated[TelemetryDefaults] = {
+        val prefix = s"smithplates.$languageId${path}.openTelemetry"
+        parent.hcursor.downField("openTelemetry").focus match {
+          case None                              => this.validNel
+          case Some(_) if languageId != "python" =>
+            InvalidPluginConfig(s"$prefix is supported only for python").invalidNel
+          case Some(value)                       =>
+            value.asObject match {
+              case None         => InvalidPluginConfig(s"$prefix must be an object").invalidNel
+              case Some(fields) =>
+                fields.toList
+                  .traverse { case (key, field) =>
+                    if (!Set("enabled", "traces", "metrics").contains(key)) {
+                      InvalidPluginConfig(s"$prefix.$key is unknown; expected enabled, traces or metrics").invalidNel
+                    } else {
+                      field.asBoolean.map(key -> _).toValidNel(InvalidPluginConfig(s"$prefix.$key must be a boolean"))
+                    }
+                  }
+                  .map { entries =>
+                    val flags = entries.toMap
+                    TelemetryDefaults(
+                      flags.getOrElse("enabled", enabled),
+                      flags.getOrElse("traces", traces),
+                      flags.getOrElse("metrics", metrics))
+                  }
+            }
+        }
+      }
+    }
+
     final case class SqlDialectJson(
         enable: Option[Boolean] = None,
         migrationLocation: Option[String] = None

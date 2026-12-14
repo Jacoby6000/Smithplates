@@ -14,7 +14,20 @@ import io.circe.Json
 
 object PluginConfigDecoding {
   def decode[A: Decoder](languageId: String, rootLabel: String, json: Json): SqlValidated[A] =
-    json.as[A].leftMap(toInvalidPluginConfig(languageId, rootLabel)).toValidatedNel
+    json
+      .as[A]
+      .leftMap { failure =>
+        val cursor = json.hcursor.replay(failure.history)
+        if (cursor.downField("openTelemetry").succeeded) {
+          val path = rootLabel + CursorOp.opsToPath(failure.history)
+          InvalidPluginConfig(
+            s"smithplates.$languageId.$path.openTelemetry is unsupported; use python, python.http.server, python.http.client or python.sql"
+          )
+        } else {
+          toInvalidPluginConfig(languageId, rootLabel)(failure)
+        }
+      }
+      .toValidatedNel
 
   def toInvalidPluginConfig(languageId: String, rootLabel: String)(error: Error): InvalidPluginConfig =
     error match {
@@ -28,16 +41,6 @@ object PluginConfigDecoding {
       case _                        =>
         InvalidPluginConfig(JsonDecoding.errorMessage(error))
     }
-
-  private def configPathFrom(rootLabel: String, history: List[CursorOp]): String = {
-    val nestedPath =
-      history.collect { case CursorOp.DownField(name) => name }.mkString(".")
-    if (nestedPath.isEmpty) {
-      rootLabel
-    } else {
-      s"$rootLabel.$nestedPath"
-    }
-  }
 
   private def unexpectedKeysMessage(
       languageId: String,
@@ -53,7 +56,7 @@ object PluginConfigDecoding {
       rootLabel: String,
       unexpected: UnexpectedKeys
   ): String = {
-    val configPath = configPathFrom(rootLabel, unexpected.history)
+    val configPath = rootLabel + CursorOp.opsToPath(unexpected.history)
     s"smithplates.$languageId.$configPath contains unknown key(s) '${unexpected.extraKeys.toList.sorted.mkString("', '")}'; " +
       s"expected ${unexpected.allowedKeys.toList.sorted.mkString(", ")}"
   }

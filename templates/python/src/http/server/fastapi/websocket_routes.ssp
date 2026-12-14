@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-<% if (hasInputOps) { %>
+<% if (hasInputOps && !ctx.openTelemetry.enabled) { %>
 import json
 <% } %>
 from typing import Protocol
@@ -18,6 +18,10 @@ from typing_extensions import NotRequired, Required, TypedDict
 from fastapi import APIRouter, WebSocket
 <% if (wsOps.nonEmpty) { %>
 from fastapi import WebSocketDisconnect
+<% if (ctx.openTelemetry.enabled) { %>
+from fastapi import FastAPI
+from ${ctx.openTelemetryModule} import _otel_websocket
+<% } %>
 <% } %>
 <% if (hasInputOps) { %>
 from pydantic import TypeAdapter
@@ -68,7 +72,27 @@ class WebsocketHandlers(Protocol):
 <% } %>
 
 
+<% if (ctx.openTelemetry.enabled && wsOps.nonEmpty) { %>
+def install_websocket_telemetry(app: FastAPI, *, prefix: str = "") -> None:
+    """Install after other middleware to observe pre-route upgrade rejections."""
+    app.add_middleware(
+        _otel_websocket.Middleware,
+        service=${pythonStringLiteral(S.serviceName(ctx))},
+        routes={
+<% for (operation <- wsOps) { %>
+            prefix + ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))}: ${pythonStringLiteral(operation.id.name)},
+<% } %>
+        },
+        traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"},
+    )
+
+
+def build_websocket_router(
+    handlers: WebsocketHandlers, *, carrier: _otel_websocket.Carrier | None = None,
+) -> APIRouter:
+<% } else { %>
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
+<% } %>
     websocket_router = APIRouter()
 <% for (operation <- wsOps) { %>
 <% val path = S.websocketPythonPath(ctx, operation) %>
@@ -99,6 +123,35 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         ${S.websocketPathLabelName(ctx, label)}: str,
 <% } %>
     ) -> None:
+<% if (ctx.openTelemetry.enabled) { %>
+        async with _otel_websocket.endpoint(
+            websocket, ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(path)},
+            traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=carrier,
+        ) as (socket, session):
+            await socket.accept()
+            try:
+<% if (hasInput) { %>
+                async for raw in session.frames(socket):
+                    with session.incoming(raw) as payload:
+                        message = session.validate(payload, _${methodName}_input_adapter)
+                        await handlers.${handler}(
+                            socket,
+<% for (label <- pathLabels) { %>
+                            ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
+<% } %>
+                            message=message,
+                        )
+<% } else { %>
+                await handlers.${handler}(
+                    socket,
+<% for (label <- pathLabels) { %>
+                    ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
+<% } %>
+                )
+<% } %>
+            except WebSocketDisconnect:
+                return
+<% } else { %>
         await websocket.accept()
 <% if (hasInput) { %>
         try:
@@ -124,6 +177,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
             )
         except WebSocketDisconnect:
             return
+<% } %>
 <% } %>
 <% } %>
     return websocket_router

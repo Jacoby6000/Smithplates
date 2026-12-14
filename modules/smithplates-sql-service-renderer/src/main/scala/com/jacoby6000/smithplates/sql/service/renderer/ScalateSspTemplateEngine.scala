@@ -129,6 +129,9 @@ object ScalateSspTemplateEngine {
       val trimmedBody = renderedBody.stripTrailing()
       if (trimmedBody.isEmpty) {
         trimmedBody
+      } else if (trimmedBody.startsWith(s"${view.commentPrefix} Bundled ")) {
+        // Namespace-wide helpers carry their own service-independent header.
+        s"$trimmedBody\n"
       } else {
         val header =
           ScalateTemplateHelpers.generatedFileHeader(

@@ -31,8 +31,9 @@ final class SmithplatesBuildPlugin extends SmithyBuildPlugin {
         )
       case Validated.Valid(settings) =>
         SmithplatesBuildPlugin.internal.warnWhenExternalTemplatesEnabled(settings)
-        settings.sql.foreach(SmithplatesBuildPlugin.internal.executeSql(context, model, _))
-        settings.http.foreach(SmithplatesBuildPlugin.internal.executeHttp(context, model, _))
+        val paths = new SmithplatesBuildPlugin.internal.PathCollisionTracker
+        settings.sql.foreach(SmithplatesBuildPlugin.internal.executeSql(context, model, _, paths))
+        settings.http.foreach(SmithplatesBuildPlugin.internal.executeHttp(context, model, _, paths))
     }
   }
 }
@@ -43,24 +44,9 @@ object SmithplatesBuildPlugin {
   object internal {
     val logger: Logger = Logger.getLogger(classOf[SmithplatesBuildPlugin].getName)
 
-    /** Tracks written artifact paths across output entries to detect cross-entry collisions. Server and client passes
-      * within the same output entry may legitimately write to the same path (shared model files), so collisions are
-      * only detected across different entries. When the same path is written by a different entry with **identical
-      * content** (e.g. shared `once`-bound artifacts like `conftest.py`), the duplicate write is silently skipped
-      * rather than treated as an error; only differing content at the same path fails the build.
-      *
-      * Collision checks happen **before** writing to disk so that a differing-content collision throws before any file
-      * is overwritten, and identical-content dedup skips the write entirely.
-      */
+    /** Share identical artifacts across all passes; reject differing content before overwriting a file. */
     final class PathCollisionTracker {
-      private val committedPaths    = mutable.Map.empty[String, String]
-      private var entryPaths        = Set.empty[String]
-      private var entryPathContents = Map.empty[String, String]
-
-      def beginEntry(): Unit = {
-        entryPaths = Set.empty[String]
-        entryPathContents = Map.empty[String, String]
-      }
+      private val committedPaths = mutable.Map.empty[String, String]
 
       def writeArtifact(
           context: PluginContext,
@@ -68,12 +54,8 @@ object SmithplatesBuildPlugin {
           relativePath: String,
           content: String
       ): Unit = {
-        if (entryPaths.contains(relativePath)) {
-          return
-        }
-        entryPaths = entryPaths + relativePath
-        entryPathContents = entryPathContents.updated(relativePath, content)
-        committedPaths.get(relativePath) match {
+        val path = java.nio.file.Paths.get(relativePath).normalize().toString
+        committedPaths.get(path) match {
           case Some(existingContent) if existingContent == content =>
             return
           case Some(_)                                             =>
@@ -83,11 +65,9 @@ object SmithplatesBuildPlugin {
             )
           case None                                                =>
             SmithplatesBuildPlugin.internal.writeArtifact(context, label, relativePath, content)
+            committedPaths.update(path, content)
         }
       }
-
-      def finishEntry(): Unit =
-        committedPaths ++= entryPathContents
     }
 
     def warnWhenExternalTemplatesEnabled(settings: SmithplatesSettings): Unit = {
@@ -104,7 +84,8 @@ object SmithplatesBuildPlugin {
     def executeSql(
         context: PluginContext,
         model: Model,
-        sqlSettings: SmithplatesSqlSettings
+        sqlSettings: SmithplatesSqlSettings,
+        pathTracker: PathCollisionTracker
     ): Unit =
       (
         SqlValidated.valid(sqlSettings),
@@ -132,12 +113,9 @@ object SmithplatesBuildPlugin {
           }
         }
 
-        val pathTracker = new PathCollisionTracker
-
         sqlSettings.languageTargets.keySet.toList.sorted.foreach { languageId =>
           val languageTarget = sqlSettings.languageTargets(languageId)
           languageTarget.target.outputs.zipWithIndex.foreach { case (entry, index) =>
-            pathTracker.beginEntry()
             val overriddenTarget   = languageTarget.withOutputEntryOverrides(entry)
             val overriddenSettings = SmithplatesSqlSettings(
               sqlSettings.languageTargets.updated(languageId, overriddenTarget)
@@ -151,45 +129,41 @@ object SmithplatesBuildPlugin {
             } else {
               val availableServiceNames = serviceIr.services.map(_.shapeId.getName)
               val availableFullIds      = serviceIr.services.map(s => s"${s.shapeId.getNamespace}#${s.shapeId.getName}")
-              serviceFilter match {
-                case Some(filter)
-                    if !availableServiceNames.exists(name =>
-                      filter.contains(name) || filter.exists(f => f == s"$name") || availableFullIds.exists(
-                        filter.contains)) =>
-                  logger.warning(
-                    s"smithplates $languageId SQL $entryLabel: no @sqlService matches filter ${filter.toList.sorted.mkString(", ")}; " +
-                      s"available services: ${availableServiceNames.mkString(", ")}"
-                  )
-                case _ => ()
-              }
-              overriddenSettings.toCodegenSettings(
-                languageId,
-                entry.sourceOutputDir,
-                entry.testOutputDir,
-                serviceFilter) match {
-                case Validated.Valid(Some(codegenSettings)) =>
-                  SqlServiceCodegenRenderer.render(model, schema, serviceIr, codegenSettings) match {
-                    case Validated.Valid(artifacts) =>
-                      artifacts.foreach { artifact =>
-                        pathTracker.writeArtifact(
-                          context,
-                          s"SQL service $entryLabel",
-                          artifact.relativePath,
-                          artifact.content)
-                      }
-                    case Validated.Invalid(errors)  =>
-                      throw new IllegalArgumentException(
-                        s"smithplates plugin failed $languageId SQL codegen validation: ${SqlValidated.toPluginExceptionMessage(errors)}"
-                      )
-                  }
-                case Validated.Valid(None)                  => ()
-                case Validated.Invalid(errors)              =>
-                  throw new IllegalArgumentException(
-                    s"smithplates plugin failed $languageId SQL codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
-                  )
+              if (serviceFilter.exists(filter =>
+                  !availableServiceNames.exists(filter.contains) && !availableFullIds.exists(filter.contains))) {
+                logger.warning(
+                  s"smithplates $languageId SQL $entryLabel: no @sqlService matches filter; " +
+                    s"available services: ${availableServiceNames.mkString(", ")}"
+                )
+              } else {
+                overriddenSettings.toCodegenSettings(
+                  languageId,
+                  entry.sourceOutputDir,
+                  entry.testOutputDir,
+                  serviceFilter) match {
+                  case Validated.Valid(Some(codegenSettings)) =>
+                    SqlServiceCodegenRenderer.render(model, schema, serviceIr, codegenSettings) match {
+                      case Validated.Valid(artifacts) =>
+                        artifacts.foreach { artifact =>
+                          pathTracker.writeArtifact(
+                            context,
+                            s"SQL service $entryLabel",
+                            artifact.relativePath,
+                            artifact.content)
+                        }
+                      case Validated.Invalid(errors)  =>
+                        throw new IllegalArgumentException(
+                          s"smithplates plugin failed $languageId SQL codegen validation: ${SqlValidated.toPluginExceptionMessage(errors)}"
+                        )
+                    }
+                  case Validated.Valid(None)                  => ()
+                  case Validated.Invalid(errors)              =>
+                    throw new IllegalArgumentException(
+                      s"smithplates plugin failed $languageId SQL codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
+                    )
+                }
               }
             }
-            pathTracker.finishEntry()
           }
         }
       } match {
@@ -203,11 +177,11 @@ object SmithplatesBuildPlugin {
     def executeHttp(
         context: PluginContext,
         model: Model,
-        httpSettings: SmithplatesHttpSettings
+        httpSettings: SmithplatesHttpSettings,
+        pathTracker: PathCollisionTracker
     ): Unit = {
-      val serviceIr   = HttpIrExtractor.extractOrThrow(model)
+      val serviceIr = HttpIrExtractor.extractOrThrow(model)
       serviceIr.warnings.foreach(warning => logger.warning(warning.message))
-      val pathTracker = new PathCollisionTracker
 
       httpSettings.languageTargets.keySet.toList.sorted.foreach { languageId =>
         if (serviceIr.services.isEmpty) {
@@ -217,7 +191,6 @@ object SmithplatesBuildPlugin {
         } else {
           val languageTarget = httpSettings.languageTargets(languageId)
           languageTarget.target.outputs.zipWithIndex.foreach { case (entry, index) =>
-            pathTracker.beginEntry()
             val overriddenTarget      = languageTarget.withOutputEntryOverrides(entry)
             val overriddenSettings    = SmithplatesHttpSettings(
               httpSettings.languageTargets.updated(languageId, overriddenTarget)
@@ -226,29 +199,31 @@ object SmithplatesBuildPlugin {
             val entryLabel            = s"output[${index}] (services=${entry.services.getOrElse(Nil).mkString(", ")})"
             val availableServiceNames = serviceIr.services.map(_.shapeId.getName)
             val availableFullIds      = serviceIr.services.map(s => s"${s.shapeId.getNamespace}#${s.shapeId.getName}")
-            serviceFilter match {
-              case Some(filter)
-                  if !availableServiceNames.exists(name => filter.contains(name)) && !availableFullIds.exists(
-                    filter.contains) =>
-                logger.warning(
-                  s"smithplates $languageId HTTP $entryLabel: no @httpService matches filter ${filter.toList.sorted.mkString(", ")}; " +
-                    s"available services: ${availableServiceNames.mkString(", ")}"
-                )
-              case _ => ()
+            val unmatched             = serviceFilter.exists(filter =>
+              !availableServiceNames.exists(filter.contains) && !availableFullIds.exists(filter.contains))
+            if (unmatched) {
+              logger.warning(
+                s"smithplates $languageId HTTP $entryLabel: no @httpService matches filter; " +
+                  s"available services: ${availableServiceNames.mkString(", ")}"
+              )
             }
-            runHttpCodegen(
-              context,
-              model,
-              serviceIr,
-              overriddenSettings,
-              languageId,
-              entry.sourceOutputDir,
-              entry.testOutputDir,
-              serviceFilter,
-              entryLabel,
-              pathTracker
-            )
-            pathTracker.finishEntry()
+            // Preserve normal target validation (e.g. single-service clients) unless only helpers would be emitted.
+            val instrumented          = languageTarget.target.server.exists(_.openTelemetry.enabled) ||
+              languageTarget.target.client.exists(_.openTelemetry.enabled)
+            if (!unmatched || !instrumented) {
+              runHttpCodegen(
+                context,
+                model,
+                serviceIr,
+                overriddenSettings,
+                languageId,
+                entry.sourceOutputDir,
+                entry.testOutputDir,
+                serviceFilter,
+                entryLabel,
+                pathTracker
+              )
+            }
           }
         }
       }

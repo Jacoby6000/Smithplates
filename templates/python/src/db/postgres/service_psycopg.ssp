@@ -26,6 +26,12 @@ class ${implementationClassName(sqlAttrs.serviceName(ctx), sqlAttrs.dialectKey(c
 <% } %>
 <% render("fragments/types/transaction_parameter_impl", Map("dialectKey" -> sqlAttrs.dialectKey(ctx))) %><%= "\n" %>    ) -> <% render("fragments/types/response_type", Map("operation" -> operation, "ctx" -> ctx)) +%>:
         async def execute() -> <% render("fragments/types/response_type", Map("operation" -> operation, "ctx" -> ctx)) +%>:
-<% render("fragments/operations/postgres_operation_body", Map("operation" -> operation, "ctx" -> ctx)) +%>        return await run(self._connection, transaction, execute)
+<% render("fragments/operations/postgres_operation_body", Map("operation" -> operation, "ctx" -> ctx)) +%><% if (ctx.openTelemetry.enabled) { %>        with _otel_db.operation(
+            "postgresql", "${sqlAttrs.serviceName(ctx)}", "${operation.id.name}",
+            traces=${ctx.openTelemetry.traces.toString.capitalize}, metrics=${ctx.openTelemetry.metrics.toString.capitalize},
+        ) as otel_operation:
+            return await run(self._connection, transaction, execute)
+<% } else { %>        return await run(self._connection, transaction, execute)
+<% } %>
 <% } %><% } %>
 <% include("fragments/helpers/row_reader_helpers") +%>

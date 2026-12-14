@@ -9,6 +9,7 @@ Guides for **consuming** Smithplates plugins in your Smithy project.
 | Add the plugin and generate something on day one | [Getting started](getting-started.md) |
 | Look up a `smithy-build.json` setting | [Configuration](configuration.md) |
 | Model SQL tables / repositories / migrations | [SQL plugin](sql-plugin.md) |
+| Trace Python requests and measure service and repository activity | [Python OpenTelemetry](python-opentelemetry.md) |
 | Model HTTP APIs, clients, or WebSockets | [HTTP plugin](http-plugin.md) ([WebSockets](http-plugin.md#websockets)) |
 | Flatten a request body with `@nestedProperties` | [HTTP plugin — Nested payload bodies](http-plugin.md#nested-payload-bodies) |
 | Extend or replace generated files | [Custom templates](custom-templates.md) |

@@ -27,6 +27,8 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 
 ## Decisions log
 
+* **Python OpenTelemetry:** resolve `openTelemetry` per signal before planning SQL, HTTP server and HTTP client output. Enabled targets append verbatim helpers from `templates/python/src/telemetry/outputs.json` under `smithplates/codegen/` relative to the source output directory. Keep helper bytes independent of target settings; pass flags at generated call sites. Applications own providers. Verify enabled output with `language-test-harnesses/python-otel/run-tests.sh` and disabled compatibility with the existing goldens. See [the instrument catalog](docs/usage/python-opentelemetry.md).
+
 * **Rust HTTP clients:** bundled under `templates/rust`, async reqwest only, one selected service per output entry and flat grouped models (duplicate names rejected). Original reachable recursion is rejected before legacy extraction; `RustHttpCapabilities` gates unsupported shapes/traits before rendering. Syntax remains in SSP/verbatim resources. The consumer includes `mod.rs` in an existing crate; no Cargo scaffolding is generated. `./validate --target rust` compares shared goldens, executes a locked Rust 1.93 loopback harness, and compiles fresh output. See [`docs/usage/rust-http-client.md`](docs/usage/rust-http-client.md) and [`docs/contributing/rust-http-client.md`](docs/contributing/rust-http-client.md).
 
 * `SqlTableTree` skips self-referential `@sqlForeignKey` edges when computing DDL render order so a table can reference itself inline in `CREATE TABLE`

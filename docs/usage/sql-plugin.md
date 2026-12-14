@@ -1,5 +1,8 @@
 # SQL plugin
 
+For optional repository and transaction tracing, timings and row counts, see
+[Python OpenTelemetry](python-opentelemetry.md).
+
 Python SQL `@sqlJson` columns support lists and string-keyed maps, including
 structure elements and nullable collections. SQLite stores JSON text; PostgreSQL
 binds collections through Psycopg's native `Jsonb` adapter. An absent nullable

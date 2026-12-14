@@ -409,6 +409,9 @@ def serviceLocalImportBlock(ctx: sqlAttrs.ServiceView): String = {
   }
 
   if (sqlAttrs.operations(ctx).exists(op => sqlAttrs.hasSql(op))) {
+    if (ctx.openTelemetry.enabled) {
+      blocks += s"from ${ctx.openTelemetryModule} import _otel_db"
+    }
     blocks += s"from ${qualifiedModule(sqlAttrs.packageName(ctx), s"${sqlAttrs.dialectKey(ctx)}/${transactionRunModuleName(sqlAttrs.dialectKey(ctx))}")} import run"
   }
 

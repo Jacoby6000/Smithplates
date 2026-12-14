@@ -47,6 +47,29 @@ with the generated SQL tests. This fixture owns the disposable PostgreSQL test
 database contract; keep example-specific HTTP setup in its test modules rather
 than adding it to the generator-owned root fixture.
 
+## Python OpenTelemetry release checks
+
+1. Before publication, require `./validate` including the
+   [Python telemetry harness](../../language-test-harnesses/python-otel/run-tests.sh)
+   (API only, both signals, HTTPX2, metrics only and traces only). Verify
+   sampled parent and fresh-root chains, concurrent
+   isolation, unsampled metrics, failure counts, WebSocket cleanup and SQL
+   outcomes against [the catalog](../usage/python-opentelemetry.md).
+2. In a clean consumer environment with empty Smithy and Maven caches, no
+   local plugin jars, resolver overrides or ignored dependency resolution,
+   follow [the collector example](../../example/python-otel/) with the actual
+   published version. Check `smithy-build.json` references only the public
+   coordinate. Confirm both HTTP responses, parent IDs, repository spans
+   and metric deltas in the pinned local collector.
+3. In separate clean output trees regenerate the same consumer with
+   `openTelemetry` omitted and with `{"enabled":false}`. Compare generated
+   sources and tests byte for byte against each other and the disabled
+   baseline. Run the disabled consumer without OpenTelemetry installed;
+   check for stale imports or helpers. Use a plain application bootstrap,
+   since the collector demo itself imports the SDK.
+4. After verification, record the released version and link the release
+   notes on [#80](https://github.com/Jacoby6000/Smithplates/issues/80).
+
 ## Secrets
 
 Release workflows require Central Portal and PGP credentials configured in GitHub Actions. See [Getting started — GitHub Actions secrets](getting-started.md#github-actions-secrets) for the current secret names and operational details.

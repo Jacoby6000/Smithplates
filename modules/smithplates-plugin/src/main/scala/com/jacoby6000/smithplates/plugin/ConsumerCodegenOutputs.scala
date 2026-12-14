@@ -3,7 +3,10 @@ package com.jacoby6000.smithplates.plugin
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
+import com.jacoby6000.smithplates.sql.SqlValidated
+import com.jacoby6000.smithplates.sql.model.InvalidPluginConfig
 
 /** Loads a consumer `additionalTemplatesDirectory` deck and appends its outputs to the bundled deck.
   *
@@ -15,6 +18,19 @@ import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeck
   * additional directory so renderers resolve it against that directory.
   */
 object ConsumerCodegenOutputs {
+  def withTelemetry(languageId: String, settings: OpenTelemetrySettings, variants: List[String])(
+      outputs: List[CodegenOutput]
+  ): SqlValidated[List[CodegenOutput]] =
+    if (!settings.enabled) SqlValidated.valid(outputs)
+    else {
+      val directory = s"classpath:$languageId/src/telemetry"
+      CodegenOutputDeckLoader
+        .load(directory, getClass.getClassLoader)
+        .andThen(_.forEnabled(variants))
+        .map(helpers => outputs ++ helpers.map(qualify(directory, _)))
+        .leftMap(_.map(error => InvalidPluginConfig(error.message)))
+    }
+
   def compose(bundled: List[CodegenOutput], additional: List[CodegenOutput]): List[CodegenOutput] =
     bundled ++ additional
 

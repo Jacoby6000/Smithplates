@@ -125,7 +125,7 @@ def languageNamespacedTemplateResources(languageIds: Seq[String], features: Stri
       features.flatMap { feature =>
         val sourceRoot = templateSrc / feature
         (sourceRoot ** "*")
-          .filter(_.isFile)
+          .filter(file => file.isFile && !file.getName.endsWith(".pyc"))
           .get
           .map { source =>
             val relative = source.relativeTo(sourceRoot).get.getPath
@@ -510,6 +510,7 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .settings(
     strictScala3Settings,
     name := "smithplates-plugin",
+    languageNamespacedTemplateResources("python", "telemetry"),
     crossPaths := false,
     libraryDependencies ++= Seq(
       "software.amazon.smithy" % "smithy-build" % smithyVersion,

@@ -525,7 +525,8 @@ object CodegenPlanner {
                            conventions = settings.conventions,
                            typeRenderer = settings.typeRenderer,
                            commentPrefix = settings.commentPrefix,
-                           resolutionModels = models.all
+                           resolutionModels = models.all,
+                           openTelemetry = settings.openTelemetry
                          )
             content   <- templateRenderer.render(item.templatePath.getOrElse(""), view).toCodegenEither
           } yield content
