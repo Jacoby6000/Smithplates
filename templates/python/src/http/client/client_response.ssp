@@ -6,6 +6,18 @@
 
 from __future__ import annotations
 
+<% if (ctx.openTelemetry.enabled) { %>
+from asyncio import CancelledError
+from collections.abc import Iterator
+from contextlib import contextmanager
+<% if (ctx.openTelemetry.traces) { %>
+from ${ctx.openTelemetryModule} import _otel, _otel_http
+<% } else { %>
+from contextlib import nullcontext
+from ${ctx.openTelemetryModule} import _otel_http
+<% } %>
+
+<% } %>
 import ${httpLibrary}
 from pydantic import BaseModel
 
@@ -71,3 +83,68 @@ def _resolve_model_type(type_name: str) -> type[object]:
         msg = f"Unknown generated API model type {type_name!r}"
         raise ClientResponseError(msg)
     return model_type
+<% if (ctx.openTelemetry.enabled) { %>
+
+
+@contextmanager
+def _client_call(operation: str, route: str, method: str) -> Iterator[_otel_http.Observation]:
+    service = "${H.serviceName(ctx)}"
+    observation = _otel_http.Observation(
+        "client", service, operation, route, method, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}
+    )
+<% if (ctx.openTelemetry.traces) { %>
+    with _otel.span(
+        "smithplates.http.client", f"{method} {route}", _otel.trace.SpanKind.CLIENT,
+        {
+            "smithplates.service": service,
+            "smithplates.operation": operation,
+            "http.request.method": method,
+            "http.route": route,
+        },
+    ) as span:
+<% } else { %>
+    with nullcontext():
+<% } %>
+        try:
+            yield observation
+        except CancelledError:
+            observation.cause = "cancelled"
+            raise
+        except (${httpLibrary}.TransportError, TimeoutError, ConnectionError):
+            observation.cause = "transport"
+            raise
+        except BaseException:
+            if observation.status is not None and 200 <= observation.status < 300:
+                observation.cause = "decode"
+            else:
+                observation.cause = "client"
+            raise
+        finally:
+<% if (ctx.openTelemetry.traces) { %>
+            failure = observation.finish()
+            if observation.status is not None and 100 <= observation.status <= 599:
+                span.set_attribute("http.response.status_code", observation.status)
+            if failure:
+                span.set_attribute("error.type", failure)
+                span.set_status(_otel.trace.StatusCode.ERROR)
+<% } else { %>
+            observation.finish()
+<% } %>
+
+
+def _prepare_request(observation: _otel_http.Observation, request: ${httpLibrary}.Request) -> None:
+<% if (ctx.openTelemetry.traces) { %>
+    _otel.inject(request.headers)
+<% } %>
+    observation.request_bytes = len(request.content)
+
+
+def _parse_response(
+    observation: _otel_http.Observation,
+    response: ${httpLibrary}.Response,
+    binding: ClientOperationHttpBinding,
+) -> BaseModel | object | None:
+    observation.status = response.status_code
+    observation.response_bytes = len(response.content)
+    return parse_client_response(response, binding)
+<% } %>

@@ -7,19 +7,27 @@
 
 from __future__ import annotations
 <% if (wsOps.nonEmpty) { %>
-<% if (hasOutputOps || memberMessageOps.nonEmpty) { %>
+<% val needsJson = if (ctx.openTelemetry.enabled) wsOps.exists(op => S.websocketHasInputMessages(op) && S.websocketInputSerializeFunction(ctx, op).isEmpty && !S.websocketUsesMemberMessage(op)) else hasOutputOps || memberMessageOps.nonEmpty %>
+<% if (needsJson) { %>
 
 import json
 <% } %>
 <% if (wsOps.exists(op => S.websocketPathLabels(op).nonEmpty)) { %>
 from urllib.parse import quote
 <% } %>
+<% if (ctx.openTelemetry.enabled) { %>
+from typing import ${if (hasOutputOps) "AsyncContextManager, " else ""}Self
+<% } else { %>
 from typing import Any, Self
+<% } %>
 <% if (memberMessageOps.nonEmpty) { %>
 from typing_extensions import NotRequired, Required, TypedDict
 <% } %>
 
 import websockets
+<% if (ctx.openTelemetry.enabled) { %>
+from ${ctx.openTelemetryModule} import _otel_websocket
+<% } %>
 <% if (hasOutputOps || memberMessageOps.nonEmpty) { %>
 from pydantic import TypeAdapter
 <% } %>
@@ -47,7 +55,12 @@ class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 
 
 class ${S.serviceName(ctx)}WebsocketClient:
+<% if (ctx.openTelemetry.enabled) { %>
+    def __init__(self, base_url: str, *, carrier: _otel_websocket.Carrier | None = None) -> None:
+        self._carrier = carrier
+<% } else { %>
     def __init__(self, base_url: str) -> None:
+<% } %>
         self._base_url = base_url.rstrip("/")
 <% for (operation <- wsOps) { %>
 <% val path = S.websocketPythonClientPath(ctx, operation) %>
@@ -58,7 +71,15 @@ class ${S.serviceName(ctx)}WebsocketClient:
         self<% for (label <- pathLabels) { %>,
         ${S.websocketPathLabelName(ctx, label)}: str<% } %>
     ) -> ${connection}:
+<% if (ctx.openTelemetry.enabled) { %>
+        websocket = await _otel_websocket.connect(
+            f'{self._base_url}${path}',
+            ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))},
+            traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=self._carrier,
+        )
+<% } else { %>
         websocket = await websockets.connect(f"{self._base_url}${path}")
+<% } %>
         return ${connection}(websocket)
 <% } %>
 <% for (operation <- wsOps) { %>
@@ -67,7 +88,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
 <% val outputType = S.websocketOutputTypeName(ctx, operation) %>
 
 class ${S.websocketConnectionName(ctx, operation)}:
-    def __init__(self, websocket: Any) -> None:
+    def __init__(self, websocket: ${if (ctx.openTelemetry.enabled) "_otel_websocket._Client" else "Any"}) -> None:
         self._websocket = websocket
 <% if (outputType.isDefined) { %>
         self._output_adapter: TypeAdapter[${outputType.get}] = TypeAdapter(${outputType.get})
@@ -90,8 +111,16 @@ class ${S.websocketConnectionName(ctx, operation)}:
 <% if (outputType.isDefined) { %>
 
     async def receive(self) -> ${outputType.get}:
+<% if (ctx.openTelemetry.enabled) { %>
+        return await self._websocket.receive(self._output_adapter)
+
+    def receive_scoped(self) -> AsyncContextManager[${outputType.get}]:
+        """Use async with to run application work in the decoded message's context."""
+        return self._websocket.receive_scoped(self._output_adapter)
+<% } else { %>
         raw = await self._websocket.recv()
         return self._output_adapter.validate_python(json.loads(raw))
+<% } %>
 <% } %>
 
     async def close(self) -> None:
@@ -101,7 +130,15 @@ class ${S.websocketConnectionName(ctx, operation)}:
         return self
 
     async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
+<% if (ctx.openTelemetry.enabled) { %>
+        try:
+            await self.close()
+        except Exception:
+            if exc is None:
+                raise
+<% } else { %>
         await self.close()
+<% } %>
 <% if (outputType.isDefined) { %>
 
     def __aiter__(self) -> Self:

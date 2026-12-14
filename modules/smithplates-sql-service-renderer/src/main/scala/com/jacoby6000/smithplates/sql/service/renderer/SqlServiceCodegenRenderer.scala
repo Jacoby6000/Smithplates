@@ -19,6 +19,7 @@ import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenSettings
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.ResolvedArtifact
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateRenderer
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
@@ -56,7 +57,8 @@ final case class SqlServiceCodegenSettings(
     artifacts: List[CodegenOutput],
     rootNamespace: Option[String],
     packageNameOverride: Option[String] = None,
-    serviceFilter: Option[Set[String]] = None
+    serviceFilter: Option[Set[String]] = None,
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 )
 
 object SqlServiceCodegenSettings {

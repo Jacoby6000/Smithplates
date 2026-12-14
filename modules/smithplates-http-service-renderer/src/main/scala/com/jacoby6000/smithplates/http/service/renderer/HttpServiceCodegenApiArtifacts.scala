@@ -3,6 +3,7 @@ package com.jacoby6000.smithplates.http.service.renderer
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 
 /** Composes bundled `@httpService` server artifacts from `outputs.json` deck resources located beside each language's
@@ -69,7 +70,8 @@ final case class HttpServiceCodegenSettings(
     modelsPackageNameOverride: Option[String] = None,
     emitModels: Boolean = true,
     modelTemplateDirectory: Option[String] = None,
-    serviceFilter: Option[Set[String]] = None
+    serviceFilter: Option[Set[String]] = None,
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def resolvedModelTemplateDirectory: String =
     modelTemplateDirectory.getOrElse(templateDirectory)

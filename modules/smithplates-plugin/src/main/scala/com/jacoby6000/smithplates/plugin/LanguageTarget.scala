@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.plugin
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoders
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoding
 import com.jacoby6000.smithplates.sql.SqlValidated
@@ -25,7 +26,8 @@ final case class LanguageTarget(
     additionalTemplatesDirectory: Option[String] = None,
     rootNamespace: Option[String],
     packageName: Option[String],
-    outputs: List[SqlServiceOutputEntry] = Nil
+    outputs: List[SqlServiceOutputEntry] = Nil,
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def enabledDialectKeys: List[String] =
     SmithplatesSqlSettings.OrderedDialectKeys.filter(key => dialects.get(key).exists(_.enabled))
@@ -45,6 +47,7 @@ final case class LanguageTarget(
     val rootNamespace     = PluginConstants.resolvedRootNamespace(languageId, this.rootNamespace)
     LanguageTarget.internal
       .composedArtifacts(templateDirectory, enabledDialectKeys, additionalTemplatesDirectory)
+      .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("sql")))
       .map { artifacts =>
         SqlServiceCodegenSettings(
           templateDirectory = templateDirectory,
@@ -58,7 +61,8 @@ final case class LanguageTarget(
           artifacts = artifacts,
           rootNamespace = rootNamespace,
           packageNameOverride = packageName,
-          serviceFilter = serviceFilter
+          serviceFilter = serviceFilter,
+          openTelemetry = openTelemetry
         )
       }
   }
@@ -67,12 +71,19 @@ final case class LanguageTarget(
 object LanguageTarget {
   def parse(
       languageId: String,
-      json: Json
+      json: Json,
+      defaults: PluginConfigDecoders.internal.TelemetryDefaults = PluginConfigDecoders.internal.TelemetryDefaults()
   ): SqlValidated[LanguageTarget] = {
     import PluginConfigDecoders.given
-    PluginConfigDecoding
-      .decode[PluginConfigDecoders.internal.LanguageTargetJson](languageId, "sql", json)
-      .andThen(_.toDomain)
+    (
+      PluginConfigDecoding
+        .decode[PluginConfigDecoders.internal.LanguageTargetJson](
+          languageId,
+          "sql",
+          json.mapObject(_.remove("openTelemetry")))
+        .andThen(_.toDomain),
+      defaults.resolve(languageId, ".sql", json)
+    ).mapN((target, flags) => target.copy(openTelemetry = flags.effective))
   }
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */

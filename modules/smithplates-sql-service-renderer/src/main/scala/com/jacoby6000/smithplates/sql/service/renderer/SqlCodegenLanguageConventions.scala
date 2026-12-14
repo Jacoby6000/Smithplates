@@ -35,7 +35,8 @@ object SqlCodegenLanguageConventions {
         testOutputDirectory = settings.testOutputDirectory.map(normalizeDirectory).getOrElse(""),
         conventions = baseConfig.conventions(settings.rootNamespace),
         typeRenderer = baseConfig.typeRenderer,
-        commentPrefix = baseConfig.commentPrefix
+        commentPrefix = baseConfig.commentPrefix,
+        openTelemetry = settings.openTelemetry
       )
     }
 

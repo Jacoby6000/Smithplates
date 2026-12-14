@@ -35,7 +35,8 @@ object HttpCodegenLanguageConventions {
           settings.modelsPackageNameOverride
         ),
         typeRenderer = baseConfig.typeRenderer,
-        commentPrefix = baseConfig.commentPrefix
+        commentPrefix = baseConfig.commentPrefix,
+        openTelemetry = settings.openTelemetry
       )
     }
 

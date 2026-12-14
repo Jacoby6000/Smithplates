@@ -14,8 +14,13 @@ final case class TemplateView[Subject, M](
     conventions: Conventions,
     typeRenderer: TypeRenderer = UnconfiguredTypeRenderer,
     commentPrefix: String = "#",
-    resolutionModels: List[Model[M]] = Nil
-)
+    resolutionModels: List[Model[M]] = Nil,
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
+) {
+  def openTelemetryModule: String =
+    (conventions.rootNamespaceDir.split("/").filter(_.nonEmpty).toList ++ List("smithplates", "codegen"))
+      .mkString(conventions.packageSeparator)
+}
 
 trait TemplateRenderer {
   def render[S, M](templatePath: String, view: TemplateView[S, M]): CodegenValidated[String]

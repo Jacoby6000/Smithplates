@@ -29,6 +29,12 @@ Optional `--target` scopes lint and test to a subset:
 | `examples/python` | Python petstore reference (ruff, mypy) | pytest (API + sqlite + postgres) + shared HTTP tests |
 | `examples/typescript` | TypeScript petstore client (`tsc`) | Shared HTTP tests (`typescript` → `python` server) |
 
+The default and `python` targets also regenerate the [OpenTelemetry fixture](example/python-otel/model/)
+and run its isolated API-only and SDK tests. To run just that suite from the
+development shell, use `language-test-harnesses/python-otel/run-tests.sh`.
+It publishes the plugin to the local Maven cache and tests both HTTP clients,
+both SQL dialects, WebSockets and independent signal selection.
+
 On Windows (PowerShell):
 
 ```powershell

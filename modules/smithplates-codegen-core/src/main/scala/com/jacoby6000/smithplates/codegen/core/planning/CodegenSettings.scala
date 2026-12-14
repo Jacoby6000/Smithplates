@@ -16,13 +16,19 @@ object StaticResourceLoader {
     }
 }
 
+/** Effective signals after applying target overrides and the enable switch. */
+final case class OpenTelemetrySettings(traces: Boolean = false, metrics: Boolean = false) {
+  def enabled: Boolean = traces || metrics
+}
+
 final case class CodegenSettings(
     sourceOutputDirectory: String,
     testOutputDirectory: String,
     conventions: Conventions,
     typeRenderer: TypeRenderer = UnconfiguredTypeRenderer,
     staticResourceLoader: StaticResourceLoader = StaticResourceLoader.fromMap(Map.empty),
-    commentPrefix: String = "#"
+    commentPrefix: String = "#",
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def outputBaseDirectory(kind: ArtifactKind): String =
     kind match {

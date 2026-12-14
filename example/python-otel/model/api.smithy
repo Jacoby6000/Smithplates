@@ -1,0 +1,89 @@
+$version: "2.0"
+namespace fixture.api
+
+use smithplates.codegen.http#httpService
+use smithplates.codegen.http#websocket
+
+@httpService
+@httpBearerAuth
+@auth([httpBearerAuth])
+service Gateway {
+    version: "1"
+    operations: [LookupItem, ItemEvents]
+}
+
+@httpService
+service Backend {
+    version: "1"
+    operations: [GetRecord]
+}
+
+@tags(["items"])
+@http(method: "POST", uri: "/items/{id}", code: 200)
+operation LookupItem {
+    input: LookupItemInput
+    output: Item
+    errors: [MissingItem, Unavailable]
+}
+
+structure LookupItemInput {
+    @required
+    @httpLabel
+    id: Integer
+
+    @required
+    value: String
+}
+
+@tags(["records"])
+@readonly
+@http(method: "GET", uri: "/records/{id}", code: 200)
+operation GetRecord {
+    input: GetRecordInput
+    output: Item
+    errors: [MissingItem, Unavailable]
+}
+
+structure GetRecordInput {
+    @required
+    @httpLabel
+    id: Integer
+}
+
+structure Item {
+    @required
+    value: String
+}
+
+@error("client")
+@httpError(404)
+structure MissingItem {
+    @required
+    message: String
+}
+
+@error("server")
+@httpError(503)
+structure Unavailable {
+    @required
+    message: String
+}
+
+@auth([])
+@tags(["items"])
+@suppress(["HttpMethodSemantics"])
+@http(method: "GET", uri: "/events/{id}", code: 200)
+@websocket
+operation ItemEvents {
+    input: ItemEventsInput
+    output: Item
+}
+
+structure ItemEventsInput {
+    @required
+    @httpLabel
+    id: String
+
+    @required
+    value: String
+}

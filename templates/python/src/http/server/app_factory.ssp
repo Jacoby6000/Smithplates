@@ -81,6 +81,9 @@ def create_app(
 <% } %>
 ) -> FastAPI:
     app = FastAPI(
+<% if (ctx.openTelemetry.enabled) { %>
+        telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
+<% } %>
         title=${pythonStringLiteral(H.serviceTitle(ctx))},
         description=${pythonOptionalStringLiteral(H.serviceDocumentation(ctx))},
         version=${pythonStringLiteral(H.serviceVersion(ctx))},

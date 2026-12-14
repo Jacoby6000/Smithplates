@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in [Python OpenTelemetry](docs/usage/python-opentelemetry.md) for HTTP,
+  WebSockets and SQL. Set `plugins.smithplates.python.openTelemetry.enabled`
+  to `true`, regenerate and install `opentelemetry-api>=1.30,<2`. Applications
+  configure providers and export. Existing builds remain disabled by default.
+
 ## [0.9.0] - 2026-10-09
 
 ### Added

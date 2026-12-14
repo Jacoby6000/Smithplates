@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.plugin
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArtifacts
@@ -16,7 +17,8 @@ final case class HttpServerTarget(
     webFramework: Option[String],
     templateDirectory: Option[String],
     additionalTemplatesDirectory: Option[String] = None,
-    packageName: Option[String]
+    packageName: Option[String],
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def toCodegenSettings(
       languageId: String,
@@ -44,10 +46,12 @@ final case class HttpServerTarget(
             emitModels = emitModels,
             additionalTemplatesDirectory = additionalTemplatesDirectory
           )
+          .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http", "server")))
           .map { artifacts =>
             HttpLanguageTarget.buildCodegenSettings(
               languageId = languageId,
               frameworkKey = frameworkKey,
+              openTelemetry = openTelemetry,
               templateDirectory = serverTemplateDirectory,
               rootNamespace = rootNamespace,
               packageNameOverride = packageName,
@@ -69,7 +73,8 @@ final case class HttpClientTarget(
     templateDirectory: Option[String],
     additionalTemplatesDirectory: Option[String] = None,
     packageName: Option[String],
-    mode: HttpClientMode = HttpClientMode.Default
+    mode: HttpClientMode = HttpClientMode.Default,
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def toCodegenSettings(
       languageId: String,
@@ -98,10 +103,12 @@ final case class HttpClientTarget(
             emitModels = emitModels,
             additionalTemplatesDirectory = additionalTemplatesDirectory
           )
+          .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http")))
           .map { artifacts =>
             HttpLanguageTarget.buildCodegenSettings(
               languageId = languageId,
               frameworkKey = libraryKey,
+              openTelemetry = openTelemetry,
               templateDirectory = clientTemplateDirectory,
               rootNamespace = rootNamespace,
               packageNameOverride = packageName,
@@ -136,17 +143,30 @@ final case class HttpLanguageTarget(
 object HttpLanguageTarget {
   def parse(
       languageId: String,
-      json: Json
+      json: Json,
+      defaults: PluginConfigDecoders.internal.TelemetryDefaults = PluginConfigDecoders.internal.TelemetryDefaults()
   ): SqlValidated[HttpLanguageTarget] = {
     import PluginConfigDecoders.given
-    PluginConfigDecoding
-      .decode[PluginConfigDecoders.internal.HttpLanguageTargetJson](languageId, "http", json)
-      .andThen(_.toDomain)
+    def member(name: String): Json = json.hcursor.downField(name).focus.getOrElse(Json.Null)
+    val targetJson                 = json.mapObject(_.mapValues(_.mapObject(_.remove("openTelemetry"))))
+    (
+      PluginConfigDecoding
+        .decode[PluginConfigDecoders.internal.HttpLanguageTargetJson](languageId, "http", targetJson)
+        .andThen(_.toDomain),
+      defaults.resolve(languageId, ".http.server", member("server")),
+      defaults.resolve(languageId, ".http.client", member("client"))
+    ).mapN { (target, server, client) =>
+      target.copy(
+        server = target.server.map(_.copy(openTelemetry = server.effective)),
+        client = target.client.map(_.copy(openTelemetry = client.effective))
+      )
+    }
   }
 
   private[plugin] def buildCodegenSettings(
       languageId: String,
       frameworkKey: String,
+      openTelemetry: OpenTelemetrySettings,
       templateDirectory: String,
       rootNamespace: Option[String],
       packageNameOverride: Option[String],
@@ -161,6 +181,7 @@ object HttpLanguageTarget {
     HttpServiceCodegenSettings(
       templateDirectory = templateDirectory,
       defaultFrameworkKey = frameworkKey,
+      openTelemetry = openTelemetry,
       enabledFrameworkKeys = List(frameworkKey),
       sourceOutputDirectory = Some(sourceOutputDir),
       testOutputDirectory = Some(testOutputDir),

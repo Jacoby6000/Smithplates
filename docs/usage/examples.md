@@ -5,6 +5,7 @@ Reference projects live under [`example/`](../../example/).
 | Directory | Role |
 |-----------|------|
 | [`example/python/`](../../example/python/) | Full petstore: SQL + FastAPI server + Smithplates httpx client + adapters |
+| [`example/python-otel/`](../../example/python-otel/) | [Python OpenTelemetry](python-opentelemetry.md): two FastAPI services, async HTTPX, SQLite and a local collector |
 | [`example/typescript/`](../../example/typescript/) | Petstore TypeScript HTTP client (`httpLibrary: "fetch"`) against the shared Smithy model |
 | [`example/openapi-reference-python/`](../../example/openapi-reference-python/) | OpenAPI Generator asyncio client (comparison / external-consumer reference) |
 

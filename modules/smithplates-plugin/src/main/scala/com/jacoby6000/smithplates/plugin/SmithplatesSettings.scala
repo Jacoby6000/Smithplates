@@ -1,6 +1,7 @@
 package com.jacoby6000.smithplates.plugin
 
 import cats.syntax.all.*
+import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoders.internal.TelemetryDefaults
 import com.jacoby6000.smithplates.plugin.config.PluginConfigLoader
 import com.jacoby6000.smithplates.sql.SqlValidated
 import com.jacoby6000.smithplates.sql.model.InvalidPluginConfig
@@ -22,7 +23,9 @@ object SmithplatesSettings {
   def fromLanguageMap(configs: Map[String, Json]): SqlValidated[SmithplatesSettings] =
     configs.toList
       .traverse { case (languageId, json) =>
-        if (json.isObject) {
+        if (languageId == "openTelemetry") {
+          InvalidPluginConfig("smithplates.openTelemetry must be under smithplates.python").invalidNel
+        } else if (json.isObject) {
           internal.parseLanguage(languageId, json).map(languageId -> _)
         } else {
           SqlValidated.invalid(
@@ -76,6 +79,15 @@ object SmithplatesSettings {
     def parseLanguage(
         languageId: String,
         json: Json
+    ): SqlValidated[SmithplatesLanguageConfiguration] =
+      TelemetryDefaults().resolve(languageId, "", json).andThen { defaults =>
+        parseTargets(languageId, json.mapObject(_.remove("openTelemetry")), defaults)
+      }
+
+    def parseTargets(
+        languageId: String,
+        json: Json,
+        defaults: TelemetryDefaults
     ): SqlValidated[SmithplatesLanguageConfiguration] = {
       val enableExternalTemplates =
         PluginConfigMembers.optionalBooleanMember(json, "enableExternalTemplates").getOrElse(false)
@@ -95,7 +107,7 @@ object SmithplatesSettings {
             case "sql"                               =>
               if (memberJson.isObject) {
                 LanguageTarget
-                  .parse(languageId, memberJson)
+                  .parse(languageId, memberJson, defaults)
                   .map(target => Some(Left(target): Either[LanguageTarget, HttpLanguageTarget]))
               } else {
                 SqlValidated.invalid(
@@ -105,7 +117,7 @@ object SmithplatesSettings {
             case "http"                              =>
               if (memberJson.isObject) {
                 HttpLanguageTarget
-                  .parse(languageId, memberJson)
+                  .parse(languageId, memberJson, defaults)
                   .map(target => Some(Right(target): Either[LanguageTarget, HttpLanguageTarget]))
               } else {
                 SqlValidated.invalid(
@@ -116,7 +128,7 @@ object SmithplatesSettings {
               SqlValidated.invalid(
                 InvalidPluginConfig(
                   s"smithplates.$languageId contains unknown key '$other'; expected `sql`, `http`, " +
-                    "or `enableExternalTemplates`"
+                    "`openTelemetry` (python only), or `enableExternalTemplates`"
                 )
               )
           }

@@ -23,7 +23,11 @@ from urllib.parse import urlencode
 import ${httpLibrary}
 from pydantic import Field  # noqa: F401
 
+<% if (ctx.openTelemetry.enabled) { %>
+from ${R.servicePackageName(ctx)}.client.client_response import _client_call, _parse_response, _prepare_request
+<% } else { %>
 from ${R.servicePackageName(ctx)}.client.client_response import parse_client_response
+<% } %>
 from ${R.servicePackageName(ctx)}.client.operation_bindings import OPERATION_HTTP_BINDINGS
 <% if (R.serviceConfiguresAuth(ctx)) { %>
 from ${R.servicePackageName(ctx)}.client.operation_bindings import AuthProvider
@@ -79,6 +83,24 @@ class ${R.clientClassName(R.tag(ctx))}:
 ${R.clientRequestHeadersBlock(ctx, operation)}
 ${R.clientRequestPathLabelsBlock(ctx, operation)}
 ${R.clientRequestQueryParamsBlock(ctx, operation)}
+<% if (ctx.openTelemetry.enabled) { %>
+        with _client_call("${operation.id.name}", "${operation.meta.feature.uriPattern}", "${operation.meta.feature.method.toUpperCase}") as _observation:
+            request = self._client.build_request(
+                "${operation.meta.feature.method.toUpperCase}",
+                request_url,
+                headers=headers${R.clientRequestJsonArgument(ctx, operation)},
+            )
+            _prepare_request(_observation, request)
+            response = await self._client.send(request)
+            result = _parse_response(
+                _observation, response, OPERATION_HTTP_BINDINGS["${R.operationMethodName(ctx, operation.id.name)}"]
+            )
+<% if (R.serviceConfiguresAuth(ctx)) { %>
+            return cast(${R.clientMethodReturnType(ctx, operation)}, result)
+<% } else { %>
+            return result
+<% } %>
+<% } else { %>
         response = await self._client.request(
             "${operation.meta.feature.method.toUpperCase}",
             request_url,
@@ -97,6 +119,7 @@ ${R.clientRequestQueryParamsBlock(ctx, operation)}
             response,
             OPERATION_HTTP_BINDINGS["${R.operationMethodName(ctx, operation.id.name)}"],
         )
+<% } %>
 <% } %>
 
 <% } %>

@@ -25,6 +25,45 @@ Smithplates settings live under the `smithplates` plugin key in `smithy-build.js
 
 `sourceOutputDir` and `testOutputDir` are configured **per output entry** inside the `outputs` arrays of each target (`http` and `sql`), not at the language level. At least one language entry must contain `sql` or `http`, and each `sql`/`http` target requires an `outputs` array with at least one entry. Settings validation accumulates errors and reports them at the Smithy build plugin boundary.
 
+## Python OpenTelemetry
+
+Under `plugins.smithplates`, set `python.openTelemetry` for language defaults.
+Override individual fields at `python.http.server.openTelemetry`,
+`python.http.client.openTelemetry` or `python.sql.openTelemetry`.
+
+```json
+{
+  "python": {
+    "openTelemetry": { "enabled": true },
+    "http": {
+      "server": {},
+      "client": { "openTelemetry": { "traces": false } },
+      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+    },
+    "sql": {
+      "openTelemetry": { "metrics": false },
+      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
+      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+    }
+  }
+}
+```
+
+All fields are booleans. Defaults: `enabled: false`, `traces: true`, `metrics: true`.
+Each target inherits omitted fields. `enabled: false` or disabling both signals
+generates the original code with no telemetry dependency. Metrics-only targets
+do not extract or inject trace context.
+
+Enabled targets require `opentelemetry-api>=1.30,<2`. Generated code looks up
+application providers and never installs an SDK or exporter. With no providers,
+no telemetry is exported; valid W3C trace context can still propagate, including
+unsampled context. Disable overlapping automatic instrumentation to avoid duplicate
+spans and metrics. See [Python OpenTelemetry](python-opentelemetry.md).
+
+Helpers are shared under `smithplates/codegen/` relative to each `sourceOutputDir`.
+Align that directory with `rootNamespace` for imports (for example `src/generated`
+with the default `generated`, or `src` with `rootNamespace: ""`).
+
 ## Maven dependency
 
 Consumers should add only the plugin coordinate:
@@ -161,11 +200,12 @@ Use the same language entry with both `sql` and `http`. Keep SQL and HTTP Smithy
 
 ## Language-level fields
 
-The language entry (`smithplates.<language>`) only carries `enableExternalTemplates` plus the `sql` and `http` target configs. Output directories are **not** set here — they live inside each target's `outputs` array (see [Output entry fields](#output-entry-fields)).
+The language entry (`smithplates.<language>`) carries shared options plus the `sql` and `http` target configs. Output directories live inside each target's `outputs` array (see [Output entry fields](#output-entry-fields)).
 
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `enableExternalTemplates` | No; default `false` | When `true`, allows `additionalTemplatesDirectory` to reference SSP templates outside the bundled classpath (see [Custom outputs](#custom-codegen-outputs)). Emits a build warning because external SSP executes arbitrary Scala at build time. |
+| `openTelemetry` | No; disabled by default | [Python instrumentation defaults](#python-opentelemetry) for SQL, HTTP server and HTTP client targets. |
 
 Do not set `sourceOutputDir` or `testOutputDir` at the language level, under a dialect, or under `http.server`/`http.client`; configure them inside each target's `outputs` array.
 
@@ -204,9 +244,7 @@ When a model has multiple services and you want independent output trees (separa
 
 ### Path collision detection
 
-Each `outputs` entry runs a full codegen pass. Within a single entry, the server and client passes may legitimately write to the same path (shared model files), so same-entry duplicate writes are deduplicated.
-
-Across different `outputs` entries, **identical paths with identical content** (e.g. shared `once`-bound artifacts like `conftest.py` or `http_problem.py`) are silently skipped — they emit the same file, so the second write is a no-op. Identical paths with **differing content** fail the build with a path collision error, directing you to use distinct `sourceOutputDir`/`testOutputDir` values or non-overlapping `services` filters.
+Across SQL, HTTP server and HTTP client passes and all `outputs` entries, Smithplates writes identical files once. If two passes produce different content at the same path, the build fails before overwriting the file. Use distinct output directories or non-overlapping `services` filters to resolve the conflict.
 
 `migrationLocation` stays under the enabled dialect config inside `sql` (see [`smithplates.<language>.sql`](#smithplateslanguagesql)) — it is a runtime concept (where migration SQL files are written during build), not a codegen output path, so it is not part of `outputs`.
 

@@ -27,7 +27,7 @@
       {
         "id": "python.sql.db.sqlite.transaction_run",
         "artifactKind": "src",
-        "template": "sqlite/sqlite_transaction_run.py",
+        "template": "sqlite/sqlite_transaction_run.ssp",
         "outputPath": "{{smithyNamespaceDir}}/sqlite/sqlite_transaction_run.py",
         "binding": { "type": "service" }
       },
@@ -57,7 +57,7 @@
       {
         "id": "python.sql.db.postgres.transaction_run",
         "artifactKind": "src",
-        "template": "postgres/psycopg_transaction_run.py",
+        "template": "postgres/psycopg_transaction_run.ssp",
         "outputPath": "{{smithyNamespaceDir}}/postgres/psycopg_transaction_run.py",
         "binding": { "type": "service" }
       },

@@ -1,0 +1,54 @@
+{
+  "shared": [
+    {
+      "id": "python.telemetry.core",
+      "artifactKind": "src",
+      "template": "_otel.py",
+      "outputPath": "smithplates/codegen/_otel.py",
+      "binding": { "type": "once" }
+    }
+  ],
+  "variants": {
+    "http": [
+      {
+        "id": "python.telemetry.http",
+        "artifactKind": "src",
+        "template": "_otel_http.py",
+        "outputPath": "smithplates/codegen/_otel_http.py",
+        "binding": { "type": "once" }
+      },
+      {
+        "id": "python.telemetry.websocket",
+        "artifactKind": "src",
+        "template": "_otel_websocket.py",
+        "outputPath": "smithplates/codegen/_otel_websocket.py",
+        "binding": { "type": "once" }
+      }
+    ],
+    "server": [
+      {
+        "id": "python.telemetry.server",
+        "artifactKind": "src",
+        "template": "_otel_server.py",
+        "outputPath": "smithplates/codegen/_otel_server.py",
+        "binding": { "type": "once" }
+      }
+    ],
+    "sql": [
+      {
+        "id": "python.telemetry.db",
+        "artifactKind": "src",
+        "template": "_otel_db.py",
+        "outputPath": "smithplates/codegen/_otel_db.py",
+        "binding": { "type": "once" }
+      },
+      {
+        "id": "python.telemetry.db_metrics",
+        "artifactKind": "src",
+        "template": "_otel_db_metrics.py",
+        "outputPath": "smithplates/codegen/_otel_db_metrics.py",
+        "binding": { "type": "once" }
+      }
+    ]
+  }
+}

@@ -42,6 +42,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The Python telemetry fixture resolves the local plugin version from Git tags.
+          fetch-depth: 0
 
       - name: Setup
         uses: ./.github/actions/setup-validate

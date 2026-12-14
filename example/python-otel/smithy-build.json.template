@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "sources": ["model"],
+  "maven": {
+    "repositories": [
+      {
+        "url": "${SMITHPLATES_LOCAL_MAVEN_REPOSITORY_URL}",
+        "id": "smithplates-local-maven"
+      }
+    ],
+    "dependencies": ["com.jacoby6000:smithplates-plugin:${SMITHPLATES_VERSION}"]
+  },
+  "plugins": {
+    "smithplates": {
+      "python": {
+        "openTelemetry": { "enabled": true },
+        "sql": {
+          "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
+          "postgres": { "enable": true, "migrationLocation": "db/migrations/postgres" },
+          "rootNamespace": "generated",
+          "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+        },
+        "http": {
+          "rootNamespace": "generated",
+          "server": { "webFramework": "fastapi" },
+          "client": { "httpLibrary": "httpx", "mode": "both" },
+          "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+        }
+      }
+    }
+  }
+}

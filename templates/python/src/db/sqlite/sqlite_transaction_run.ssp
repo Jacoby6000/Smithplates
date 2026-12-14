@@ -1,0 +1,79 @@
+<%@ val ctx: com.jacoby6000.smithplates.sql.service.renderer.SqlNeutralServiceTemplateAttributes.ServiceView %>
+# Bundled sqlite transaction helper for sql-service-codegen. Do not edit by hand.
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import TypeVar
+
+import aiosqlite
+<% if (ctx.openTelemetry.enabled) { %>from ${ctx.openTelemetryModule} import _otel_db
+<% } %>
+
+T = TypeVar("T")
+
+
+<% if (ctx.openTelemetry.enabled) { %>def _active(connection: aiosqlite.Connection) -> bool | None:
+    try:
+        return connection.in_transaction
+    except Exception:
+        return None
+
+
+@asynccontextmanager
+async def _use_sqlite_transaction(
+    connection: aiosqlite.Connection, *, grouped: bool = False,
+) -> AsyncIterator[aiosqlite.Connection]:
+    with _otel_db.transaction(
+        "sqlite", grouped=grouped,
+        traces=${ctx.openTelemetry.traces.toString.capitalize}, metrics=${ctx.openTelemetry.metrics.toString.capitalize},
+    ) as state:
+        state.outcome = "begin_failed"
+        await connection.execute("BEGIN")
+        state.outcome = "unknown"
+        try:
+            yield connection
+            active = _active(connection)
+            state.outcome = "commit_failed"
+            await connection.commit()
+            state.committed = active is True and _active(connection) is False
+            state.outcome = "committed" if state.committed else "unknown"
+        except BaseException:
+            active = _active(connection)
+            commit_failed = state.outcome == "commit_failed"
+            state.outcome = "rollback_failed"
+            await connection.rollback()
+            state.rolled_back = active is True and _active(connection) is False
+            state.outcome = "rolled_back" if state.rolled_back else "unknown"
+            if commit_failed:
+                state.outcome = "commit_failed"
+            raise
+
+
+@asynccontextmanager
+async def transaction(connection: aiosqlite.Connection) -> AsyncIterator[aiosqlite.Connection]:
+    async with _use_sqlite_transaction(connection, grouped=True) as tx:
+        yield tx
+<% } else { %>@asynccontextmanager
+async def _use_sqlite_transaction(
+    connection: aiosqlite.Connection,
+) -> AsyncIterator[aiosqlite.Connection]:
+    await connection.execute("BEGIN")
+    try:
+        yield connection
+        await connection.commit()
+    except BaseException:
+        await connection.rollback()
+        raise
+<% } %>
+
+
+async def run(
+    connection: aiosqlite.Connection,
+    transaction: aiosqlite.Connection | None,
+    execute: Callable[[aiosqlite.Connection], Awaitable[T]],
+) -> T:
+    if transaction is None:
+        async with _use_sqlite_transaction(connection) as conn:
+            return await execute(conn)
+    return await execute(transaction)
