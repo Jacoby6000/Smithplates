@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
 ### Changed
 
 - **Breaking Python import change:** HTTPX, HTTPX2 and WebSocket clients now
@@ -336,7 +338,8 @@ WebSockets, and related generated-output fixes.
 Previous stable release before the language-neutral codegen epic.
 See git history `v0.2.5` for the full 0.2.x line.
 
-[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/Jacoby6000/Smithplates/compare/v0.8.0...v0.8.1

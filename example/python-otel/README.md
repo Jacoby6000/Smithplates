@@ -5,7 +5,7 @@ Run each command from `example/python-otel/`. Python OpenTelemetry requires
 [Smithplates 0.10.0](../../CHANGELOG.md) or later.
 
 ```bash
-bash generate.sh 0.10.0
+bash generate.sh 0.11.0
 uv sync --locked
 ```
 
