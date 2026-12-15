@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Python HTTP models now enforce Smithy `@length` and `@range` bounds and apply Boolean, string and numeric member defaults. Regenerated models reject out-of-bounds values and explicit `null` for fields with non-null scalar defaults.
+
 ## [0.11.0] - 2026-12-15
 
 ### Changed

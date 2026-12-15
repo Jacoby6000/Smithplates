@@ -7,5 +7,5 @@ from pydantic import BaseModel, Field
 
 
 class PackageDetails(BaseModel):
-    weightKg: float = Field(...)
+    weightKg: float = Field(..., ge=0.1)
     dimensions: PackageDimensions = Field(...)

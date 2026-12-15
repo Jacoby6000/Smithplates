@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.http.codegen
 
 import cats.kernel.instances.order.catsKernelOrderingForOrder
 import cats.syntax.all.*
+import com.jacoby6000.smithplates.codegen.core.AppliedTrait
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated.invalidNel
 import com.jacoby6000.smithplates.codegen.core.CodegenValidationError
@@ -267,6 +268,17 @@ object HttpCoreModelExtractor extends SmithyModelExtractor[HttpMeta, HttpService
           )
       }
 
+    // List and map targets are inlined by the neutral type resolver. Keep their
+    // bounds on the field, with member traits taking precedence over the target.
+    def fieldTraits(model: SmithyModel, member: MemberShape): List[AppliedTrait] = {
+      val direct    = SmithyAppliedTraits.fromShape(member)
+      val inherited = SmithyAppliedTraits.fromShape(model.expectShape(member.getTarget)).filter {
+        case AppliedTrait(ModelId("smithy.api", "length" | "range"), _, _) => true
+        case _                                                             => false
+      }
+      (direct ++ inherited).distinctBy(_.id).sortBy(t => (t.id.namespace, t.id.name))
+    }
+
     def extractStructure(
         model: SmithyModel,
         serviceShape: ShapeId,
@@ -293,7 +305,7 @@ object HttpCoreModelExtractor extends SmithyModelExtractor[HttpMeta, HttpService
                     role = "structure"
                   )
                 )
-                .map(tpe => Field(memberName, tpe, SmithyAppliedTraits.fromShape(member)))
+                .map(tpe => Field(memberName, tpe, fieldTraits(model, member)))
             }
             .map { fields =>
               CodegenModel.Structure(

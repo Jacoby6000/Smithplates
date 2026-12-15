@@ -46,18 +46,44 @@ structure PackageDimensions {
 
 structure PackageDetails {
     @required
+    @range(min: 0.1)
     weightKg: Float
 
     @required
     dimensions: PackageDimensions
 }
 
+@length(min: 1, max: 3)
+list Labels {
+    member: String
+}
+
+@range(min: 1, max: 100)
+integer Quantity
+
+map Attributes {
+    key: String
+    value: String
+}
+
 structure ItemDetails {
     @required
+    @length(min: 1, max: 32)
     name: String
 
     @required
     package: PackageDetails
+
+    labels: Labels
+    quantity: Quantity = 1
+    fragile: Boolean = false
+    note: String = "Store \"upright\"\r\nKeep dry"
+    @range(max: 5)
+    rating: Integer
+    @length(max: 1)
+    attributes: Attributes
+    @range(min: 0.01)
+    price: BigDecimal = 0.01
 }
 
 structure CreateShelfItemInput {

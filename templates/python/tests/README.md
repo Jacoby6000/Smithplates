@@ -41,7 +41,7 @@ HTTP golden cases use `@httpService` services and `smithplates.python.http.{serv
 | `http-fastapi-operation-httpproblem-errors-api` | Operation-level `@httpProblem` error unions |
 | `http-fastapi-output-bindings-api` | Output `@httpPayload` flattening, `@httpHeader` redirects, `@httpProblem` implied Content-Type |
 | `http-fastapi-string-alias-enum-imports-api` | String aliases and enum import closure |
-| `http-fastapi-httpx-combined-api` | Server + default async httpx client from one model |
+| `http-fastapi-httpx-combined-api` | Server + default async httpx client, shared Pydantic bounds and scalar defaults |
 | `http-httpx-mixed-input-bindings-api` | Sync httpx client with mixed input bindings |
 | `http-httpx2-client-api` | Async and sync HTTPX2 clients |
 | `http-fastapi-websocket-api` | `@websocket` server routes + client |

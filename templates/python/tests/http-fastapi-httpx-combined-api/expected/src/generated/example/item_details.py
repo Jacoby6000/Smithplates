@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from generated.example.package_details import PackageDetails
 from pydantic import BaseModel, Field
 
 
 class ItemDetails(BaseModel):
-    name: str = Field(...)
+    name: str = Field(..., min_length=1, max_length=32)
     package: PackageDetails = Field(...)
+    labels: list[str] | None = Field(default=None, min_length=1, max_length=3)
+    quantity: int = Field(default=1, validate_default=True, ge=1, le=100)
+    fragile: bool = Field(default=False, validate_default=True)
+    note: str = Field(default='Store "upright"\r\nKeep dry', validate_default=True)
+    rating: int | None = Field(default=None, le=5)
+    attributes: dict[str, str] | None = Field(default=None, max_length=1)
+    price: Decimal = Field(default=Decimal("0.01"), validate_default=True, ge=Decimal("0.01"))

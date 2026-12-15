@@ -1,0 +1,3 @@
+expected/src/generated/example/item_details.py
+expected/src/generated/example/package_details.py
+test_model_constraints.py
