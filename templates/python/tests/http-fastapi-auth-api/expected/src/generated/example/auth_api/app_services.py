@@ -3,28 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException, Request
+from generated.smithplates.codegen.http.server_auth import (
+    AuthContext as AuthContext,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    AuthCredential as AuthCredential,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    AuthVerifier as AuthVerifier,
+)
 
 if TYPE_CHECKING:
     from generated.example.auth_api.apis.auth_api_base import AuthApiServiceProtocol
-
-
-@dataclass(frozen=True)
-class AuthCredential:
-    scheme_id: str
-    value: str
-
-
-@dataclass(frozen=True)
-class AuthContext:
-    scheme_id: str
-    identity: object
-
-
-class AuthVerifier(Protocol):
-    async def verify(self, credential: AuthCredential) -> object | None: ...
 
 
 @dataclass(frozen=True)

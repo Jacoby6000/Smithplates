@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Python HTTP clients and servers share response and authentication helpers across services. Equivalent operations reuse immutable bindings. Regenerate models and targets together and package the new `smithplates/codegen/http` modules.
+
 ## [0.11.0] - 2026-12-15
 
 ### Changed

@@ -13,6 +13,12 @@ Smithy model
   -> generated FastAPI / httpx / TypeScript / WebSocket artifacts
 ```
 
+## Python operation bindings
+
+Group operations by ordered authentication alternatives and anonymous access, and separately by complete response variants. Include service errors in client variants. Emit each group once per service and target, with both Python and Smithy lookup keys. Keep shared values immutable: route code can replace one table entry without changing another.
+
+The models deck emits the response helpers. Client and server decks emit separate authentication helpers so client imports do not require FastAPI.
+
 ## HTTP IR
 
 `smithplates-http-ir` owns:

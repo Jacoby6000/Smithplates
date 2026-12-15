@@ -6,12 +6,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 <% if (H.serviceConfiguresAuth(ctx)) { %>
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 <% } %>
 
 from fastapi import HTTPException, Request
 
 <% if (H.serviceConfiguresAuth(ctx)) { %>
+from ${ctx.runtimeModule}.http.server_auth import (
+    AuthContext as AuthContext,
+    AuthCredential as AuthCredential,
+    AuthVerifier as AuthVerifier,
+)
+
 if TYPE_CHECKING:
 <% for (tag <- H.routeGroupTags(ctx)) { %>
     from ${H.servicePackageName(ctx)}.apis.${H.apiModuleName(tag)}_base import ${H.protocolClassName(tag)}
@@ -23,24 +29,6 @@ from ${H.servicePackageName(ctx)}.apis.${H.apiModuleName(tag)}_base import ${H.p
 <% } %>
 
 
-<% if (H.serviceConfiguresAuth(ctx)) { %>
-@dataclass(frozen=True)
-class AuthCredential:
-    scheme_id: str
-    value: str
-
-
-@dataclass(frozen=True)
-class AuthContext:
-    scheme_id: str
-    identity: object
-
-
-class AuthVerifier(Protocol):
-    async def verify(self, credential: AuthCredential) -> object | None: ...
-
-
-<% } %>
 @dataclass(frozen=True)
 class ApiServices:
 <% for (tag <- H.routeGroupTags(ctx)) { %>
