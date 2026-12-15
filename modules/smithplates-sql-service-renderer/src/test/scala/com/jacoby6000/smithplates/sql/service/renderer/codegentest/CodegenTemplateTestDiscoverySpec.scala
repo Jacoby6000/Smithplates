@@ -237,15 +237,13 @@ class CodegenTemplateTestDiscoverySpec extends FunSuite {
   test("CodegenTemplateTestDiscovery - discovers nested http client files for http variants") {
     val tempRoot = Files.createTempDirectory("language-template-tests")
     try {
-      val testsRoot        = tempRoot.resolve("templates/python/tests")
-      val caseDirectory    = testsRoot.resolve("sample-http-client-case")
-      val smithyDirectory  = caseDirectory.resolve("smithy")
-      val namespaceRoot    = caseDirectory.resolve("expected/src/generated/example")
-      val clientDirectory  = namespaceRoot.resolve("client")
-      val clientsDirectory = namespaceRoot.resolve("clients")
+      val testsRoot       = tempRoot.resolve("templates/python/tests")
+      val caseDirectory   = testsRoot.resolve("sample-http-client-case")
+      val smithyDirectory = caseDirectory.resolve("smithy")
+      val namespaceRoot   = caseDirectory.resolve("expected/src/generated/example")
+      val clientDirectory = namespaceRoot.resolve("client")
       Files.createDirectories(smithyDirectory)
       Files.createDirectories(clientDirectory)
-      Files.createDirectories(clientsDirectory)
       Files.writeString(
         smithyDirectory.resolve("smithy-files.smithy"),
         """$version: "2.0"
@@ -254,7 +252,7 @@ class CodegenTemplateTestDiscoverySpec extends FunSuite {
           |""".stripMargin
       )
       Files.writeString(clientDirectory.resolve("client_registry.py"), "# registry\n")
-      Files.writeString(clientsDirectory.resolve("warehouse_client.py"), "# client\n")
+      Files.writeString(clientDirectory.resolve("warehouse_client.py"), "# client\n")
       Files.writeString(namespaceRoot.resolve("widget_output.py"), "# model\n")
 
       val clientVariant = CodegenTemplateVariant("python", "http", "client")
@@ -268,7 +266,7 @@ class CodegenTemplateTestDiscoverySpec extends FunSuite {
         testCase.expectedOutputsByVariant.getOrElse(clientVariant, Nil).map(_.relativePath).sorted,
         List(
           "src/generated/example/client/client_registry.py",
-          "src/generated/example/clients/warehouse_client.py",
+          "src/generated/example/client/warehouse_client.py",
           "src/generated/example/widget_output.py"
         )
       )

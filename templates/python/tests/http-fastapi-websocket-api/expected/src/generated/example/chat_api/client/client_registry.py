@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from generated.chat_api_client.chat_api.clients.rooms_client import RoomsApiClient
+from generated.chat_api_client.chat_api.client.rooms_client import RoomsApiClient
 
 
 @dataclass(frozen=True)

@@ -113,7 +113,7 @@ Postgres generated tests require Docker (`tests/petstore/db/postgres`).
 import asyncio
 
 import httpx
-from generated.petstore.api.client.client_registry import create_api_clients
+from generated.petstore.api.petstore.client.client_registry import create_api_clients
 
 
 async def main() -> None:

@@ -134,7 +134,9 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
       case Validated.Valid(artifacts) =>
         val paths = artifacts.map(_.relativePath).toSet
         assert(paths.contains("src/generated/example/widget_api/client/client_registry.py"))
-        assert(paths.contains("src/generated/example/widget_api/clients/v1_widgets_client.py"))
+        assert(paths.contains("src/generated/example/widget_api/client/__init__.py"))
+        assert(paths.contains("src/generated/example/widget_api/client/v1_widgets_client.py"))
+        assert(!paths.exists(_.contains("/clients/")))
         assert(paths.contains("src/generated/example/widget_output.py"))
       case Validated.Invalid(errors)  =>
         fail(errors.map(_.message).toList.mkString("; "))
@@ -577,7 +579,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
       artifacts.find(_.relativePath.endsWith(path)).map(_.content).getOrElse(fail(s"missing generated $path"))
 
     val pythonBindings = content(python, "/client/operation_bindings.py")
-    val pythonClient   = content(python, "/clients/auth_client.py")
+    val pythonClient   = content(python, "/client/auth_client.py")
     val pythonRegistry = content(python, "/client/client_registry.py")
     assert(clue(pythonBindings).contains("class AuthProvider(Protocol):"))
     assert(clue(pythonBindings).contains("def apply_operation_auth("))
@@ -622,7 +624,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
           |""".stripMargin
     )
     val python  = HttpServiceCodegenRendererSpec.internal.renderClientArtifacts(model, "python", "httpx2")
-    val clients = python.filter(_.relativePath.contains("/clients/bearer_"))
+    val clients = python.filter(_.relativePath.contains("/client/bearer_"))
 
     assertEquals(clients.size, 1)
     clients.foreach { client =>

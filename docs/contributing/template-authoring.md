@@ -66,7 +66,7 @@ These render FastAPI route modules (including WebSocket routers), protocol base 
 | `api_exceptions` / handler templates | Problem+json exception classes and FastAPI handlers. |
 | `apis/<route_group>` | FastAPI route modules and route-group protocol base classes. |
 | `websocket_routes` | `@websocket` handler protocol and router factory. |
-| `client/*` / `clients/*` | httpx route-group clients, registry, and WebSocket client. |
+| `client/*` | HTTPX/HTTPX2 route-group clients, registries, bindings, response helpers, and WebSocket client. |
 | `models` | Python API payload model artifacts. |
 
 ### TypeScript

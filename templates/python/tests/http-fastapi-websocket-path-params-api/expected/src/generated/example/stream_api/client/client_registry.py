@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from generated.stream_api_client.stream_api.clients.streams_client import StreamsApiClient
+from generated.stream_api_client.stream_api.client.streams_client import StreamsApiClient
 
 
 @dataclass(frozen=True)

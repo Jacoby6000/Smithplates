@@ -13,7 +13,7 @@ from ${H.servicePackageName(ctx)}.client.operation_bindings import AuthProvider
 <% } %>
 
 <% for (tag <- H.routeGroupTags(ctx)) { %>
-from ${H.servicePackageName(ctx)}.clients.${H.syncClientModuleName(ctx, tag)} import ${H.clientClassName(tag)}
+from ${H.servicePackageName(ctx)}.client.${H.syncClientModuleName(ctx, tag)} import ${H.clientClassName(tag)}
 <% } %>
 
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import httpx2
 from generated.example.query_auth_api.client.operation_bindings import AuthProvider
-from generated.example.query_auth_api.clients.query_auth_sync_client import QueryAuthApiClient
+from generated.example.query_auth_api.client.query_auth_sync_client import QueryAuthApiClient
 
 
 @dataclass(frozen=True)

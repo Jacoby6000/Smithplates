@@ -229,20 +229,21 @@ Generated route modules depend on generated protocol base classes. Application c
 
 ### Python / HTTPX or HTTPX2
 
-For either bundled Python HTTP client library, Smithplates emits files such as:
+Both bundled Python HTTP libraries use one `client/` package per service:
 
 ```text
-<sourceOutputDir>/<smithy namespace>/client/client_registry.py
-<sourceOutputDir>/<smithy namespace>/client/sync_client_registry.py
-<sourceOutputDir>/<smithy namespace>/client/client_response.py
-<sourceOutputDir>/<smithy namespace>/client/operation_bindings.py
-<sourceOutputDir>/<smithy namespace>/clients/<route_group>_client.py
-<sourceOutputDir>/<smithy namespace>/clients/<route_group>_sync_client.py
-<sourceOutputDir>/<smithy namespace>/clients/websocket_client.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/__init__.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/client_registry.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/sync_client_registry.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/client_response.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/operation_bindings.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_client.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_sync_client.py
+<sourceOutputDir>/<smithy namespace>/<service>/client/websocket_client.py
 <sourceOutputDir>/<smithy namespace>/<model_shape>.py
 ```
 
-`websocket_client.py` is emitted only when the service declares `@websocket` operations (see [WebSockets](#websockets)).
+When upgrading from 0.10.0 or earlier, regenerate into a clean directory and change direct imports such as `from example.store.clients import orders_client` to `from example.store.client import orders_client`. Registry imports stay the same.
 
 The async files are emitted for `mode: "async"` or `"both"`; the `_sync_` files are emitted for `mode: "sync"` or `"both"`. Generated client modules serialize request inputs from Smithy HTTP bindings, issue requests through the selected library, and deserialize responses into the shared models at the namespace root.
 
@@ -318,7 +319,7 @@ Smithplates supports bidirectional WebSocket endpoints on `@httpService` operati
 | Side | Language | What you get |
 |------|----------|--------------|
 | Server | Python / FastAPI | `websocket_routes.py` — handler protocol + router factory |
-| Client | Python | `clients/websocket_client.py` (depends on the `websockets` package) |
+| Client | Python | `client/websocket_client.py` (depends on the `websockets` package) |
 | Client | TypeScript | `clients/websocketClient.ts` (native browser/`WebSocket` API) |
 
 REST route and REST client generation **skip** `@websocket` operations; they are handled only by these WebSocket artifacts.

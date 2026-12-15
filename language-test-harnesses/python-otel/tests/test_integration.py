@@ -9,8 +9,8 @@ import pytest
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
-from generated.fixture.api.backend.clients.records_client import RecordsApiClient
-from generated.fixture.api.gateway.clients.websocket_client import GatewayWebsocketClient
+from generated.fixture.api.backend.client.records_client import RecordsApiClient
+from generated.fixture.api.gateway.client.websocket_client import GatewayWebsocketClient
 from generated.fixture.db.postgres.record_repository_psycopg import RecordRepositoryPsycopgService
 from generated.fixture.db.sqlite.record_repository_aiosqlite import RecordRepositoryAiosqliteService
 from loopback import PAYLOAD, ROW, TOKEN, VARIANT, Records, application, lookup, transport

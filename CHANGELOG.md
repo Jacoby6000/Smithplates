@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking Python import change:** HTTPX, HTTPX2 and WebSocket clients now
+  share the service's `client/` package with their registries. Regenerate into
+  a clean output directory and replace `.clients.` with `.client.` in direct
+  imports. Registry imports and factory names are unchanged.
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

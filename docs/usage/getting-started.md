@@ -211,7 +211,7 @@ structure HealthCheckOutput {
 
 ### HTTP output
 
-With the HTTP configuration above, this model generates FastAPI app wiring, route modules, service protocol base classes, response helpers, and shared Pydantic models under `src/generated/example/api/` (for a service in namespace `example.api`). Enabling `http.client` also emits an httpx client registry and route-group clients under `…/client/` and `…/clients/`.
+With the HTTP configuration above, this model generates FastAPI app wiring, route modules, service protocol base classes, response helpers, and shared Pydantic models under `src/generated/example/api/` (for a service in namespace `example.api`). Enabling `http.client` puts the registry, route-group clients, and WebSocket client in the service's `client/` package.
 
 ### Minimal HTTP wiring (Python)
 

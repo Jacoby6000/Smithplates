@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 import httpx
 
-from generated.petstore.api.petstore.clients.categories_client import CategoriesApiClient
-from generated.petstore.api.petstore.clients.health_client import HealthApiClient
-from generated.petstore.api.petstore.clients.orders_client import OrdersApiClient
-from generated.petstore.api.petstore.clients.pets_client import PetsApiClient
+from generated.petstore.api.petstore.client.categories_client import CategoriesApiClient
+from generated.petstore.api.petstore.client.health_client import HealthApiClient
+from generated.petstore.api.petstore.client.orders_client import OrdersApiClient
+from generated.petstore.api.petstore.client.pets_client import PetsApiClient
 
 
 @dataclass(frozen=True)

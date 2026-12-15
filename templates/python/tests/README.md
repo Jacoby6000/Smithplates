@@ -69,7 +69,7 @@ templates/python/tests/<case-name>/
     src/generated/<smithy namespace>/apis/<route_group>_api.py
     src/generated/<smithy namespace>/apis/<route_group>_api_base.py
     src/generated/<smithy namespace>/websocket_routes.py      # when @websocket ops exist
-    src/generated/<smithy namespace>/clients/websocket_client.py
+    src/generated/<smithy namespace>/<service>/client/websocket_client.py
 ```
 
 Shared pytest fixtures for postgres integration tests live in [`conftest.py`](conftest.py) (session-scoped `PostgresContainer`).

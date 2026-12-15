@@ -10,7 +10,7 @@ from pydantic import TypeAdapter
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConcurrencyError, InvalidStatus
 
-from generated.fixture.api.gateway.clients.websocket_client import GatewayWebsocketClient
+from generated.fixture.api.gateway.client.websocket_client import GatewayWebsocketClient
 from generated.fixture.api.gateway.websocket_routes import build_websocket_router, install_websocket_telemetry
 from generated.smithplates.codegen import _otel_websocket
 
