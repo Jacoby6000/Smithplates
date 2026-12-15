@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from generated.warehouse_api_client.warehouse_api.clients.warehouse_client import WarehouseApiClient
+from generated.warehouse_api_client.warehouse_api.client.warehouse_client import WarehouseApiClient
 
 
 @dataclass(frozen=True)

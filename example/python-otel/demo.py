@@ -17,7 +17,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from generated.fixture.api.backend import app_factory as records
-from generated.fixture.api.backend.clients.records_client import RecordsApiClient
+from generated.fixture.api.backend.client.client_registry import create_api_clients
 from generated.fixture.api.gateway import app_factory as items
 from generated.fixture.api.gateway.app_services import AuthContext, AuthCredential
 from generated.fixture.api.item import Item
@@ -60,8 +60,8 @@ class DemoAuth:
 
 
 class Items:
-    def __init__(self, client: RecordsApiClient):
-        self.client = client
+    def __init__(self, client: httpx.AsyncClient):
+        self.client = create_api_clients(client, base_url="http://127.0.0.1:8001").records_client
 
     async def lookup_item(
         self, auth: AuthContext, id_: int, value: str
@@ -82,7 +82,7 @@ def gateway() -> FastAPI:
                 yield
 
     app = application(lifespan)
-    api = Items(RecordsApiClient(client, "http://127.0.0.1:8001"))
+    api = Items(client)
     items.configure_services(app, items.ApiServices(items_api=api), DemoAuth())
     return app
 

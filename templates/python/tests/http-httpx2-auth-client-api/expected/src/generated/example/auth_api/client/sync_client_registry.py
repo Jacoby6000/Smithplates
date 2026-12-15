@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx2
+from generated.example.auth_api.client.auth_sync_client import AuthApiClient
 from generated.example.auth_api.client.operation_bindings import AuthProvider
-from generated.example.auth_api.clients.auth_sync_client import AuthApiClient
 
 
 @dataclass(frozen=True)

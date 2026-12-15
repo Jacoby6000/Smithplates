@@ -12,8 +12,8 @@ from opentelemetry import trace
 
 from generated.fixture.api.backend import app_factory as backend
 from generated.fixture.api.backend.api_exception_handler import DefaultFallbackApiExceptionHandler
-from generated.fixture.api.backend.clients.records_client import RecordsApiClient
-from generated.fixture.api.backend.clients.records_sync_client import RecordsApiClient as SyncRecordsApiClient
+from generated.fixture.api.backend.client.records_client import RecordsApiClient
+from generated.fixture.api.backend.client.records_sync_client import RecordsApiClient as SyncRecordsApiClient
 from generated.fixture.api.gateway import app_factory as gateway
 from generated.fixture.api.gateway import websocket_routes
 from generated.fixture.api.item import Item

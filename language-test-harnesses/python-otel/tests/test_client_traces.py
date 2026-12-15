@@ -7,9 +7,9 @@ import pytest
 from opentelemetry import trace
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from generated.fixture.api.backend.clients import records_client, records_sync_client
+from generated.fixture.api.backend.client import records_client, records_sync_client
+from generated.fixture.api.gateway.client import items_client, items_sync_client
 from generated.fixture.api.gateway.client.operation_bindings import AuthCredential
-from generated.fixture.api.gateway.clients import items_client, items_sync_client
 from generated.fixture.api.item import Item
 from generated.fixture.api.missing_item import MissingItem
 from generated.fixture.api.unavailable import Unavailable
