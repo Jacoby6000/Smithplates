@@ -1,4 +1,99 @@
 <%
+import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType}
+import com.jacoby6000.smithplates.codegen.core.NeutralType.*
+import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
+import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
+
+def valueType(field: Field): NeutralType = field.tpe match {
+  case OptionalT(inner) => inner
+  case other => other
+}
+
+def numericLiteral(base: NeutralType, n: String): String =
+  if (base == BigDecimalT) s"Decimal(${pythonStringLiteral(n)})" else n
+
+def memberDefault(field: Field, base: NeutralType): Option[String] =
+  field.traits.collectFirst {
+    case AppliedTrait(ModelId("smithy.api", "default"), value, _) => value
+  }.flatMap { value =>
+    (base, value) match {
+      case (BooleanT, BooleanValue(b)) => Some(if (b) "True" else "False")
+      case (StringT, StringValue(s)) => Some(io.circe.Json.fromString(s).noSpaces)
+      case (IntegerT | LongT | BigIntegerT | FloatT | DoubleT | BigDecimalT, NumberValue(n)) =>
+        Some(numericLiteral(base, n))
+      case (ListT(_), ArrayValue(Nil)) => Some("[]")
+      case (MapT(_, _), ObjectValue(Nil)) => Some("{}")
+      case _ => None
+    }
+  }
+
+def modelDefault(field: Field, default: Option[String]): String = default match {
+  case Some("[]") => "default_factory=list"
+  case Some("{}") => "default_factory=dict"
+  case Some(v) => s"default=$v, validate_default=True"
+  case None => Models.fieldDefault(field)
+}
+
+def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
+                   rules: InputRules, jsonBody: Boolean, bound: Boolean = false): String = {
+  val base = Models.internal.resolver(view).underlying(tpe)
+  def child(inner: NeutralType, index: Int) = requestType(view, validation, inner, rules.children(index), jsonBody)
+  val name = base match {
+    case OptionalT(inner) => return requestType(view, validation, inner, rules, jsonBody) + " | None"
+    case ListT(inner) => s"list[${child(inner, 0)}]"
+    case MapT(k, v) =>
+      val key = child(k, 0)
+      val value = child(v, 1)
+      if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
+    case ModelRef(id) if validation.requestModels(id) => "_Input" + view.conventions.className(id)
+    case _ => Models.renderType(tpe, view)
+  }
+  val args = if (bound) Nil else validationArgs(validation, base, rules, jsonBody)
+  val annotations = Option.when(args.nonEmpty)(s"Field(${args.mkString(", ")})").toList ++
+    Option.when(rules.traits.contains("uniqueItems"))("AfterValidator(_unique_items)")
+  if (annotations.isEmpty) name
+  else if (name.length + annotations.mkString.length > 58)
+    s"Annotated[\n        $name,\n        ${annotations.mkString(",\n        ")}\n    ]"
+  else s"Annotated[$name, ${annotations.mkString(", ")}]"
+}
+
+def validationArgs(validation: HttpRequestValidation, base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
+  def bounds(kind: String, lower: String, upper: String): List[String] =
+    rules.traits.get(kind).toList.flatMap {
+      case ObjectValue(members) =>
+        def bound(key: String, arg: String) = members.collectFirst {
+          case (`key`, NumberValue(n)) => s"$arg=${numericLiteral(base, n)}"
+        }
+        List(bound("min", lower), bound("max", upper)).flatten
+      case _ => Nil
+    }
+  val pattern = rules.traits.get("pattern").collect {
+    case StringValue(s) => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
+  }
+  val strict = Option.when(jsonBody && validation.settings.strict &&
+    Set[NeutralType](StringT, BooleanT, IntegerT, LongT, BigIntegerT, FloatT, DoubleT)(base))("strict=True")
+  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict
+}
+
+def uniqueItemsValidator: String = """from pydantic import AfterValidator, BaseModel
+
+
+def _item_key(value: object) -> object:
+    if isinstance(value, BaseModel):
+        return type(value), _item_key(value.model_dump())
+    if isinstance(value, dict):
+        return frozenset((k, _item_key(v)) for k, v in value.items())
+    if isinstance(value, list):
+        return tuple(_item_key(v) for v in value)
+    return value
+
+
+def _unique_items(items: list[object]) -> list[object]:
+    if len({_item_key(item) for item in items}) != len(items):
+        raise ValueError("List items must be unique")
+    return items
+"""
+
 def enumBaseClass(base: com.jacoby6000.smithplates.codegen.core.NeutralType): String =
   base match {
     case com.jacoby6000.smithplates.codegen.core.NeutralType.IntegerT => "IntEnum"

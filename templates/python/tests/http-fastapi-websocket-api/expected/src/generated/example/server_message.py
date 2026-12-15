@@ -28,7 +28,7 @@ class ServerMessageError(BaseModel):
 ServerMessage = ServerMessageWelcome | ServerMessageRoomJoined | ServerMessagePong | ServerMessageError
 
 
-_ServerMessage_ADAPTER = TypeAdapter(ServerMessage)
+_ServerMessage_ADAPTER: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
 
 
 def validate_server_message(value: object) -> ServerMessage:

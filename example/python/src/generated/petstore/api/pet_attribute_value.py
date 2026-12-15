@@ -20,7 +20,7 @@ class PetAttributeValueVaccinated(BaseModel):
 PetAttributeValue = PetAttributeValueColor | PetAttributeValueWeight_kg | PetAttributeValueVaccinated
 
 
-_PetAttributeValue_ADAPTER = TypeAdapter(PetAttributeValue)
+_PetAttributeValue_ADAPTER: TypeAdapter[PetAttributeValue] = TypeAdapter(PetAttributeValue)
 
 
 def validate_pet_attribute_value(value: object) -> PetAttributeValue:

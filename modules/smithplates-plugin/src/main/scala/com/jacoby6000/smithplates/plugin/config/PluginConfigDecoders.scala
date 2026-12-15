@@ -3,6 +3,7 @@ package com.jacoby6000.smithplates.plugin.config
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.json.StrictJsonDecoding.makeStrict
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.http.service.renderer.RequestValidationSettings
 import com.jacoby6000.smithplates.plugin.HttpClientMode
 import com.jacoby6000.smithplates.plugin.HttpClientTarget
 import com.jacoby6000.smithplates.plugin.HttpLanguageTarget
@@ -27,6 +28,9 @@ object PluginConfigDecoders {
 
   given Decoder[internal.SqlServiceOutputEntryJson] =
     deriveDecoder[internal.SqlServiceOutputEntryJson].makeStrict
+
+  given Decoder[internal.ValidationJson] =
+    deriveDecoder[internal.ValidationJson].makeStrict
 
   given Decoder[internal.HttpServerTargetJson] =
     deriveDecoder[internal.HttpServerTargetJson].makeStrict
@@ -168,14 +172,21 @@ object PluginConfigDecoders {
         }
     }
 
+    final case class ValidationJson(strict: Option[Boolean], extra: Option[String])
+
     final case class HttpServerTargetJson(
         webFramework: Option[String] = None,
+        validation: Option[ValidationJson] = None,
         templateDirectory: Option[String] = None,
         additionalTemplatesDirectory: Option[String] = None,
         packageName: Option[String] = None
     ) {
       def toDomain: HttpServerTarget =
         HttpServerTarget(
+          validation = RequestValidationSettings(
+            strict = validation.flatMap(_.strict).getOrElse(false),
+            extra = validation.flatMap(_.extra).getOrElse("ignore")
+          ),
           webFramework = webFramework,
           templateDirectory = templateDirectory,
           additionalTemplatesDirectory = additionalTemplatesDirectory,
@@ -235,8 +246,14 @@ object PluginConfigDecoders {
         modelsPackageName: Option[String] = None,
         outputs: List[HttpServiceOutputEntryJson] = Nil
     ) {
-      def toDomain: SqlValidated[HttpLanguageTarget] =
-        if (server.isEmpty && client.isEmpty) {
+      def toDomain(languageId: String): SqlValidated[HttpLanguageTarget] =
+        if (server.flatMap(_.validation).isDefined && languageId != "python") {
+          SqlValidated.invalid(
+            InvalidPluginConfig(s"smithplates.$languageId.http.server.validation is supported only for python"))
+        } else if (server.flatMap(_.validation).flatMap(_.extra).exists(v => !Set("ignore", "allow", "forbid")(v))) {
+          SqlValidated.invalid(
+            InvalidPluginConfig("smithplates.python.http.server.validation.extra must be ignore, allow or forbid"))
+        } else if (server.isEmpty && client.isEmpty) {
           SqlValidated.invalid(
             InvalidPluginConfig("smithplates.http requires `server` and/or `client`")
           )

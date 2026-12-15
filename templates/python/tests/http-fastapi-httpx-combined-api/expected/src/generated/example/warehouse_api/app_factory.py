@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from generated.warehouse_api.warehouse_api.api_exception_handler import FallbackApiExceptionHandler
-from generated.warehouse_api.warehouse_api.api_exceptions import NotImplementedApiError, ServiceUnavailableApiError
-from generated.warehouse_api.warehouse_api.apis.warehouse_api import router as WarehouseApiRouter
-from generated.warehouse_api.warehouse_api.app_services import ApiServices
+from generated.example.warehouse_api.api_exception_handler import FallbackApiExceptionHandler
+from generated.example.warehouse_api.api_exceptions import NotImplementedApiError, ServiceUnavailableApiError
+from generated.example.warehouse_api.apis.warehouse_api import router as WarehouseApiRouter
+from generated.example.warehouse_api.app_services import ApiServices
 
 
 def configure_fallback_exception_handlers(

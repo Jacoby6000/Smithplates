@@ -1,12 +1,19 @@
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
-from generated.example.item_details import ItemDetails
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from generated.example.item_details import ItemDetails, _SmithplatesRequest
+from generated.example.shelf_item_output import ShelfItemOutput
+from generated.example.warehouse_api.app_factory import configure_services
+from generated.example.warehouse_api.app_services import ApiServices
+from generated.example.warehouse_api.model_validation import validate_api_model
 from pydantic import ValidationError
 
 
 def item(**changes: object) -> ItemDetails:
-    return ItemDetails.model_validate(
+    return _SmithplatesRequest.model_validate(
         {
             "name": "Box",
             "package": {"weightKg": 0.1, "dimensions": {"lengthCm": 4, "widthCm": 3, "heightCm": 2}},
@@ -38,14 +45,24 @@ def test_defaults_apply_only_to_missing_fields() -> None:
         ("labels", []),
         ("labels", ["a", "b", "c", "d"]),
         ("rating", 6),
-        ("attributes", {"a": "x", "b": "y"}),
+        ("labels", ["a", "a"]),
+        ("labels", ["A"]),
+        ("attributes", {"a": 1, "b": 2}),
+        ("attributes", {"A": 1}),
+        ("attributes", {"a": 0}),
+        ("sets", [{"a": 1, "b": 2}, {"b": 2, "a": 1}]),
+        ("sets", [{"a": 101}]),
+        ("condition", "broken"),
+        ("quantity", "2"),
+        ("fragile", "false"),
+        ("extra", 1),
         ("price", Decimal("0.00999999999999999999")),
     ],
 )
 def test_invalid_member_and_target_values(field: str, value: object) -> None:
     with pytest.raises(ValidationError) as error:
         item(**{field: value})
-    assert error.value.errors()[0]["loc"] == (field,)
+    assert error.value.errors()[0]["loc"][0] == field
 
 
 def test_nested_fractional_minimum() -> None:
@@ -53,3 +70,45 @@ def test_nested_fractional_minimum() -> None:
     with pytest.raises(ValidationError) as error:
         item(package={**package, "weightKg": 0.09})
     assert error.value.errors()[0]["loc"] == ("package", "weightKg")
+    with pytest.raises(ValidationError) as error:
+        item(package={**package, "weights": [Decimal("0.00999999999999999999")]})
+    assert error.value.errors()[0]["loc"] == ("package", "weights", 0)
+
+
+def test_order_and_independent_collection_defaults() -> None:
+    first = item(labels=["z", "a"], condition="new")
+    assert first.labels == ["z", "a"]
+    first.attributes["a"] = 2
+    first.sets.append({"b": 3})
+    assert item().attributes == {}
+    assert item().sets == []
+
+
+def test_http_validation_is_request_only() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    configure_services(app, ApiServices(warehouse_api=service))
+    client = TestClient(app)
+    url = "/warehouses/w-7/shelves/1/items"
+    body = item().model_dump(mode="json")
+    output = ShelfItemOutput.model_validate({"itemId": "1", "name": "box", "details": {**body, "quantity": 101}})
+    service.create_shelf_item.return_value = output
+    assert client.post(url, json={}).status_code == 422
+    assert client.post(url, json={**body, "extra": True}).status_code == 422
+    assert client.post(url, json={**body, "package": {**body["package"], "extra": 1}}).status_code == 422
+    assert client.post(url.replace("w-7", "bad"), json=body).status_code == 422
+    assert client.post(url + "?limit=11", json=body).status_code == 422
+    assert client.post(url + "?tag=abc&tag=abc", json=body).status_code == 422
+    assert client.post(url + "?tag=ABC", json=body).status_code == 422
+    assert client.post(url, headers={"X-Idempotency-Key": "x"}, json=body).status_code == 422
+    assert client.post("/shelves/1/skus", json="x").status_code == 422
+    service.create_shelf_item.assert_not_awaited()
+    response = client.post(url, json=body)
+    assert response.status_code == 201
+    assert response.json()["details"]["quantity"] == 101
+    parsed = validate_api_model(ShelfItemOutput, response.json())
+    assert isinstance(parsed, ShelfItemOutput)
+    assert parsed.details is not None and parsed.details.quantity == 101
+    assert service.create_shelf_item.await_args.kwargs["limit"] == 5
+    assert client.post(url + "?limit=10", json=body).status_code == 201
+    assert service.create_shelf_item.await_args.kwargs["limit"] == 10

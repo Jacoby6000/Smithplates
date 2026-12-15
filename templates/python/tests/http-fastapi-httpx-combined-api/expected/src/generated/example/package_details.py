@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from typing import Annotated
+
 from generated.example.package_dimensions import PackageDimensions
+from generated.example.package_dimensions import _SmithplatesRequest as _InputPackageDimensions
 from pydantic import BaseModel, Field
 
 
 class PackageDetails(BaseModel):
-    weightKg: float = Field(..., ge=0.1)
+    weightKg: float = Field(...)
     dimensions: PackageDimensions = Field(...)
+    weights: list[Decimal] | None = Field(default=None)
+
+
+class _SmithplatesRequest(PackageDetails, extra="forbid"):
+    weightKg: Annotated[float, Field(ge=0.1, strict=True)] = Field(...)
+    dimensions: _InputPackageDimensions = Field(...)
+    weights: list[Annotated[Decimal, Field(ge=Decimal("0.01"))]] | None = Field(default=None)

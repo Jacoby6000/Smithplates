@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import json
-from typing import NotRequired, Protocol, Required
+from typing import Annotated, NotRequired, Protocol, Required
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
 from generated.example.client_message import ClientMessage
+from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
-    text: Required[str]
+    text: Required[Annotated[str, Field(min_length=1)]]
     tags: NotRequired[list[str] | None]
     metadata: NotRequired[Room | None]
 
@@ -36,7 +37,7 @@ class WebsocketHandlers(Protocol):
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     websocket_router = APIRouter()
 
-    _chat_stream_input_adapter = TypeAdapter(ClientMessage)
+    _chat_stream_input_adapter: TypeAdapter[_InputClientMessage] = TypeAdapter(_InputClientMessage)
 
     async def send_chat_stream_message(
         websocket: WebSocket,
@@ -60,7 +61,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         except WebSocketDisconnect:
             return
 
-    _send_room_message_input_adapter = TypeAdapter(SendRoomMessageInputMessage)
+    _send_room_message_input_adapter: TypeAdapter[SendRoomMessageInputMessage] = TypeAdapter(
+        SendRoomMessageInputMessage
+    )
 
     async def send_send_room_message_message(
         websocket: WebSocket,
@@ -71,7 +74,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     @websocket_router.websocket("/rooms/{room_id}/send")
     async def _send_room_message_websocket(
         websocket: WebSocket,
-        room_id: str,
+        room_id: Annotated[str, Path(pattern="^[a-z]+$")],
     ) -> None:
         await websocket.accept()
         try:

@@ -1,0 +1,2 @@
+expected/src/generated/example/item_api/apis/items_api.py
+test_binding_validation.py

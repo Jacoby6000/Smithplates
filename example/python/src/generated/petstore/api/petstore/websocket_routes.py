@@ -23,7 +23,7 @@ class WebsocketHandlers(Protocol):
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     websocket_router = APIRouter()
 
-    _pet_events_input_adapter = TypeAdapter(PetEventsInput)
+    _pet_events_input_adapter: TypeAdapter[PetEventsInput] = TypeAdapter(PetEventsInput)
 
     async def send_pet_events_message(
         websocket: WebSocket,

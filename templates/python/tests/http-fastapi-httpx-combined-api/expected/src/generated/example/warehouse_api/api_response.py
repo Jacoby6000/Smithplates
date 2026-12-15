@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from generated.warehouse_api.warehouse_api.operation_bindings import OperationHttpBinding
+from generated.example.warehouse_api.operation_bindings import OperationHttpBinding
 from pydantic import BaseModel
 
 
@@ -21,7 +21,7 @@ def _to_http_response(
     *,
     variant: object,
 ) -> Response | RedirectResponse | JSONResponse | BaseModel | None:
-    from generated.warehouse_api.warehouse_api.operation_bindings import ResponseVariantBinding
+    from generated.example.warehouse_api.operation_bindings import ResponseVariantBinding
 
     if not isinstance(variant, ResponseVariantBinding):
         msg = "Expected ResponseVariantBinding"
@@ -65,7 +65,7 @@ def _response_headers_and_media_type(
     response: BaseModel | None,
     variant: object,
 ) -> tuple[dict[str, str], str | None]:
-    from generated.warehouse_api.warehouse_api.operation_bindings import ResponseVariantBinding
+    from generated.example.warehouse_api.operation_bindings import ResponseVariantBinding
 
     if not isinstance(variant, ResponseVariantBinding):
         msg = "Expected ResponseVariantBinding"

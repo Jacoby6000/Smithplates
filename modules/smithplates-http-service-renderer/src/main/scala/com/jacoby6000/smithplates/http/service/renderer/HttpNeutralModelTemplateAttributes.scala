@@ -168,7 +168,7 @@ object HttpNeutralModelTemplateAttributes {
       }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =
-      TypeResolver.fromModelSet(ModelSet(subjectModel(ctx).toList ++ ctx.usedTypes))
+      TypeResolver.fromModelSet(ModelSet(subjectModel(ctx).toList ++ ctx.usedTypes ++ ctx.resolutionModels))
 
     def subjectModel[S](ctx: ModelView[S]): Option[Model[HttpMeta]] =
       ctx.subject match {

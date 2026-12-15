@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Python HTTP models now enforce Smithy `@length` and `@range` bounds and apply Boolean, string and numeric member defaults. Regenerated models reject out-of-bounds values and explicit `null` for fields with non-null scalar defaults.
+- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on incoming requests, including nested collections and HTTP bindings. Configure `strict` and `extra` under `python.http.server.validation`. Shared Python models apply scalar and empty collection defaults without enforcing request constraints on responses.
 
 ## [0.11.0] - 2026-12-15
 

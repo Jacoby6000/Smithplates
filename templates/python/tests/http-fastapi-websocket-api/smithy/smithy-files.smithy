@@ -41,9 +41,11 @@ operation SendRoomMessage {
 structure SendRoomMessageInput {
     @required
     @httpLabel
+    @pattern("^[a-z]+$")
     roomId: String
 
     @required
+    @length(min: 1)
     text: String
 
     tags: StringList
@@ -90,6 +92,7 @@ structure LeaveRoom {
 
 structure Ping {
     @required
+    @length(min: 1)
     nonce: String
 }
 

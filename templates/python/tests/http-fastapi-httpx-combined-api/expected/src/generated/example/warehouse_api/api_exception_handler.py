@@ -9,8 +9,8 @@ from typing import Protocol
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from generated.example.warehouse_api.api_exceptions import NotImplementedApiError, ServiceUnavailableApiError
 from generated.smithplates.codegen.http.http_problem import HttpProblem
-from generated.warehouse_api.warehouse_api.api_exceptions import NotImplementedApiError, ServiceUnavailableApiError
 from pydantic import BaseModel
 
 LOGGER = logging.getLogger(__name__)

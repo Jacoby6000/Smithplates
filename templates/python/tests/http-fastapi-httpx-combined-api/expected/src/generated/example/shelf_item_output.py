@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from generated.example.item_details import ItemDetails
 from pydantic import BaseModel, Field
 
 
 class ShelfItemOutput(BaseModel):
     itemId: str = Field(...)
     name: str = Field(...)
+    details: ItemDetails | None = Field(default=None)

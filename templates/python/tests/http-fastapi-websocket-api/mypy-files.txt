@@ -1,0 +1,3 @@
+expected/src/generated/example/client_message.py
+expected/src/generated/example/chat_api/websocket_routes.py
+test_message_validation.py

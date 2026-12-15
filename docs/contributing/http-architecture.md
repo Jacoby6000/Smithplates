@@ -25,12 +25,11 @@ Smithy model
 
 Start here when changing how Smithy HTTP models are interpreted.
 
-`HttpCoreModelExtractor.internal.fieldTraits` carries `smithy.api#length` and
-`smithy.api#range` from a structure member's target when the member lacks that trait.
-Resolve these before rendering because collection targets become inline neutral types.
-The Python `http/models/structure.ssp` template maps those bounds and supported
-`@default` literals to Pydantic fields. Exercise changes with the
-`http-fastapi-httpx-combined-api` golden and its Python runtime tests.
+`HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
+It retains traits on inline collections and gives member traits precedence over target traits.
+The Python templates generate request subclasses for constrained models and their
+parents. Keep defaults on shared models and constraints on request types and route
+bindings. Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:
 

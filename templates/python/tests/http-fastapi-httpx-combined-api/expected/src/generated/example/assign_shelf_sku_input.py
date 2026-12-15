@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
@@ -9,3 +11,9 @@ class AssignShelfSkuInput(BaseModel):
     requestId: str | None = Field(default=None)
     shelfId: str = Field(...)
     sku: str = Field(...)
+
+
+class _SmithplatesRequest(AssignShelfSkuInput, extra="forbid"):
+    requestId: Annotated[str, Field(strict=True)] | None = Field(default=None)
+    shelfId: Annotated[str, Field(strict=True)] = Field(...)
+    sku: Annotated[str, Field(min_length=2, strict=True)] = Field(...)

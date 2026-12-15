@@ -51,19 +51,40 @@ structure PackageDetails {
 
     @required
     dimensions: PackageDimensions
+
+    weights: Weights
+}
+
+list Weights {
+    @range(min: 0.01)
+    member: BigDecimal
 }
 
 @length(min: 1, max: 3)
+@uniqueItems
 list Labels {
-    member: String
+    member: Label
 }
+
+@pattern("^[a-z]+$")
+string Label
 
 @range(min: 1, max: 100)
 integer Quantity
 
 map Attributes {
-    key: String
-    value: String
+    key: Label
+    value: Quantity
+}
+
+@uniqueItems
+list AttributeSets {
+    member: Attributes
+}
+
+enum Condition {
+    NEW = "new"
+    USED = "used"
 }
 
 structure ItemDetails {
@@ -81,17 +102,28 @@ structure ItemDetails {
     @range(max: 5)
     rating: Integer
     @length(max: 1)
-    attributes: Attributes
+    attributes: Attributes = {}
+    sets: AttributeSets = []
+    condition: Condition
     @range(min: 0.01)
     price: BigDecimal = 0.01
 }
 
 structure CreateShelfItemInput {
     @httpHeader("X-Idempotency-Key")
+    @length(min: 2)
     idempotencyKey: String
+
+    @httpQuery("limit")
+    @range(min: 1, max: 10)
+    limit: Integer = 5
+
+    @httpQuery("tag")
+    tags: Labels
 
     @required
     @httpLabel
+    @pattern("^w-[0-9]+$")
     warehouseId: String
 
     @required
@@ -112,6 +144,7 @@ structure AssignShelfSkuInput {
     shelfId: String
 
     @required
+    @length(min: 2)
     sku: String
 }
 
@@ -121,6 +154,8 @@ structure ShelfItemOutput {
 
     @required
     name: String
+
+    details: ItemDetails
 }
 
 structure ShelfSkuOutput {

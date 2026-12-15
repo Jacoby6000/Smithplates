@@ -7,6 +7,7 @@ import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeck
 import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
+import com.jacoby6000.smithplates.http.service.renderer.RequestValidationSettings
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoders
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoding
 import com.jacoby6000.smithplates.sql.SqlValidated
@@ -18,7 +19,8 @@ final case class HttpServerTarget(
     templateDirectory: Option[String],
     additionalTemplatesDirectory: Option[String] = None,
     packageName: Option[String],
-    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
+    validation: RequestValidationSettings = RequestValidationSettings()
 ) {
   def toCodegenSettings(
       languageId: String,
@@ -48,21 +50,23 @@ final case class HttpServerTarget(
           )
           .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http", "server")))
           .map { artifacts =>
-            HttpLanguageTarget.buildCodegenSettings(
-              languageId = languageId,
-              frameworkKey = frameworkKey,
-              openTelemetry = openTelemetry,
-              templateDirectory = serverTemplateDirectory,
-              rootNamespace = rootNamespace,
-              packageNameOverride = packageName,
-              modelsPackageNameOverride = modelsPackageNameOverride,
-              emitModels = emitModels,
-              sourceOutputDir = sourceOutputDir,
-              testOutputDir = testOutputDir,
-              artifacts = artifacts,
-              modelTemplateDirectory = Some(modelsTemplateDirectory),
-              serviceFilter = serviceFilter
-            )
+            HttpLanguageTarget
+              .buildCodegenSettings(
+                languageId = languageId,
+                frameworkKey = frameworkKey,
+                openTelemetry = openTelemetry,
+                templateDirectory = serverTemplateDirectory,
+                rootNamespace = rootNamespace,
+                packageNameOverride = packageName,
+                modelsPackageNameOverride = modelsPackageNameOverride,
+                emitModels = emitModels,
+                sourceOutputDir = sourceOutputDir,
+                testOutputDir = testOutputDir,
+                artifacts = artifacts,
+                modelTemplateDirectory = Some(modelsTemplateDirectory),
+                serviceFilter = serviceFilter
+              )
+              .copy(validation = validation)
           }
       }
   }
@@ -152,7 +156,7 @@ object HttpLanguageTarget {
     (
       PluginConfigDecoding
         .decode[PluginConfigDecoders.internal.HttpLanguageTargetJson](languageId, "http", targetJson)
-        .andThen(_.toDomain),
+        .andThen(_.toDomain(languageId)),
       defaults.resolve(languageId, ".http.server", member("server")),
       defaults.resolve(languageId, ".http.client", member("client"))
     ).mapN { (target, server, client) =>

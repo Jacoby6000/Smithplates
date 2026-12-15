@@ -23,7 +23,7 @@ class MediaAttachmentArchivedAt(BaseModel):
 MediaAttachment = MediaAttachmentCaption | MediaAttachmentImage | MediaAttachmentArchivedAt
 
 
-_MediaAttachment_ADAPTER = TypeAdapter(MediaAttachment)
+_MediaAttachment_ADAPTER: TypeAdapter[MediaAttachment] = TypeAdapter(MediaAttachment)
 
 
 def validate_media_attachment(value: object) -> MediaAttachment:

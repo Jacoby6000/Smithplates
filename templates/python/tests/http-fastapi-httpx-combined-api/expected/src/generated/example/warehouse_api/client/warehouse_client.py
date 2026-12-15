@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from datetime import datetime, timezone
+from email.utils import format_datetime
+from urllib.parse import quote, urlencode
 
 import httpx
 from generated.example.conflict import Conflict
@@ -10,13 +12,27 @@ from generated.example.item_details import ItemDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
-from generated.warehouse_api_client.warehouse_api.client.client_response import parse_client_response
-from generated.warehouse_api_client.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.example.warehouse_api.client.client_response import parse_client_response
+from generated.example.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
     return quote(str(value), safe="/" if greedy else "")
+
+
+def _serialize_query_value(value: object, *, timestamp_format: str = "date-time") -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, datetime):
+        if timestamp_format == "epoch-seconds":
+            return str(value.timestamp())
+        if timestamp_format == "http-date":
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return format_datetime(value.astimezone(timezone.utc), usegmt=True)
+        return value.isoformat()
+    return str(value)
 
 
 class WarehouseApiClient:
@@ -52,6 +68,8 @@ class WarehouseApiClient:
         idempotency_key: str | None,
         warehouse_id: str,
         shelf_id: str,
+        limit: int | None,
+        tags: list[str] | None,
         details: ItemDetails,
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
         """POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body."""
@@ -60,7 +78,16 @@ class WarehouseApiClient:
             headers["X-Idempotency-Key"] = str(idempotency_key)
         _encoded_warehouse_id = _encode_path_label(warehouse_id)
         _encoded_shelf_id = _encode_path_label(shelf_id)
+        query_params: list[tuple[str, str]] = []
+        if limit is not None:
+            query_params.append(("limit", _serialize_query_value(limit)))
+        if tags is not None:
+            for value in tags:
+                query_params.append(("tag", _serialize_query_value(value)))
+        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/warehouses/{_encoded_warehouse_id}/shelves/{_encoded_shelf_id}/items"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,

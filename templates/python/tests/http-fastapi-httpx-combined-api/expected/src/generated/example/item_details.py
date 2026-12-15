@@ -3,18 +3,69 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Annotated
 
+from generated.example.condition import Condition
 from generated.example.package_details import PackageDetails
-from pydantic import BaseModel, Field
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from pydantic import AfterValidator, BaseModel, Field
+
+
+def _item_key(value: object) -> object:
+    if isinstance(value, BaseModel):
+        return type(value), _item_key(value.model_dump())
+    if isinstance(value, dict):
+        return frozenset((k, _item_key(v)) for k, v in value.items())
+    if isinstance(value, list):
+        return tuple(_item_key(v) for v in value)
+    return value
+
+
+def _unique_items(items: list[object]) -> list[object]:
+    if len({_item_key(item) for item in items}) != len(items):
+        raise ValueError("List items must be unique")
+    return items
 
 
 class ItemDetails(BaseModel):
-    name: str = Field(..., min_length=1, max_length=32)
+    name: str = Field(...)
     package: PackageDetails = Field(...)
-    labels: list[str] | None = Field(default=None, min_length=1, max_length=3)
-    quantity: int = Field(default=1, validate_default=True, ge=1, le=100)
+    labels: list[str] | None = Field(default=None)
+    quantity: int = Field(default=1, validate_default=True)
     fragile: bool = Field(default=False, validate_default=True)
     note: str = Field(default='Store "upright"\r\nKeep dry', validate_default=True)
-    rating: int | None = Field(default=None, le=5)
-    attributes: dict[str, str] | None = Field(default=None, max_length=1)
-    price: Decimal = Field(default=Decimal("0.01"), validate_default=True, ge=Decimal("0.01"))
+    rating: int | None = Field(default=None)
+    attributes: dict[str, int] = Field(default_factory=dict)
+    sets: list[dict[str, int]] = Field(default_factory=list)
+    condition: Condition | None = Field(default=None)
+    price: Decimal = Field(default=Decimal("0.01"), validate_default=True)
+
+
+class _SmithplatesRequest(ItemDetails, extra="forbid"):
+    name: Annotated[str, Field(min_length=1, max_length=32, strict=True)] = Field(...)
+    package: _InputPackageDetails = Field(...)
+    labels: (
+        Annotated[
+            list[Annotated[str, Field(pattern="^[a-z]+$", strict=True)]],
+            Field(min_length=1, max_length=3),
+            AfterValidator(_unique_items),
+        ]
+        | None
+    ) = Field(default=None)
+    quantity: Annotated[int, Field(ge=1, le=100, strict=True)] = Field(default=1, validate_default=True)
+    fragile: Annotated[bool, Field(strict=True)] = Field(default=False, validate_default=True)
+    note: Annotated[str, Field(strict=True)] = Field(default='Store "upright"\r\nKeep dry', validate_default=True)
+    rating: Annotated[int, Field(le=5, strict=True)] | None = Field(default=None)
+    attributes: Annotated[
+        dict[Annotated[str, Field(pattern="^[a-z]+$", strict=True)], Annotated[int, Field(ge=1, le=100, strict=True)]],
+        Field(max_length=1),
+    ] = Field(default_factory=dict)
+    sets: Annotated[
+        list[
+            dict[
+                Annotated[str, Field(pattern="^[a-z]+$", strict=True)], Annotated[int, Field(ge=1, le=100, strict=True)]
+            ]
+        ],
+        AfterValidator(_unique_items),
+    ] = Field(default_factory=list)
+    price: Annotated[Decimal, Field(ge=Decimal("0.01"))] = Field(default=Decimal("0.01"), validate_default=True)

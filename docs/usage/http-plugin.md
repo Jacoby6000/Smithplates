@@ -44,7 +44,7 @@ Use Smithy HTTP traits for the wire contract and Smithplates HTTP traits for cod
 
 Keep HTTP shapes in a namespace dedicated to the API contract. Do not reuse SQL table shapes as HTTP request or response shapes; map between generated API and database models in hand-written application code.
 
-### Python model validation
+### Python request validation
 
 FastAPI servers and HTTPX/HTTPX2 clients share generated Pydantic models. Declare bounds on a structure member or its target shape:
 
@@ -60,13 +60,31 @@ structure Order {
 }
 ```
 
-Omitting `quantity` supplies `1`. Explicit `null`, `0` and `101` fail validation.
+Omitting `quantity` supplies `1`. FastAPI rejects requests with explicit `null`, `0` or `101`.
 `@range` bounds are inclusive. `@length` constrains strings, blobs, lists and maps.
 Either bound may be omitted. Member bounds take precedence over the same trait on the target.
 
-Boolean, string and numeric defaults are validated on construction. Optional members without
-a non-null default still accept `None`. These rules apply to Pydantic structure fields;
-separately bound path, query and header arguments use their own HTTP bindings.
+FastAPI checks request bodies, path labels, query parameters, headers and WebSocket
+inputs before dispatch. `@pattern` uses Pydantic's regex engine. `@uniqueItems`
+rejects duplicates without reordering lists. Nested list elements, map keys and
+map values retain their constraints. Required fields and enum values follow the
+generated types. Shared models and HTTP clients skip request constraints on responses.
+
+Boolean, string and numeric defaults are validated on construction. Empty list
+and map defaults create fresh collections per instance. Optional members without
+a non-null default still accept `None`.
+
+To reject coercion of JSON primitives and unknown object fields, set
+`python.http.server.validation` in the Smithplates plugin:
+
+```json
+{"strict": true, "extra": "forbid"}
+```
+
+`strict` defaults to `false`. It applies to JSON strings, booleans, integers and
+floating-point fields. HTTP path, query and header values still decode from text.
+`extra` defaults to `"ignore"`; use `"allow"` to retain unknown fields or
+`"forbid"` to reject them.
 
 ### Authentication
 

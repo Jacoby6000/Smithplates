@@ -35,8 +35,14 @@ object HttpServiceCodegenRenderer {
       val filteredServices = internal.filterServices(services, settings.serviceFilter)
       val emittableModels  =
         internal.emittableModelSet(modelSet, filteredServices)
-      val templateRenderer =
-        internal.HttpPlannerTemplateRenderer(settings)
+      val validation       =
+        if (settings.defaultFrameworkKey == "fastapi")
+          HttpRequestValidation(
+            model,
+            services.flatMap(_.operations.flatMap(_.input.map(_.id))).toSet,
+            settings.validation)
+        else HttpRequestValidation.empty
+      val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
       (
         internal.validateAuthCapabilities(filteredServices, settings),
         RustHttpCapabilities.validate(
@@ -65,20 +71,16 @@ object HttpServiceCodegenRenderer {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
-    final case class HttpPlannerTemplateRenderer(settings: HttpServiceCodegenSettings) extends TemplateRenderer {
+    final case class HttpPlannerTemplateRenderer(
+        settings: HttpServiceCodegenSettings,
+        validation: HttpRequestValidation)
+        extends TemplateRenderer {
       def render[S, M](templatePath: String, view: TemplateView[S, M]): CodegenValidated[String] =
         view.subject match {
-          case _: ServiceModel[?, ?]                                  =>
-            renderNeutralTemplate(settings, templatePath, view)
-          case _: CodegenPlanner.internal.OperationGroupSubject[?, ?] =>
-            renderNeutralTemplate(settings, templatePath, view)
-          case _: CodegenModel[?]                                     =>
-            renderNeutralTemplate(settings, templatePath, view)
-          case _: CodegenPlanner.internal.ModelAllSubject[?]          =>
-            renderNeutralTemplate(settings, templatePath, view)
-          case ()                                                     =>
-            renderNeutralTemplate(settings, templatePath, view)
-          case unsupported                                            =>
+          case _: ServiceModel[?, ?] | _: CodegenPlanner.internal.OperationGroupSubject[?, ?] | _: CodegenModel[?] |
+              _: CodegenPlanner.internal.ModelAllSubject[?] | () =>
+            renderNeutralTemplate(settings, templatePath, view, validation)
+          case unsupported =>
             TemplateRenderFailed(
               templatePath,
               s"unsupported HTTP template subject: ${unsupported.getClass.getName}"
@@ -160,14 +162,16 @@ object HttpServiceCodegenRenderer {
     def renderNeutralTemplate[S, M](
         settings: HttpServiceCodegenSettings,
         templatePath: String,
-        view: TemplateView[S, M]
+        view: TemplateView[S, M],
+        validation: HttpRequestValidation
     ): CodegenValidated[String] =
       renderTemplateAttributes(
         settings,
         templatePath,
         Map(
           "ctx"         -> view,
-          "httpLibrary" -> settings.defaultFrameworkKey
+          "httpLibrary" -> settings.defaultFrameworkKey,
+          "validation"  -> validation
         )
       )
 

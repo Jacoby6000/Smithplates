@@ -23,6 +23,8 @@ class WarehouseApiServiceProtocol(Protocol):
         idempotency_key: str | None,
         warehouse_id: str,
         shelf_id: str,
+        limit: int | None,
+        tags: list[str] | None,
         details: ItemDetails,
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
         """POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body."""
