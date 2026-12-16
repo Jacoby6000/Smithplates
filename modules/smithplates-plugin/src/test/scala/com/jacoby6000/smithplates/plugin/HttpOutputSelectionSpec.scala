@@ -136,6 +136,20 @@ class HttpOutputSelectionSpec extends FunSuite {
       Set("out/entries/write_input.py", "out/entries/item.py"))
   }
 
+  test("split roots isolate package overrides and retain side defaults") {
+    val files = generate(
+      """
+      {"targets":["client"],"packageName":"first","sourceOutputDir":"a"},
+      {"targets":["client"],"packageName":"second","sourceOutputDir":"b"},
+      {"targets":["client","server"],"sourceOutputDir":"c"}""",
+      targets = """"client":{"packageName":"sdk"},"server":{"packageName":"api"}"""
+    )
+    assert(files("a/catalog/catalog/client/client_response.py").contains("from first.catalog.model_validation import"))
+    assert(files("b/catalog/catalog/client/client_response.py").contains("from second.catalog.model_validation import"))
+    assert(files("c/catalog/catalog/client/client_response.py").contains("from sdk.catalog.model_validation import"))
+    assert(files("c/catalog/catalog/api_response.py").contains("from api.catalog.operation_bindings import"))
+  }
+
   test("split roots reproduce combined output with unique ownership and unchanged imports") {
     val combined = generate("""{"sourceOutputDir":"all","testOutputDir":"test"}""", packaging = "")
     assert(combined.contains("all/catalog/__init__.py"))

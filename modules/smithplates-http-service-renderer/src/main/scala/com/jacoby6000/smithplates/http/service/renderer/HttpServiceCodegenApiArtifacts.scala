@@ -81,5 +81,10 @@ final case class HttpServiceCodegenSettings(
   def planningArtifacts: List[CodegenOutput] = selectedArtifacts.getOrElse(artifacts)
 
   def resolvedModelTemplateDirectory: String =
-    modelTemplateDirectory.getOrElse(templateDirectory)
+    modelTemplateDirectory.getOrElse {
+      templateDirectory.stripPrefix("classpath:").stripPrefix("/").stripSuffix("/") match {
+        case "python/src/http/client" | "python/src/http/server" => "classpath:python/src/http/models"
+        case _                                                   => templateDirectory
+      }
+    }
 }

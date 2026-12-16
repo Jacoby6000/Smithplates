@@ -179,7 +179,15 @@ final case class HttpServiceOutputEntry(
       }
     }
     selected.map(artifacts =>
-      settings.copy(selectedArtifacts = artifacts, tagFilter = tags, modelNamespaces = namespaces))
+      settings.copy(
+        sourceOutputDirectory = Some(sourceOutputDir),
+        testOutputDirectory = Some(testOutputDir),
+        packageNameOverride = packageName.orElse(settings.packageNameOverride),
+        serviceFilter = services.map(_.toSet),
+        selectedArtifacts = artifacts,
+        tagFilter = tags,
+        modelNamespaces = namespaces
+      ))
   }
 }
 

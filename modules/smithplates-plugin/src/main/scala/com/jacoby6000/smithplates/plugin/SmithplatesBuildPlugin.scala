@@ -191,8 +191,11 @@ object SmithplatesBuildPlugin {
             s"Skipping $languageId HTTP codegen: Smithy model contains no @httpService services"
           )
         } else {
-          val languageTarget = httpSettings.languageTargets(languageId)
-          languageTarget.target.outputs.zipWithIndex.foreach { case (entry, index) =>
+          val target      = httpSettings.languageTargets(languageId).target
+          // Compose each deck on first use. Selection supplies the entry-specific paths and overrides.
+          lazy val server = SmithplatesHttpSettings.internal.toServerCodegenSettings(languageId, target, "", "", None)
+          lazy val client = SmithplatesHttpSettings.internal.toClientCodegenSettings(languageId, target, "", "", None)
+          target.outputs.zipWithIndex.foreach { case (entry, index) =>
             val serviceFilter         = entry.services.map(_.toSet)
             val entryLabel            = s"output[${index}] (services=${entry.services.getOrElse(Nil).mkString(", ")})"
             val availableServiceNames = serviceIr.services.map(_.shapeId.getName)
@@ -206,13 +209,15 @@ object SmithplatesBuildPlugin {
               )
             }
             // Preserve normal target validation (e.g. single-service clients) unless only helpers would be emitted.
-            val instrumented          = languageTarget.target.server.exists(_.openTelemetry.enabled) ||
-              languageTarget.target.client.exists(_.openTelemetry.enabled)
+            val instrumented          = target.server.exists(_.openTelemetry.enabled) ||
+              target.client.exists(_.openTelemetry.enabled)
             if (!unmatched || (!instrumented && entry.targets.isEmpty)) {
               runHttpCodegen(
                 context,
                 renderer,
-                languageTarget.withOutputEntryOverrides(entry).target,
+                target,
+                server,
+                client,
                 languageId,
                 entry,
                 entryLabel,
@@ -228,12 +233,13 @@ object SmithplatesBuildPlugin {
         context: PluginContext,
         renderer: HttpServiceCodegenRenderer,
         target: HttpLanguageTarget,
+        server: SqlValidated[Option[HttpServiceCodegenSettings]],
+        client: SqlValidated[Option[HttpServiceCodegenSettings]],
         languageId: String,
         entry: HttpServiceOutputEntry,
         entryLabel: String,
         pathTracker: PathCollisionTracker
     ): Unit = {
-      val filter = entry.services.map(_.toSet)
       def render(
           side: HttpOutputTarget,
           additionalDir: Option[String],
@@ -249,18 +255,8 @@ object SmithplatesBuildPlugin {
               s"smithplates plugin failed $languageId HTTP $side codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
             )
         }
-      render(
-        HttpOutputTarget.Server,
-        target.server.flatMap(_.additionalTemplatesDirectory),
-        SmithplatesHttpSettings.internal
-          .toServerCodegenSettings(languageId, target, entry.sourceOutputDir, entry.testOutputDir, filter)
-      )
-      render(
-        HttpOutputTarget.Client,
-        target.client.flatMap(_.additionalTemplatesDirectory),
-        SmithplatesHttpSettings.internal
-          .toClientCodegenSettings(languageId, target, entry.sourceOutputDir, entry.testOutputDir, filter)
-      )
+      render(HttpOutputTarget.Server, target.server.flatMap(_.additionalTemplatesDirectory), server)
+      render(HttpOutputTarget.Client, target.client.flatMap(_.additionalTemplatesDirectory), client)
     }
 
     def renderHttpArtifacts(

@@ -5,6 +5,35 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
+  test("standalone Python decks render model validation without shared models or an explicit models root") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model  = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val client = HttpServiceCodegenSettings(
+      templateDirectory = PythonClientTemplateDirectory,
+      defaultFrameworkKey = "httpx",
+      enabledFrameworkKeys = List("httpx"),
+      artifacts = HttpClientCodegenApiArtifacts.forEnabledLibraries(PythonClientTemplateDirectory, List("httpx")),
+      rootNamespace = RootNamespace,
+      emitModels = false
+    )
+    val server = client.copy(
+      templateDirectory = PythonServerTemplateDirectory,
+      defaultFrameworkKey = "fastapi",
+      enabledFrameworkKeys = List("fastapi"),
+      artifacts = HttpServiceCodegenApiArtifacts.forEnabledFrameworks(
+        PythonServerTemplateDirectory,
+        PythonModelsTemplateDirectory,
+        List("fastapi"),
+        emitModels = false)
+    )
+    List(client, server).foreach { settings =>
+      val files = HttpServiceCodegenRenderer.render(model, settings).fold(errors => fail(errors.toString), identity)
+      assert(files.exists(_.relativePath.endsWith("/model_validation.py")))
+    }
+    assertEquals(client.copy(modelTemplateDirectory = Some("explicit")).resolvedModelTemplateDirectory, "explicit")
+    assertEquals(client.copy(templateDirectory = "custom").resolvedModelTemplateDirectory, "custom")
+  }
+
   test("FastAPI validation spans route filters and isolates settings on one renderer") {
     val model                                      = HttpTestModelLoader.assemble(
       "validation.smithy" ->
