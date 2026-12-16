@@ -46,9 +46,9 @@ Keep HTTP shapes in a namespace dedicated to the API contract. Do not reuse SQL 
 
 ### Python request validation
 
-FastAPI servers and HTTPX/HTTPX2 clients share generated Pydantic models.
-Smithy names such as `_SmithplatesRequest` remain available to clients and responses.
-Declare bounds on a structure member or its target shape:
+FastAPI validates HTTP bodies, path labels, query parameters, headers and WebSocket
+messages before dispatch. Shared Python models and clients skip request constraints
+on responses. Declare bounds on a member or its target:
 
 ```smithy
 @range(min: 1, max: 100)
@@ -66,59 +66,33 @@ Omitting `quantity` supplies `1`. FastAPI rejects requests with explicit `null`,
 `@range` bounds are inclusive. `@length` constrains strings, blobs, lists and maps.
 Either bound may be omitted. Member bounds take precedence over the same trait on the target.
 
-FastAPI checks request bodies, path labels, query parameters, headers and WebSocket
-inputs before dispatch. `@pattern` uses Pydantic's default regex engine except
-for lookarounds, which use Python `re`. `@uniqueItems`
-rejects duplicates without reordering lists. Nested list elements, map keys and
-map values retain their constraints. Recursive structure inputs validate at each level.
-Sparse WebSocket lists preserve `null` elements on both client and server.
-WebSocket member messages use `datetime` for date-time aliases, including collection elements.
-Python models keep names such as `BaseModel` and `TypeAdapter` in generated signatures.
-Required fields and enum values follow the
-generated types. String `@httpPayload` members accept UTF-8 `text/plain` bodies
-and JSON strings with the same constraints. Shared models and HTTP clients skip
-request constraints on responses.
+`@pattern` uses Python `re` for lookarounds. `@uniqueItems` rejects duplicates
+without reordering lists. Validation recurses through structures, unions, list
+elements, map keys and values. Sparse HTTP and WebSocket lists preserve `null`
+elements; repeated query parameters require non-null elements.
 
-Boolean, string, numeric and enum defaults are validated on construction.
-Pattern checks preserve enum members. Sparse list bodies accept `null` elements
-and validate each non-null element before service dispatch. Repeated query
-parameters always have non-null elements.
-Omitting a document whose members are optional or have supported defaults supplies
-a model with its defaults. This includes `@required` members with a non-null default.
-Path labels remain mandatory on the wire even when the model has a default. Empty list
-and map defaults create fresh collections per instance or WebSocket frame.
-Explicit `null` is accepted only for optional members without a non-null default.
-With path, header or query bindings, multiple body members form one JSON object;
-a single body member stays unwrapped. Pass `None` for a defaulted body argument
-in a generated Python client to omit it and use the server default.
-
-To reject unknown object fields as well as incorrectly typed JSON primitives, set
-`python.http.server.validation` in the Smithplates plugin:
+Defaults under `python.http.server.validation`:
 
 ```json
-{"strict": true, "extra_fields": "forbid"}
+{"strict": true, "extra_fields": "ignore"}
 ```
 
-`strict` defaults to `true`. It applies to JSON strings, booleans, integers, `intEnum` and
-floating-point fields. For example, an integer field accepts `2` but rejects `"2"`.
-Set `strict` to `false` to permit coercion. HTTP path, query and header values still decode from text.
-`extra_fields` defaults to `"ignore"`; use `"allow"` to retain unknown fields or
-`"forbid"` to reject them.
+- `strict` checks JSON primitive and `intEnum` types. An integer accepts `2` but rejects `"2"`.
+  Set it to `false` to permit coercion. Path, query and header values still decode from text.
+- `extra_fields` drops unknown fields by default. Use `"allow"` to retain them or `"forbid"` to reject them.
 
-Mixed HTTP bodies keep Smithy member names in JSON. For example, send `from` and
-`_token` on the wire; the Python service receives `from_` and `_token`.
-Generated transports serialize aliased fields by wire name. When dumping models
-directly, use `model_dump(mode="json", by_alias=True)`.
-Response members such as `@httpHeader("X-Token") _token: String` travel only
-in the named header. Generated clients restore the member using `_token`.
+**Omission and null.** Omitted members receive scalar, enum or empty collection
+defaults, even on `@required` members and WebSocket messages. Collections are fresh
+per instance or frame. Path labels remain mandatory. A whole document may be omitted
+if every member is optional or defaulted. Explicit `null` on a defaulted body returns
+422 through `handle_validation_error`. Optional `@nestedProperties` payloads accept
+both omission and `null` as `None`.
 
-Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
-422 through `handle_validation_error`. An optional `@nestedProperties` payload accepts omission or `null` as
-`None`; supplied objects must satisfy the payload target's constraints.
-Python clients accept the payload target directly. Omit an optional payload
-or pass `None` to send an empty body.
-WebSocket clients may omit defaulted message keys, including `@required`
-keys. Handlers receive the validated defaults.
+**Wire format.** With path, header or query bindings, multiple body members form
+one JSON object; a single member stays unwrapped. String payloads accept UTF-8
+`text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted
+body argument. Generated transports use Smithy wire names and keep response headers
+out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias=True)`.
 
 When packaging combined server and client output, include
 `smithplates/codegen/http/request_validation.py` with the models.

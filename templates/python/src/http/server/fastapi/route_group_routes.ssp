@@ -53,17 +53,14 @@ def bodyParameter(name: String, tpe: String, required: Boolean): String = {
   val arg = if (required) "..." else s"default_factory=$tpe"
   s"$name: $tpe = ${fw("Body")}($arg)"
 }
-val payloadFields = operations.filter(op => R.bodyBindingMembers(op).size > 1).map { op =>
-  op.id -> R.bodyBindingMembers(op).map(m => m.name -> ("field_" + m.name)).toMap
-}.toMap
-val payloads = operations.filter(op => payloadFields.contains(op.id)).map { op =>
-  val members = R.bodyBindingMembers(op)
-  val fields = members.map { m =>
+def payloadField(name: String): String = "field_" + name
+val payloads = operations.filter(op => R.bodyBindingMembers(op).size > 1).map { op =>
+  val fields = R.bodyBindingMembers(op).map { m =>
     val (field, rules) = validation.inputField(op, m.name).get
     val default = defaults(op.id).get(field.name)
     val tpe = if (default.isDefined) valueType(field) else field.tpe
     val request = requestOverride(types, validation, tpe, rules, Models.renderType(tpe, types))
-    val name = payloadFields(op.id)(m.name)
+    val name = payloadField(m.name)
     fieldDeclaration(name, request, fieldArgs(field, default, name))
   }
   val name = freshName("_" + ctx.conventions.className(op.id) + "Body", reserved ++ fw.request.values)
@@ -220,7 +217,8 @@ async def ${R.operationMethodName(ctx, operation.id.name)}(
     )
 <% } %>
 <% } %>
-<% val serviceCall = R.operationServiceCallExpression(ctx, operation, payloadFields.get(operation.id).map(bodyName -> _)) %>
+<% val payload = Option.when(payloads.contains(operation.id))((name: String) => s"$bodyName.${payloadField(name)}") %>
+<% val serviceCall = R.operationServiceCallExpression(ctx, operation, payload) %>
 <% if (ctx.openTelemetry.traces) { %>
     with _otel_server.handler("${ctx.subject.service.id.name}", "${operation.id.name}"):
         _otel_result = ${serviceCall}

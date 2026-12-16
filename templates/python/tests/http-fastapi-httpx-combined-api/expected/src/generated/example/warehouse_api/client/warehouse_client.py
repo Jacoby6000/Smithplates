@@ -19,7 +19,6 @@ from generated.example.field import Field
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
-from generated.example.reject_null_body_input import RejectNullBodyInput
 from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
@@ -149,25 +148,6 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["inspect_package"],
         )
 
-    async def name_packages(
-        self,
-        room: int,
-        named: dict[str, PackageDetails] | None,
-    ) -> ShelfSkuOutput | ServiceUnavailable:
-        headers: dict[str, str] | None = None
-        _encoded_room = _encode_path_label(room)
-        request_url = f"{self._base_url}/name/{_encoded_room}"
-        response = await self._client.request(
-            "POST",
-            request_url,
-            headers=headers,
-            json=_body_adapter_.dump_python(named, mode="json", by_alias=True, exclude_none=True),
-        )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["name_packages"],
-        )
-
     async def put_items(
         self,
         room: int,
@@ -243,16 +223,17 @@ class WarehouseApiClient:
 
     async def reject_null_body(
         self,
-        reject_null_body_input: RejectNullBodyInput,
+        room: int,
+        named: dict[str, PackageDetails] | None,
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
-
-        request_url = f"{self._base_url}/reject"
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/name/{_encoded_room}"
         response = await self._client.request(
             "POST",
             request_url,
             headers=headers,
-            json=reject_null_body_input.model_dump(mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_.dump_python(named, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -419,25 +400,6 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["sort_packages"],
         )
 
-    async def store_packages(
-        self,
-        room: int,
-        packages: list[PackageDetails],
-    ) -> ShelfSkuOutput | ServiceUnavailable:
-        headers: dict[str, str] | None = None
-        _encoded_room = _encode_path_label(room)
-        request_url = f"{self._base_url}/store/{_encoded_room}"
-        response = await self._client.request(
-            "POST",
-            request_url,
-            headers=headers,
-            json=_body_adapter_.dump_python(packages, mode="json", by_alias=True, exclude_none=True),
-        )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["store_packages"],
-        )
-
     async def update_shelf(
         self,
         shelf_id: str,
@@ -465,14 +427,17 @@ class WarehouseApiClient:
 
     async def _validation(
         self,
+        room: int,
+        packages: list[PackageDetails],
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
-
-        request_url = f"{self._base_url}/validation"
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/store/{_encoded_room}"
         response = await self._client.request(
-            "GET",
+            "POST",
             request_url,
             headers=headers,
+            json=_body_adapter_.dump_python(packages, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

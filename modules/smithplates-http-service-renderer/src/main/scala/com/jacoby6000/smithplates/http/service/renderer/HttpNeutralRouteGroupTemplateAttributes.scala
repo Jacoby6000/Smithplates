@@ -283,7 +283,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def operationServiceCallExpression(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
-      payload: Option[(String, Map[String, String])] = None
+      payload: Option[String => String] = None
   ): String = {
     val args   = internal.operationCallArgumentList(ctx, operation, payload)
     val target =
@@ -555,7 +555,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     def operationCallArgumentList(
         ctx: RouteGroupView,
         operation: OperationModel[HttpOperationMeta],
-        payload: Option[(String, Map[String, String])] = None
+        payload: Option[String => String] = None
     ): List[String] = {
       val feature   = operation.meta.feature
       val routeArgs =
@@ -570,7 +570,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case HttpOperationBodyBindingMeta.Members(members)         =>
           members.map { member =>
             val name  = routeParameterName(ctx, member.name)
-            val value = payload.fold(name) { case (body, fields) => s"$body.${fields(member.name)}" }
+            val value = payload.fold(name)(_(member.name))
             s"$name=$value"
           }
         case nested: HttpOperationBodyBindingMeta.NestedDocument   =>

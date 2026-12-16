@@ -9,19 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- FastAPI returns aliased `@httpHeader` members as response headers without leaking them into JSON or failing after dispatch.
-- FastAPI validates string payloads from both `text/plain` and JSON strings.
-- Python HTTP request exports and aliases avoid shared model names. Aliased models load on Pydantic 2.10 and retain Smithy keys on the wire.
-- Python HTTP aliases framework imports that collide with Smithy models. WebSocket clients resolve timestamp aliases in member messages.
-- Python HTTP preserves mixed JSON keys such as `from` and `_token`. Query parameters named `cast` no longer break response dispatch.
-- FastAPI resolves recursive request structures in bodies and OpenAPI. Python WebSocket messages preserve shared collection types and sparse elements.
-- FastAPI reports explicit null through the validation handler. Python WebSocket clients accept omitted defaulted keys and import `Decimal` for message members.
-- Python HTTP keeps defaulted path labels mandatory and sparse query elements non-null. Combined clients defer request schemas. Servers support lookaround patterns with Python `re`.
-- Python HTTP bindings accept omitted `@required` members with supported defaults, import `Decimal` for bound aliases, and serialize mixed structure bodies. Union target aliases avoid other imports and variant classes.
-- Python HTTP bindings preserve patterned enums and sparse list element types. Clients send unwrapped enum bodies and omit `None` to use the server default.
-- FastAPI distinguishes missing defaultable bodies from JSON null. Optional `@nestedProperties` payloads pass `None` for either.
-- FastAPI preserves aliased `@nestedProperties` members during dispatch. Python clients can omit optional nested payloads.
-- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on incoming requests, including nested collections, mixed HTTP bindings and WebSocket messages. JSON primitives and `intEnum` inputs are strict by default. Set `python.http.server.validation.strict` to `false` to allow coercion. Shared Python models apply scalar, enum and empty collection defaults without enforcing request constraints on responses. In combined output, package `smithplates/codegen/http/request_validation.py` with models and `body_validation.py` with servers.
+- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on HTTP and WebSocket inputs, including nested collections. Responses skip request constraints. JSON primitives and `intEnum` inputs are strict by default; set `python.http.server.validation.strict` to `false` to allow coercion.
+- Python models apply scalar, enum and empty collection defaults on omission. Explicit `null` does not trigger defaults.
+- Python clients and servers preserve Smithy wire names, aliased response headers and sparse collection elements.
+- For combined output, package `smithplates/codegen/http/request_validation.py` with models and `body_validation.py` with servers. See [Python request validation](docs/usage/http-plugin.md#python-request-validation).
 
 ## [0.11.1] - 2026-12-15
 

@@ -6,6 +6,6 @@ from generated.example.package_details import PackageDetails
 from pydantic import BaseModel, Field
 
 
-class NamePackagesInput(BaseModel):
+class _ValidationInput(BaseModel):
     room: int = Field(...)
-    named: dict[str, PackageDetails] = Field(default_factory=dict)
+    packages: list[PackageDetails] = Field(...)

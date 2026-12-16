@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
+from generated.example.package_details import PackageDetails
 from pydantic import BaseModel, Field
 
 
 class RejectNullBodyInput(BaseModel):
-    count: int = Field(default=5, validate_default=True)
-
-
-class _SmithplatesRequest(RejectNullBodyInput, extra="forbid", defer_build=True):
-    __smithplates_response_type__ = "RejectNullBodyInput"
-    count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
+    room: int = Field(...)
+    named: dict[str, PackageDetails] = Field(default_factory=dict)

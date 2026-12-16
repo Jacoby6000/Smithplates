@@ -15,7 +15,6 @@ from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
-from generated.example.reject_null_body_input import RejectNullBodyInput
 from generated.example.require_package_input import RequirePackageInput
 from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
@@ -53,11 +52,6 @@ class WarehouseApiServiceProtocol(Protocol):
         self,
         inspect_package_input: InspectPackageInput,
     ) -> ShelfSkuOutput: ...
-    async def name_packages(
-        self,
-        room: int,
-        named: dict[str, PackageDetails] | None,
-    ) -> ShelfSkuOutput: ...
     async def put_items(
         self,
         room: int,
@@ -78,7 +72,8 @@ class WarehouseApiServiceProtocol(Protocol):
     ) -> ShelfSkuOutput: ...
     async def reject_null_body(
         self,
-        reject_null_body_input: RejectNullBodyInput,
+        room: int,
+        named: dict[str, PackageDetails] | None,
     ) -> ShelfSkuOutput: ...
     async def require_package(
         self,
@@ -121,11 +116,6 @@ class WarehouseApiServiceProtocol(Protocol):
         priority: Priority | None,
         receipt: _InputPackageDetails | None,
     ) -> ShelfSkuOutput: ...
-    async def store_packages(
-        self,
-        room: int,
-        packages: list[PackageDetails],
-    ) -> ShelfSkuOutput: ...
     async def update_shelf(
         self,
         shelf_id: str,
@@ -134,4 +124,6 @@ class WarehouseApiServiceProtocol(Protocol):
     ) -> ShelfSkuOutput: ...
     async def _validation(
         self,
+        room: int,
+        packages: list[PackageDetails],
     ) -> ShelfSkuOutput: ...

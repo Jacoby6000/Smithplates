@@ -23,7 +23,6 @@ from generated.example.item_details import _SmithplatesRequest as _InputItemDeta
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails_
 from generated.example.priority import Priority
-from generated.example.reject_null_body_input import _SmithplatesRequest as _InputRejectNullBodyInput
 from generated.example.require_package_input import RequirePackageInput
 from generated.example.selection_details import _SmithplatesRequest as _InputSelectionDetails
 from generated.example.shelf_item_output import ShelfItemOutput
@@ -149,32 +148,6 @@ async def inspect_package(
     )
 
 
-@router.post(
-    "/name/{room}",
-    dependencies=[Depends(_reject_null_body)],
-    responses={
-        200: {"description": "Response"},
-    },
-    response_model_by_alias=True,
-)
-async def name_packages(
-    services: _Annotated[ApiServices, Depends(get_api_services)],
-    *,
-    room: _Annotated[int, Path()],
-    named: _Annotated[
-        _Annotated[dict[str, PackageDetails], _validation_.as_request(dict[str, _InputPackageDetails_])],
-        Body(default_factory=dict),
-    ],
-) -> ShelfSkuOutput:
-    return _cast_(
-        ShelfSkuOutput,
-        dispatch_api_response(
-            await services.warehouse_api.name_packages(room=room, named=named),
-            OPERATION_HTTP_BINDINGS["name_packages"],
-        ),
-    )
-
-
 class _PutItemsBody(_BaseModel, extra="forbid"):
     field_items: _InputBaseModel | None = _Field(default=None, alias="items")
     field_adapter: _InputTypeAdapter | None = _Field(default=None, alias="adapter")
@@ -254,7 +227,7 @@ async def record_package(
 
 
 @router.post(
-    "/reject",
+    "/name/{room}",
     dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
@@ -264,12 +237,16 @@ async def record_package(
 async def reject_null_body(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
-    reject_null_body_input: _InputRejectNullBodyInput = Body(default_factory=_InputRejectNullBodyInput),
+    room: _Annotated[int, Path()],
+    named: _Annotated[
+        _Annotated[dict[str, PackageDetails], _validation_.as_request(dict[str, _InputPackageDetails_])],
+        Body(default_factory=dict),
+    ],
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api.reject_null_body(reject_null_body_input=reject_null_body_input),
+            await services.warehouse_api.reject_null_body(room=room, named=named),
             OPERATION_HTTP_BINDINGS["reject_null_body"],
         ),
     )
@@ -469,34 +446,6 @@ async def sort_packages(
     )
 
 
-@router.post(
-    "/store/{room}",
-    responses={
-        200: {"description": "Response"},
-    },
-    response_model_by_alias=True,
-)
-async def store_packages(
-    services: _Annotated[ApiServices, Depends(get_api_services)],
-    *,
-    room: _Annotated[int, Path()],
-    packages: _Annotated[
-        _Annotated[
-            list[PackageDetails],
-            _validation_.as_request(_Annotated[list[_InputPackageDetails_], _validation_.unique_items]),
-        ],
-        Body(min_length=1),
-    ],
-) -> ShelfSkuOutput:
-    return _cast_(
-        ShelfSkuOutput,
-        dispatch_api_response(
-            await services.warehouse_api.store_packages(room=room, packages=packages),
-            OPERATION_HTTP_BINDINGS["store_packages"],
-        ),
-    )
-
-
 class _UpdateShelfBody(_BaseModel, extra="forbid"):
     field_text: str = _Field(..., alias="text")
     field_itemCount: _Annotated[int, _Field(ge=1, le=100, strict=True)] = _Field(
@@ -530,8 +479,8 @@ async def update_shelf(
     )
 
 
-@router.get(
-    "/validation",
+@router.post(
+    "/store/{room}",
     responses={
         200: {"description": "Response"},
     },
@@ -539,11 +488,20 @@ async def update_shelf(
 )
 async def _validation(
     services: _Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: _Annotated[int, Path()],
+    packages: _Annotated[
+        _Annotated[
+            list[PackageDetails],
+            _validation_.as_request(_Annotated[list[_InputPackageDetails_], _validation_.unique_items]),
+        ],
+        Body(min_length=1),
+    ],
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api._validation(),
+            await services.warehouse_api._validation(room=room, packages=packages),
             OPERATION_HTTP_BINDINGS["_validation"],
         ),
     )

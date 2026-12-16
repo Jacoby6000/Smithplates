@@ -13,24 +13,9 @@ use smithy.api#tags
 service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
-                 SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage,
-                 RecordPackage, SendPackage, PutItems, RejectNullBody, _Validation]
+                 SetPriority, _Validation, SlotPackages, RejectNullBody, SortPackages, InspectPackage, RequirePackage,
+                 RecordPackage, SendPackage, PutItems]
     errors: [ServiceUnavailable]
-}
-
-@tags(["warehouse"])
-@http(method: "POST", uri: "/reject", code: 200)
-operation RejectNullBody {
-    input := {
-        count: Integer = 5
-    }
-    output: ShelfSkuOutput
-}
-
-@tags(["warehouse"])
-@http(method: "GET", uri: "/validation", code: 200)
-operation _Validation {
-    output: ShelfSkuOutput
 }
 
 structure BaseModel { @required count: Integer }
@@ -139,9 +124,10 @@ operation RecordPackage {
     output: ShelfSkuOutput
 }
 
+// Exercise collisions with the validation module and null-body dependency.
 @tags(["warehouse"])
 @http(method: "POST", uri: "/store/{room}", code: 200)
-operation StorePackages {
+operation _Validation {
     input := {
         @required @httpLabel room: Integer
         @required packages: Packages
@@ -151,7 +137,7 @@ operation StorePackages {
 
 @tags(["warehouse"])
 @http(method: "POST", uri: "/name/{room}", code: 200)
-operation NamePackages {
+operation RejectNullBody {
     input := {
         @required @httpLabel room: Integer
         named: PackageMap = {}
