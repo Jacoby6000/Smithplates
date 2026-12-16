@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, NotRequired, Required, Self
 from urllib.parse import quote
@@ -13,7 +14,8 @@ from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from generated.example.slot import Slot
-from pydantic import TypeAdapter
+from generated.example.type_adapter import TypeAdapter
+from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
@@ -25,6 +27,10 @@ class SendRoomMessageInputMessage(TypedDict):
     amount: NotRequired[Decimal | None]
     metadata: NotRequired[Room | None]
     slots: NotRequired[list[Slot | None] | None]
+    at: NotRequired[datetime | None]
+    times: NotRequired[list[datetime] | None]
+    epoch: NotRequired[float | None]
+    detail: NotRequired[TypeAdapter | None]
 
 
 class ChatApiWebsocketClient:
@@ -47,7 +53,7 @@ class ChatApiWebsocketClient:
 class ChatStreamConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
 
     async def send(self, message: ClientMessage) -> None:
         await self._websocket.send(message.model_dump_json(exclude_none=True))
@@ -78,8 +84,8 @@ class ChatStreamConnection:
 class SendRoomMessageConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
-        self._input_adapter: TypeAdapter[SendRoomMessageInputMessage] = TypeAdapter(SendRoomMessageInputMessage)
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
+        self._input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(SendRoomMessageInputMessage)
 
     async def send(self, message: SendRoomMessageInputMessage) -> None:
         payload = self._input_adapter.dump_json(message, exclude_none=True).decode()
@@ -111,7 +117,7 @@ class SendRoomMessageConnection:
 class WatchChannelConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
 
     async def receive(self) -> ServerMessage:
         raw = await self._websocket.recv()

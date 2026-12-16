@@ -159,7 +159,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def routeGroupNeedsDatetimeImport(ctx: RouteGroupView): Boolean = {
     val resolver = internal.typeResolver(ctx)
-    operations(ctx).exists(operation =>
+    restOperations(ctx).exists(operation =>
       operation.meta.feature.inputMembers.exists(member =>
         internal.containsType(internal.wireType(member), TimestampT(TimestampFormat.DateTime), resolver)))
   }

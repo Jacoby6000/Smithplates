@@ -70,6 +70,8 @@ for lookarounds, which use Python `re`. `@uniqueItems`
 rejects duplicates without reordering lists. Nested list elements, map keys and
 map values retain their constraints. Recursive structure inputs validate at each level.
 Sparse WebSocket lists preserve `null` elements on both client and server.
+WebSocket member messages use `datetime` for date-time aliases, including collection elements.
+Python models keep names such as `BaseModel` and `TypeAdapter` in generated signatures.
 Required fields and enum values follow the
 generated types. Shared models and HTTP clients skip request constraints on responses.
 

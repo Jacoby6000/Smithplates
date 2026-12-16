@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal as _Decimal
 from email.utils import format_datetime
 from urllib.parse import quote, urlencode
 
 import httpx
+from generated.example.annotated import Annotated
+from generated.example.base_model import BaseModel
 from generated.example.choose_item_input import ChooseItemInput
 from generated.example.condition import Condition
 from generated.example.conflict import Conflict
+from generated.example.decimal import Decimal
+from generated.example.field import Field
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
@@ -18,14 +22,11 @@ from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
+from generated.example.type_adapter import TypeAdapter
+from generated.example.warehouse_api.client.client_response import body_adapter as _body_adapter_
 from generated.example.warehouse_api.client.client_response import parse_client_response
 from generated.example.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
-from pydantic import (
-    Field,  # noqa: F401
-    TypeAdapter,
-)
-
-_body_adapter_ = TypeAdapter(object)
+from pydantic import Field as _Field  # noqa: F401
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
@@ -165,10 +166,45 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["name_packages"],
         )
 
+    async def put_items(
+        self,
+        room: int,
+        items: BaseModel | None,
+        adapter: TypeAdapter | None,
+        detail: Field | None,
+        note: Annotated | None,
+        number: Decimal | None,
+        price: _Decimal | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/items/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {
+                    "items": items,
+                    "adapter": adapter,
+                    "detail": detail,
+                    "note": note,
+                    "number": number,
+                    **({"price": price} if price is not None else {}),
+                },
+                mode="json",
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["put_items"],
+        )
+
     async def record_package(
         self,
         room: int,
-        price: Decimal | None,
+        price: _Decimal | None,
         details: SelectionDetails | None,
         count: int | None,
         active: bool | None,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, NotRequired, Protocol, Required
 
@@ -14,8 +15,10 @@ from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from generated.example.slot import Slot
 from generated.example.slot import _SmithplatesRequest as _InputSlot
+from generated.example.type_adapter import _SmithplatesRequest as _InputTypeAdapter
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import Field, TypeAdapter
+from pydantic import Field
+from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
@@ -29,6 +32,10 @@ class SendRoomMessageInputMessage(TypedDict):
     amount: NotRequired[Annotated[Decimal, Field(default=Decimal("1.25"), validate_default=True)]]
     metadata: NotRequired[Room | None]
     slots: NotRequired[Annotated[list[Slot | None], _validation.as_request(list[_InputSlot | None])] | None]
+    at: NotRequired[datetime | None]
+    times: NotRequired[list[datetime] | None]
+    epoch: NotRequired[float | None]
+    detail: NotRequired[_InputTypeAdapter | None]
 
 
 class WebsocketHandlers(Protocol):
@@ -53,7 +60,7 @@ class WebsocketHandlers(Protocol):
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     websocket_router = APIRouter()
 
-    _chat_stream_input_adapter: TypeAdapter[_InputClientMessage] = TypeAdapter(_InputClientMessage)
+    _chat_stream_input_adapter: _TypeAdapter[_InputClientMessage] = _TypeAdapter(_InputClientMessage)
 
     async def send_chat_stream_message(
         websocket: WebSocket,
@@ -77,7 +84,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         except WebSocketDisconnect:
             return
 
-    _send_room_message_input_adapter: TypeAdapter[SendRoomMessageInputMessage] = TypeAdapter(
+    _send_room_message_input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(
         SendRoomMessageInputMessage
     )
 

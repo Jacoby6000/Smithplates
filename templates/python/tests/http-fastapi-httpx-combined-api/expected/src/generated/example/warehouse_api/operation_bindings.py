@@ -30,6 +30,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "InspectPackage",
             "name_packages",
             "NamePackages",
+            "put_items",
+            "PutItems",
             "record_package",
             "RecordPackage",
             "require_package",

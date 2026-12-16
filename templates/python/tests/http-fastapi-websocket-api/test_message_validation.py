@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -10,6 +11,7 @@ from generated.example.chat_api.websocket_routes import SendRoomMessageInputMess
 from generated.example.client_message import _SmithplatesRequest, validate_client_message
 from generated.example.priority import Priority
 from generated.example.slot import Slot
+from generated.example.type_adapter import TypeAdapter as Detail
 from pydantic import TypeAdapter, ValidationError
 
 
@@ -42,6 +44,21 @@ def test_member_message_validates_fields_without_path_labels() -> None:
 
 def message_slots(message: SendRoomMessageInputMessage) -> list[Slot | None] | None:
     return message.get("slots")
+
+
+@pytest.mark.asyncio
+async def test_timestamp_alias_round_trip() -> None:
+    socket = AsyncMock()
+    at = datetime(2026, 1, 2, 3, 4)
+    await SendRoomMessageConnection(socket).send(
+        {"text": "hi", "at": at, "times": [at], "epoch": 1.5, "detail": Detail(count=2)}
+    )
+    frame = json.loads(socket.send.await_args.args[0])
+    assert frame["at"] == at.isoformat() and frame["times"] == [at.isoformat()]
+    message = TypeAdapter(SendRoomMessageInputMessage).validate_python(frame)
+    assert message["at"] == at and message["times"] == [at]
+    assert message["epoch"] == 1.5
+    assert isinstance(message["detail"], Detail) and message["detail"].count == 2
 
 
 @pytest.mark.asyncio

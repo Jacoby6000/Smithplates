@@ -13,14 +13,10 @@ from generated.example.item_details import ItemDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
+from generated.warehouse_api_client.warehouse_api.client.client_response import body_adapter as _body_adapter
 from generated.warehouse_api_client.warehouse_api.client.client_response import parse_client_response
 from generated.warehouse_api_client.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
-from pydantic import (
-    Field,  # noqa: F401
-    TypeAdapter,
-)
-
-_body_adapter = TypeAdapter(object)
+from pydantic import Field  # noqa: F401
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:

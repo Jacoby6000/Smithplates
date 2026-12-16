@@ -1,5 +1,7 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
 <% val S = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
+<% given fw: FrameworkNames = websocketFramework(ctx) %>
+<% val types = fw.typed(ctx) %>
 <% val wsOps = S.websocketOperations(ctx) %>
 <% val hasOutputOps = wsOps.exists(op => S.websocketOutputTypeName(ctx, op).isDefined) %>
 <% val memberMessageOps = wireBindings(ctx, wsOps.filter(S.websocketUsesMemberMessage)).map(_._1) %>
@@ -12,8 +14,11 @@ from __future__ import annotations
 
 import json
 <% } %>
-<% if (websocketNeedsDecimal(ctx)) { %>
-from decimal import Decimal
+<% if (websocketNeeds(ctx, dateTimeType)) { %>
+from datetime import ${fw.binding("datetime")}
+<% } %>
+<% if (websocketNeeds(ctx, BigDecimalT)) { %>
+from decimal import ${fw.binding("Decimal")}
 <% } %>
 <% if (wsOps.exists(op => S.websocketPathLabels(op).nonEmpty)) { %>
 from urllib.parse import quote
@@ -32,7 +37,7 @@ import websockets
 from ${ctx.openTelemetryModule} import _otel_websocket
 <% } %>
 <% if (hasOutputOps || memberMessageOps.nonEmpty) { %>
-from pydantic import TypeAdapter
+from pydantic import ${fw.binding("TypeAdapter")}
 <% } %>
 <% for (operation <- wsOps) { %>
 <% if (S.websocketHasInputMessages(operation)) { %>
@@ -53,7 +58,7 @@ from ${module} import ${typeName}
 class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 <% for (member <- S.websocketBodyMembers(operation)) { %>
 <% val shared = Routes.internal.inputFields(ctx, operation).find(_.name == member.name)
-    .map(field => Routes.internal.renderInputType(ctx, valueType(field))).getOrElse(S.websocketMemberTypeAnnotation(ctx, member)) %>
+    .map(field => Routes.internal.renderInputType(types, valueType(field))).getOrElse(S.websocketMemberTypeAnnotation(ctx, member)) %>
     ${S.websocketMemberName(ctx, member)}: ${if (member.required) "Required" else "NotRequired"}[${shared}${if (member.required) "" else " | None"}]
 <% } %>
 <% } %>
@@ -96,10 +101,10 @@ class ${S.websocketConnectionName(ctx, operation)}:
     def __init__(self, websocket: ${if (ctx.openTelemetry.enabled) "_otel_websocket._Client" else "Any"}) -> None:
         self._websocket = websocket
 <% if (outputType.isDefined) { %>
-        self._output_adapter: TypeAdapter[${outputType.get}] = TypeAdapter(${outputType.get})
+        self._output_adapter: ${fw("TypeAdapter")}[${outputType.get}] = ${fw("TypeAdapter")}(${outputType.get})
 <% } %>
 <% if (S.websocketUsesMemberMessage(operation)) { %>
-        self._input_adapter: TypeAdapter[${inputType.get}] = TypeAdapter(${inputType.get})
+        self._input_adapter: ${fw("TypeAdapter")}[${inputType.get}] = ${fw("TypeAdapter")}(${inputType.get})
 <% } %>
 <% if (hasInput) { %>
 

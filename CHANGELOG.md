@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python HTTP aliases framework imports that collide with Smithy models. WebSocket clients resolve timestamp aliases in member messages.
 - Python HTTP preserves mixed JSON keys such as `from` and `_token`. Query parameters named `cast` no longer break response dispatch.
 - FastAPI resolves recursive request structures in bodies and OpenAPI. Python WebSocket messages preserve shared collection types and sparse elements.
 - FastAPI reports explicit null through the validation handler. Python WebSocket clients accept omitted defaulted keys and import `Decimal` for message members.

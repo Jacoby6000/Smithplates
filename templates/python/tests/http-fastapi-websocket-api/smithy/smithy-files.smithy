@@ -55,7 +55,16 @@ structure SendRoomMessageInput {
 
     metadata: Room
     slots: Slots
+    at: EventTime
+    times: EventTimes
+    @timestampFormat("epoch-seconds")
+    epoch: Timestamp
+    detail: TypeAdapter
 }
+
+timestamp EventTime
+list EventTimes { member: EventTime }
+structure TypeAdapter { @required count: Integer }
 
 @sparse
 list Slots {

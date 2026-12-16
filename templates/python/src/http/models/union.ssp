@@ -2,9 +2,10 @@
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <%
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
+given fw: FrameworkNames = modelFramework(ctx, ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)).toSet)
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
-val targets = H.unionTargetView(ctx)
+val targets = fw.typed(H.unionTargetView(ctx))
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val rules = validation.fields(ctx.subject.id)(m.name)
   val shared = H.renderType(m.tpe, targets)
@@ -23,21 +24,21 @@ def unionAlias(types: List[String]): String =
 
 from __future__ import annotations
 
-from pydantic import BaseModel, TypeAdapter
-<% if (overrides.exists(_._4.contains("AfterValidator("))) { %>
-from pydantic import AfterValidator
+from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("TypeAdapter")}
+<% if (overrides.exists(_._4.contains(fw("AfterValidator") + "("))) { %>
+from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
-<% if (ctx.subject.members.exists(m => H.renderType(m.tpe, targets).contains("Decimal"))) { %>
-from decimal import Decimal
+<% if (ctx.subject.members.exists(m => Routes.internal.containsType(m.tpe, BigDecimalT, H.internal.resolver(ctx)))) { %>
+from decimal import ${fw.binding("Decimal")}
 <% } %>
-<% if (overrides.exists(_._4.contains("Annotated["))) { %>
-from typing import Annotated
-<% if (overrides.exists(_._4.contains("Field("))) { %>
-from pydantic import Field
+<% if (overrides.exists(_._4.contains(fw("Annotated") + "["))) { %>
+from typing import ${fw.binding("Annotated")}
+<% if (overrides.exists(_._4.contains(fw("Field") + "("))) { %>
+from pydantic import ${fw.binding("Field")}
 <% } %>
 <% } %>
 <% if (H.unionNeedsDatetimeImport(ctx)) { %>
-from datetime import datetime
+from datetime import ${fw.binding("datetime")}
 <% } %>
 <% for (model <- importModels) { %>
 <% val importAlias = targets.conventions.className(model.id) %>
@@ -56,7 +57,7 @@ from ${ctx.runtimeModule}.http import request_validation as _validation
 
 
 <% for (member <- ctx.subject.members) { %>
-class ${H.unionVariantTypeName(ctx, member.name)}(BaseModel):
+class ${H.unionVariantTypeName(ctx, member.name)}(${fw("BaseModel")}):
     ${H.unionFieldName(ctx, member.name)}: ${H.renderType(member.tpe, targets)}
 
 <% } %>${H.className(ctx)} = ${unionAlias(ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)))}
@@ -70,7 +71,7 @@ class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)
 <% } %>
 
 
-_${H.className(ctx)}_ADAPTER: TypeAdapter[${H.className(ctx)}] = TypeAdapter(${H.className(ctx)})
+_${H.className(ctx)}_ADAPTER: ${fw("TypeAdapter")}[${H.className(ctx)}] = ${fw("TypeAdapter")}(${H.className(ctx)})
 
 
 def ${H.validateFunctionName(ctx)}(value: object) -> ${H.className(ctx)}:

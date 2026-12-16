@@ -14,8 +14,29 @@ service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
                  SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage,
-                 RecordPackage, SendPackage]
+                 RecordPackage, SendPackage, PutItems]
     errors: [ServiceUnavailable]
+}
+
+structure BaseModel { @required count: Integer }
+structure TypeAdapter { @required count: Integer }
+structure Field { @required count: Integer }
+structure Annotated { @required count: Integer }
+structure Decimal { @required count: Integer }
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/items/{room}", code: 200)
+operation PutItems {
+    input := {
+        @required @httpLabel room: Integer
+        items: BaseModel
+        adapter: TypeAdapter
+        detail: Field
+        note: Annotated
+        number: Decimal
+        price: Money = 1.25
+    }
+    output: ShelfSkuOutput
 }
 
 @tags(["warehouse"])

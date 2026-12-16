@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from generated.example.base_model import BaseModel
 from generated.example.choose_item_input import ChooseItemInput
 from generated.example.condition import Condition
 from generated.example.item_details import ItemDetails, _SmithplatesRequest
@@ -19,6 +20,7 @@ from generated.example.send_package_input import SendPackageInput
 from generated.example.set_priority_input import SetPriorityInput
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
+from generated.example.type_adapter import TypeAdapter
 from generated.example.warehouse_api.api_exception_handler import DefaultFallbackApiExceptionHandler
 from generated.example.warehouse_api.app_factory import configure_services, create_app
 from generated.example.warehouse_api.app_services import ApiServices
@@ -121,6 +123,28 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
     assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
     assert service.update_shelf.await_args.kwargs["item_count"] == 2
     assert client.post("/shelves/1/skus", json="sku").status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_mixed_framework_names_preserve_model_types() -> None:
+    hints = get_type_hints(WarehouseApiClient.put_items)
+    assert hints["items"] == BaseModel | None
+    assert hints["adapter"] == TypeAdapter | None
+    assert hints["price"] == Decimal | None
+    app = FastAPI()
+    service = AsyncMock()
+    output = ShelfSkuOutput(shelfId="1", sku="sku")
+    service.put_items.return_value = output
+    configure_services(app, ApiServices(warehouse_api=service))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as transport:
+        assert (await transport.post("/items/1")).status_code == 200
+        assert service.put_items.await_args.kwargs["price"] == Decimal("1.25")
+        assert (await transport.post("/items/1", json={"items": {"count": "1"}})).status_code == 422
+        client = WarehouseApiClient(transport, "http://testserver")
+        assert await client.put_items(1, BaseModel(count=1), TypeAdapter(count=2), None, None, None, None) == output
+        args = service.put_items.await_args.kwargs
+        assert isinstance(args["items"], BaseModel) and args["items"].count == 1
+        assert isinstance(args["adapter"], TypeAdapter) and args["adapter"].count == 2
 
 
 @pytest.mark.asyncio

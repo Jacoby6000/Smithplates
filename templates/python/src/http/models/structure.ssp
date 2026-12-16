@@ -3,11 +3,13 @@
 <%
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
 val fields = H.structureFields(ctx)
+val wireNames = fields.map(_.name).toSet
+given fw: FrameworkNames = modelFramework(ctx, wireNames)
 val importModels = H.importModels(ctx, ctx.subject)
+val types = fw.typed(ctx)
 val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
-val wireNames = fields.map(_.name).toSet
 val aliases = fields.flatMap { field =>
   val name = field.name
   val keyword = Set("True", "False", "None")(name) || (name != "id" && ctx.conventions.memberName(name) == name + "_")
@@ -18,9 +20,9 @@ val aliases = fields.flatMap { field =>
 val declarations = fields.map { field =>
   val default = memberDefault(ctx, field, resolver)
   val tpe = if (default.isDefined) valueType(field) else field.tpe
-  val base = H.renderType(tpe, ctx)
+  val base = H.renderType(tpe, types)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
-    .map(requestOverride(ctx, validation, tpe, _, base)).filterNot(_ == base)
+    .map(requestOverride(types, validation, tpe, _, base)).filterNot(_ == base)
   val name = aliases.getOrElse(field.name, H.fieldName(ctx, field))
   (name, base, fieldArgs(field, default, name), request)
 }
@@ -30,18 +32,18 @@ val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name,
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
-<% if (overrides.exists(_._2.contains("AfterValidator("))) { %>
-from pydantic import AfterValidator
+from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("Field")}
+<% if (overrides.exists(_._2.contains(fw("AfterValidator") + "("))) { %>
+from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
-<% if (overrides.exists(_._2.contains("Annotated["))) { %>
-from typing import Annotated
+<% if (overrides.exists(_._2.contains(fw("Annotated") + "["))) { %>
+from typing import ${fw.binding("Annotated")}
 <% } %>
-<% if (declarations.exists(_._2.contains("Decimal"))) { %>
-from decimal import Decimal
+<% if (fields.exists(f => Routes.internal.containsType(f.tpe, BigDecimalT, resolver))) { %>
+from decimal import ${fw.binding("Decimal")}
 <% } %>
 <% if (H.structureNeedsDatetimeImport(ctx)) { %>
-from datetime import datetime
+from datetime import ${fw.binding("datetime")}
 <% } %>
 <% if (H.extendsProblem(ctx)) { %>
 from ${H.httpProblemImportModule(ctx)} import ${H.httpProblemClassName}
@@ -57,12 +59,12 @@ from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>BaseModel<% } %><% if (aliases.nonEmpty) { %>, serialize_by_alias=True<% } %>):
+class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %><% if (aliases.nonEmpty) { %>, serialize_by_alias=True<% } %>):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>
 <% for ((fieldName, literal) <- H.problemDefaultFields(ctx)) { %>
-    ${fieldName}: str | None = Field(default=${pythonStringLiteral(literal)})
+    ${fieldName}: str | None = ${fw("Field")}(default=${pythonStringLiteral(literal)})
 <% } %>
 <% for ((name, fieldType, args, _) <- declarations) { %>
     ${fieldDeclaration(name, fieldType, args)}

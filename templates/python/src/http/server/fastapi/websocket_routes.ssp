@@ -1,6 +1,8 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <% val S = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
+<% given fw: FrameworkNames = websocketFramework(ctx) %>
+<% val types = fw.typed(ctx) %>
 <% val wsOps = S.websocketOperations(ctx) %>
 <% val hasInputOps = wsOps.exists(op => S.websocketHasInputMessages(op)) %>
 <% val memberMessageOps = wsOps.filter(S.websocketUsesMemberMessage) %>
@@ -10,9 +12,9 @@ val memberTypes = memberMessageOps.flatMap { op =>
   S.websocketBodyMembers(op).map { member =>
     val input = validation.inputField(op, member.name).map { case (field, rules) =>
       val base = valueType(field)
-      val tpe = requestOverride(ctx, validation, base, rules, Routes.internal.renderInputType(ctx, base))
+      val tpe = requestOverride(types, validation, base, rules, Routes.internal.renderInputType(types, base))
       val default = memberDefault(ctx, field, validation.resolver)
-      if (default.isDefined) s"Annotated[\n        $tpe,\n        Field(${modelDefault(field, default)})\n    ]"
+      if (default.isDefined) s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${modelDefault(field, default)})\n    ]"
       else if (member.required) tpe else tpe + " | None"
     }
     (op.id, member.name) -> input.getOrElse(S.websocketMemberTypeAnnotation(ctx, member))
@@ -23,10 +25,10 @@ val paths = wsOps.flatMap { op =>
     val input = validation.inputField(op, label.name)
     val base = input.map(v => validation.resolver.underlying(valueType(v._1))).getOrElse(StringT)
     val name = S.websocketPathLabelName(ctx, label)
-    val tpe = input.map(v => requestType(ctx, validation, base, v._2, false, bound = true))
-      .getOrElse(Models.renderType(base, ctx))
+    val tpe = input.map(v => requestType(types, validation, base, v._2, false, bound = true))
+      .getOrElse(Models.renderType(base, types))
     val args = input.toList.flatMap(v => validationArgs(base, v._2, false))
-    val annotation = if (args.isEmpty) tpe else s"Annotated[$tpe, Path(${args.mkString(", ")})]"
+    val annotation = if (args.isEmpty) tpe else s"${fw("Annotated")}[$tpe, ${fw("Path")}(${args.mkString(", ")})]"
     val value = if (base == StringT) name else s"websocket.path_params[${pythonStringLiteral(name)}]"
     (op.id, label.name) -> (annotation, value, base)
   }
@@ -47,26 +49,26 @@ from typing_extensions import NotRequired, Required, TypedDict
 <% } %>
 
 from fastapi import APIRouter, WebSocket
-<% if (websocketNeedsDecimal(ctx) || paths.values.exists(_._3 == BigDecimalT)) { %>
-from decimal import Decimal
+<% if (websocketNeeds(ctx, BigDecimalT) || paths.values.exists(_._3 == BigDecimalT)) { %>
+from decimal import ${fw.binding("Decimal")}
 <% } %>
-<% if (annotations.exists(_.contains("datetime"))) { %>
-from datetime import datetime
+<% if (websocketNeeds(ctx, dateTimeType) || paths.values.exists(_._3 == dateTimeType)) { %>
+from datetime import ${fw.binding("datetime")}
 <% } %>
-<% if (annotations.exists(_.contains("Path("))) { %>
-from fastapi import Path
+<% if (annotations.exists(_.contains(fw("Path") + "("))) { %>
+from fastapi import ${fw.binding("Path")}
 <% } %>
-<% if (annotations.exists(_.contains("Annotated["))) { %>
-from typing import Annotated
+<% if (annotations.exists(_.contains(fw("Annotated") + "["))) { %>
+from typing import ${fw.binding("Annotated")}
 <% } %>
-<% if (memberTypes.values.exists(_.contains("Field("))) { %>
-from pydantic import Field
+<% if (memberTypes.values.exists(_.contains(fw("Field") + "("))) { %>
+from pydantic import ${fw.binding("Field")}
 <% } %>
-<% if (annotations.exists(_.contains("AfterValidator("))) { %>
-from pydantic import AfterValidator
+<% if (annotations.exists(_.contains(fw("AfterValidator") + "("))) { %>
+from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
 <% if (memberMessageOps.nonEmpty && validation.settings.extra != "ignore") { %>
-from pydantic import ConfigDict, with_config
+from pydantic import ${fw.binding("ConfigDict")}, ${fw.binding("with_config")}
 <% } %>
 <% if (wsOps.nonEmpty) { %>
 from fastapi import WebSocketDisconnect
@@ -76,7 +78,7 @@ from ${ctx.openTelemetryModule} import _otel_websocket
 <% } %>
 <% } %>
 <% if (hasInputOps) { %>
-from pydantic import TypeAdapter
+from pydantic import ${fw.binding("TypeAdapter")}
 <% } %>
 <% for (operation <- wsOps) { %>
 <% if (S.websocketHasInputMessages(operation)) { %>
@@ -105,7 +107,7 @@ from ${ctx.runtimeModule}.http import request_validation as _validation
 
 
 <% if (validation.settings.extra != "ignore") { %>
-@with_config(ConfigDict(extra=${pythonStringLiteral(validation.settings.extra)}))
+@${fw("with_config")}(${fw("ConfigDict")}(extra=${pythonStringLiteral(validation.settings.extra)}))
 <% } %>
 class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 <% for (member <- S.websocketBodyMembers(operation)) { %>
@@ -171,7 +173,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% if (hasInput) { %>
 
 <% val validatedInput = if (inputs(inputType.get)) "_Input" + inputType.get else inputType.get %>
-    _${methodName}_input_adapter: TypeAdapter[${validatedInput}] = TypeAdapter(
+    _${methodName}_input_adapter: ${fw("TypeAdapter")}[${validatedInput}] = ${fw("TypeAdapter")}(
         ${validatedInput}
     )
 <% } %>
