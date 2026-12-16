@@ -8,15 +8,13 @@ from urllib.parse import quote
 
 import websockets
 from generated.example.http_exception import HTTPException
-from generated.example.stream_api.client.operation_bindings import OPERATION_AUTH_BINDINGS
-from generated.example.stream_api.client.operation_bindings import AuthProvider as _AuthProvider
-from generated.example.stream_api.client.operation_bindings import apply_operation_auth as _APPLY_OPERATION_AUTH
+from generated.example.stream_api.client import operation_bindings as _AUTH
 from pydantic import TypeAdapter
 
 
-def _HANDSHAKE_HEADERS(operation: str, provider: _AuthProvider | None) -> dict[str, str]:
+def _HANDSHAKE_HEADERS(operation: str, provider: _AUTH.AuthProvider | None) -> dict[str, str]:
     headers: dict[str, str] = {}
-    _APPLY_OPERATION_AUTH(OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
+    _AUTH.apply_operation_auth(_AUTH.OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
     # Older clients forward Authorization across origins on redirects.
     if headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
         raise RuntimeError("Bearer authentication requires websockets>=17.4")
@@ -24,7 +22,7 @@ def _HANDSHAKE_HEADERS(operation: str, provider: _AuthProvider | None) -> dict[s
 
 
 class StreamApiWebsocketClient:
-    def __init__(self, base_url: str, *, auth_provider: _AuthProvider | None = None) -> None:
+    def __init__(self, base_url: str, *, auth_provider: _AUTH.AuthProvider | None = None) -> None:
         self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 

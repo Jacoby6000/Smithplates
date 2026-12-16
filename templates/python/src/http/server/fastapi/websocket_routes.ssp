@@ -4,11 +4,15 @@
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
 <% def handlerLabels(labels: List[String], authenticated: Boolean) = labels.map { name =>
   val argument = if (authenticated && name == "auth")
-    Iterator.iterate("auth_label")(_ + "_").find(candidate => !labels.contains(candidate)).get
+    freshName("auth_label", labels.toSet)
   else name
   argument -> name
 } %>
 <% given fw: FrameworkNames = websocketFramework(ctx) %>
+<% val auth = fw.alias("_AUTH") %>
+<% val authContext = fw.alias("_AuthContext") %>
+<% val verifier = fw.alias("_GET_AUTH_VERIFIER") %>
+<% val httpException = fw.alias("_HTTPException") %>
 <% val types = fw.typed(ctx) %>
 <% val wsOps = S.websocketOperations(ctx) %>
 <% val hasInputOps = wsOps.exists(op => S.websocketHasInputMessages(op)) %>
@@ -81,9 +85,9 @@ from pydantic import ${fw.binding("ConfigDict")}, ${fw.binding("with_config")}
 <% if (wsOps.nonEmpty) { %>
 from fastapi import WebSocketDisconnect
 <% if (wsOps.exists(R.operationUsesAuth)) { %>
-from fastapi import HTTPException as _HTTPException
-from ${S.servicePackageName(ctx)} import operation_bindings as _AUTH
-from ${S.servicePackageName(ctx)}.app_services import AuthContext as _AuthContext, get_auth_verifier as _GET_AUTH_VERIFIER
+from fastapi import HTTPException as ${httpException}
+from ${S.servicePackageName(ctx)} import operation_bindings as ${auth}
+from ${S.servicePackageName(ctx)}.app_services import AuthContext as ${authContext}, get_auth_verifier as ${verifier}
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from fastapi import FastAPI
@@ -141,7 +145,7 @@ class WebsocketHandlers(Protocol):
         self,
         websocket: WebSocket,
 <% if (R.operationUsesAuth(operation)) { %>
-        auth: _${R.operationAuthTypeAnnotation(operation)},
+        auth: ${authContext}${if (R.operationHasOptionalAuth(operation)) " | None" else ""},
 <% } %>
 <% for ((argument, _) <- handlerLabels(pathLabels, R.operationUsesAuth(operation))) { %>
         ${argument}: str,
@@ -224,10 +228,10 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% } %>
 <% if (authenticated) { %>
 ${indent}try:
-${indent}    _AUTH_CONTEXT = await _AUTH.${R.operationAuthenticateFunction(operation)}(
-${indent}        ${connection}, _AUTH.OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], _GET_AUTH_VERIFIER(${connection}),
+${indent}    _AUTH_CONTEXT = await ${auth}.${R.operationAuthenticateFunction(operation)}(
+${indent}        ${connection}, ${auth}.OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], ${verifier}(${connection}),
 ${indent}    )
-${indent}except _HTTPException as error:
+${indent}except ${httpException} as error:
 ${indent}    if error.status_code not in (401, 403):
 ${indent}        raise
 ${indent}    await ${connection}.close(code=1008)

@@ -75,7 +75,18 @@ structure Unavailable {
 @websocket
 operation PrivateEvents {
     input: ItemEventsInput
-    output: Item
+    output: _AUTH
+}
+
+// Exercise auth name collisions in both generated WebSocket modules.
+structure _AUTH {
+    @required
+    value: String
+}
+
+structure OPERATION_AUTH_BINDINGS {
+    @required
+    value: String
 }
 
 @optionalAuth
@@ -85,7 +96,7 @@ operation PrivateEvents {
 @websocket
 operation OptionalEvents {
     input: ItemEventsInput
-    output: Item
+    output: OPERATION_AUTH_BINDINGS
 }
 
 @auth([])
