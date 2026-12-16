@@ -20,6 +20,9 @@ sbtn print smithplatesPlugin/version
 
 Build and publish require **JDK 17**.
 
+Published Javadoc JARs contain a README linking to the hosted guides. Run
+`sbtn doc` to generate full Scaladoc locally without shipping its web assets in every JAR.
+
 ## Maven Central
 
 Releases are automated with `sbt-ci-release`.

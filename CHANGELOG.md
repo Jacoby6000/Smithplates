@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Javadoc JARs link to the hosted guides. Generate full API docs locally with `sbtn doc`.
+
 ## [0.12.0] - 2026-12-16
 
 ### Changed
