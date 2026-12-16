@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from generated.example.join_room import JoinRoom
 from generated.example.join_room import _SmithplatesRequest as _InputJoinRoom
 from generated.example.leave_room import LeaveRoom
 from generated.example.leave_room import _SmithplatesRequest as _InputLeaveRoom
 from generated.example.ping import Ping
 from generated.example.ping import _SmithplatesRequest as _InputPing
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class ClientMessageJoin(BaseModel):
@@ -20,7 +22,7 @@ class ClientMessageLeave(BaseModel):
 
 
 class ClientMessagePing(BaseModel):
-    ping: Ping
+    Ping: Annotated[Ping, Field(alias="ping-request")]
 
 
 ClientMessage = ClientMessageJoin | ClientMessageLeave | ClientMessagePing
@@ -35,7 +37,7 @@ class _InputClientMessageLeave(ClientMessageLeave, extra="allow", defer_build=Tr
 
 
 class _InputClientMessagePing(ClientMessagePing, extra="allow", defer_build=True):
-    ping: _InputPing
+    Ping: Annotated[_InputPing, Field(alias="ping-request")]
 
 
 _SmithplatesRequest = _InputClientMessageJoin | _InputClientMessageLeave | _InputClientMessagePing

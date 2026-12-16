@@ -7,10 +7,16 @@ import pytest
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 from generated.example._input_slot import _InputSlot
-from generated.example.chat_api.client.websocket_client import SendRoomMessageConnection
+from generated.example.chat_api.client.websocket_client import ChatStreamConnection, SendRoomMessageConnection
 from generated.example.chat_api.websocket_routes import SendRoomMessageInputMessage, build_websocket_router
-from generated.example.client_message import _SmithplatesRequest, validate_client_message
+from generated.example.client_message import (
+    ClientMessageJoin,
+    ClientMessagePing,
+    _SmithplatesRequest,
+    validate_client_message,
+)
 from generated.example.priority import Priority
+from generated.example.server_message import ServerMessagePong
 from generated.example.slot import Slot
 from generated.example.type_adapter import TypeAdapter as Detail
 from pydantic import TypeAdapter, ValidationError
@@ -18,13 +24,32 @@ from pydantic import TypeAdapter, ValidationError
 
 def test_input_union_validates_nested_models() -> None:
     adapter: TypeAdapter[_SmithplatesRequest] = TypeAdapter(_SmithplatesRequest)
-    adapter.validate_python({"ping": {"nonce": "abc"}})
-    adapter.validate_python({"join": {"roomId": "abc"}})
+    adapter.validate_python({"ping-request": {"request-id": "abc"}})
+    joined = adapter.validate_python({"join": {"roomId": "abc"}})
+    assert isinstance(joined, ClientMessageJoin) and joined.join.Priority is Priority.LOW
+    frame = {"join": {"roomId": "abc", "room-priority": 2}}
+    assert validate_client_message(frame).model_dump(by_alias=True) == frame
     with pytest.raises(ValidationError):
         adapter.validate_python({"join": {"roomId": 42}})
     with pytest.raises(ValidationError):
-        adapter.validate_python({"ping": {"nonce": ""}})
-    validate_client_message({"ping": {"nonce": ""}})
+        adapter.validate_python({"ping-request": {"request-id": ""}})
+    validate_client_message({"ping-request": {"request-id": ""}})
+
+
+@pytest.mark.asyncio
+async def test_union_frame_aliases() -> None:
+    socket = AsyncMock()
+    connection = ChatStreamConnection(socket)
+    frame = {"ping-request": {"request-id": "abc"}}
+    await connection.send(validate_client_message(frame))
+    sent = json.loads(socket.send.await_args.args[0])
+    assert sent == frame
+    request: _SmithplatesRequest = TypeAdapter(_SmithplatesRequest).validate_python(sent)
+    assert isinstance(request, ClientMessagePing) and request.Ping.nonce == "abc"
+    socket.recv.return_value = '{"ping-response":{"nonce":"abc"}}'
+    response = await connection.receive()
+    assert isinstance(response, ServerMessagePong) and response.pong.nonce == "abc"
+    assert response.model_dump(by_alias=True) == {"ping-response": {"nonce": "abc"}}
 
 
 def test_member_message_validates_fields_without_path_labels() -> None:

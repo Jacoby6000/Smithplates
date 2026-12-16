@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.AppliedTrait
 import com.jacoby6000.smithplates.codegen.core.EnumValue
 import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
@@ -7,6 +8,7 @@ import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
 import com.jacoby6000.smithplates.codegen.core.NeutralType
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
+import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.TypeResolver
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
@@ -99,14 +101,17 @@ object HttpNeutralModelTemplateAttributes {
   def unionMemberType(ctx: UnionView, member: com.jacoby6000.smithplates.codegen.core.Variant): String =
     renderType(member.tpe, unionTargetView(ctx))
 
-  def unionTargetView(ctx: UnionView): UnionView = {
+  def unionTargetView(ctx: UnionView): UnionView =
+    targetView(ctx, ctx.subject.members.map(m => unionVariantTypeName(ctx, m.name)).toSet)
+
+  def targetView[S <: Model[HttpMeta]](ctx: ModelView[S], locals: Set[String]): ModelView[S] = {
     val imports  = importModels(ctx, ctx.subject).map(m => m.id -> ctx.conventions.className(m.id))
-    val wrappers = ctx.subject.members.map(m => unionVariantTypeName(ctx, m.name)).toSet + className(ctx)
-    val reserved = wrappers ++ imports.map(_._2)
+    val occupied = locals + className(ctx)
+    val reserved = occupied ++ imports.map(_._2)
     val aliases  = imports.foldLeft(Map.empty[ModelId, String]) { case (names, (id, name)) =>
       val used   = names.values.toSet
       val target =
-        if (!wrappers(name) && !used(name)) name
+        if (!occupied(name) && !used(name)) name
         else Iterator.iterate(name + "Shape")(_ + "Shape").find(n => !reserved(n) && !used(n)).get
       names.updated(id, target)
     }
@@ -136,6 +141,16 @@ object HttpNeutralModelTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
+      traits
+        .collectFirst { case AppliedTrait(ModelId("smithy.api", "jsonName"), StringValue(value), _) =>
+          value
+        }
+        .getOrElse(name)
+
+    def jsonMemberNames(fields: List[Field]): Map[String, String] =
+      fields.map(f => f.name -> jsonMemberName(f.name, f.traits)).toMap.withDefault(identity)
+
     def renderContext[S](ctx: ModelView[S]): RenderContext[HttpMeta] =
       RenderContext(typeResolver = resolver(ctx), conventions = ctx.conventions)
 

@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
+from generated.example.priority import Priority as PriorityShape
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
 class JoinRoom(BaseModel):
     roomId: str = Field(...)
+    Priority: PriorityShape = Field(default=PriorityShape.LOW, validate_default=True, alias="room-priority")
 
 
 class _SmithplatesRequest(JoinRoom, extra="allow", defer_build=True):
     __smithplates_response_type__ = "JoinRoom"
+    Priority: Annotated[PriorityShape, _validation.strict_integer] = Field(
+        default=PriorityShape.LOW, validate_default=True, alias="room-priority"
+    )

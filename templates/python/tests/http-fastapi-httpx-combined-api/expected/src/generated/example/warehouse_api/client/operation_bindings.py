@@ -75,7 +75,7 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
                 "ShelfItemOutput",
                 201,
                 "application/json",
-                header_bindings=(("_token", "X-Token"), ("class", "X-Class")),
+                header_bindings=(("_token", "X-Token"), ("category", "X-Class")),
             ),
             ResponseVariantBinding("Conflict", 409, "application/json"),
             ResponseVariantBinding(

@@ -133,12 +133,16 @@ structure RoomListOutput {
 union ClientMessage {
     join: JoinRoom
     leave: LeaveRoom
-    ping: Ping
+    @jsonName("ping-request")
+    Ping: Ping
 }
 
 structure JoinRoom {
     @required
     roomId: String
+
+    @jsonName("room-priority")
+    Priority: Priority = 1
 }
 
 structure LeaveRoom {
@@ -149,12 +153,14 @@ structure LeaveRoom {
 structure Ping {
     @required
     @length(min: 1)
+    @jsonName("request-id")
     nonce: String
 }
 
 union ServerMessage {
     welcome: Welcome
     roomJoined: RoomJoined
+    @jsonName("ping-response")
     pong: Pong
     error: ServerError
 }
