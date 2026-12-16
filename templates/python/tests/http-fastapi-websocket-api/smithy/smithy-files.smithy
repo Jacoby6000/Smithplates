@@ -134,12 +134,15 @@ union ClientMessage {
     join: JoinRoom
     leave: LeaveRoom
     @jsonName("ping-request")
-    ping: Ping
+    Ping: Ping
 }
 
 structure JoinRoom {
     @required
     roomId: String
+
+    @jsonName("room-priority")
+    Priority: Priority = 1
 }
 
 structure LeaveRoom {

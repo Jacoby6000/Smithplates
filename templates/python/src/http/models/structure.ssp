@@ -4,15 +4,16 @@
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
 val fields = H.structureFields(ctx)
 val wireNames = fields.map(_.name).toSet
-given fw: FrameworkNames = modelFramework(ctx, wireNames)
+val targetView = H.targetView(ctx, wireNames)
+given fw: FrameworkNames = modelFramework(targetView, wireNames)
 val importModels = H.importModels(ctx, ctx.subject)
-val types = fw.typed(ctx)
+val types = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val declarations = fields.map { field =>
-  val default = memberDefault(ctx, field, resolver)
+  val default = memberDefault(types, field, resolver)
   val tpe = if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, types)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
@@ -43,9 +44,10 @@ from datetime import ${fw.binding("datetime")}
 from ${H.httpProblemImportModule(ctx)} import ${H.httpProblemClassName}
 <% } %>
 <% for (model <- importModels) { %>
-from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
+<% val importAlias = types.conventions.className(model.id) %>
+from ${H.modulePath(ctx, model)} import ${modelImport(ctx, model.id, importAlias)}
 <% if (input && validation.requestModels(model.id)) { %>
-from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(ctx.conventions.className(model.id))}
+from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>
 <% } %>
 <% if (overrides.exists(_._2.contains(fw.validationModule + "."))) { %>

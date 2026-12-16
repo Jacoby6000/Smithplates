@@ -2,14 +2,15 @@
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <%
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
-val targetView = H.unionTargetView(ctx)
-given fw: FrameworkNames = modelFramework(targetView, ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)).toSet)
+val memberNames = ctx.subject.members.map(_.name).toSet
+val locals = memberNames ++ memberNames.map(H.unionVariantTypeName(ctx, _))
+val targetView = H.targetView(ctx, locals)
+given fw: FrameworkNames = modelFramework(targetView, locals)
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
-val memberNames = ctx.subject.members.map(_.name).toSet
 val attributes = ctx.subject.members.map { m =>
   val name = structureAttribute(targetView, memberNames, H.unionFieldName(ctx, m.name))
   val wire = jsonMemberName(m.name, m.traits)
@@ -55,11 +56,7 @@ from datetime import ${fw.binding("datetime")}
 <% } %>
 <% for (model <- importModels) { %>
 <% val importAlias = targets.conventions.className(model.id) %>
-<% if (importAlias == ctx.conventions.className(model.id)) { %>
-from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
-<% } else { %>
-from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)} as ${importAlias}
-<% } %>
+from ${H.modulePath(ctx, model)} import ${modelImport(ctx, model.id, importAlias)}
 <% if (input && validation.requestModels(model.id)) { %>
 from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>

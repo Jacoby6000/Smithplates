@@ -43,6 +43,11 @@ class FrameworkNames(reserved: Set[String]) {
 def modelFramework[S](view: Models.ModelView[S], local: Set[String]): FrameworkNames =
   new FrameworkNames(local ++ view.usedTypes.map(m => view.conventions.className(m.id)) + Models.className(view))
 
+def modelImport[S](view: Models.ModelView[S], id: ModelId, local: String): String = {
+  val name = view.conventions.className(id)
+  if (name == local) name else s"$name as $local"
+}
+
 def websocketFramework(view: Services.ServiceView): FrameworkNames = {
   val names = Services.websocketOperations(view).flatMap { op =>
     Services.websocketMemberModelImports(view, op).map(_._1) ++ Services.websocketInputTypeName(view, op) ++
