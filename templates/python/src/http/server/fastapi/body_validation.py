@@ -4,10 +4,9 @@ from fastapi.exceptions import RequestValidationError
 
 
 async def reject_null_body(request: Request) -> None:
-    # FastAPI applies Body defaults to both missing bodies and JSON null.
-    media = request.headers.get("content-type", "").partition(";")[0].strip().lower()
-    is_json = media == "application/json" or (media.startswith("application/") and media.endswith("+json"))
-    if is_json and await request.body() and await request.json() is None:
+    # Starlette caches FastAPI's decoded JSON before dependencies run.
+    # Missing and raw bodies have no cache entry; JSON null caches None.
+    if getattr(request, "_json", ...) is None:
         raise RequestValidationError(
             [{"type": "value_error", "loc": ("body",), "msg": "Request body cannot be null", "input": None}]
         )

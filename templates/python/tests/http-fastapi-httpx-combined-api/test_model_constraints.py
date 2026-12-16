@@ -25,7 +25,11 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.type_adapter import TypeAdapter
 from generated.example.warehouse_api.api_exception_handler import DefaultFallbackApiExceptionHandler
-from generated.example.warehouse_api.app_factory import configure_services, create_app
+from generated.example.warehouse_api.app_factory import (
+    configure_fallback_exception_handlers,
+    configure_services,
+    create_app,
+)
 from generated.example.warehouse_api.app_services import ApiServices
 from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient
 from generated.example.warehouse_api.model_validation import validate_api_model
@@ -273,6 +277,23 @@ def test_explicit_null_uses_validation_handler() -> None:
         assert handler.handle_validation_error.await_args.args[1].errors()[0]["loc"] == ("body",)
         handler.reset_mock()
     service.set_count.assert_not_awaited()
+
+
+@pytest.mark.parametrize("url", ["/counts/7", "/choose"])
+def test_headerless_json_null_is_not_omission(url: str) -> None:
+    service = AsyncMock()
+    service.set_count.return_value = service.choose_item.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
+    app = FastAPI(strict_content_type=False)
+    configure_services(app, ApiServices(warehouse_api=service))
+    configure_fallback_exception_handlers(app, DefaultFallbackApiExceptionHandler())
+    client = TestClient(app)
+    response = client.post(url, content=b"null")
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["title"] == "Request validation failed"
+    service.set_count.assert_not_awaited()
+    service.choose_item.assert_not_awaited()
+    assert client.post(url).status_code == 200
 
 
 def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, AsyncMock]) -> None:
