@@ -9,6 +9,16 @@
 <%
 val inputs = validation.requestModels.map(ctx.conventions.className)
 lazy val requestName = requestExport(ctx, validation)
+val reservedKeys = memberMessageOps.filter(_ => validation.settings.extra == "allow").flatMap { op =>
+  val members = S.websocketBodyMembers(op)
+  val wire = members.map { member =>
+    validation.inputField(op, member.name).map { case (field, _) =>
+      jsonMemberName(field.name, field.traits)
+    }.getOrElse(member.name)
+  }.toSet
+  val keys = members.map(S.websocketMemberName(ctx, _)).filterNot(wire)
+  Option.when(keys.nonEmpty)(op.id -> keys.map(pythonStringLiteral).mkString(", "))
+}.toMap
 val memberTypes = memberMessageOps.flatMap { op =>
   S.websocketBodyMembers(op).map { member =>
     val input = validation.inputField(op, member.name).map { case (field, rules) =>
@@ -59,7 +69,10 @@ from datetime import ${fw.binding("datetime")}
 <% if (annotations.exists(_.contains(fw("Path") + "("))) { %>
 from fastapi import ${fw.binding("Path")}
 <% } %>
-<% if (annotations.exists(_.contains(fw("Annotated") + "["))) { %>
+<% if (reservedKeys.nonEmpty) { %>
+from pydantic import ${fw.binding("BeforeValidator")}
+<% } %>
+<% if (reservedKeys.nonEmpty || annotations.exists(_.contains(fw("Annotated") + "["))) { %>
 from typing import ${fw.binding("Annotated")}
 <% } %>
 <% if (memberTypes.values.exists(_.contains(fw("Field") + "("))) { %>
@@ -174,8 +187,19 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% if (hasInput) { %>
 
 <% val validatedInput = S.websocketInputModelTypeName(ctx, operation).filter(inputs).map(fw.request).getOrElse(inputType.get) %>
+<% reservedKeys.get(operation.id).foreach { keys => %>
+    def _check_${methodName}_keys(value: object) -> object:
+        if isinstance(value, dict) and {${keys}}.intersection(value):
+            raise ValueError("Extra frame key conflicts with a Python member name")
+        return value
+
+<% } %>
     _${methodName}_input_adapter: ${fw("TypeAdapter")}[${validatedInput}] = ${fw("TypeAdapter")}(
+<% if (reservedKeys.contains(operation.id)) { %>
+        ${fw("Annotated")}[${validatedInput}, ${fw("BeforeValidator")}(_check_${methodName}_keys)]
+<% } else { %>
         ${validatedInput}
+<% } %>
     )
 <% } %>
 <% if (hasOutput) { %>

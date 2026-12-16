@@ -7,3 +7,7 @@ from pydantic import BaseModel, Field
 
 class LeaveRoom(BaseModel):
     roomId: str = Field(...)
+
+
+class _SmithplatesRequest(LeaveRoom, extra="allow", defer_build=True):
+    __smithplates_response_type__ = "LeaveRoom"

@@ -53,6 +53,8 @@ structure SendRoomMessageInput {
     @jsonName("reply-to")
     @length(min: 1)
     reply_to: String
+    @jsonName("a\rb\u0000c")
+    escaped: String
 
     count: Integer = 5
     tags: StringList = []

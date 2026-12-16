@@ -26,6 +26,7 @@ class SendRoomMessageInputMessage(TypedDict):
     id_: NotRequired[Annotated[str | None, Field(alias="id")]]
     sent_by: NotRequired[Annotated[str | None, Field(alias="sentBy")]]
     reply_to: NotRequired[Annotated[str | None, Field(alias="reply-to")]]
+    escaped: NotRequired[Annotated[str | None, Field(alias="a\rb\u0000c")]]
     count: NotRequired[int | None]
     tags: NotRequired[list[str] | None]
     priority: NotRequired[Priority | None]

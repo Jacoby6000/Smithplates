@@ -145,7 +145,7 @@ def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
   val wire = jsonMemberName(field.name, field.traits)
   val args = default.map(_ => modelDefault(field, default)).toList ++
-    Option.when(name != wire)(s"alias=${pythonStringLiteral(wire)}")
+    Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
   if (args.isEmpty) tpe
   else s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${args.mkString(", ")})\n    ]"
 }

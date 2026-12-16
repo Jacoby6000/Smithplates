@@ -7,3 +7,7 @@ from pydantic import BaseModel, Field
 
 class _InputSlot(BaseModel):
     field_from: str = Field(..., alias="from")
+
+
+class _SmithplatesRequest(_InputSlot, extra="allow", defer_build=True):
+    __smithplates_response_type__ = "_InputSlot"
