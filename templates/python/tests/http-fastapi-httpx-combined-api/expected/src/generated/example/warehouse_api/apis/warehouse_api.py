@@ -6,13 +6,16 @@ from fastapi import (
     Body,
     Depends,
     Header,
-    HTTPException,
     Path,
     Query,
-    Request,
 )
 from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
+from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
+from generated.example.package_details import PackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.example.priority import Priority
+from generated.example.require_package_input import RequirePackageInput
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.api_response import dispatch_api_response
@@ -27,12 +30,6 @@ from pydantic import (
 router = APIRouter()
 
 
-async def _reject_null_body(request: Request) -> None:
-    # FastAPI applies Body defaults to both missing bodies and JSON null.
-    if (await request.body()).strip() == b"null":
-        raise HTTPException(status_code=422, detail="Request body cannot be null")
-
-
 @router.post(
     "/shelves/{shelfId}/skus",
     responses={
@@ -42,9 +39,10 @@ async def _reject_null_body(request: Request) -> None:
 )
 async def assign_shelf_sku(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    request_id: str | None = Header(None, alias="X-Request-Id"),
-    shelf_id: str = Path(..., alias="shelfId"),
-    sku: str = Body(..., min_length=2, strict=True),
+    *,
+    request_id: Annotated[str | None, Header(alias="X-Request-Id")] = None,
+    shelf_id: Annotated[str, Path(alias="shelfId")],
+    sku: Annotated[str, Body(min_length=2, strict=True)],
 ) -> ShelfSkuOutput:
     return cast(
         ShelfSkuOutput,
@@ -61,7 +59,7 @@ async def assign_shelf_sku(
 
 @router.post(
     "/choose",
-    dependencies=[Depends(_reject_null_body)],
+    dependencies=[Depends(_validation.reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -69,6 +67,7 @@ async def assign_shelf_sku(
 )
 async def choose_item(
     services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
     choose_item_input: _InputChooseItemInput = Body(default_factory=_InputChooseItemInput),
 ) -> ShelfSkuOutput:
     return cast(
@@ -91,14 +90,16 @@ async def choose_item(
 )
 async def create_shelf_item(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    idempotency_key: str | None = Header(None, alias="X-Idempotency-Key", min_length=2),
-    warehouse_id: str = Path(..., alias="warehouseId", pattern="^w-[0-9]+$"),
-    shelf_id: str = Path(..., alias="shelfId"),
-    limit: int = Query(5, alias="limit", ge=1, le=10),
-    tags: Annotated[list[Annotated[str, Field(pattern="^[a-z]+$")]], _validation.unique_items] | None = Query(
-        None, alias="tag", min_length=1, max_length=3
-    ),
-    details: _InputItemDetails = Body(...),
+    *,
+    idempotency_key: Annotated[str | None, Header(alias="X-Idempotency-Key", min_length=2)] = None,
+    warehouse_id: Annotated[str, Path(alias="warehouseId", pattern="^w-[0-9]+$")],
+    shelf_id: Annotated[str, Path(alias="shelfId")],
+    limit: Annotated[int, Query(alias="limit", ge=1, le=10)] = 5,
+    tags: Annotated[
+        Annotated[list[Annotated[str, Field(pattern="^[a-z]+$")]], _validation.unique_items] | None,
+        Query(alias="tag", min_length=1, max_length=3),
+    ] = None,
+    details: Annotated[_InputItemDetails, Body()],
 ) -> ShelfItemOutput:
     return cast(
         ShelfItemOutput,
@@ -117,8 +118,76 @@ async def create_shelf_item(
 
 
 @router.post(
+    "/inspect",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def inspect_package(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    item: _InputPackageDetails | None = Body(None),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.inspect_package(inspect_package_input=InspectPackageInput(item=item)),
+            OPERATION_HTTP_BINDINGS["inspect_package"],
+        ),
+    )
+
+
+@router.post(
+    "/name/{room}",
+    dependencies=[Depends(_validation.reject_null_body)],
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def name_packages(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: Annotated[int, Path()],
+    named: Annotated[
+        Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails])],
+        Body(default_factory=dict),
+    ],
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.name_packages(room=room, named=named),
+            OPERATION_HTTP_BINDINGS["name_packages"],
+        ),
+    )
+
+
+@router.post(
+    "/require",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def require_package(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    item: _InputPackageDetails = Body(...),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.require_package(require_package_input=RequirePackageInput(item=item)),
+            OPERATION_HTTP_BINDINGS["require_package"],
+        ),
+    )
+
+
+@router.post(
     "/counts/{room}",
-    dependencies=[Depends(_reject_null_body)],
+    dependencies=[Depends(_validation.reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -126,9 +195,10 @@ async def create_shelf_item(
 )
 async def set_count(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    room: int = Path(...),
-    size: int = Query(2, alias="size", ge=1),
-    count: int = Body(5, strict=True),
+    *,
+    room: Annotated[int, Path()],
+    size: Annotated[int, Query(alias="size", ge=1)] = 2,
+    count: Annotated[int, Body(strict=True)] = 5,
 ) -> ShelfSkuOutput:
     return cast(
         ShelfSkuOutput,
@@ -139,6 +209,98 @@ async def set_count(
                 count=count,
             ),
             OPERATION_HTTP_BINDINGS["set_count"],
+        ),
+    )
+
+
+@router.post(
+    "/priority/{room}",
+    dependencies=[Depends(_validation.reject_null_body)],
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def set_priority(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: Annotated[int, Path()],
+    priority: Annotated[Annotated[Priority, _validation.strict_integer], Body()] = Priority.LOW,
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.set_priority(room=room, priority=priority),
+            OPERATION_HTTP_BINDINGS["set_priority"],
+        ),
+    )
+
+
+class _SortPackagesBody(BaseModel, extra="forbid"):
+    packages: Annotated[
+        list[PackageDetails] | None,
+        _validation.as_request(
+            Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items] | None
+        ),
+    ] = Field(default=None)
+    named: Annotated[
+        dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails] | None)
+    ] = Field(default=None)
+    priority: Annotated[Priority, _validation.strict_integer] | None = Field(default=None)
+
+
+@router.post(
+    "/sort/{room}",
+    dependencies=[Depends(_validation.reject_null_body)],
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def sort_packages(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: Annotated[int, Path()],
+    _body: _SortPackagesBody = Body(default_factory=_SortPackagesBody),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.sort_packages(
+                room=room,
+                packages=_body.packages,
+                named=_body.named,
+                priority=_body.priority,
+            ),
+            OPERATION_HTTP_BINDINGS["sort_packages"],
+        ),
+    )
+
+
+@router.post(
+    "/store/{room}",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def store_packages(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: Annotated[int, Path()],
+    packages: Annotated[
+        Annotated[
+            list[PackageDetails],
+            _validation.as_request(Annotated[list[_InputPackageDetails], _validation.unique_items]),
+        ],
+        Body(min_length=1),
+    ],
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.store_packages(room=room, packages=packages),
+            OPERATION_HTTP_BINDINGS["store_packages"],
         ),
     )
 
@@ -157,7 +319,8 @@ class _UpdateShelfBody(BaseModel, extra="forbid"):
 )
 async def update_shelf(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    shelf_id: str = Path(..., alias="shelfId"),
+    *,
+    shelf_id: Annotated[str, Path(alias="shelfId")],
     _body: _UpdateShelfBody = Body(...),
 ) -> ShelfSkuOutput:
     return cast(

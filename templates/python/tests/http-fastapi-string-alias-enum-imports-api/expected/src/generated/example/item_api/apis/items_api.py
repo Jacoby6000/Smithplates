@@ -28,9 +28,11 @@ router = APIRouter()
 )
 async def get_item(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    item_id: str = Path(
-        ..., alias="itemId", pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-    ),
+    *,
+    item_id: Annotated[
+        str,
+        Path(alias="itemId", pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
+    ],
 ) -> ItemOutput:
     return cast(
         ItemOutput,
@@ -50,8 +52,9 @@ async def get_item(
 )
 async def list_items(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    kind: ItemKind | None = Query(None, alias="kind"),
-    priority: ItemPriority = Query(ItemPriority.HIGH, alias="priority"),
+    *,
+    kind: Annotated[ItemKind | None, Query(alias="kind")] = None,
+    priority: Annotated[ItemPriority, Query(alias="priority")] = ItemPriority.HIGH,
 ) -> ItemListOutput:
     return cast(
         ItemListOutput,

@@ -28,6 +28,7 @@ router = APIRouter()
 )
 async def create_project(
     services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
     create_project_input: CreateProjectInput = Body(...),
 ) -> ProjectOutput:
     return cast(
@@ -48,7 +49,8 @@ async def create_project(
 )
 async def get_project(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
 ) -> ProjectOutput:
     return cast(
         ProjectOutput,
@@ -68,7 +70,8 @@ async def get_project(
 )
 async def list_projects(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    limit: int | None = Query(None, alias="limit"),
+    *,
+    limit: Annotated[int | None, Query(alias="limit")] = None,
 ) -> ProjectListOutput:
     return cast(
         ProjectListOutput,

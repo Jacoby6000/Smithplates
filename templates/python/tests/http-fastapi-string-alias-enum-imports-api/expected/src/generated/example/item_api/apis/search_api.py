@@ -25,6 +25,7 @@ router = APIRouter()
 )
 async def find_item(
     services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
     find_item_input: _InputFindItemInput = Body(...),
 ) -> ItemOutput:
     return cast(

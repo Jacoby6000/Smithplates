@@ -91,6 +91,10 @@ Set `strict` to `false` to permit coercion. HTTP path, query and header values s
 `extra_fields` defaults to `"ignore"`; use `"allow"` to retain unknown fields or
 `"forbid"` to reject them.
 
+Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
+422. An optional `@nestedProperties` payload accepts omission or `null` as
+`None`; supplied objects must satisfy the payload target's constraints.
+
 ### Authentication
 
 Smithplates implements Smithy 2.0 authentication alternatives for generated

@@ -130,20 +130,91 @@ async def test_generated_client_omits_defaulted_members_and_decodes_long_query()
         service.set_count.assert_awaited_once_with(room=7, size=2**34, count=0)
 
 
-def test_empty_body_and_json_null_are_distinct() -> None:
+@pytest.fixture
+def warehouse() -> tuple[TestClient, AsyncMock]:
     app = FastAPI()
     service = AsyncMock()
-    service.set_count.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
+    for method in (
+        "set_count",
+        "set_priority",
+        "store_packages",
+        "name_packages",
+        "sort_packages",
+        "inspect_package",
+        "require_package",
+    ):
+        getattr(service, method).return_value = ShelfSkuOutput(shelfId="1", sku="sku")
     configure_services(app, ApiServices(warehouse_api=service))
-    client = TestClient(app)
-    for url in ("/counts/7", "/choose"):
-        assert client.post(url, content=b"null", headers={"content-type": "application/json"}).status_code == 422
+    return TestClient(app), service
+
+
+def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    for url in ("/counts/7", "/choose", "/sort/7", "/name/7"):
+        for content in (b"null", b"\xef\xbb\xbfnull", "null".encode("utf-16")):
+            assert client.post(url, content=content, headers={"content-type": "application/json"}).status_code == 422
     assert client.post("/counts/7?size=0").status_code == 422
     assert client.post("/counts/7", json="5").status_code == 422
     service.set_count.assert_not_awaited()
     service.choose_item.assert_not_awaited()
+    service.sort_packages.assert_not_awaited()
+    service.name_packages.assert_not_awaited()
+    assert client.post("/name/7").status_code == 200
+    service.name_packages.assert_awaited_once_with(room=7, named={})
+    assert client.post("/sort/7").status_code == 200
+    service.sort_packages.assert_awaited_once_with(room=7, packages=None, named=None, priority=None)
     assert client.post("/counts/7", content=b"").status_code == 200
     service.set_count.assert_awaited_once_with(room=7, size=2, count=5)
+
+
+def test_bound_priority(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    for value in (True, "1", 1.0, 3):
+        assert client.post("/priority/7", json=value).status_code == 422
+        assert client.post("/sort/7", json={"priority": value}).status_code == 422
+    service.set_priority.assert_not_awaited()
+    service.sort_packages.assert_not_awaited()
+    assert client.post("/priority/7").status_code == 200
+    assert client.post("/priority/7", json=2).status_code == 200
+    default, explicit = service.set_priority.await_args_list
+    assert default.kwargs["priority"] is Priority.LOW
+    assert explicit.kwargs["priority"] is Priority.HIGH
+
+
+def test_bound_collections(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    package = item().package.model_dump(mode="json")
+    invalid = {**package, "weightKg": 0}
+    for packages in ([], [package, package], [invalid]):
+        assert client.post("/store/7", json=packages).status_code == 422
+        assert client.post("/sort/7", json={"packages": packages}).status_code == 422
+    assert client.post("/store/7").status_code == 422
+    assert client.post("/sort/7", json={"named": {"a": invalid}}).status_code == 422
+    assert client.post("/name/7", json={"a": invalid}).status_code == 422
+    assert client.post("/name/7", json={"a": package}).status_code == 200
+    assert service.name_packages.await_args.kwargs["named"]["a"].weightKg == 0.1
+    service.store_packages.assert_not_awaited()
+    service.sort_packages.assert_not_awaited()
+    distinct = [package, {**package, "weightKg": 2}]
+    assert client.post("/store/7", json=distinct).status_code == 200
+    assert client.post("/sort/7", json={"packages": distinct, "named": {"a": package}}).status_code == 200
+    assert service.store_packages.await_args.kwargs["packages"][1].weightKg == 2
+    assert service.sort_packages.await_args.kwargs["named"]["a"].weightKg == 0.1
+
+
+def test_nested_payload_presence(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    for url in ("/inspect", "/require"):
+        assert client.post(url, json={}).status_code == 422
+    for content in (b"", b"null"):
+        headers = {"content-type": "application/json"}
+        assert client.post("/require", content=content, headers=headers).status_code == 422
+        assert client.post("/inspect", content=content, headers=headers).status_code == 200
+        assert service.inspect_package.await_args.kwargs["inspect_package_input"].item is None
+    service.require_package.assert_not_awaited()
+    for url in ("/inspect", "/require"):
+        assert client.post(url, json=item().package.model_dump(mode="json")).status_code == 200
+    assert service.inspect_package.await_args.kwargs["inspect_package_input"].item.weightKg == 0.1
 
 
 def test_nested_collection_overrides_validate_structure_and_union_children() -> None:

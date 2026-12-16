@@ -26,8 +26,9 @@ router = APIRouter()
 )
 async def get_project_asset(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    asset_id: str = Path(..., alias="assetId"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    asset_id: Annotated[str, Path(alias="assetId")],
 ) -> AssetOutput:
     return cast(
         AssetOutput,
@@ -47,8 +48,9 @@ async def get_project_asset(
 )
 async def get_project_asset_content(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    asset_id: str = Path(..., alias="assetId"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    asset_id: Annotated[str, Path(alias="assetId")],
 ) -> Redirect:
     return cast(
         Redirect,
@@ -68,8 +70,9 @@ async def get_project_asset_content(
 )
 async def list_asset_events(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    asset_id: str = Path(..., alias="assetId"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    asset_id: Annotated[str, Path(alias="assetId")],
 ) -> AssetEventListOutput:
     return cast(
         AssetEventListOutput,

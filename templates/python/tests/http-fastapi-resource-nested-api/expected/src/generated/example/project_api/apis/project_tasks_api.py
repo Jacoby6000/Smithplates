@@ -27,8 +27,9 @@ router = APIRouter()
 )
 async def create_project_task(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    title: str = Body(..., strict=True),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    title: Annotated[str, Body(strict=True)],
 ) -> TaskOutput:
     return cast(
         TaskOutput,
@@ -48,8 +49,9 @@ async def create_project_task(
 )
 async def get_project_task(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    task_id: str = Path(..., alias="taskId"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    task_id: Annotated[str, Path(alias="taskId")],
 ) -> TaskOutput:
     return cast(
         TaskOutput,
@@ -69,8 +71,9 @@ async def get_project_task(
 )
 async def list_project_tasks(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    project_id: str = Path(..., alias="projectId"),
-    page: str | None = Query(None, alias="page"),
+    *,
+    project_id: Annotated[str, Path(alias="projectId")],
+    page: Annotated[str | None, Query(alias="page")] = None,
 ) -> TaskListOutput:
     return cast(
         TaskListOutput,

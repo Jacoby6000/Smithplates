@@ -27,7 +27,8 @@ router = APIRouter()
 )
 async def get_asset(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
+    *,
+    id_: Annotated[str, Path(alias="id")],
 ) -> AssetOutput:
     return cast(
         AssetOutput,
@@ -48,7 +49,8 @@ async def get_asset(
 )
 async def get_asset_content(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
+    *,
+    id_: Annotated[str, Path(alias="id")],
 ) -> Redirect:
     return cast(
         Redirect,
@@ -69,8 +71,9 @@ async def get_asset_content(
 )
 async def update_asset_state(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
-    body: AssetStatePatch = Body(...),
+    *,
+    id_: Annotated[str, Path(alias="id")],
+    body: Annotated[AssetStatePatch, Body()],
 ) -> AssetOutput:
     return cast(
         AssetOutput,

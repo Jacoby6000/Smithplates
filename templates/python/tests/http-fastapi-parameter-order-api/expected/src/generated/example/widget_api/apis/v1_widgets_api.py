@@ -27,10 +27,11 @@ router = APIRouter()
 )
 async def inspect_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    region: str | None = Header(None, alias="X-Region"),
-    id_: str = Path(..., alias="id"),
-    category: str | None = Query(None, alias="category"),
-    since: float | None = Query(None, alias="since"),
+    *,
+    region: Annotated[str | None, Header(alias="X-Region")] = None,
+    id_: Annotated[str, Path(alias="id")],
+    category: Annotated[str | None, Query(alias="category")] = None,
+    since: Annotated[float | None, Query(alias="since")] = None,
 ) -> WidgetOutput:
     return cast(
         WidgetOutput,
@@ -55,9 +56,10 @@ async def inspect_widget(
 )
 async def search_widgets(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    trace_id: str | None = Header(None, alias="X-Trace-Id"),
-    sort: str | None = Query(None, alias="sort"),
-    limit: int | None = Query(None, alias="limit"),
+    *,
+    trace_id: Annotated[str | None, Header(alias="X-Trace-Id")] = None,
+    sort: Annotated[str | None, Query(alias="sort")] = None,
+    limit: Annotated[int | None, Query(alias="limit")] = None,
 ) -> WidgetListOutput:
     return cast(
         WidgetListOutput,

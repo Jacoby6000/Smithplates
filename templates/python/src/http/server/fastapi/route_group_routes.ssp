@@ -5,7 +5,7 @@
 <% val hasBodyBinding = R.routeGroupHasBody(ctx) %>
 <% import com.jacoby6000.smithplates.http.codegen.HttpInputMemberBindingMeta %>
 <%
-import com.jacoby6000.smithplates.http.codegen.{HttpOperationInputMemberMeta, HttpOperationMeta}
+import com.jacoby6000.smithplates.http.codegen.{HttpOperationBodyBindingMeta, HttpOperationInputMemberMeta, HttpOperationMeta}
 import com.jacoby6000.smithplates.codegen.core.OperationModel
 val resolver = validation.resolver
 val inputNames = validation.requestModels.map(ctx.conventions.className)
@@ -17,8 +17,10 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val default = input.flatMap { case (f, _) => memberDefault(ctx, f, resolver) }
   val required = member.required || default.isDefined
   val validated = input.map { case (f, rules) =>
-    val name = requestType(ctx, validation, valueType(f), rules, body, bound = true)
-    val base = resolver.underlying(valueType(f))
+    val tpe = valueType(f)
+    val name = if (body) requestOverride(ctx, validation, tpe, rules, Models.renderType(tpe, ctx), bound = true)
+      else requestType(ctx, validation, tpe, rules, false, bound = true)
+    val base = resolver.underlying(tpe)
     val constraints = validationArgs(base, rules, body) ++
       Option.when(body && base == StringT && validation.settings.strict)("strict=True")
     (name + (if (required) "" else " | None"), constraints)
@@ -31,11 +33,13 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
     case HttpInputMemberBindingMeta.Header(name) => ("Header", Some(name))
     case HttpInputMemberBindingMeta.Payload => ("Body", None)
   }
-  val args = default.getOrElse(if (required) "..." else "None") + alias.map(n => s", alias=${pythonStringLiteral(n)}").getOrElse("")
-  val prefix = s"${R.memberName(ctx, member.name)}: $tpe = $factory("
-  val values = args :: constraints
-  val line = prefix + values.mkString(", ") + ")"
-  if (line.length <= 112) line else prefix + values.mkString("\n        ", ",\n        ", "\n    )")
+  val factoryDefault = collectionFactory(default)
+  val values = factoryDefault.toList ++ alias.map(n => s"alias=${pythonStringLiteral(n)}") ++ constraints
+  val binding = s"$factory(${values.mkString(", ")})"
+  val suffix = if (factoryDefault.isDefined) "" else default.fold(if (required) "" else " = None")(" = " + _)
+  val prefix = s"${R.memberName(ctx, member.name)}: Annotated["
+  val line = s"$prefix$tpe, $binding]$suffix"
+  if (line.length <= 112) line else s"$prefix\n        $tpe,\n        $binding\n    ]$suffix"
 }
 
 def bodyParameter(name: String, tpe: String, required: Boolean): String = {
@@ -48,21 +52,25 @@ val payloads = operations.filter(op => R.bodyBindingMembers(op).size > 1).map { 
     val (field, rules) = validation.inputField(op, m.name).get
     val default = memberDefault(ctx, field, resolver)
     val tpe = if (default.isDefined) valueType(field) else field.tpe
-    s"${m.name}: ${requestType(ctx, validation, tpe, rules, true)} = Field(${modelDefault(field, default)})"
+    val request = requestOverride(ctx, validation, tpe, rules, Models.renderType(tpe, ctx))
+    s"${m.name}: $request = Field(${modelDefault(field, default)})"
   }
   op.id -> ("_" + ctx.conventions.className(op.id) + "Body", fields)
 }.toMap
+def optionalNested(op: OperationModel[HttpOperationMeta]): Boolean =
+  op.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.NestedDocument] && !R.documentBodyRequired(op)
 val defaultBodies = operations.filter { op =>
   val members = R.bodyBindingMembers(op)
   if (members.size == 1)
     validation.inputField(op, members.head.name).exists { case (f, _) => memberDefault(ctx, f, resolver).isDefined }
   else if (members.nonEmpty) !members.exists(_.required)
-  else R.documentBodyParameter(ctx, op).isDefined && !R.documentBodyRequired(op)
+  else op.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.Document] && !R.documentBodyRequired(op)
 }.map(_.id).toSet
 val parameters = operations.map { op =>
   val route = op.meta.feature.inputMembers.filter(R.isRouteParameter).map(parameter(op, _))
   val doc = R.documentBodyParameter(ctx, op).map { case (name, tpe) =>
-    bodyParameter(name, inputName(tpe), R.documentBodyRequired(op))
+    if (optionalNested(op)) s"$name: ${inputName(tpe)} | None = Body(None)"
+    else bodyParameter(name, inputName(tpe), R.documentBodyRequired(op))
   }
   val members = R.bodyBindingMembers(op)
   val body = payloads.get(op.id) match {
@@ -89,10 +97,7 @@ from fastapi import (  # noqa: F401
     Body,
 <% } %>
     Depends,
-<% if (defaultBodies.nonEmpty) { %>
-    HTTPException,
-<% } %>
-<% if (R.routeGroupUsesAuth(ctx) || defaultBodies.nonEmpty) { %>
+<% if (R.routeGroupUsesAuth(ctx)) { %>
     Request,
 <% } %>
 <% if (R.routeGroupUsesHeaderBinding(ctx)) { %>
@@ -134,21 +139,12 @@ from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 from ${R.modelTypeImportModule(ctx, typeName)} import _SmithplatesRequest as _Input${typeName}
 <% } %>
 <% } %>
-<% if (renderedParams.contains("_validation.")) { %>
+<% if (defaultBodies.nonEmpty || renderedParams.contains("_validation.")) { %>
 from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
 router = APIRouter(${if (ctx.openTelemetry.enabled) "route_class=_otel_server.Route" else ""})
 
-<% if (defaultBodies.nonEmpty) { %>
-
-async def _reject_null_body(request: Request) -> None:
-    # FastAPI applies Body defaults to both missing bodies and JSON null.
-    if (await request.body()).strip() == b"null":
-        raise HTTPException(status_code=422, detail="Request body cannot be null")
-
-
-<% } %>
 <% for (operation <- operations) { %>
 <% payloads.get(operation.id).foreach { case (name, fields) => %>
 class ${name}(BaseModel, extra=${pythonStringLiteral(validation.settings.extra)}):
@@ -161,7 +157,7 @@ class ${name}(BaseModel, extra=${pythonStringLiteral(validation.settings.extra)}
 @router.${operation.meta.feature.method.toLowerCase}(
     "${operation.meta.feature.uriPattern}",
 <% if (defaultBodies(operation.id)) { %>
-    dependencies=[Depends(_reject_null_body)],
+    dependencies=[Depends(_validation.reject_null_body)],
 <% } %>
     responses={
 <% val responseStatuses = operation.meta.feature.responseVariants.map(_.statusCode).distinct.sorted %>
@@ -181,6 +177,9 @@ async def ${R.operationMethodName(ctx, operation.id.name)}(
     services: Annotated[ApiServices, Depends(get_api_services)],
 <% if (R.operationUsesAuth(operation)) { %>
     request: Request,
+<% } %>
+<% if (parameters(operation.id).nonEmpty) { %>
+    *,
 <% } %>
 <% for (param <- parameters(operation.id)) { %>
     ${param},

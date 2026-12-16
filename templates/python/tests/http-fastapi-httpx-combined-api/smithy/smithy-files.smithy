@@ -12,7 +12,8 @@ use smithy.api#tags
 @httpService
 service WarehouseApi {
     version: "1"
-    operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount]
+    operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
+                 SetPriority, StorePackages, NamePackages, SortPackages, InspectPackage, RequirePackage]
     errors: [ServiceUnavailable]
 }
 
@@ -56,6 +57,68 @@ list Priorities {
     member: Priority
 }
 
+@tags(["warehouse"])
+@http(method: "POST", uri: "/priority/{room}", code: 200)
+operation SetPriority {
+    input := {
+        @required @httpLabel room: Integer
+        priority: Priority = 1
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/store/{room}", code: 200)
+operation StorePackages {
+    input := {
+        @required @httpLabel room: Integer
+        @required packages: Packages
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/name/{room}", code: 200)
+operation NamePackages {
+    input := {
+        @required @httpLabel room: Integer
+        named: PackageMap = {}
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/sort/{room}", code: 200)
+operation SortPackages {
+    input := {
+        @required @httpLabel room: Integer
+        packages: Packages
+        named: PackageMap
+        priority: Priority
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/inspect", code: 200)
+operation InspectPackage {
+    input := {
+        @nestedProperties @httpPayload item: PackageDetails
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/require", code: 200)
+operation RequirePackage {
+    input := {
+        @required @nestedProperties @httpPayload item: PackageDetails
+    }
+    output: ShelfSkuOutput
+}
+
+@uniqueItems
+@length(min: 1)
 list Packages {
     member: PackageDetails
 }

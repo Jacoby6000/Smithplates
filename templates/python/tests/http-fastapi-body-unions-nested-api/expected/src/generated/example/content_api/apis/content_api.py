@@ -26,6 +26,7 @@ router = APIRouter()
 )
 async def create_content(
     services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
     create_content_input: _InputCreateContentInput = Body(...),
 ) -> ContentOutput:
     return cast(
@@ -46,7 +47,8 @@ async def create_content(
 )
 async def get_content(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    content_id: str = Path(..., alias="contentId"),
+    *,
+    content_id: Annotated[str, Path(alias="contentId")],
 ) -> ContentOutput:
     return cast(
         ContentOutput,

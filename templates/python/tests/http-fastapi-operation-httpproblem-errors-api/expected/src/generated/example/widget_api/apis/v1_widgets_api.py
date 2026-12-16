@@ -27,7 +27,8 @@ router = APIRouter()
 )
 async def delete_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
+    *,
+    id_: Annotated[str, Path(alias="id")],
 ) -> None:
     return cast(
         None,
@@ -49,8 +50,9 @@ async def delete_widget(
 )
 async def mutate_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
-    body: WidgetPatch = Body(...),
+    *,
+    id_: Annotated[str, Path(alias="id")],
+    body: Annotated[WidgetPatch, Body()],
 ) -> WidgetOutput:
     return cast(
         WidgetOutput,

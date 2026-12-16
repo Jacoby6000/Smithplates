@@ -28,9 +28,12 @@ class _SmithplatesRequest(ChooseItemInput, extra="forbid"):
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
     priorities: list[Annotated[Priority, _validation.strict_integer]] | None = Field(default=None)
-    packages: Annotated[list[PackageDetails] | None, _validation.as_request(list[_InputPackageDetails] | None)] = Field(
-        default=None
-    )
+    packages: Annotated[
+        list[PackageDetails] | None,
+        _validation.as_request(
+            Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items] | None
+        ),
+    ] = Field(default=None)
     byName: Annotated[
         dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails] | None)
     ] = Field(default=None)

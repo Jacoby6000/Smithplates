@@ -3,7 +3,11 @@ from typing import Annotated, Protocol  # noqa: F401
 
 from generated.example.choose_item_input import ChooseItemInput
 from generated.example.conflict import Conflict
+from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import ItemDetails
+from generated.example.package_details import PackageDetails
+from generated.example.priority import Priority
+from generated.example.require_package_input import RequirePackageInput
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
@@ -34,11 +38,41 @@ class WarehouseApiServiceProtocol(Protocol):
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
         """POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body."""
 
+    async def inspect_package(
+        self,
+        inspect_package_input: InspectPackageInput,
+    ) -> ShelfSkuOutput: ...
+    async def name_packages(
+        self,
+        room: int,
+        named: dict[str, PackageDetails] | None,
+    ) -> ShelfSkuOutput: ...
+    async def require_package(
+        self,
+        require_package_input: RequirePackageInput,
+    ) -> ShelfSkuOutput: ...
     async def set_count(
         self,
         room: int,
         size: int | None,
         count: int | None,
+    ) -> ShelfSkuOutput: ...
+    async def set_priority(
+        self,
+        room: int,
+        priority: Priority | None,
+    ) -> ShelfSkuOutput: ...
+    async def sort_packages(
+        self,
+        room: int,
+        packages: list[PackageDetails] | None,
+        named: dict[str, PackageDetails] | None,
+        priority: Priority | None,
+    ) -> ShelfSkuOutput: ...
+    async def store_packages(
+        self,
+        room: int,
+        packages: list[PackageDetails],
     ) -> ShelfSkuOutput: ...
     async def update_shelf(
         self,

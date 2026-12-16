@@ -25,7 +25,8 @@ router = APIRouter()
 )
 async def get_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    id_: str = Path(..., alias="id"),
+    *,
+    id_: Annotated[str, Path(alias="id")],
 ) -> WidgetOutput:
     return cast(
         WidgetOutput,

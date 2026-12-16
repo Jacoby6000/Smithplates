@@ -7,7 +7,7 @@ from typing import Annotated
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class SelectionOrdered(BaseModel):
@@ -22,7 +22,10 @@ Selection = SelectionOrdered | SelectionNamed
 
 
 class _InputSelectionOrdered(SelectionOrdered, extra="forbid"):
-    ordered: Annotated[list[PackageDetails], _validation.as_request(list[_InputPackageDetails])]
+    ordered: Annotated[
+        list[PackageDetails],
+        _validation.as_request(Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items]),
+    ]
 
 
 class _InputSelectionNamed(SelectionNamed, extra="forbid"):

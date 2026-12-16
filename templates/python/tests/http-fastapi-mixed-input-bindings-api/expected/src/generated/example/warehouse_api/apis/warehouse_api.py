@@ -28,9 +28,10 @@ router = APIRouter()
 )
 async def assign_shelf_sku(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    request_id: str | None = Header(None, alias="X-Request-Id"),
-    shelf_id: str = Path(..., alias="shelfId"),
-    sku: str = Body(..., strict=True),
+    *,
+    request_id: Annotated[str | None, Header(alias="X-Request-Id")] = None,
+    shelf_id: Annotated[str, Path(alias="shelfId")],
+    sku: Annotated[str, Body(strict=True)],
 ) -> ShelfSkuOutput:
     return cast(
         ShelfSkuOutput,
@@ -54,10 +55,11 @@ async def assign_shelf_sku(
 )
 async def create_shelf_item(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
-    warehouse_id: str = Path(..., alias="warehouseId"),
-    shelf_id: str = Path(..., alias="shelfId"),
-    details: _InputItemDetails = Body(...),
+    *,
+    idempotency_key: Annotated[str | None, Header(alias="X-Idempotency-Key")] = None,
+    warehouse_id: Annotated[str, Path(alias="warehouseId")],
+    shelf_id: Annotated[str, Path(alias="shelfId")],
+    details: Annotated[_InputItemDetails, Body()],
 ) -> ShelfItemOutput:
     return cast(
         ShelfItemOutput,
