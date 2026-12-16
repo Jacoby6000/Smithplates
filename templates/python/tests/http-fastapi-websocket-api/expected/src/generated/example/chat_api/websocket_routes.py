@@ -25,6 +25,9 @@ from typing_extensions import TypedDict
 
 class SendRoomMessageInputMessage(TypedDict):
     text: Required[Annotated[str, Field(min_length=1)]]
+    id_: NotRequired[Annotated[str | None, Field(alias="id")]]
+    sent_by: NotRequired[Annotated[str | None, Field(alias="sentBy")]]
+    reply_to: NotRequired[Annotated[Annotated[str, Field(min_length=1)] | None, Field(alias="reply-to")]]
     count: NotRequired[Annotated[Annotated[int, Field(strict=True)], Field(default=5, validate_default=True)]]
     tags: NotRequired[Annotated[Annotated[list[str], _validation.unique_items], Field(default_factory=list)]]
     priority: Required[

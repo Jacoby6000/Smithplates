@@ -48,6 +48,19 @@ def message_slots(message: SendRoomMessageInputMessage) -> list[Slot | None] | N
 
 
 @pytest.mark.asyncio
+async def test_frame_keys_round_trip_without_path_labels() -> None:
+    socket = AsyncMock()
+    await SendRoomMessageConnection(socket).send({"text": "hi", "id_": "1", "sent_by": "Ada", "reply_to": "2"})
+    frame = json.loads(socket.send.await_args.args[0])
+    assert frame == {"text": "hi", "id": "1", "sentBy": "Ada", "reply-to": "2"}
+    adapter = TypeAdapter(SendRoomMessageInputMessage)
+    message = adapter.validate_python(frame)
+    assert (message["id_"], message["sent_by"], message["reply_to"]) == ("1", "Ada", "2")
+    with pytest.raises(ValidationError):
+        adapter.validate_python({**frame, "reply-to": ""})
+
+
+@pytest.mark.asyncio
 async def test_timestamp_alias_round_trip() -> None:
     socket = AsyncMock()
     at = datetime(2026, 1, 2, 3, 4)

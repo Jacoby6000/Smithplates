@@ -65,6 +65,7 @@ Use `wireBindings` for REST and WebSocket client presence: only defaults rendere
 permit omission of required members, excluding path labels. Use `wireType`
 for text bindings across routes, protocols and clients. Serialize member bodies with the same
 JSON adapter for scalar, structure and collection values.
+Use `websocketMemberType` for both member-message dictionaries. It combines JSON aliases and server defaults in one `Field` without changing the constrained type.
 Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:

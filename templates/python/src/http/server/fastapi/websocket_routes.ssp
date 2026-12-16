@@ -15,8 +15,8 @@ val memberTypes = memberMessageOps.flatMap { op =>
       val base = valueType(field)
       val tpe = requestOverride(types, validation, base, rules, Routes.internal.renderInputType(types, base))
       val default = memberDefault(ctx, field, validation.resolver)
-      if (default.isDefined) s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${modelDefault(field, default)})\n    ]"
-      else if (member.required) tpe else tpe + " | None"
+      val nullable = !member.required && default.isEmpty
+      websocketMemberType(S.websocketMemberName(ctx, member), field, if (nullable) tpe + " | None" else tpe, default)
     }
     (op.id, member.name) -> input.getOrElse(S.websocketMemberTypeAnnotation(ctx, member))
   }

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, NotRequired, Required, Self
+from typing import Annotated, Any, NotRequired, Required, Self
 from urllib.parse import quote
 
 import websockets
@@ -16,12 +16,16 @@ from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from generated.example.slot import Slot
 from generated.example.type_adapter import TypeAdapter
+from pydantic import Field
 from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
     text: Required[str]
+    id_: NotRequired[Annotated[str | None, Field(alias="id")]]
+    sent_by: NotRequired[Annotated[str | None, Field(alias="sentBy")]]
+    reply_to: NotRequired[Annotated[str | None, Field(alias="reply-to")]]
     count: NotRequired[int | None]
     tags: NotRequired[list[str] | None]
     priority: NotRequired[Priority | None]
