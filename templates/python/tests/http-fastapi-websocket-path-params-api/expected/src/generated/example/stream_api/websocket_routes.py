@@ -40,7 +40,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         await websocket.send_text(message.model_dump_json(exclude_none=True))
 
     @websocket_router.websocket(
-        "/streams/{stream_id}/{auth}/{apply_operation_auth}/{get_auth_verifier}/{authenticate_required_request}/{_headers}/{_auth}/{map}/{tuple}/{int}/events/ws"
+        "/user's/stream/{stream_id}/{auth}/{apply_operation_auth}/{get_auth_verifier}/{authenticate_required_request}/{_headers}/{_auth}/{map}/{tuple}/{int}/events/ws"
     )
     async def _stream_events_websocket(
         websocket: WebSocket,

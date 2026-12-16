@@ -13,9 +13,9 @@ from generated.example.stream_api.websocket_routes import build_websocket_router
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
-PATH = "/streams/news/channel/apply/verify/check/metadata/role/a/b/c/events/ws"
+PATH = "/user's/stream/news%20feed/channel/apply/verify/check/metadata/role/a/b/c/events/ws"
 LABELS = {
-    "stream_id": "news",
+    "stream_id": "news feed",
     "auth": "channel",
     "apply_operation_auth": "apply",
     "get_auth_verifier": "verify",
@@ -69,7 +69,7 @@ def test_push_only_handshake_checks_auth_before_accepting() -> None:
     assert not streams.calls
     with client.websocket_connect(PATH, headers={"Authorization": "Bearer valid"}) as socket:
         assert socket.receive()["type"] == "websocket.close"
-    assert streams.calls == [("news", "channel", AuthContext("smithy.api#httpBearerAuth", "subscriber"))]
+    assert streams.calls == [("news feed", "channel", AuthContext("smithy.api#httpBearerAuth", "subscriber"))]
 
 
 class Provider:

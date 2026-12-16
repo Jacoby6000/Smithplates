@@ -279,7 +279,7 @@ object HttpNeutralServiceTemplateAttributes {
       ctx: ServiceView,
       operation: OperationModel[HttpOperationMeta]
   ): String =
-    websocketPathLabels(operation).foldLeft(websocketPath(operation)) { case (path, member) =>
+    websocketPathLabels(operation).foldLeft(websocketPath(operation).replace("'", "\\'")) { case (path, member) =>
       val parameter = websocketPathLabelName(ctx, member)
       path
         .replace("{" + member.name + "+}", "{quote(str(" + parameter + "), safe=\"/\")}")

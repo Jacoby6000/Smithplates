@@ -113,7 +113,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
             additional_headers=_HANDSHAKE_HEADERS(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
         )
 <% } else { %>
-        websocket = await websockets.connect(f"{self._base_url}${path}")
+        websocket = await websockets.connect(f'{self._base_url}${connectPath}')
 <% } %>
 <% } %>
         return ${connection}(websocket)

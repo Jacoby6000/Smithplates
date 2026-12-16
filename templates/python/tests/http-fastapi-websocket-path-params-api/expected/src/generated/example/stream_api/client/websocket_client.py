@@ -42,7 +42,7 @@ class StreamApiWebsocketClient:
         int: str,
     ) -> StreamEventsConnection:
         websocket = await websockets.connect(
-            f"{self._base_url}/streams/"
+            f"{self._base_url}/user's/stream/"
             f"{quote(str(stream_id), safe='')}/"
             f"{quote(str(auth), safe='')}/"
             f"{quote(str(apply_operation_auth), safe='')}/"
