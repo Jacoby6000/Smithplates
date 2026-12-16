@@ -2,7 +2,6 @@ package com.jacoby6000.smithplates.plugin
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
-import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
@@ -164,21 +163,18 @@ final case class HttpServiceOutputEntry(
         !(namespacePackages && t.id == OutputId("python.http.models.init")) && (targets.isEmpty || targets(owner))
       case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
-    val selected                                  = Option.when(targets.nonEmpty || namespacePackages)(settings.artifacts).traverse { outputs =>
-      CodegenPlanner.internal.indexOutputs(outputs).leftMap(_.map(error => InvalidPluginConfig(error.message))).map {
-        index =>
-          // Keep the full chain for planner validation and override resolution.
-          @scala.annotation.tailrec
-          def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
-            output.overrides.flatMap(index.byId.get) match {
-              case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
-              case Some(parent)                    => selectedChain(parent, seen + output.id)
-              case None                            => include(output)
-            }
-          outputs.filter(output => selectedChain(output, Set.empty))
+    settings.indexedArtifacts.leftMap(_.map(error => InvalidPluginConfig(error.message))).map { index =>
+      val artifacts = Option.when(targets.nonEmpty || namespacePackages) {
+        // Keep the full chain for planner validation and override resolution.
+        @scala.annotation.tailrec
+        def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
+          output.overrides.flatMap(index.byId.get) match {
+            case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
+            case Some(parent)                    => selectedChain(parent, seen + output.id)
+            case None                            => include(output)
+          }
+        settings.artifacts.filter(output => selectedChain(output, Set.empty))
       }
-    }
-    selected.map(artifacts =>
       settings.copy(
         sourceOutputDirectory = Some(sourceOutputDir),
         testOutputDirectory = Some(testOutputDir),
@@ -187,7 +183,8 @@ final case class HttpServiceOutputEntry(
         selectedArtifacts = artifacts,
         tagFilter = tags,
         modelNamespaces = namespaces
-      ))
+      )
+    }
   }
 }
 

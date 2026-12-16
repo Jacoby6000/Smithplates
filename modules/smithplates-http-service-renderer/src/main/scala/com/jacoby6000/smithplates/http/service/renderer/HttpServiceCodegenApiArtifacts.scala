@@ -3,6 +3,7 @@ package com.jacoby6000.smithplates.http.service.renderer
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 
@@ -77,6 +78,8 @@ final case class HttpServiceCodegenSettings(
     modelNamespaces: Set[String] = Set.empty,
     selectedArtifacts: Option[List[CodegenOutput]] = None
 ) {
+  lazy val indexedArtifacts = CodegenPlanner.internal.indexOutputs(artifacts)
+
   // Capability checks need the full composed deck, including overrides emitted in other roots.
   def planningArtifacts: List[CodegenOutput] = selectedArtifacts.getOrElse(artifacts)
 

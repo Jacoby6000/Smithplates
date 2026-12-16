@@ -113,6 +113,16 @@ class HttpOutputSelectionSpec extends FunSuite {
     }
   }
 
+  test("tag misses validate the composed deck and emit no files with or without explicit targets") {
+    val client = """"client":{"templateDirectory":"classpath:python/selection"}"""
+    List("", """"targets":["client"],""").foreach { selector =>
+      val output = s"""{$selector"tags":["missing"],"sourceOutputDir":"out","testOutputDir":"tests"}"""
+      val error  = intercept[IllegalArgumentException](generate(output, packaging = "", targets = client))
+      assert(error.getMessage.contains("Operation bindings do not support kind filter"), error.getMessage)
+      assert(generate(output, packaging = "", targets = """"client":{}""").isEmpty)
+    }
+  }
+
   test("namespacePackages requires exact case and a boolean when present") {
     val outputs = """{"sourceOutputDir":"all","testOutputDir":"tests"}"""
     List(""""NamespacePackages":true,""", """"namespacePackages":null,""", """"namespacePackages":"true",""").foreach {
