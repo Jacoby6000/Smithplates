@@ -2,115 +2,46 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from pydantic import BaseModel
-
-
-@dataclass(frozen=True)
-class ResponseVariantBinding:
-    status_code: int
-    media_type: str | None
-    header_bindings: tuple[tuple[str, str], ...]
-    static_headers: tuple[tuple[str, str], ...]
-
-
-@dataclass(frozen=True)
-class OperationHttpBinding:
-    variants_by_type_name: dict[str, ResponseVariantBinding]
-
-    def variant_for(self, response: BaseModel | None) -> ResponseVariantBinding:
-        if response is None:
-            binding = self.variants_by_type_name.get(
-                "__empty__",
-            )
-            if binding is None:
-                msg = "Service returned None but operation has no empty-response binding"
-                raise TypeError(msg)
-            return binding
-        type_name = type(response).__name__
-        binding = self.variants_by_type_name.get(type_name)
-        if binding is None:
-            msg = f"No HTTP binding registered for response type {type_name!r}"
-            raise KeyError(msg)
-        return binding
-
+from generated.smithplates.codegen.http.bindings import (
+    OperationHttpBinding as OperationHttpBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    ResponseVariantBinding as ResponseVariantBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    responses,
+)
 
 OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
-    "delete_widget": OperationHttpBinding(
-        variants_by_type_name={
-            "__empty__": ResponseVariantBinding(
-                status_code=204,
-                media_type=None,
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "DeleteWidget404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "delete_widget",
+            "DeleteWidget",
+        ),
+        responses(
+            ResponseVariantBinding("__empty__", 204, None),
+            ResponseVariantBinding("DeleteWidget404", 404, "application/json"),
+        ),
     ),
-    "DeleteWidget": OperationHttpBinding(
-        variants_by_type_name={
-            "__empty__": ResponseVariantBinding(
-                status_code=204,
-                media_type=None,
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "DeleteWidget404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "mutate_widget": OperationHttpBinding(
-        variants_by_type_name={
-            "WidgetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "MutateWidget404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
+    **dict.fromkeys(
+        (
+            "mutate_widget",
+            "MutateWidget",
+        ),
+        responses(
+            ResponseVariantBinding("WidgetOutput", 200, "application/json"),
+            ResponseVariantBinding(
+                "MutateWidget404",
+                404,
+                "application/json",
                 static_headers=(("Content-Type", "application/problem+json"),),
             ),
-            "MutateWidget409": ResponseVariantBinding(
-                status_code=409,
-                media_type="application/json",
-                header_bindings=(),
+            ResponseVariantBinding(
+                "MutateWidget409",
+                409,
+                "application/json",
                 static_headers=(("Content-Type", "application/problem+json"),),
             ),
-        },
-    ),
-    "MutateWidget": OperationHttpBinding(
-        variants_by_type_name={
-            "WidgetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "MutateWidget404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(("Content-Type", "application/problem+json"),),
-            ),
-            "MutateWidget409": ResponseVariantBinding(
-                status_code=409,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(("Content-Type", "application/problem+json"),),
-            ),
-        },
+        ),
     ),
 }

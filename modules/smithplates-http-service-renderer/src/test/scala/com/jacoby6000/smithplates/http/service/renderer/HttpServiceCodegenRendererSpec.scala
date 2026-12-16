@@ -548,7 +548,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     def content(path: String): String =
       artifacts.find(_.relativePath.endsWith(path)).map(_.content).getOrElse(fail(s"missing generated $path"))
 
-    val services = content("/app_services.py")
+    val services = content("/server_auth.py")
     val factory  = content("/app_factory.py")
     val bindings = content("/operation_bindings.py")
     val protocol = content("/apis/v1_widgets_api_base.py")
@@ -581,7 +581,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     val pythonBindings = content(python, "/client/operation_bindings.py")
     val pythonClient   = content(python, "/client/auth_client.py")
     val pythonRegistry = content(python, "/client/client_registry.py")
-    assert(clue(pythonBindings).contains("class AuthProvider(Protocol):"))
+    assert(clue(content(python, "/client_auth.py")).contains("class AuthProvider(Protocol):"))
     assert(clue(pythonBindings).contains("def apply_operation_auth("))
     assert(clue(pythonBindings).contains("location=\"cookie\""))
     assert(clue(pythonClient).contains("auth_provider: AuthProvider | None = None"))

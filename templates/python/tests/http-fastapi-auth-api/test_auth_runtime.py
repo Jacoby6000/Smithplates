@@ -15,9 +15,16 @@ from generated.example.auth_api.app_factory import create_app  # noqa: E402
 from generated.example.auth_api.app_services import ApiServices, AuthContext, AuthCredential  # noqa: E402
 from generated.example.auth_api.operation_bindings import (  # noqa: E402
     OPERATION_AUTH_BINDINGS,
+    OPERATION_HTTP_BINDINGS,
     OperationAuthBinding,
 )
 from generated.example.auth_output import AuthOutput  # noqa: E402
+
+
+def test_binding_aliases_share_only_equivalent_contracts() -> None:
+    assert OPERATION_AUTH_BINDINGS["optional"] is OPERATION_AUTH_BINDINGS["Optional"]
+    assert OPERATION_AUTH_BINDINGS["optional"] is not OPERATION_AUTH_BINDINGS["required"]
+    assert OPERATION_HTTP_BINDINGS["optional"] is OPERATION_HTTP_BINDINGS["Required"]
 
 
 class Services:

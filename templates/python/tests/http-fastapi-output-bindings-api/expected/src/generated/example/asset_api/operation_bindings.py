@@ -2,123 +2,54 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from pydantic import BaseModel
-
-
-@dataclass(frozen=True)
-class ResponseVariantBinding:
-    status_code: int
-    media_type: str | None
-    header_bindings: tuple[tuple[str, str], ...]
-    static_headers: tuple[tuple[str, str], ...]
-
-
-@dataclass(frozen=True)
-class OperationHttpBinding:
-    variants_by_type_name: dict[str, ResponseVariantBinding]
-
-    def variant_for(self, response: BaseModel | None) -> ResponseVariantBinding:
-        if response is None:
-            binding = self.variants_by_type_name.get(
-                "__empty__",
-            )
-            if binding is None:
-                msg = "Service returned None but operation has no empty-response binding"
-                raise TypeError(msg)
-            return binding
-        type_name = type(response).__name__
-        binding = self.variants_by_type_name.get(type_name)
-        if binding is None:
-            msg = f"No HTTP binding registered for response type {type_name!r}"
-            raise KeyError(msg)
-        return binding
-
+from generated.smithplates.codegen.http.bindings import (
+    OperationHttpBinding as OperationHttpBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    ResponseVariantBinding as ResponseVariantBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    responses,
+)
 
 OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
-    "get_asset": OperationHttpBinding(
-        variants_by_type_name={
-            "AssetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "get_asset",
+            "GetAsset",
+        ),
+        responses(
+            ResponseVariantBinding("AssetOutput", 200, "application/json"),
+        ),
     ),
-    "GetAsset": OperationHttpBinding(
-        variants_by_type_name={
-            "AssetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "get_asset_content": OperationHttpBinding(
-        variants_by_type_name={
-            "Redirect": ResponseVariantBinding(
-                status_code=302,
-                media_type=None,
+    **dict.fromkeys(
+        (
+            "get_asset_content",
+            "GetAssetContent",
+        ),
+        responses(
+            ResponseVariantBinding(
+                "Redirect",
+                302,
+                None,
                 header_bindings=(("url", "Location"),),
-                static_headers=(),
             ),
-            "GetAssetContent404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+            ResponseVariantBinding("GetAssetContent404", 404, "application/json"),
+        ),
     ),
-    "GetAssetContent": OperationHttpBinding(
-        variants_by_type_name={
-            "Redirect": ResponseVariantBinding(
-                status_code=302,
-                media_type=None,
-                header_bindings=(("url", "Location"),),
-                static_headers=(),
-            ),
-            "GetAssetContent404": ResponseVariantBinding(
-                status_code=404,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "update_asset_state": OperationHttpBinding(
-        variants_by_type_name={
-            "AssetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "UpdateAssetState409": ResponseVariantBinding(
-                status_code=409,
-                media_type="application/json",
-                header_bindings=(),
+    **dict.fromkeys(
+        (
+            "update_asset_state",
+            "UpdateAssetState",
+        ),
+        responses(
+            ResponseVariantBinding("AssetOutput", 200, "application/json"),
+            ResponseVariantBinding(
+                "UpdateAssetState409",
+                409,
+                "application/json",
                 static_headers=(("Content-Type", "application/problem+json"),),
             ),
-        },
-    ),
-    "UpdateAssetState": OperationHttpBinding(
-        variants_by_type_name={
-            "AssetOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-            "UpdateAssetState409": ResponseVariantBinding(
-                status_code=409,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(("Content-Type", "application/problem+json"),),
-            ),
-        },
+        ),
     ),
 }

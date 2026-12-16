@@ -164,6 +164,12 @@ object HttpNeutralServiceTemplateAttributes {
     }
   }
 
+  /** Keep each operation's lookup aliases together and order groups by their first method name. */
+  def operationBindingGroups[A](ctx: ServiceView, ops: List[OperationModel[HttpOperationMeta]])(
+      binding: OperationModel[HttpOperationMeta] => A
+  ): List[(A, List[List[String]])] =
+    ops.groupMap(binding)(operationBindingKeys(ctx, _)).toList.sortBy(_._2.head.head)
+
   def modelIdValue(id: ModelId): String =
     s"${id.namespace}#${id.name}"
 

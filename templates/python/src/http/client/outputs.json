@@ -1,6 +1,13 @@
 {
   "shared": [
     {
+      "id": "python.http.client.auth",
+      "artifactKind": "src",
+      "template": "client_auth.py",
+      "outputPath": "smithplates/codegen/http/client_auth.py",
+      "binding": { "type": "once" }
+    },
+    {
       "id": "python.http.client.model_validation",
       "artifactKind": "src",
       "template": "model_validation.ssp",

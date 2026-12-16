@@ -17,7 +17,9 @@ final case class TemplateView[Subject, M](
     resolutionModels: List[Model[M]] = Nil,
     openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
-  def openTelemetryModule: String =
+  def openTelemetryModule: String = runtimeModule
+
+  def runtimeModule: String =
     (conventions.rootNamespaceDir.split("/").filter(_.nonEmpty).toList ++ List("smithplates", "codegen"))
       .mkString(conventions.packageSeparator)
 }
