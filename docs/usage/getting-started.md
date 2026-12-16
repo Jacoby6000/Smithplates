@@ -12,6 +12,8 @@ This guide is for a consumer project that wants to run the `smithplates` Smithy 
 
 Consumers reference only `com.jacoby6000:smithplates-plugin`; its published transitive dependencies carry the trait IDL, renderers, and precompiled bundled templates.
 
+Published Javadoc JARs include the API text and links. Styling, icons and interactive search load assets from jsDelivr. For offline browsing, run `sbtn doc` from the matching Smithplates checkout and open `modules/smithplates-plugin/target/api/index.html`.
+
 ## 1. Add the plugin dependency
 
 Add the published plugin coordinate to the consumer project's `smithy-build.json`:

@@ -105,6 +105,7 @@ def unpublishedModuleSettings: Seq[Def.Setting[_]] = Seq(
  */
 def publishedModuleSettings: Seq[Def.Setting[_]] = Seq(
   crossPaths := false,
+  sharedScaladocAssets,
   Compile / packageDoc / publishArtifact := true,
   Test / packageDoc / publishArtifact := false,
   publishM2Configuration := publishM2Configuration.value.withOverwrite(true)
@@ -491,6 +492,13 @@ lazy val smithplatesSqlServiceRenderer = (project in file("modules/smithplates-s
     )
   )
 
+def sharedScaladocAssets: Def.Setting[_] =
+  Compile / packageDoc / mappings := ScaladocAssets.packagePages(
+    (Compile / packageDoc / mappings).value,
+    target.value / "packaged-scaladoc",
+    streams.value.log
+  )
+
 lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .dependsOn(
     smithplatesCodegenCore,
@@ -510,6 +518,7 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .settings(
     strictScala3Settings,
     name := "smithplates-plugin",
+    sharedScaladocAssets,
     languageNamespacedTemplateResources("python", "telemetry"),
     crossPaths := false,
     libraryDependencies ++= Seq(
