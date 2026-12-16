@@ -684,7 +684,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
         |""".stripMargin
     val model  = HttpTestModelLoader.assemble("shared.smithy" -> source)
     List(
-      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(model),
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(),
       HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
     ).foreach { settings =>
       assert(HttpServiceCodegenRenderer.render(model, settings).isValid)
@@ -703,7 +703,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
         |""".stripMargin
     val model  = HttpTestModelLoader.assemble("ambiguous.smithy" -> source)
     List(
-      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(model),
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(),
       HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
     ).foreach { settings =>
       HttpServiceCodegenRenderer.render(model, settings) match {
