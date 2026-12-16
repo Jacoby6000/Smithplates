@@ -13,7 +13,7 @@ from generated.petstore.api.get_order_output import GetOrderOutput
 from generated.petstore.api.petstore.api_response import dispatch_api_response
 from generated.petstore.api.petstore.app_services import ApiServices, get_api_services
 from generated.petstore.api.petstore.operation_bindings import OPERATION_HTTP_BINDINGS
-from generated.petstore.api.place_order_input import _SmithplatesRequest as _InputPlaceOrderInput
+from generated.petstore.api.place_order_input import PlaceOrderInput
 from generated.petstore.api.place_order_output import PlaceOrderOutput
 
 router = APIRouter()
@@ -47,7 +47,7 @@ async def get_order(
 )
 async def place_order(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    place_order_input: _InputPlaceOrderInput = Body(...),
+    place_order_input: PlaceOrderInput = Body(...),
 ) -> PlaceOrderOutput:
     return dispatch_api_response(
         await services.orders_api.place_order(place_order_input=place_order_input),

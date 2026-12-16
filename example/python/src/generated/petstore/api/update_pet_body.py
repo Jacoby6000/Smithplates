@@ -28,9 +28,5 @@ class UpdatePetBody(BaseModel):
 
 
 class _SmithplatesRequest(UpdatePetBody, extra="ignore"):
-    name: Annotated[str, Field(strict=True)] = Field(...)
-    category_id: Annotated[str, Field(strict=True)] = Field(...)
-    owner_id: Annotated[str, Field(strict=True)] | None = Field(default=None)
     tag_count: Annotated[int, Field(strict=True)] = Field(...)
-    tags: list[Annotated[str, Field(strict=True)]] = Field(...)
     attributes: list[_InputPetAttribute] = Field(...)

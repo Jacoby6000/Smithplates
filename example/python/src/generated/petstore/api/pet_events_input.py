@@ -5,16 +5,9 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.pet_ping import PetPing
-from generated.petstore.api.pet_ping import _SmithplatesRequest as _InputPetPing
 from generated.petstore.api.pet_subscription import PetSubscription
-from generated.petstore.api.pet_subscription import _SmithplatesRequest as _InputPetSubscription
 
 
 class PetEventsInput(BaseModel):
     ping: PetPing | None = Field(default=None)
     subscribe: PetSubscription | None = Field(default=None)
-
-
-class _SmithplatesRequest(PetEventsInput, extra="ignore"):
-    ping: _InputPetPing | None = Field(default=None)
-    subscribe: _InputPetSubscription | None = Field(default=None)

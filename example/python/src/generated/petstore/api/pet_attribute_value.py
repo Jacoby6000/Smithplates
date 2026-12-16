@@ -22,10 +22,6 @@ class PetAttributeValueVaccinated(BaseModel):
 PetAttributeValue = PetAttributeValueColor | PetAttributeValueWeight_kg | PetAttributeValueVaccinated
 
 
-class _InputPetAttributeValueColor(PetAttributeValueColor, extra="ignore"):
-    color: Annotated[str, Field(strict=True)]
-
-
 class _InputPetAttributeValueWeight_kg(PetAttributeValueWeight_kg, extra="ignore"):
     weight_kg: Annotated[float, Field(strict=True)]
 
@@ -34,9 +30,7 @@ class _InputPetAttributeValueVaccinated(PetAttributeValueVaccinated, extra="igno
     vaccinated: Annotated[bool, Field(strict=True)]
 
 
-_SmithplatesRequest = (
-    _InputPetAttributeValueColor | _InputPetAttributeValueWeight_kg | _InputPetAttributeValueVaccinated
-)
+_SmithplatesRequest = PetAttributeValueColor | _InputPetAttributeValueWeight_kg | _InputPetAttributeValueVaccinated
 
 
 _PetAttributeValue_ADAPTER: TypeAdapter[PetAttributeValue] = TypeAdapter(PetAttributeValue)

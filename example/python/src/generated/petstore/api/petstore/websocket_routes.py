@@ -9,7 +9,6 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import TypeAdapter
 
 from generated.petstore.api.pet_events_input import PetEventsInput
-from generated.petstore.api.pet_events_input import _SmithplatesRequest as _InputPetEventsInput
 from generated.petstore.api.pet_events_output import PetEventsOutput
 
 
@@ -24,7 +23,7 @@ class WebsocketHandlers(Protocol):
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     websocket_router = APIRouter()
 
-    _pet_events_input_adapter: TypeAdapter[_InputPetEventsInput] = TypeAdapter(_InputPetEventsInput)
+    _pet_events_input_adapter: TypeAdapter[PetEventsInput] = TypeAdapter(PetEventsInput)
 
     async def send_pet_events_message(
         websocket: WebSocket,
