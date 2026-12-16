@@ -5,3 +5,4 @@ test_model_constraints.py
 expected/src/generated/example/choose_item_input.py
 expected/src/generated/example/selection.py
 expected/src/generated/smithplates/codegen/http/request_validation.py
+expected/src/generated/smithplates/codegen/http/body_validation.py

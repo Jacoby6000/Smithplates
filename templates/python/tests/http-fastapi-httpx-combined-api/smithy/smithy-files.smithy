@@ -149,6 +149,17 @@ map PackageMap {
 union Selection {
     ordered: Packages
     named: PackageMap
+    details: SelectionDetails
+    level: SelectionLevel
+}
+
+structure SelectionDetails {
+    @required
+    rating: Integer
+}
+
+intEnum SelectionLevel {
+    OK = 1
 }
 
 @tags(["warehouse"])

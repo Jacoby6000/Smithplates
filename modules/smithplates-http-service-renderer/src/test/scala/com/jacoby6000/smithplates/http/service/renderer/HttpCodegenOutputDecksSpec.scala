@@ -35,6 +35,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
         "python.http.server.api_exceptions",
         "python.http.server.api_exception_handler",
         "python.http.server.apis_init",
+        "python.http.server.fastapi.body_validation",
         "python.http.server.fastapi.route_group_protocol",
         "python.http.server.fastapi.route_group_routes",
         "python.http.server.fastapi.websocket_routes"

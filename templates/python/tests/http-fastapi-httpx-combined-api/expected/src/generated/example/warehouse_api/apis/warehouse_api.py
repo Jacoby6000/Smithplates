@@ -23,6 +23,7 @@ from generated.example.warehouse_api.api_response import dispatch_api_response
 from generated.example.warehouse_api.app_services import ApiServices, get_api_services
 from generated.example.warehouse_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.smithplates.codegen.http import request_validation as _validation
+from generated.smithplates.codegen.http.body_validation import reject_null_body
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -61,7 +62,7 @@ async def assign_shelf_sku(
 
 @router.post(
     "/choose",
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -142,7 +143,7 @@ async def inspect_package(
 
 @router.post(
     "/name/{room}",
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -189,7 +190,7 @@ async def require_package(
 
 @router.post(
     "/counts/{room}",
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -222,7 +223,7 @@ async def set_count(
 
 @router.post(
     "/priority/{room}",
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -282,7 +283,7 @@ class _SortPackagesBody(BaseModel, extra="forbid"):
 
 @router.post(
     "/sort/{room}",
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
     responses={
         200: {"description": "Response"},
     },

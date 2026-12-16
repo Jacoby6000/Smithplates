@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -9,6 +11,8 @@ from generated.example.choose_item_input import ChooseItemInput
 from generated.example.condition import Condition
 from generated.example.item_details import ItemDetails, _SmithplatesRequest
 from generated.example.priority import Priority
+from generated.example.selection_details import SelectionDetails
+from generated.example.selection_level import SelectionLevel
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.app_factory import configure_services
@@ -148,6 +152,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
     app = FastAPI()
     service = AsyncMock()
     for method in (
+        "choose_item",
         "set_count",
         "set_priority",
         "store_packages",
@@ -244,12 +249,31 @@ def test_nested_payload_presence(warehouse: tuple[TestClient, AsyncMock]) -> Non
     assert service.inspect_package.await_args.kwargs["inspect_package_input"].item.weightKg == 0.1
 
 
-def test_nested_collection_overrides_validate_structure_and_union_children() -> None:
-    app = FastAPI()
-    service = AsyncMock()
-    service.choose_item.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
-    configure_services(app, ApiServices(warehouse_api=service))
-    client = TestClient(app)
+def test_combined_client_import_without_fastapi() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['fastapi'] = None; "
+            "from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient",
+        ],
+        check=True,
+    )
+
+
+def test_union_variants_preserve_colliding_target_types(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    for value, status in (("1", 422), (1, 200)):
+        for selection in ({"details": {"rating": value}}, {"level": value}):
+            assert client.post("/choose", json={"selection": selection}).status_code == status
+    details, level = service.choose_item.await_args_list
+    assert isinstance(details.kwargs["choose_item_input"].selection.details, SelectionDetails)
+    assert level.kwargs["choose_item_input"].selection.level is SelectionLevel.OK
+    assert ChooseItemInput.model_validate({"selection": {"level": "1"}}).selection is not None
+
+
+def test_nested_collection_overrides_validate_structure_and_union_children(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
     package = item().package.model_dump(mode="json")
     for weight, status in ((0, 422), (0.1, 200)):
         child = {**package, "weightKg": weight}
@@ -263,12 +287,8 @@ def test_nested_collection_overrides_validate_structure_and_union_children() -> 
     assert service.choose_item.await_count == 4
 
 
-def test_defaultable_documents_and_strict_int_enums() -> None:
-    app = FastAPI()
-    service = AsyncMock()
-    service.choose_item.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
-    configure_services(app, ApiServices(warehouse_api=service))
-    client = TestClient(app)
+def test_defaultable_documents_and_strict_int_enums(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
     for invalid in (True, "1", 1.0, 3, None):
         assert client.post("/choose", json={"priority": invalid}).status_code == 422
         assert client.post("/choose", json={"priorities": [invalid]}).status_code == 422

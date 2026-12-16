@@ -39,7 +39,9 @@ before passing individual arguments to the service. WebSocket labels decode for
 validation but handlers receive the original text. Keep defaults on shared models
 and constraints on request types and route bindings. The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
-request schemas, and the JSON null guard. Keep invariant list and dict annotations
+request schemas. Keep this module Pydantic-only: combined clients import it
+through shared models. FastAPI routes import the JSON null guard from
+`body_validation.py`. Keep invariant list and dict annotations
 identical to the shared model, including flattened parameters. Put FastAPI bindings
 and validators in `Annotated` so the framework retains both.
 Test both directions with `http-fastapi-httpx-combined-api`.

@@ -6,6 +6,9 @@ from typing import Annotated
 
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.example.selection_details import SelectionDetails as SelectionDetailsShape
+from generated.example.selection_details import _SmithplatesRequest as _InputSelectionDetailsShape
+from generated.example.selection_level import SelectionLevel as SelectionLevelShape
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field, TypeAdapter
 
@@ -18,7 +21,15 @@ class SelectionNamed(BaseModel):
     named: dict[str, PackageDetails]
 
 
-Selection = SelectionOrdered | SelectionNamed
+class SelectionDetails(BaseModel):
+    details: SelectionDetailsShape
+
+
+class SelectionLevel(BaseModel):
+    level: SelectionLevelShape
+
+
+Selection = SelectionOrdered | SelectionNamed | SelectionDetails | SelectionLevel
 
 
 class _InputSelectionOrdered(SelectionOrdered, extra="forbid"):
@@ -32,7 +43,15 @@ class _InputSelectionNamed(SelectionNamed, extra="forbid"):
     named: Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails])]
 
 
-_SmithplatesRequest = _InputSelectionOrdered | _InputSelectionNamed
+class _InputSelectionDetails(SelectionDetails, extra="forbid"):
+    details: _InputSelectionDetailsShape
+
+
+class _InputSelectionLevel(SelectionLevel, extra="forbid"):
+    level: Annotated[SelectionLevelShape, _validation.strict_integer]
+
+
+_SmithplatesRequest = _InputSelectionOrdered | _InputSelectionNamed | _InputSelectionDetails | _InputSelectionLevel
 
 
 _Selection_ADAPTER: TypeAdapter[Selection] = TypeAdapter(Selection)

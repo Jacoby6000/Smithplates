@@ -143,7 +143,10 @@ from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 from ${R.modelTypeImportModule(ctx, typeName)} import _SmithplatesRequest as _Input${typeName}
 <% } %>
 <% } %>
-<% if (defaultBodies.nonEmpty || renderedParams.contains("_validation.")) { %>
+<% if (defaultBodies.nonEmpty) { %>
+from ${ctx.runtimeModule}.http.body_validation import reject_null_body
+<% } %>
+<% if (renderedParams.contains("_validation.")) { %>
 from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
@@ -161,7 +164,7 @@ class ${name}(BaseModel, extra=${pythonStringLiteral(validation.settings.extra)}
 @router.${operation.meta.feature.method.toLowerCase}(
     "${operation.meta.feature.uriPattern}",
 <% if (defaultBodies(operation.id)) { %>
-    dependencies=[Depends(_validation.reject_null_body)],
+    dependencies=[Depends(reject_null_body)],
 <% } %>
     responses={
 <% val responseStatuses = operation.meta.feature.responseVariants.map(_.statusCode).distinct.sorted %>

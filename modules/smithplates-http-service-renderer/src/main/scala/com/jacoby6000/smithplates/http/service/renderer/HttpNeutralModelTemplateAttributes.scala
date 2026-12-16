@@ -3,12 +3,14 @@ package com.jacoby6000.smithplates.http.service.renderer
 import com.jacoby6000.smithplates.codegen.core.EnumValue
 import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
+import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
 import com.jacoby6000.smithplates.codegen.core.NeutralType
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.TypeResolver
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
+import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.RenderContext
 import com.jacoby6000.smithplates.http.codegen.HttpErrorMeta
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
@@ -95,18 +97,16 @@ object HttpNeutralModelTemplateAttributes {
     memberName
 
   def unionMemberType(ctx: UnionView, member: com.jacoby6000.smithplates.codegen.core.Variant): String =
-    if (internal.unionMemberTypeNameCollidesWithVariant(ctx, member)) {
-      s"${internal.modelRefClassName(member.tpe, ctx)}Shape"
-    } else {
-      renderType(member.tpe, ctx)
-    }
+    renderType(member.tpe, unionTargetView(ctx))
+
+  def unionTargetView(ctx: UnionView): UnionView =
+    ctx.copy(conventions = new Conventions {
+      export ctx.conventions.{className as _, *}
+      def className(id: ModelId): String = internal.unionTargetName(ctx, id)
+    })
 
   def unionImportedTypeAlias(ctx: UnionView, model: Model[HttpMeta]): String =
-    if (ctx.subject.members.exists(member => internal.unionMemberTypeNameCollidesWithVariant(ctx, member))) {
-      s"${ctx.conventions.className(model.id)}Shape"
-    } else {
-      ctx.conventions.className(model.id)
-    }
+    internal.unionTargetName(ctx, model.id)
 
   def validateFunctionName(ctx: UnionView): String =
     s"validate_${ctx.conventions.memberName(ctx.subject.id.name).stripSuffix("_")}"
@@ -159,18 +159,11 @@ object HttpNeutralModelTemplateAttributes {
         case _                                    => false
       }
 
-    def unionMemberTypeNameCollidesWithVariant(
-        ctx: UnionView,
-        member: com.jacoby6000.smithplates.codegen.core.Variant
-    ): Boolean =
-      HttpNeutralModelTemplateAttributes.unionVariantTypeName(ctx, member.name) ==
-        modelRefClassName(member.tpe, ctx)
-
-    def modelRefClassName[S](tpe: NeutralType, ctx: ModelView[S]): String =
-      tpe match {
-        case ref: ModelRef => ctx.conventions.className(ref.id)
-        case _             => HttpNeutralModelTemplateAttributes.renderType(tpe, ctx)
-      }
+    def unionTargetName(ctx: UnionView, id: ModelId): String = {
+      val name = ctx.conventions.className(id)
+      if (ctx.subject.members.exists(m => unionVariantTypeName(ctx, m.name) == name)) s"${name}Shape"
+      else name
+    }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =
       TypeResolver.fromModelSet(ModelSet(subjectModel(ctx).toList ++ ctx.usedTypes))

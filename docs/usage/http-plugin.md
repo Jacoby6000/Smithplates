@@ -97,6 +97,10 @@ Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
 422. An optional `@nestedProperties` payload accepts omission or `null` as
 `None`; supplied objects must satisfy the payload target's constraints.
 
+When packaging combined server and client output, include
+`smithplates/codegen/http/request_validation.py` with the models.
+Only the server needs `body_validation.py` and FastAPI.
+
 ### Authentication
 
 Smithplates implements Smithy 2.0 authentication alternatives for generated
