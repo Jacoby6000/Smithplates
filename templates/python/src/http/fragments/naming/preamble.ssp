@@ -127,6 +127,13 @@ def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[Http
         Routes.documentBodyParameter(view, op).map(_._1))
   }.toSet
 
+def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], name: String): String = {
+  val keyword = Set("True", "False", "None")(name) || (name != "id" && view.conventions.memberName(name) == name + "_")
+  if (keyword || name.startsWith("_"))
+    Iterator.iterate("field_" + name)("field_" + _).find(n => !wireNames(n)).get
+  else name
+}
+
 def fieldArgs(field: Field, default: Option[String], name: String): String =
   modelDefault(field, default) + (if (name == field.name) "" else s", alias=${pythonStringLiteral(field.name)}")
 

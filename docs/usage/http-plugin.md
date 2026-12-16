@@ -109,6 +109,8 @@ Mixed HTTP bodies keep Smithy member names in JSON. For example, send `from` and
 `_token` on the wire; the Python service receives `from_` and `_token`.
 Generated transports serialize aliased fields by wire name. When dumping models
 directly, use `model_dump(mode="json", by_alias=True)`.
+Response members such as `@httpHeader("X-Token") _token: String` travel only
+in the named header. Generated clients restore the member using `_token`.
 
 Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
 422 through `handle_validation_error`. An optional `@nestedProperties` payload accepts omission or `null` as

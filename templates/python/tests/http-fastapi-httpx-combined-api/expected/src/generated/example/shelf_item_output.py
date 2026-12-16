@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 
 
 class ShelfItemOutput(BaseModel):
+    field_field__token: str | None = Field(default=None, alias="_token")
+    field_class: str | None = Field(default=None, alias="class")
+    field__token: str | None = Field(default=None)
     itemId: str = Field(...)
     name: str = Field(...)
     details: ItemDetails | None = Field(default=None)

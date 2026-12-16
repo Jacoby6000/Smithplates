@@ -75,7 +75,12 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
             "CreateShelfItem",
         ),
         responses(
-            ResponseVariantBinding("ShelfItemOutput", 201, "application/json"),
+            ResponseVariantBinding(
+                "ShelfItemOutput",
+                201,
+                "application/json",
+                header_bindings=(("_token", "X-Token"), ("class", "X-Class")),
+            ),
             ResponseVariantBinding("Conflict", 409, "application/json"),
             ResponseVariantBinding(
                 "ServiceUnavailable",

@@ -407,6 +407,14 @@ structure AssignShelfSkuInput {
 }
 
 structure ShelfItemOutput {
+    @httpHeader("X-Token")
+    _token: String
+
+    @httpHeader("X-Class")
+    class: String
+
+    field__token: String
+
     @required
     itemId: String
 

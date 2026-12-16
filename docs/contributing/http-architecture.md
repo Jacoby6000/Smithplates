@@ -37,6 +37,9 @@ The Python templates generate request subclasses for document bodies and nested
 objects. Mixed bindings validate multiple body members in one payload-only model
 before passing individual arguments to the service. Reuse the payload field map
 for declarations and dispatch; `Field` aliases carry the original JSON keys.
+Use `structureAttribute` with all structure member names for model declarations
+and server response headers. Lookup and JSON exclusion need the same attribute;
+client bindings need the Smithy member name for validation.
 Reserve route parameter names before choosing local helpers. Use `FrameworkNames`
 for Python imports, primitive annotations and validators. Use its `request` map
 for both imports and references, including union target aliases. Pass `by_alias=True`

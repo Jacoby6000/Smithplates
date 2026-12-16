@@ -513,6 +513,24 @@ def test_defaultable_documents_and_strict_int_enums(warehouse: tuple[TestClient,
     assert ChooseItemInput.model_validate({"priority": "1"}).priority is Priority.LOW
 
 
+@pytest.mark.asyncio
+async def test_aliased_response_headers_round_trip() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    body = {"itemId": "1", "name": "box", "field__token": "body"}
+    output = ShelfItemOutput.model_validate({**body, "_token": "abc", "class": "A"})
+    service.create_shelf_item.return_value = output
+    configure_services(app, ApiServices(warehouse_api=service))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as transport:
+        response = await transport.post("/warehouses/w-7/shelves/1/items", json=item().model_dump(mode="json"))
+        assert response.status_code == 201
+        assert response.headers["X-Token"] == "abc"
+        assert response.headers["X-Class"] == "A"
+        assert response.json() == body
+        client = WarehouseApiClient(transport, "http://test")
+        assert await client.create_shelf_item(None, "w-7", "1", None, None, item()) == output
+
+
 def test_http_validation_is_request_only() -> None:
     app = FastAPI()
     service = AsyncMock()

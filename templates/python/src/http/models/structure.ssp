@@ -11,20 +11,13 @@ val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
-val aliases = fields.flatMap { field =>
-  val name = field.name
-  val keyword = Set("True", "False", "None")(name) || (name != "id" && ctx.conventions.memberName(name) == name + "_")
-  Option.when(keyword || name.startsWith("_")) {
-    name -> Iterator.iterate("field_" + name)("field_" + _).find(n => !wireNames(n)).get
-  }
-}.toMap
 val declarations = fields.map { field =>
   val default = memberDefault(ctx, field, resolver)
   val tpe = if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, types)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
     .map(requestOverride(types, validation, tpe, _, base)).filterNot(_ == base)
-  val name = aliases.getOrElse(field.name, H.fieldName(ctx, field))
+  val name = structureAttribute(ctx, wireNames, field.name)
   (name, base, fieldArgs(field, default, name), request)
 }
 val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name, tpe, args) }

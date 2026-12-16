@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- FastAPI returns aliased `@httpHeader` members as response headers without leaking them into JSON or failing after dispatch.
 - FastAPI validates string payloads from both `text/plain` and JSON strings.
 - Python HTTP request exports and aliases avoid shared model names. Aliased models load on Pydantic 2.10 and retain Smithy keys on the wire.
 - Python HTTP aliases framework imports that collide with Smithy models. WebSocket clients resolve timestamp aliases in member messages.
