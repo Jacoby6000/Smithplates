@@ -32,7 +32,7 @@ AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
 
 
 OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
-<% for (((schemes, anonymous), keys) <- H.operationBindingGroups(ctx, H.restOperations(ctx)) { op =>
+<% for (((schemes, anonymous), keys) <- H.operationBindingGroups(ctx, H.operations(ctx)) { op =>
   (H.operationAuthAlternatives(op).map(a => H.modelIdValue(a.schemeId)), H.operationAllowsAnonymous(op))
 }) { %>
     **dict.fromkeys(
@@ -61,6 +61,20 @@ def apply_operation_auth(
     query_params: list[tuple[str, str]],
 ) -> None:
     _apply_operation_auth(AUTH_SCHEME_BINDINGS, binding, auth_provider, headers, query_params)
+<% if (H.websocketOperations(ctx).exists(op => H.operationAuthSchemeIds(op).nonEmpty)) { %>
+
+
+def websocket_headers(operation: str, provider: AuthProvider | None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    apply_operation_auth(OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
+    if headers:
+        from websockets.version import version
+
+        # Older clients forward Authorization across origins on redirects.
+        if tuple(map(int, version.split(".")[:2])) < (17, 4):
+            raise RuntimeError("Bearer authentication requires websockets>=17.4")
+    return headers
+<% } %>
 <% } %>
 
 

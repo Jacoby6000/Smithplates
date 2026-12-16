@@ -6,10 +6,10 @@ from fastapi import (  # noqa: F401
     Depends,
     Path,
 )
+from generated.example.stream_api.api_response import dispatch_api_response
+from generated.example.stream_api.app_services import ApiServices, get_api_services
+from generated.example.stream_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.example.stream_list_output import StreamListOutput
-from generated.stream_api.stream_api.api_response import dispatch_api_response
-from generated.stream_api.stream_api.app_services import ApiServices, get_api_services
-from generated.stream_api.stream_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
 
 router = APIRouter()

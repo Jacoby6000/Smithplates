@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
+from starlette.requests import HTTPConnection
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,7 @@ class AuthSchemeBinding:
     name: str
     prefix: str | None
 
-    def extract(self, request: Request) -> tuple[bool, AuthCredential | None]:
+    def extract(self, request: HTTPConnection) -> tuple[bool, AuthCredential | None]:
         if self.location == "header":
             values = request.headers.getlist(self.name)
         elif self.location == "query":
@@ -71,7 +72,7 @@ class OperationAuthBinding:
 
 
 async def _authenticate_request(
-    request: Request,
+    request: HTTPConnection,
     schemes_by_id: dict[str, AuthSchemeBinding],
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
@@ -117,7 +118,7 @@ async def _authenticate_request(
 
 
 async def authenticate_required_request(
-    request: Request,
+    request: HTTPConnection,
     schemes_by_id: dict[str, AuthSchemeBinding],
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
@@ -129,7 +130,7 @@ async def authenticate_required_request(
 
 
 async def authenticate_optional_request(
-    request: Request,
+    request: HTTPConnection,
     schemes_by_id: dict[str, AuthSchemeBinding],
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,

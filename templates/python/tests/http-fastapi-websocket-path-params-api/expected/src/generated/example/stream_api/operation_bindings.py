@@ -11,6 +11,71 @@ from generated.smithplates.codegen.http.bindings import (
 from generated.smithplates.codegen.http.bindings import (
     responses,
 )
+from generated.smithplates.codegen.http.server_auth import (
+    AuthContext,
+    AuthSchemeBinding,
+    AuthVerifier,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    OperationAuthBinding as OperationAuthBinding,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    authenticate_optional_request as _authenticate_optional_request,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    authenticate_required_request as _authenticate_required_request,
+)
+from starlette.requests import HTTPConnection
+
+AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
+    "smithy.api#httpBearerAuth": AuthSchemeBinding(
+        scheme_id="smithy.api#httpBearerAuth",
+        location="header",
+        name="Authorization",
+        prefix="Bearer",
+    ),
+}
+
+
+OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
+    **dict.fromkeys(
+        (
+            "list_streams",
+            "ListStreams",
+        ),
+        OperationAuthBinding(
+            scheme_ids=(),
+            allows_anonymous=True,
+        ),
+    ),
+    **dict.fromkeys(
+        (
+            "stream_events",
+            "StreamEvents",
+        ),
+        OperationAuthBinding(
+            scheme_ids=("smithy.api#httpBearerAuth",),
+            allows_anonymous=False,
+        ),
+    ),
+}
+
+
+async def authenticate_required_request(
+    request: HTTPConnection,
+    binding: OperationAuthBinding,
+    verifier: AuthVerifier | None,
+) -> AuthContext:
+    return await _authenticate_required_request(request, AUTH_SCHEME_BINDINGS, binding, verifier)
+
+
+async def authenticate_optional_request(
+    request: HTTPConnection,
+    binding: OperationAuthBinding,
+    verifier: AuthVerifier | None,
+) -> AuthContext | None:
+    return await _authenticate_optional_request(request, AUTH_SCHEME_BINDINGS, binding, verifier)
+
 
 OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
     **dict.fromkeys(
@@ -28,7 +93,7 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "StreamEvents",
         ),
         responses(
-            ResponseVariantBinding("ServerEvent", 200, "application/json"),
+            ResponseVariantBinding("HTTPException", 200, "application/json"),
         ),
     ),
 }

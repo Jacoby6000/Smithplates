@@ -11,12 +11,14 @@ use smithy.api#required
 use smithy.api#tags
 
 @httpService
+@httpBearerAuth
 service StreamApi {
     version: "1"
     operations: [ListStreams, StreamEvents]
 }
 
 @tags(["streams"])
+@auth([])
 @http(method: "GET", uri: "/streams", code: 200)
 @readonly
 operation ListStreams {
@@ -45,18 +47,59 @@ structure StreamListOutput {
 /// any client-to-server messages.
 @tags(["streams"])
 @suppress(["HttpMethodSemantics"])
-@http(method: "GET", uri: "/streams/{streamId}/events/ws", code: 200)
+@http(method: "GET", uri: "/user's/stream/{streamId}/{auth}/{applyOperationAuth}/{getAuthVerifier}/{authenticateRequiredRequest}/{_headers}/{_auth}/{map}/{tuple}/{int}/events/ws", code: 200)
 @readonly
 @websocket
 operation StreamEvents {
     input: StreamEventsInput
-    output: ServerEvent
+    output: HTTPException
+}
+
+structure HTTPException {
+    @required
+    event: ServerEvent
 }
 
 structure StreamEventsInput {
     @httpLabel
     @required
     streamId: String
+
+    @httpLabel
+    @required
+    auth: String
+
+    @httpLabel
+    @required
+    applyOperationAuth: String
+
+    @httpLabel
+    @required
+    getAuthVerifier: String
+
+    @httpLabel
+    @required
+    authenticateRequiredRequest: String
+
+    @httpLabel
+    @required
+    _headers: String
+
+    @httpLabel
+    @required
+    _auth: String
+
+    @httpLabel
+    @required
+    map: String
+
+    @httpLabel
+    @required
+    tuple: String
+
+    @httpLabel
+    @required
+    int: String
 }
 
 union ServerEvent {

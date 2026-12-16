@@ -24,8 +24,9 @@ class FrameworkNames(reserved: Set[String]) {
       val alias = freshName("_Input" + name, used)
       (used + alias, names.updated(name, alias))
   }._2
-  val validationModule = freshName("_validation", reserved)
-  def apply(name: String): String = if (reserved(name)) freshName("_" + name, reserved) else name
+  def alias(base: String): String = freshName(base, reserved)
+  val validationModule = alias("_validation")
+  def apply(name: String): String = if (reserved(name)) alias("_" + name) else name
   def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
 
   def typed[S](view: Models.ModelView[S]): Models.ModelView[S] = view.typeRenderer match {

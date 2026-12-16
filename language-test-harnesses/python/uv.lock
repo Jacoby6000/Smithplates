@@ -794,7 +794,7 @@ requires-dist = [
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.9" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.9" },
-    { name = "websockets", specifier = ">=15" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
 
 [[package]]

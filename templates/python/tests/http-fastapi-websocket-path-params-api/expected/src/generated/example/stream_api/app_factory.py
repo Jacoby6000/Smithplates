@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from generated.stream_api.stream_api.api_exception_handler import FallbackApiExceptionHandler
-from generated.stream_api.stream_api.api_exceptions import NotImplementedApiError
-from generated.stream_api.stream_api.apis.streams_api import router as StreamsApiRouter
-from generated.stream_api.stream_api.app_services import ApiServices
+from generated.example.stream_api.api_exception_handler import FallbackApiExceptionHandler
+from generated.example.stream_api.api_exceptions import NotImplementedApiError
+from generated.example.stream_api.apis.streams_api import router as StreamsApiRouter
+from generated.example.stream_api.app_services import ApiServices, AuthVerifier
 
 
 def configure_fallback_exception_handlers(
@@ -34,20 +34,26 @@ def configure_fallback_exception_handlers(
         return await fallback_exception_handler.handle_unexpected(request, exc)
 
 
-def configure_services(app: FastAPI, services: ApiServices) -> None:
+def configure_services(
+    app: FastAPI,
+    services: ApiServices,
+    auth_verifier: AuthVerifier,
+) -> None:
     app.state.api_services = services
+    app.state.auth_verifier = auth_verifier
     app.include_router(StreamsApiRouter)
 
 
 def create_app(
     services: ApiServices,
     fallback_exception_handler: FallbackApiExceptionHandler,
+    auth_verifier: AuthVerifier,
 ) -> FastAPI:
     app = FastAPI(
         title="StreamApi",
         description=None,
         version="1",
     )
-    configure_services(app, services)
+    configure_services(app, services, auth_verifier)
     configure_fallback_exception_handlers(app, fallback_exception_handler)
     return app

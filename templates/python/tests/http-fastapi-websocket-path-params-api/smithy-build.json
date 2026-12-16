@@ -9,11 +9,11 @@
         "http": {
           "server": {
             "webFramework": "fastapi",
-            "packageName": "generated.stream_api"
+            "packageName": "generated.example"
           },
           "client": {
             "httpLibrary": "httpx",
-            "packageName": "generated.stream_api_client"
+            "packageName": "generated.example"
           },
           "outputs": [
             {

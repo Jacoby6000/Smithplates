@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from typing import cast
 from urllib.parse import quote
 
 import httpx
+from generated.example.stream_api.client.client_response import parse_client_response
+from generated.example.stream_api.client.operation_bindings import OPERATION_HTTP_BINDINGS, AuthProvider
 from generated.example.stream_list_output import StreamListOutput
-from generated.stream_api_client.stream_api.client.client_response import parse_client_response
-from generated.stream_api_client.stream_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
 
 
@@ -16,9 +17,10 @@ def _encode_path_label(value: object, *, greedy: bool = False) -> str:
 
 
 class StreamsApiClient:
-    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+    def __init__(self, client: httpx.AsyncClient, base_url: str, auth_provider: AuthProvider | None = None) -> None:
         self._client = client
         self._base_url = base_url.rstrip("/")
+        self._auth_provider = auth_provider
 
     async def list_streams(
         self,
@@ -31,7 +33,10 @@ class StreamsApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["list_streams"],
+        return cast(
+            StreamListOutput,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["list_streams"],
+            ),
         )

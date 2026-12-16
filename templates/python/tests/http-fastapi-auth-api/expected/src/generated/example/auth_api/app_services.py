@@ -15,6 +15,7 @@ from generated.smithplates.codegen.http.server_auth import (
 from generated.smithplates.codegen.http.server_auth import (
     AuthVerifier as AuthVerifier,
 )
+from starlette.requests import HTTPConnection
 
 if TYPE_CHECKING:
     from generated.example.auth_api.apis.auth_api_base import AuthApiServiceProtocol
@@ -32,7 +33,7 @@ def get_api_services(request: Request) -> ApiServices:
     return services
 
 
-def get_auth_verifier(request: Request) -> AuthVerifier | None:
+def get_auth_verifier(request: HTTPConnection) -> AuthVerifier | None:
     return cast(
         "AuthVerifier | None",
         getattr(request.app.state, "auth_verifier", None),
