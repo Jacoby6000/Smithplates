@@ -86,6 +86,22 @@ class HttpOutputSelectionSpec extends FunSuite {
     }
   }
 
+  List(
+    "httpx"  -> "Unknown codegen output override id: missing",
+    "httpx2" -> "Codegen output variant cannot override itself"
+  ).foreach { case (library, message) =>
+    test(s"combined and models-only client outputs reject invalid overrides: $message") {
+      val client = s""""client":{"templateDirectory":"classpath:python/selection/invalid","httpLibrary":"$library"}"""
+      List(
+        """{"sourceOutputDir":"all","testOutputDir":"tests"}""",
+        """{"targets":["models"],"sourceOutputDir":"models"}"""
+      ).foreach { outputs =>
+        val error = intercept[IllegalArgumentException](generate(outputs, packaging = "", targets = client))
+        assert(error.getMessage.contains(message), error.getMessage)
+      }
+    }
+  }
+
   test("namespacePackages requires exact case and a boolean when present") {
     val outputs = """{"sourceOutputDir":"all","testOutputDir":"tests"}"""
     List(""""NamespacePackages":true,""", """"namespacePackages":null,""", """"namespacePackages":"true",""").foreach {

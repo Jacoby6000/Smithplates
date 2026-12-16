@@ -59,31 +59,24 @@ object CodegenPlanner {
 
     def indexOutputs(outputs: List[CodegenOutput]): CodegenValidated[Map[OutputId, CodegenOutput]] = {
       val grouped = outputs.groupBy(_.id)
-      grouped.collectFirst { case (id, entries) if entries.size > 1 => id } match {
-        case Some(id) => DuplicateOutputId(id).invalidNel
-        case None     => CodegenValidated.valid(grouped.map { case (id, entries) => id -> entries.head })
+      val error   = grouped
+        .collectFirst { case (id, entries) if entries.size > 1 => DuplicateOutputId(id) }
+        .orElse(outputs.collectFirst {
+          case output if output.overrides.contains(output.id) =>
+            SelfOutputOverride(output.id)
+        })
+        .orElse(
+          outputs.iterator.flatMap(_.overrides).find(id => !grouped.contains(id)).map(UnknownOutputOverride.apply))
+      error match {
+        case Some(problem) => problem.invalidNel
+        case None          => CodegenValidated.valid(grouped.map { case (id, entries) => id -> entries.head })
       }
     }
 
     def mergeOutputs(outputs: List[CodegenOutput]): CodegenValidated[List[CodegenOutput]] =
-      indexOutputs(outputs).andThen { byId =>
-        val selfOverrides =
-          outputs.filter(output => output.overrides.contains(output.id))
-        selfOverrides match {
-          case output :: _ =>
-            SelfOutputOverride(output.id).invalidNel
-          case Nil         =>
-            val unknownOverrides =
-              outputs.flatMap(_.overrides).filterNot(byId.contains)
-            unknownOverrides match {
-              case Nil          =>
-                val overriddenIds = outputs.flatMap(_.overrides).toSet
-                val surviving     = outputs.filterNot(output => overriddenIds.contains(output.id))
-                CodegenValidated.valid(surviving)
-              case unknown :: _ =>
-                UnknownOutputOverride(unknown).invalidNel
-            }
-        }
+      indexOutputs(outputs).map { _ =>
+        val overriddenIds = outputs.flatMap(_.overrides).toSet
+        outputs.filterNot(output => overriddenIds.contains(output.id))
       }
 
     def expandOutput[A, S, O](
