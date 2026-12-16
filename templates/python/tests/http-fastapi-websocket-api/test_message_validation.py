@@ -36,7 +36,7 @@ async def test_union_frame_aliases() -> None:
     await connection.send(validate_client_message(frame))
     sent = json.loads(socket.send.await_args.args[0])
     assert sent == frame
-    request = TypeAdapter(_SmithplatesRequest).validate_python(sent)
+    request: _SmithplatesRequest = TypeAdapter(_SmithplatesRequest).validate_python(sent)
     assert isinstance(request, ClientMessagePing) and request.ping.nonce == "abc"
     socket.recv.return_value = '{"ping-response":{"nonce":"abc"}}'
     response = await connection.receive()
