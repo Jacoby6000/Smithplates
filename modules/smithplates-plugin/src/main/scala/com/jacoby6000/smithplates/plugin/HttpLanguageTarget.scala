@@ -164,7 +164,7 @@ final case class HttpServiceOutputEntry(
       case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
     settings.indexedArtifacts.leftMap(_.map(error => InvalidPluginConfig(error.message))).map { index =>
-      val artifacts = Option.when(targets.nonEmpty || namespacePackages) {
+      val artifactIds = Option.when(targets.nonEmpty || namespacePackages) {
         // Keep the full chain for planner validation and override resolution.
         @scala.annotation.tailrec
         def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
@@ -173,14 +173,14 @@ final case class HttpServiceOutputEntry(
             case Some(parent)                    => selectedChain(parent, seen + output.id)
             case None                            => include(output)
           }
-        settings.artifacts.filter(output => selectedChain(output, Set.empty))
+        settings.artifacts.iterator.filter(output => selectedChain(output, Set.empty)).map(_.id).toSet
       }
       settings.copy(
         sourceOutputDirectory = Some(sourceOutputDir),
         testOutputDirectory = Some(testOutputDir),
         packageNameOverride = packageName.orElse(settings.packageNameOverride),
         serviceFilter = services.map(_.toSet),
-        selectedArtifacts = artifacts,
+        selectedArtifactIds = artifactIds,
         tagFilter = tags,
         modelNamespaces = namespaces
       )

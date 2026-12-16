@@ -78,7 +78,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
         val scopedServices                 =
           filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
         val tagMiss                        = settings.tagFilter.nonEmpty && filteredServices.isEmpty
-        val plannerChecksFullDeck          = !tagMiss && settings.selectedArtifacts.isEmpty
+        val plannerChecksFullDeck          = !tagMiss && settings.selectedArtifactIds.isEmpty
         val deckCheck: HttpValidated[Unit] =
           if (deckValidated || plannerChecksFullDeck) ().validNel
           else internal.toHttpValidated(settings.indexedArtifacts).void

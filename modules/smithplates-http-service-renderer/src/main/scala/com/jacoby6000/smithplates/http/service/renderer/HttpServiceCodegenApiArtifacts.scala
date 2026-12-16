@@ -5,6 +5,7 @@ import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 
 /** Composes bundled `@httpService` server artifacts from `outputs.json` deck resources located beside each language's
@@ -76,12 +77,13 @@ final case class HttpServiceCodegenSettings(
     validation: RequestValidationSettings = RequestValidationSettings(),
     tagFilter: Set[String] = Set.empty,
     modelNamespaces: Set[String] = Set.empty,
-    selectedArtifacts: Option[List[CodegenOutput]] = None
+    selectedArtifactIds: Option[Set[OutputId]] = None
 ) {
   lazy val indexedArtifacts = CodegenPlanner.internal.indexOutputs(artifacts)
 
   // Capability checks need the full composed deck, including overrides emitted in other roots.
-  def planningArtifacts: List[CodegenOutput] = selectedArtifacts.getOrElse(artifacts)
+  lazy val planningArtifacts: List[CodegenOutput] =
+    selectedArtifactIds.fold(artifacts)(ids => artifacts.filter(output => ids(output.id)))
 
   def resolvedModelTemplateDirectory: String =
     modelTemplateDirectory.getOrElse {

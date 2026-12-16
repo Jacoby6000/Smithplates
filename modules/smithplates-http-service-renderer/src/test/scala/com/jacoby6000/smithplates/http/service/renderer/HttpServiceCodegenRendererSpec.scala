@@ -12,9 +12,9 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     val client   = clientSettings("python", "httpx")
     for {
       tag      <- List("auth", "missing")
-      selected <- List(None, Some(client.artifacts))
+      selected <- List(None, Some(client.artifacts.map(_.id).toSet))
     } {
-      val settings = client.copy(tagFilter = Set(tag), selectedArtifacts = selected)
+      val settings = client.copy(tagFilter = Set(tag), selectedArtifactIds = selected)
       val invalid  = settings.copy(artifacts = client.artifacts ++ client.artifacts)
       List(renderer.render(invalid), HttpServiceCodegenRenderer.render(model, invalid)).foreach {
         case Validated.Invalid(errors) => assert(errors.head.message.contains("Duplicate codegen output id"))
@@ -23,6 +23,30 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
       List(renderer.render(settings), HttpServiceCodegenRenderer.render(model, settings)).foreach { result =>
         assertEquals(result.fold(errors => fail(errors.toString), _.nonEmpty), tag == "auth")
       }
+    }
+  }
+
+  test("standalone selection only plans auth bindings from the checked deck") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput.CodegenTemplateBindingOutput
+    import com.jacoby6000.smithplates.codegen.core.planning.OutputId
+    val model       = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer    = new HttpServiceCodegenRenderer(model)
+    val client      = clientSettings("python", "httpx")
+    val auth        = client.artifacts.collectFirst {
+      case t: CodegenTemplateBindingOutput if t.id == OutputId("python.http.client.auth") => t
+    }.get
+    val replacement = auth.copy(id = OutputId("custom.auth"), overrides = Some(auth.id))
+    val selected    = client.copy(selectedArtifactIds = Some(Set(auth.id, replacement.id)))
+    List(renderer.render(selected), HttpServiceCodegenRenderer.render(model, selected)).foreach { result =>
+      val files = result.fold(errors => fail(errors.toString), identity)
+      assertEquals(files.map(_.relativePath.split('/').last), List("client_auth.py"))
+    }
+    val overridden  = client.copy(artifacts = client.artifacts :+ replacement, selectedArtifactIds = Some(Set(auth.id)))
+    List(renderer.render(overridden), HttpServiceCodegenRenderer.render(model, overridden)).foreach {
+      case Validated.Invalid(errors) =>
+        assert(errors.exists(_.message.contains("authenticated REST operation 'Required'")))
+      case Validated.Valid(_)        => fail("selection hid an auth override in the full deck")
     }
   }
 
