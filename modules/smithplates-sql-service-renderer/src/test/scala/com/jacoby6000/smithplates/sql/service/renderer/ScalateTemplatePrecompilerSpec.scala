@@ -27,16 +27,14 @@ class ScalateTemplatePrecompilerSpec extends munit.FunSuite {
           templateFile
         )
       if (!relative.endsWith("preamble.ssp")) {
-        Seq(relative, s"${ScalateTemplatePrecompilerSpec.internal.templateRoot}/$relative").foreach { uri =>
-          val source    = TemplateSource.fromUri(uri, engine.resourceLoader)
-          source.engine = engine
-          val generated = engine.generateScala(uri)
+        val generated = engine.generateScala(relative)
+        val resolved  = engine.resourceLoader.resolve("parent.ssp", relative)
+        Seq(relative, resolved, s"/$resolved").foreach { uri =>
           assertEquals(
+            engine.load(uri).getClass.getName,
             generated.className,
-            source.className,
             s"generated class name diverged from runtime class name for $uri"
           )
-          assert(generated.source.nonEmpty, s"generated source was empty for $uri")
         }
       }
     }
@@ -61,7 +59,8 @@ class ScalateTemplatePrecompilerSpec extends munit.FunSuite {
     // A fresh, empty working directory so any compilation would be observable here.
     engine.workingDirectory = Files.createTempDirectory("smithplates-precompiled-load").toFile
 
-    val loaded = engine.load(templateUri)
+    val loaded = engine.load(engine.resourceLoader.resolve("parent.ssp", templateUri))
+    assert(loaded eq engine.load(templateUri))
 
     // The precompiled class for this template is published onto the test classpath
     // (Test / unmanagedClasspath), so Scalate must resolve it directly instead of
