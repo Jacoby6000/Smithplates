@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.plugin
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
 import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
@@ -148,18 +149,8 @@ final case class HttpServiceOutputEntry(
       settings: HttpServiceCodegenSettings,
       side: HttpOutputTarget,
       namespacePackages: Boolean,
-      additionalTemplatesDirectory: Option[String] = None): HttpServiceCodegenSettings = {
-    val prefix    = additionalTemplatesDirectory.map(dir => ConsumerTemplateDirectories.normalize(dir) + "/")
-    lazy val byId = settings.artifacts.map(output => output.id -> output).toMap
-
-    // Keep the full chain for planner validation and override resolution.
-    @scala.annotation.tailrec
-    def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
-      output.overrides.flatMap(byId.get) match {
-        case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
-        case Some(parent)                    => selectedChain(parent, seen + output.id)
-        case None                            => include(output)
-      }
+      additionalTemplatesDirectory: Option[String] = None): SqlValidated[HttpServiceCodegenSettings] = {
+    val prefix = additionalTemplatesDirectory.map(dir => ConsumerTemplateDirectories.normalize(dir) + "/")
 
     def include(original: CodegenOutput): Boolean = original match {
       case t: CodegenOutput.CodegenTemplateBindingOutput =>
@@ -173,10 +164,22 @@ final case class HttpServiceOutputEntry(
         !(namespacePackages && t.id == OutputId("python.http.models.init")) && (targets.isEmpty || targets(owner))
       case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
-    val selected                                  = Option.when(targets.nonEmpty || namespacePackages) {
-      settings.artifacts.filter(output => selectedChain(output, Set.empty))
+    val selected                                  = Option.when(targets.nonEmpty || namespacePackages)(settings.artifacts).traverse { outputs =>
+      CodegenPlanner.internal.indexOutputs(outputs).leftMap(_.map(error => InvalidPluginConfig(error.message))).map {
+        byId =>
+          // Keep the full chain for planner validation and override resolution.
+          @scala.annotation.tailrec
+          def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
+            output.overrides.flatMap(byId.get) match {
+              case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
+              case Some(parent)                    => selectedChain(parent, seen + output.id)
+              case None                            => include(output)
+            }
+          outputs.filter(output => selectedChain(output, Set.empty))
+      }
     }
-    settings.copy(selectedArtifacts = selected, tagFilter = tags, modelNamespaces = namespaces)
+    selected.map(artifacts =>
+      settings.copy(selectedArtifacts = artifacts, tagFilter = tags, modelNamespaces = namespaces))
   }
 }
 

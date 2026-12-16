@@ -75,6 +75,17 @@ class HttpOutputSelectionSpec extends FunSuite {
     }
   }
 
+  test("combined and split client outputs reject duplicate telemetry IDs") {
+    val client = """"client":{"additionalTemplatesDirectory":"classpath:python/selection/duplicate"}"""
+    List(
+      """{"sourceOutputDir":"all","testOutputDir":"tests"}""",
+      """{"targets":["client"],"sourceOutputDir":"client"},{"targets":["runtime"],"sourceOutputDir":"runtime"}"""
+    ).foreach { outputs =>
+      val error = intercept[IllegalArgumentException](generate(outputs, packaging = "", targets = client))
+      assert(error.getMessage.contains("Duplicate codegen output id: python.telemetry.core"), error.getMessage)
+    }
+  }
+
   test("namespacePackages requires exact case and a boolean when present") {
     val outputs = """{"sourceOutputDir":"all","testOutputDir":"tests"}"""
     List(""""NamespacePackages":true,""", """"namespacePackages":null,""", """"namespacePackages":"true",""").foreach {

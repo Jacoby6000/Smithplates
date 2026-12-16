@@ -57,32 +57,33 @@ object CodegenPlanner {
     final case class ModelGroupSubject[A](tag: String, models: List[Model[A]])
     final case class ModelAllSubject[A](models: List[Model[A]])
 
+    def indexOutputs(outputs: List[CodegenOutput]): CodegenValidated[Map[OutputId, CodegenOutput]] = {
+      val grouped = outputs.groupBy(_.id)
+      grouped.collectFirst { case (id, entries) if entries.size > 1 => id } match {
+        case Some(id) => DuplicateOutputId(id).invalidNel
+        case None     => CodegenValidated.valid(grouped.map { case (id, entries) => id -> entries.head })
+      }
+    }
+
     def mergeOutputs(outputs: List[CodegenOutput]): CodegenValidated[List[CodegenOutput]] =
-      outputs
-        .groupBy(_.id)
-        .collect { case (_, grouped) if grouped.size > 1 => grouped.head.id }
-        .headOption match {
-        case Some(duplicateId) =>
-          DuplicateOutputId(duplicateId).invalidNel
-        case None              =>
-          val selfOverrides =
-            outputs.filter(output => output.overrides.contains(output.id))
-          selfOverrides match {
-            case output :: _ =>
-              SelfOutputOverride(output.id).invalidNel
-            case Nil         =>
-              val knownIds         = outputs.map(_.id).toSet
-              val unknownOverrides =
-                outputs.flatMap(_.overrides).filterNot(knownIds.contains)
-              unknownOverrides match {
-                case Nil          =>
-                  val overriddenIds = outputs.flatMap(_.overrides).toSet
-                  val surviving     = outputs.filterNot(output => overriddenIds.contains(output.id))
-                  CodegenValidated.valid(surviving)
-                case unknown :: _ =>
-                  UnknownOutputOverride(unknown).invalidNel
-              }
-          }
+      indexOutputs(outputs).andThen { byId =>
+        val selfOverrides =
+          outputs.filter(output => output.overrides.contains(output.id))
+        selfOverrides match {
+          case output :: _ =>
+            SelfOutputOverride(output.id).invalidNel
+          case Nil         =>
+            val unknownOverrides =
+              outputs.flatMap(_.overrides).filterNot(byId.contains)
+            unknownOverrides match {
+              case Nil          =>
+                val overriddenIds = outputs.flatMap(_.overrides).toSet
+                val surviving     = outputs.filterNot(output => overriddenIds.contains(output.id))
+                CodegenValidated.valid(surviving)
+              case unknown :: _ =>
+                UnknownOutputOverride(unknown).invalidNel
+            }
+        }
       }
 
     def expandOutput[A, S, O](

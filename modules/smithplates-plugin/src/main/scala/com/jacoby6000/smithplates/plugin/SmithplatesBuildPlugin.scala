@@ -238,10 +238,9 @@ object SmithplatesBuildPlugin {
           side: HttpOutputTarget,
           additionalDir: Option[String],
           result: SqlValidated[Option[HttpServiceCodegenSettings]]): Unit =
-        result match {
+        result.andThen(_.traverse(entry.select(_, side, target.namespacePackages, additionalDir))) match {
           case Validated.Valid(settings) =>
-            settings.foreach { all =>
-              val selected = entry.select(all, side, target.namespacePackages, additionalDir)
+            settings.foreach { selected =>
               if (selected.planningArtifacts.nonEmpty)
                 renderHttpArtifacts(context, renderer, languageId, s"HTTP $side $entryLabel", selected, pathTracker)
             }
