@@ -19,6 +19,15 @@ Group operations by ordered authentication alternatives and anonymous access, an
 
 The models deck emits the response helpers. Client and server decks emit separate authentication helpers so client imports do not require FastAPI.
 
+Python WebSocket handshakes use the operation auth tables, including inherited
+and optional bearer auth. `HTTPConnection` lets the verifier share credential
+extraction across requests and WebSockets. Keep verification before `accept()`
+and outside the message loop, including in the telemetry branch. Resolve client
+credentials before opening the transport. Gate unsupported targets and scheme
+combinations in `validateAuthCapabilities`; never drop alternatives.
+The path-label golden covers plain sockets. The Python OpenTelemetry loopback
+harness exercises required, optional and public operations together.
+
 ## HTTP IR
 
 `smithplates-http-ir` owns:

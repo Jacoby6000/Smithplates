@@ -22,6 +22,7 @@ import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
 import com.jacoby6000.smithplates.http.model.InvalidHttpService
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.ShapeId
+import software.amazon.smithy.model.traits.HttpBearerAuthTrait
 
 object HttpServiceCodegenRenderer {
   def render(
@@ -112,16 +113,22 @@ object HttpServiceCodegenRenderer {
         settings: HttpServiceCodegenSettings
     ): HttpValidated[Unit] = {
       val errors = services.flatMap { service =>
-        val authenticatedWebsockets = service.operations.filter(operation =>
-          operation.meta.feature.websocket.isDefined &&
-            HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation).nonEmpty)
-        val websocketErrors         = authenticatedWebsockets.map { operation =>
-          InvalidHttpService(
-            ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
-            s"authenticated WebSocket operation '${operation.id.name}' is not supported; declare @auth([]) or remove @websocket"
-          )
-        }
-        val targetErrors            =
+        val pythonAuth      = supportsRestAuthentication(settings) &&
+          Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+        val websocketErrors = service.operations
+          .filter { operation =>
+            val schemes = HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation)
+            operation.meta.feature.websocket.isDefined && schemes.nonEmpty &&
+            (!pythonAuth || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
+          }
+          .map { operation =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"authenticated WebSocket operation '${operation.id.name}' is not supported; " +
+                "only bundled Python FastAPI, HTTPX and HTTPX2 targets support bearer authentication on WebSockets"
+            )
+          }
+        val targetErrors    =
           if (supportsRestAuthentication(settings)) {
             Nil
           } else {

@@ -231,7 +231,7 @@ class _Client:
         self.session.finish(_closed(self.socket.close_code))
 
 
-async def connect(url, service, operation, route, *, traces, metrics, carrier) -> _Client:
+async def connect(url, service, operation, route, *, traces, metrics, carrier, headers=None) -> _Client:
     from websockets.asyncio.client import connect as open_socket
     from websockets.exceptions import InvalidStatus
 
@@ -242,7 +242,7 @@ async def connect(url, service, operation, route, *, traces, metrics, carrier) -
     )
     try:
         with span as current:
-            headers = {}
+            headers = dict(headers or {})
             if traces:
                 _otel.inject(headers)
             socket = await open_socket(url, additional_headers=headers)

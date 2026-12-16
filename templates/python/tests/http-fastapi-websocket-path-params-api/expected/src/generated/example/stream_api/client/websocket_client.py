@@ -8,15 +8,31 @@ from urllib.parse import quote
 
 import websockets
 from generated.example.server_event import ServerEvent
+from generated.example.stream_api.client.operation_bindings import (
+    OPERATION_AUTH_BINDINGS,
+    AuthProvider,
+    apply_operation_auth,
+)
 from pydantic import TypeAdapter
 
 
 class StreamApiWebsocketClient:
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, *, auth_provider: AuthProvider | None = None) -> None:
+        self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 
     async def connect_stream_events(self, stream_id: str) -> StreamEventsConnection:
-        websocket = await websockets.connect(f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/events/ws")
+        _headers: dict[str, str] = {}
+        apply_operation_auth(
+            OPERATION_AUTH_BINDINGS["StreamEvents"],
+            self._auth_provider,
+            _headers,
+            [],
+        )
+        websocket = await websockets.connect(
+            f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/events/ws",
+            additional_headers=_headers,
+        )
         return StreamEventsConnection(websocket)
 
 

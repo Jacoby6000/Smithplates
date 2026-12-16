@@ -88,6 +88,17 @@ class Items:
     async def handle_item_events(self, websocket, id_, message):
         await websocket.send_json(message)
 
+    async def handle_private_events(self, websocket, auth, id_, message):
+        assert auth.scheme_id == "smithy.api#httpBearerAuth"
+        assert auth.identity == "private-identity"
+        await websocket.send_json(message)
+
+    async def handle_optional_events(self, websocket, auth, id_, message):
+        if auth is None:
+            await websocket.send_json({"value": "anonymous"})
+        else:
+            await self.handle_private_events(websocket, auth, id_, message)
+
 
 @asynccontextmanager
 async def application(records, mode):

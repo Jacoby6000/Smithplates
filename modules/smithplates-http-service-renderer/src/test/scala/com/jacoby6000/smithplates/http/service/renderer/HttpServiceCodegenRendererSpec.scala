@@ -634,7 +634,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
-  test("HttpServiceCodegenRenderer rejects authenticated axios and WebSocket operations") {
+  test("HttpServiceCodegenRenderer rejects unsupported authenticated targets") {
     val authModel     = HttpTestModelLoader.assemble("auth.smithy" -> HttpServiceCodegenRendererSpec.internal.authModel)
     val axiosSettings = HttpServiceCodegenRendererSpec.internal.clientSettings("typescript", "axios")
     HttpServiceCodegenRenderer.render(authModel, axiosSettings) match {
@@ -667,6 +667,23 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
         .replace("@websocket\n", "@auth([])\n@websocket\n")
     )
     assert(HttpServiceCodegenRenderer.render(publicWebsocket, fetchSettings).isValid)
+  }
+
+  test("Python WebSocket clients accept bearer auth but never discard unsupported alternatives") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+    val bearer = HttpTestModelLoader.assemble("bearer.smithy" -> source)
+    val mixed  = HttpTestModelLoader.assemble(
+      "mixed.smithy" -> source.replace(
+        "@auth([httpBearerAuth])",
+        """@httpApiKeyAuth(name: "X-Key", in: "header")
+          |@auth([httpBearerAuth, httpApiKeyAuth])""".stripMargin
+      )
+    )
+    List("httpx", "httpx2").foreach { library =>
+      val settings = HttpServiceCodegenRendererSpec.internal.clientSettings("python", library)
+      assert(HttpServiceCodegenRenderer.render(bearer, settings).isValid)
+      assert(HttpServiceCodegenRenderer.render(mixed, settings).isInvalid)
+    }
   }
 }
 object HttpServiceCodegenRendererSpec {

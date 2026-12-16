@@ -10,7 +10,7 @@ from ${ctx.runtimeModule}.http.bindings import (
     responses,
 )
 <% if (H.serviceConfiguresAuth(ctx)) { %>
-from fastapi import Request
+from starlette.requests import HTTPConnection
 from ${ctx.runtimeModule}.http.server_auth import (
     AuthContext,
     AuthSchemeBinding,
@@ -57,7 +57,7 @@ OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
 
 
 async def authenticate_required_request(
-    request: Request,
+    request: HTTPConnection,
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
 ) -> AuthContext:
@@ -65,7 +65,7 @@ async def authenticate_required_request(
 
 
 async def authenticate_optional_request(
-    request: Request,
+    request: HTTPConnection,
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
 ) -> AuthContext | None:

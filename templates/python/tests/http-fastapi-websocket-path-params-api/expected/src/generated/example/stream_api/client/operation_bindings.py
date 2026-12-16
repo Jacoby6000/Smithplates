@@ -9,6 +9,64 @@ from generated.smithplates.codegen.http.bindings import (
     ResponseVariantBinding,
     responses,
 )
+from generated.smithplates.codegen.http.client_auth import (
+    AuthCredential as AuthCredential,
+)
+from generated.smithplates.codegen.http.client_auth import (
+    AuthProvider as AuthProvider,
+)
+from generated.smithplates.codegen.http.client_auth import (
+    AuthSchemeBinding,
+)
+from generated.smithplates.codegen.http.client_auth import (
+    OperationAuthBinding as OperationAuthBinding,
+)
+from generated.smithplates.codegen.http.client_auth import (
+    apply_operation_auth as _apply_operation_auth,
+)
+
+AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
+    "smithy.api#httpBearerAuth": AuthSchemeBinding(
+        scheme_id="smithy.api#httpBearerAuth",
+        location="header",
+        name="Authorization",
+        prefix="Bearer",
+    ),
+}
+
+
+OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
+    **dict.fromkeys(
+        (
+            "list_streams",
+            "ListStreams",
+        ),
+        OperationAuthBinding(
+            alternatives=("smithy.api#noAuth",),
+            allows_anonymous=True,
+        ),
+    ),
+    **dict.fromkeys(
+        (
+            "stream_events",
+            "StreamEvents",
+        ),
+        OperationAuthBinding(
+            alternatives=("smithy.api#httpBearerAuth",),
+            allows_anonymous=False,
+        ),
+    ),
+}
+
+
+def apply_operation_auth(
+    binding: OperationAuthBinding,
+    auth_provider: AuthProvider | None,
+    headers: dict[str, str],
+    query_params: list[tuple[str, str]],
+) -> None:
+    _apply_operation_auth(AUTH_SCHEME_BINDINGS, binding, auth_provider, headers, query_params)
+
 
 OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
     **dict.fromkeys(

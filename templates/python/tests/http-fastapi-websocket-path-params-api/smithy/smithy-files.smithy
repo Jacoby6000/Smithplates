@@ -11,12 +11,14 @@ use smithy.api#required
 use smithy.api#tags
 
 @httpService
+@httpBearerAuth
 service StreamApi {
     version: "1"
     operations: [ListStreams, StreamEvents]
 }
 
 @tags(["streams"])
+@auth([])
 @http(method: "GET", uri: "/streams", code: 200)
 @readonly
 operation ListStreams {

@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from generated.stream_api_client.stream_api.client.streams_client import StreamsApiClient
+from generated.example.stream_api.client.operation_bindings import AuthProvider
+from generated.example.stream_api.client.streams_client import StreamsApiClient
 
 
 @dataclass(frozen=True)
@@ -17,11 +18,13 @@ def create_api_clients(
     client: httpx.AsyncClient,
     *,
     base_url: str,
+    auth_provider: AuthProvider | None = None,
 ) -> ApiClients:
     normalized_base_url = base_url.rstrip("/")
     return ApiClients(
         streams_client=StreamsApiClient(
             client,
             normalized_base_url,
+            auth_provider,
         ),
     )

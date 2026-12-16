@@ -45,7 +45,7 @@ HTTP golden cases use `@httpService` services and `smithplates.python.http.{serv
 | `http-httpx-mixed-input-bindings-api` | Sync httpx client with mixed input bindings |
 | `http-httpx2-client-api` | Async and sync HTTPX2 clients |
 | `http-fastapi-websocket-api` | `@websocket` server routes + client |
-| `http-fastapi-websocket-path-params-api` | WebSocket URI path labels |
+| `http-fastapi-websocket-path-params-api` | WebSocket URI path labels and inherited bearer auth |
 | `http-nested-properties-api` | Smithy `@nestedProperties` body flattening with both async and sync clients |
 | `http-union-list-member-api` | Unions and list members in HTTP models |
 | `http-additional-templates-append` | Consumer `additionalTemplatesDirectory` append |

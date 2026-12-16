@@ -1,5 +1,6 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
 <% val S = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
+<% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
 <% val wsOps = S.websocketOperations(ctx) %>
 <% val hasInputOps = wsOps.exists(op => S.websocketHasInputMessages(op)) %>
 <% val memberMessageOps = wsOps.filter(S.websocketUsesMemberMessage) %>
@@ -18,6 +19,19 @@ from typing_extensions import NotRequired, Required, TypedDict
 from fastapi import APIRouter, WebSocket
 <% if (wsOps.nonEmpty) { %>
 from fastapi import WebSocketDisconnect
+<% if (wsOps.exists(R.operationUsesAuth)) { %>
+from fastapi import HTTPException
+from ${S.servicePackageName(ctx)}.app_services import AuthContext, get_auth_verifier
+from ${S.servicePackageName(ctx)}.operation_bindings import (
+    OPERATION_AUTH_BINDINGS,
+<% if (wsOps.exists(S.operationRequiresAuth)) { %>
+    authenticate_required_request,
+<% } %>
+<% if (wsOps.exists(S.operationHasOptionalAuth)) { %>
+    authenticate_optional_request,
+<% } %>
+)
+<% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from fastapi import FastAPI
 from ${ctx.openTelemetryModule} import _otel_websocket
@@ -60,6 +74,9 @@ class WebsocketHandlers(Protocol):
     async def ${S.websocketHandlerName(ctx, operation)}(
         self,
         websocket: WebSocket,
+<% if (R.operationUsesAuth(operation)) { %>
+        auth: ${R.operationAuthTypeAnnotation(operation)},
+<% } %>
 <% for (label <- pathLabels) { %>
         ${S.websocketPathLabelName(ctx, label)}: str,
 <% } %>
@@ -98,6 +115,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% val path = S.websocketPythonPath(ctx, operation) %>
 <% val handler = S.websocketHandlerName(ctx, operation) %>
 <% val methodName = S.operationMethodName(ctx, operation.id.name) %>
+<% val authenticated = R.operationUsesAuth(operation) %>
 <% val hasInput = S.websocketHasInputMessages(operation) %>
 <% val hasOutput = S.websocketOutputTypeName(ctx, operation).isDefined %>
 <% val inputType = S.websocketInputTypeName(ctx, operation) %>
@@ -128,6 +146,21 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
             websocket, ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(path)},
             traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=carrier,
         ) as (socket, session):
+<% } %>
+<% if (authenticated) { %>
+<% val indent = if (ctx.openTelemetry.enabled) "            " else "        " %>
+<% val connection = if (ctx.openTelemetry.enabled) "socket" else "websocket" %>
+${indent}try:
+${indent}    _auth = await ${R.operationAuthenticateFunction(operation)}(
+${indent}        ${connection}, OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], get_auth_verifier(${connection}),
+${indent}    )
+${indent}except HTTPException as error:
+${indent}    if error.status_code not in (401, 403):
+${indent}        raise
+${indent}    await ${connection}.close(code=1008)
+${indent}    return
+<% } %>
+<% if (ctx.openTelemetry.enabled) { %>
             await socket.accept()
             try:
 <% if (hasInput) { %>
@@ -136,6 +169,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                         message = session.validate(payload, _${methodName}_input_adapter)
                         await handlers.${handler}(
                             socket,
+<% if (authenticated) { %>
+                            auth=_auth,
+<% } %>
 <% for (label <- pathLabels) { %>
                             ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
 <% } %>
@@ -144,6 +180,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% } else { %>
                 await handlers.${handler}(
                     socket,
+<% if (authenticated) { %>
+                    auth=_auth,
+<% } %>
 <% for (label <- pathLabels) { %>
                     ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
 <% } %>
@@ -160,6 +199,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                 message = _${methodName}_input_adapter.validate_python(json.loads(raw))
                 await handlers.${handler}(
                     websocket,
+<% if (authenticated) { %>
+                    auth=_auth,
+<% } %>
 <% for (label <- pathLabels) { %>
                     ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
 <% } %>
@@ -171,6 +213,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         try:
             await handlers.${handler}(
                 websocket,
+<% if (authenticated) { %>
+                auth=_auth,
+<% } %>
 <% for (label <- pathLabels) { %>
                 ${S.websocketPathLabelName(ctx, label)}=${S.websocketPathLabelName(ctx, label)},
 <% } %>

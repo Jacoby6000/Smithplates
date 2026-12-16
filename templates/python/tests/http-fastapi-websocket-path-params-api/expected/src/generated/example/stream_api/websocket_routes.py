@@ -4,14 +4,20 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from generated.example.server_event import ServerEvent
+from generated.example.stream_api.app_services import AuthContext, get_auth_verifier
+from generated.example.stream_api.operation_bindings import (
+    OPERATION_AUTH_BINDINGS,
+    authenticate_required_request,
+)
 
 
 class WebsocketHandlers(Protocol):
     async def handle_stream_events(
         self,
         websocket: WebSocket,
+        auth: AuthContext,
         stream_id: str,
     ) -> None: ...
 
@@ -30,10 +36,22 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         websocket: WebSocket,
         stream_id: str,
     ) -> None:
+        try:
+            _auth = await authenticate_required_request(
+                websocket,
+                OPERATION_AUTH_BINDINGS["StreamEvents"],
+                get_auth_verifier(websocket),
+            )
+        except HTTPException as error:
+            if error.status_code not in (401, 403):
+                raise
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         try:
             await handlers.handle_stream_events(
                 websocket,
+                auth=_auth,
                 stream_id=stream_id,
             )
         except WebSocketDisconnect:

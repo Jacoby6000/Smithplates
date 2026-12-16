@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from fastapi import Request
 from generated.smithplates.codegen.http.bindings import (
     OperationHttpBinding as OperationHttpBinding,
 )
@@ -26,6 +25,7 @@ from generated.smithplates.codegen.http.server_auth import (
 from generated.smithplates.codegen.http.server_auth import (
     authenticate_required_request as _authenticate_required_request,
 )
+from starlette.requests import HTTPConnection
 
 AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
     "smithy.api#httpBearerAuth": AuthSchemeBinding(
@@ -92,7 +92,7 @@ OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
 
 
 async def authenticate_required_request(
-    request: Request,
+    request: HTTPConnection,
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
 ) -> AuthContext:
@@ -100,7 +100,7 @@ async def authenticate_required_request(
 
 
 async def authenticate_optional_request(
-    request: Request,
+    request: HTTPConnection,
     binding: OperationAuthBinding,
     verifier: AuthVerifier | None,
 ) -> AuthContext | None:

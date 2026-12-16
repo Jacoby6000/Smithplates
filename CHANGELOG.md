@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake.
+
 ## [0.11.1] - 2026-12-15
 
 ### Changed

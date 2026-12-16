@@ -32,7 +32,7 @@ AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
 
 
 OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
-<% for (((schemes, anonymous), keys) <- H.operationBindingGroups(ctx, H.restOperations(ctx)) { op =>
+<% for (((schemes, anonymous), keys) <- H.operationBindingGroups(ctx, H.operations(ctx)) { op =>
   (H.operationAuthAlternatives(op).map(a => H.modelIdValue(a.schemeId)), H.operationAllowsAnonymous(op))
 }) { %>
     **dict.fromkeys(
