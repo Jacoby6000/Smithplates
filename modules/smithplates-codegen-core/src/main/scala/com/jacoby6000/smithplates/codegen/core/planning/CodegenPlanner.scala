@@ -57,9 +57,15 @@ object CodegenPlanner {
     final case class ModelGroupSubject[A](tag: String, models: List[Model[A]])
     final case class ModelAllSubject[A](models: List[Model[A]])
 
-    def indexOutputs(outputs: List[CodegenOutput]): CodegenValidated[Map[OutputId, CodegenOutput]] = {
-      val grouped = outputs.groupBy(_.id)
-      val error   = grouped
+    final case class IndexedOutputs(byId: Map[OutputId, CodegenOutput], merged: List[CodegenOutput])
+
+    def indexOutputs(outputs: List[CodegenOutput]): CodegenValidated[IndexedOutputs] = {
+      val grouped     = outputs.groupBy(_.id)
+      lazy val merged = {
+        val overriddenIds = outputs.flatMap(_.overrides).toSet
+        outputs.filterNot(output => overriddenIds.contains(output.id))
+      }
+      val error       = grouped
         .collectFirst { case (id, entries) if entries.size > 1 => DuplicateOutputId(id) }
         .orElse(outputs.collectFirst {
           case output if output.overrides.contains(output.id) =>
@@ -67,17 +73,24 @@ object CodegenPlanner {
         })
         .orElse(
           outputs.iterator.flatMap(_.overrides).find(id => !grouped.contains(id)).map(UnknownOutputOverride.apply))
+        .orElse {
+          merged.iterator
+            .collect {
+              case CodegenOutput.CodegenTemplateBindingOutput(_, _, _, _, SmithyBinding.Operation(filters, _), _) =>
+                BindingFilter.validateOperationFilters(filters)
+            }
+            .flatten
+            .nextOption()
+        }
       error match {
         case Some(problem) => problem.invalidNel
-        case None          => CodegenValidated.valid(grouped.map { case (id, entries) => id -> entries.head })
+        case None          =>
+          CodegenValidated.valid(IndexedOutputs(grouped.map { case (id, entries) => id -> entries.head }, merged))
       }
     }
 
     def mergeOutputs(outputs: List[CodegenOutput]): CodegenValidated[List[CodegenOutput]] =
-      indexOutputs(outputs).map { _ =>
-        val overriddenIds = outputs.flatMap(_.overrides).toSet
-        outputs.filterNot(output => overriddenIds.contains(output.id))
-      }
+      indexOutputs(outputs).map(_.merged)
 
     def expandOutput[A, S, O](
         output: CodegenOutput,
@@ -136,16 +149,9 @@ object CodegenPlanner {
             )
           }
         case SmithyBinding.Operation(filters, groupBy) =>
-          BindingFilter.validateOperationFilters(filters) match {
-            case Some(error) =>
-              Left(NonEmptyList.one(error))
-            case None        =>
-              Right(
-                services.flatMap { service =>
-                  expandOperations(output, service, filters, groupBy, settings, typeUsageAnalyzer)
-                }
-              )
-          }
+          Right(services.flatMap { service =>
+            expandOperations(output, service, filters, groupBy, settings, typeUsageAnalyzer)
+          })
         case SmithyBinding.Model(filters, groupBy)     =>
           expandModels(output, models, filters, groupBy, settings, typeUsageAnalyzer)
       }

@@ -166,11 +166,11 @@ final case class HttpServiceOutputEntry(
     }
     val selected                                  = Option.when(targets.nonEmpty || namespacePackages)(settings.artifacts).traverse { outputs =>
       CodegenPlanner.internal.indexOutputs(outputs).leftMap(_.map(error => InvalidPluginConfig(error.message))).map {
-        byId =>
+        index =>
           // Keep the full chain for planner validation and override resolution.
           @scala.annotation.tailrec
           def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
-            output.overrides.flatMap(byId.get) match {
+            output.overrides.flatMap(index.byId.get) match {
               case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
               case Some(parent)                    => selectedChain(parent, seen + output.id)
               case None                            => include(output)

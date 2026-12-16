@@ -102,6 +102,17 @@ class HttpOutputSelectionSpec extends FunSuite {
     }
   }
 
+  test("combined and models-only outputs reject invalid operation filters unless overridden") {
+    val client = """"client":{"templateDirectory":"classpath:python/selection"}"""
+    List(
+      """{"sourceOutputDir":"all","testOutputDir":"tests"}""",
+      """{"targets":["models"],"sourceOutputDir":"models"}"""
+    ).foreach { outputs =>
+      val error = intercept[IllegalArgumentException](generate(outputs, packaging = "", targets = client))
+      assert(error.getMessage.contains("Operation bindings do not support kind filter"), error.getMessage)
+    }
+  }
+
   test("namespacePackages requires exact case and a boolean when present") {
     val outputs = """{"sourceOutputDir":"all","testOutputDir":"tests"}"""
     List(""""NamespacePackages":true,""", """"namespacePackages":null,""", """"namespacePackages":"true",""").foreach {

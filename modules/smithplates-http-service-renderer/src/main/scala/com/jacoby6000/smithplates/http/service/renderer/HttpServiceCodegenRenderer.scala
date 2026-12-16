@@ -19,6 +19,7 @@ import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateRenderer
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
 import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
+import com.jacoby6000.smithplates.codegen.core.strategy.config.LanguageBaseConfig
 import com.jacoby6000.smithplates.http.HttpValidated
 import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
@@ -38,12 +39,15 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
     serviceIr.fold(HttpCoreModelExtractor.extract(model))(ir => HttpCoreModelExtractor.extractValidated(model, ir)))
 
   private val validations = new java.util.concurrent.ConcurrentHashMap[RequestValidationSettings, HttpRequestValidation]
+  private val baseConfigs = new java.util.concurrent.ConcurrentHashMap[String, CodegenValidated[LanguageBaseConfig]]
 
   def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
     RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>
+      val resource = HttpCodegenLanguageConventions.baseConfigResource(settings)
+      val config   = baseConfigs.computeIfAbsent(resource, HttpCodegenLanguageConventions.loadResource(_))
       (
         extracted,
-        internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings))
+        internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings, config))
       ).mapN((_, _)).andThen { case ((modelSet, services), codegenSettings) =>
         val selected             = internal.filterServices(services, settings.serviceFilter)
         val filteredServices     =

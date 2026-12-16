@@ -5,6 +5,16 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
+  test("one renderer preserves standalone conventions across language roots") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    List(clientSettings("python", "httpx"), clientSettings("typescript", "fetch")).foreach { settings =>
+      val expected = HttpServiceCodegenRenderer.render(model, settings).fold(errors => fail(errors.toString), identity)
+      assertEquals(renderer.render(settings).fold(errors => fail(errors.toString), identity), expected)
+    }
+  }
+
   test("standalone Python decks render model validation without shared models or an explicit models root") {
     import HttpServiceCodegenRendererSpec.internal.*
     val model  = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
