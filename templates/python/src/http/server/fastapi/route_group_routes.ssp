@@ -61,7 +61,7 @@ val payloads = operations.filter(op => R.bodyBindingMembers(op).size > 1).map { 
     val tpe = if (default.isDefined) valueType(field) else field.tpe
     val request = requestOverride(types, validation, tpe, rules, Models.renderType(tpe, types))
     val name = payloadField(m.name)
-    fieldDeclaration(name, request, fieldArgs(field, default, name, field.name))
+    fieldDeclaration(name, request, fieldArgs(field, default, name))
   }
   val name = freshName("_" + ctx.conventions.className(op.id) + "Body", reserved ++ fw.request.values)
   op.id -> (name, fields)

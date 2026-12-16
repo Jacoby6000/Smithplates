@@ -63,6 +63,7 @@ operation UpdateShelf {
         @httpLabel
         shelfId: String
         @required
+        @jsonName("item-text")
         text: String
         itemCount: Quantity = 5
     }
@@ -184,7 +185,7 @@ operation SortPackages {
 @http(method: "POST", uri: "/inspect", code: 200)
 operation InspectPackage {
     input := {
-        @nestedProperties @httpPayload from: PackageDetails
+        @jsonName("source") @nestedProperties @httpPayload from: PackageDetails
     }
     output: ShelfSkuOutput
 }
@@ -193,7 +194,7 @@ operation InspectPackage {
 @http(method: "POST", uri: "/require", code: 200)
 operation RequirePackage {
     input := {
-        @required @nestedProperties @httpPayload class: PackageDetails
+        @jsonName("package-details") @required @nestedProperties @httpPayload class: PackageDetails
     }
     output: ShelfSkuOutput
 }
@@ -397,6 +398,7 @@ structure ShelfItemOutput {
     _token: String
 
     @httpHeader("X-Class")
+    @jsonName("category")
     class: String
 
     field__token: String

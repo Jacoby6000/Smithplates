@@ -7,5 +7,5 @@ from pydantic import BaseModel, Field
 
 class UpdateShelfInput(BaseModel):
     shelfId: str = Field(...)
-    text: str = Field(...)
+    text: str = Field(..., alias="item-text")
     itemCount: int = Field(default=5, validate_default=True)

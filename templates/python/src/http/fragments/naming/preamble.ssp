@@ -8,6 +8,7 @@ import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
 import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
 
 import Models.valueType
+import Models.internal.{jsonMemberName, jsonMemberNames}
 import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes as Routes
 import com.jacoby6000.smithplates.http.codegen.{HttpOperationBodyBindingMeta as BodyBinding, HttpOperationInputMemberMeta as InputMember}
 
@@ -137,13 +138,8 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
 def fieldAlias(name: String, wire: String): Option[String] =
   Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
 
-def fieldArgs(field: Field, default: Option[String], name: String, wire: String): String =
-  modelDefault(field, default) + fieldAlias(name, wire).fold("")(", " + _)
-
-def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
-  traits.collectFirst {
-    case AppliedTrait(ModelId("smithy.api", "jsonName"), StringValue(value), _) => value
-  }.getOrElse(name)
+def fieldArgs(field: Field, default: Option[String], name: String): String =
+  modelDefault(field, default) + fieldAlias(name, jsonMemberName(field.name, field.traits)).fold("")(", " + _)
 
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
   val wire = jsonMemberName(field.name, field.traits)
@@ -251,12 +247,7 @@ def enumValueLiteral(value: com.jacoby6000.smithplates.codegen.core.EnumValue): 
   }
 
 def pythonTupleOfPairs(pairs: List[(String, String)]): String =
-  pairs match {
-    case Nil           => "()"
-    case (a, b) :: Nil => s"((${pythonStringLiteral(a)}, ${pythonStringLiteral(b)}),)"
-    case _             =>
-      pairs
-        .map { case (left, right) => s"(${pythonStringLiteral(left)}, ${pythonStringLiteral(right)})" }
-        .mkString("(", ", ", ")")
-  }
+  pairs.map { case (left, right) =>
+    s"(${io.circe.Json.fromString(left).noSpaces}, ${pythonStringLiteral(right)})"
+  }.mkString("(", ", ", if (pairs.size == 1) ",)" else ")")
 %>

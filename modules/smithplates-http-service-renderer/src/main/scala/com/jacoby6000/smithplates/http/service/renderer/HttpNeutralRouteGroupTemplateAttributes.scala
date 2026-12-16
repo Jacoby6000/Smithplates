@@ -25,6 +25,7 @@ import com.jacoby6000.smithplates.http.codegen.HttpResponseVariantMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
 import com.jacoby6000.smithplates.http.model.HttpTimestampFormat
 import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes.internal.containsType
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes.internal.jsonMemberNames
 
 /** Neutral [[TemplateView]] helpers for HTTP route-group SSP templates. */
 object HttpNeutralRouteGroupTemplateAttributes {
@@ -463,10 +464,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
         val value = if (members.size == 1) {
           routeParameterName(ctx, members.head.name)
         } else {
+          val names = jsonMemberNames(internal.inputFields(ctx, operation))
           members
             .map { member =>
               val param = routeParameterName(ctx, member.name)
-              val entry = s"\"${member.name}\": $param"
+              val entry = s"${io.circe.Json.fromString(names(member.name)).noSpaces}: $param"
               if (defaults(member.name)) s"**({$entry} if $param is not None else {})" else entry
             }
             .mkString("{\n                    ", ",\n                    ", "\n                }")
@@ -577,7 +579,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
           val inputParamName  = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.inputShapeName)
           val memberParamName =
             HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.payloadMemberName)
-          val fields          = s"""**{"${nested.payloadMemberName}": $memberParamName}"""
+          val wire            = jsonMemberNames(inputFields(ctx, operation))(nested.payloadMemberName)
+          val fields          = s"**{${io.circe.Json.fromString(wire).noSpaces}: $memberParamName}"
           List(s"$inputParamName=${nested.inputShapeName}(\n                $fields\n            )")
         case HttpOperationBodyBindingMeta.None                     =>
           Nil

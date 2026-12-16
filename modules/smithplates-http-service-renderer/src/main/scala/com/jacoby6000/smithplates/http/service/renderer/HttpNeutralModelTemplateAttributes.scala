@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.AppliedTrait
 import com.jacoby6000.smithplates.codegen.core.EnumValue
 import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
@@ -7,6 +8,7 @@ import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
 import com.jacoby6000.smithplates.codegen.core.NeutralType
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
+import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.TypeResolver
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
@@ -136,6 +138,16 @@ object HttpNeutralModelTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
+      traits
+        .collectFirst { case AppliedTrait(ModelId("smithy.api", "jsonName"), StringValue(value), _) =>
+          value
+        }
+        .getOrElse(name)
+
+    def jsonMemberNames(fields: List[Field]): Map[String, String] =
+      fields.map(f => f.name -> jsonMemberName(f.name, f.traits)).toMap.withDefault(identity)
+
     def renderContext[S](ctx: ModelView[S]): RenderContext[HttpMeta] =
       RenderContext(typeResolver = resolver(ctx), conventions = ctx.conventions)
 

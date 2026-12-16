@@ -66,7 +66,7 @@ permit omission of required members, excluding path labels. Use `wireType`
 for text bindings across routes, protocols and clients. Serialize member bodies with the same
 JSON adapter for scalar, structure and collection values.
 Use `websocketMemberType` for both member-message dictionaries. It combines JSON aliases and server defaults in one `Field` without changing the constrained type.
-Resolve JSON keys with `jsonMemberName` for shared structures and union variants. Repeat aliases on request overrides because a new field declaration replaces the inherited metadata.
+Resolve JSON keys with `jsonMemberName` for shared models, mixed bodies, nested payload wrappers, and client response header values. Server header extraction uses Python attributes. Repeat aliases on request overrides because a new field declaration replaces the inherited metadata.
 Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:

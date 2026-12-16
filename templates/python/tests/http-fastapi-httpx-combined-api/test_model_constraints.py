@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from decimal import Decimal
@@ -150,10 +151,11 @@ def transport_for(server: TestClient) -> httpx.AsyncClient:
 def test_mixed_bindings_validate_the_payload_as_one_object(warehouse: Warehouse) -> None:
     client, service = warehouse
     for invalid in ({"unknown": 1}, {"shelfId": "2"}, {"itemCount": None}, {"itemCount": "2"}, {"itemCount": 0}):
-        assert client.post("/shelves/1", json={"text": "hi", **invalid}).status_code == 422
+        assert client.post("/shelves/1", json={"item-text": "hi", **invalid}).status_code == 422
+    assert client.post("/shelves/1", json={"text": "hi"}).status_code == 422
     service.update_shelf.assert_not_awaited()
-    assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
-    assert service.update_shelf.await_args.kwargs["item_count"] == 2
+    assert client.post("/shelves/1", json={"item-text": "hi", "itemCount": 2}).status_code == 200
+    service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=2)
 
 
 @pytest.mark.asyncio
@@ -201,7 +203,10 @@ async def test_generated_client_body_defaults_and_typed_parameters(warehouse: Wa
     server, service = warehouse
     async with transport_for(server) as transport:
         client = WarehouseApiClient(transport, "http://testserver")
+        requests = AsyncMock()
+        transport.event_hooks["request"].append(requests)
         await client.update_shelf("1", "hi", None)
+        assert json.loads(requests.await_args_list[0].args[0].content) == {"item-text": "hi"}
         service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=5)
         await client.set_count(room=7, size=2**34, condition=Condition.NEW, count=0)
         service.set_count.assert_awaited_once_with(room=7, size=2**34, condition=Condition.NEW, count=0)
@@ -492,7 +497,8 @@ def test_defaultable_documents_and_strict_int_enums(warehouse: Warehouse) -> Non
 async def test_aliased_response_headers_round_trip(warehouse: Warehouse) -> None:
     server, service = warehouse
     body = {"itemId": "1", "name": "box", "field__token": "body"}
-    output = ShelfItemOutput.model_validate({**body, "_token": "abc", "class": "A"})
+    output = ShelfItemOutput.model_validate({**body, "_token": "abc", "category": "A"})
+    assert output.field_class == "A"
     service.create_shelf_item.return_value = output
     async with transport_for(server) as transport:
         response = await transport.post("/warehouses/w-7/shelves/1/items", json=item().model_dump(mode="json"))

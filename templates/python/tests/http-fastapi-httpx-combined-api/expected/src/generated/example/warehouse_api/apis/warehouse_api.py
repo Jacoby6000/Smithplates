@@ -142,7 +142,9 @@ async def inspect_package(
     return _cast_(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api.inspect_package(inspect_package_input=InspectPackageInput(**{"from": from_})),
+            await services.warehouse_api.inspect_package(
+                inspect_package_input=InspectPackageInput(**{"source": from_})
+            ),
             OPERATION_HTTP_BINDINGS["inspect_package"],
         ),
     )
@@ -268,7 +270,7 @@ async def require_package(
         ShelfSkuOutput,
         dispatch_api_response(
             await services.warehouse_api.require_package(
-                require_package_input=RequirePackageInput(**{"class": class_})
+                require_package_input=RequirePackageInput(**{"package-details": class_})
             ),
             OPERATION_HTTP_BINDINGS["require_package"],
         ),
@@ -447,7 +449,7 @@ async def sort_packages(
 
 
 class _UpdateShelfBody(_BaseModel, extra="forbid"):
-    field_text: str = _Field(..., alias="text")
+    field_text: str = _Field(..., alias="item-text")
     field_itemCount: _Annotated[int, _Field(ge=1, le=100, strict=True)] = _Field(
         default=5, validate_default=True, alias="itemCount"
     )

@@ -414,7 +414,7 @@ class WarehouseApiClient:
             request_url,
             headers=headers,
             json=_body_adapter_.dump_python(
-                {"text": text, **({"itemCount": item_count} if item_count is not None else {})},
+                {"item-text": text, **({"itemCount": item_count} if item_count is not None else {})},
                 mode="json",
                 by_alias=True,
                 exclude_none=True,
