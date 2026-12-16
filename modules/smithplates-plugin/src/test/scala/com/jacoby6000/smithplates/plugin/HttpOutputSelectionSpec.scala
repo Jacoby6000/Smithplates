@@ -97,11 +97,16 @@ class HttpOutputSelectionSpec extends FunSuite {
     )
     assertEquals(split("runtime/replacement.py").trim, "# client")
     assertEquals(split("models/model.py").trim, "# model")
+    assert(split("models/catalog/catalog/helpers/__init__.py").contains("# helper initializer"))
     assertEquals(split("client/client.py").trim, "# client")
     assert(!combined.keys.exists(Set("all/base.py", "all/variant.py", "all/init.py", "all/initializer.py")))
     val joined   = split.map { case (path, text) => "all" + path.dropWhile(_ != '/') -> text }
     assertEquals(joined.size, split.size)
     assertEquals(joined, combined)
+    val tagged   = generate("""{"targets":["client"],"tags":["write"],"sourceOutputDir":"out"}""", targets = client)
+    assertEquals(
+      tagged.keySet.filter(_.startsWith("out/entries/")),
+      Set("out/entries/write_input.py", "out/entries/item.py"))
   }
 
   test("split roots reproduce combined output with unique ownership and unchanged imports") {
@@ -125,13 +130,16 @@ class HttpOutputSelectionSpec extends FunSuite {
   }
 
   test("route selection scopes handlers, registries, bindings and transitive model emission") {
-    val files = generate("""{"sourceOutputDir":"out","testOutputDir":"tests","tags":["write"]}""")
+    val files  = generate("""{"sourceOutputDir":"out","testOutputDir":"tests","tags":["write"]}""")
     assert(files.contains("out/catalog/catalog/apis/write_api.py"))
     assert(files.contains("out/catalog/catalog/client/write_sync_client.py"))
     assert(files.contains("out/catalog/write_input.py"))
     assert(files.contains("out/shared/item.py"))
     assert(!files.keys.exists(_.contains("read_")))
     assert(!files.values.exists(text => text.contains("ListItems") || text.contains("ReadApi")))
+    val server = generate("""{"targets":["server"],"tags":["write"],"sourceOutputDir":"out"}""")
+    assertEquals(server("out/catalog/catalog/apis/write_api.py"), files("out/catalog/catalog/apis/write_api.py"))
+    assert(!server.contains("out/shared/item.py"))
     assert(generate("""{"targets":["server"],"tags":["missing"],"sourceOutputDir":"out"}""").isEmpty)
   }
 

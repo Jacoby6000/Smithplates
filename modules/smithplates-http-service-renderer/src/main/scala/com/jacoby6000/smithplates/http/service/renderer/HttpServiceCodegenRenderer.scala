@@ -11,9 +11,11 @@ import com.jacoby6000.smithplates.codegen.core.ServiceModel
 import com.jacoby6000.smithplates.codegen.core.TemplateRenderFailed
 import com.jacoby6000.smithplates.codegen.core.TypeUsageAnalyzer
 import com.jacoby6000.smithplates.codegen.core.planning.ArtifactKind
+import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput.CodegenTemplateBindingOutput
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
 import com.jacoby6000.smithplates.codegen.core.planning.ResolvedArtifact
+import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateRenderer
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
 import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
@@ -43,17 +45,27 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
         extracted,
         internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings))
       ).mapN((_, _)).andThen { case ((modelSet, services), codegenSettings) =>
-        val selected         = internal.filterServices(services, settings.serviceFilter)
-        val filteredServices =
+        val selected             = internal.filterServices(services, settings.serviceFilter)
+        val filteredServices     =
           if (settings.tagFilter.isEmpty) selected
           else
             selected.flatMap { service =>
               val operations = service.operations.filter(_.meta.tags.exists(settings.tagFilter))
               Option.when(operations.nonEmpty)(service.copy(operations = operations))
             }
-        val emittableModels  =
-          internal.emittableModelSet(modelSet, filteredServices, settings.tagFilter.nonEmpty, settings.modelNamespaces)
-        val scopedServices   =
+        val needsModels          = RustHttpCapabilities.internal.isBundledClient(settings) || settings.planningArtifacts.exists {
+          case t: CodegenTemplateBindingOutput => t.binding.isInstanceOf[SmithyBinding.Model]
+          case _                               => false
+        }
+        lazy val emittableModels =
+          if (needsModels)
+            internal.emittableModelSet(
+              modelSet,
+              filteredServices,
+              settings.tagFilter.nonEmpty,
+              settings.modelNamespaces)
+          else modelSet
+        val scopedServices       =
           filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
         if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) List.empty[HttpCodegenArtifact].validNel
         else

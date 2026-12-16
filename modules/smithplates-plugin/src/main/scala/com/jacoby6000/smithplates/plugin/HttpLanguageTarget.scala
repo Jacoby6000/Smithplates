@@ -170,7 +170,7 @@ final case class HttpServiceOutputEntry(
           case _ if path.startsWith(HttpCodegenTemplatePaths.ModelsPrefix) => Models
           case _                                                           => side
         }
-        !(namespacePackages && path == "models/__init__.ssp") && (targets.isEmpty || targets(owner))
+        !(namespacePackages && t.id == OutputId("python.http.models.init")) && (targets.isEmpty || targets(owner))
       case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
     val selected                                  = Option.when(targets.nonEmpty || namespacePackages) {

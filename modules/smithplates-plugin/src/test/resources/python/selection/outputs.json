@@ -1,5 +1,6 @@
 {
   "shared": [
+    {"id":"index","artifactKind":"src","template":"base.py","outputPath":"index.py","binding":{"type":"service"}},
     {"id":"base","artifactKind":"src","template":"base.py","outputPath":"base.py","binding":{"type":"once"}}
   ],
   "variants": {
