@@ -267,7 +267,8 @@ object SmithplatesBuildPlugin {
         codegenSettings: HttpServiceCodegenSettings,
         pathTracker: PathCollisionTracker
     ): Unit =
-      renderer.render(codegenSettings) match {
+      // entry.select validated the full deck before copying settings for this output.
+      renderer.render(codegenSettings, deckValidated = true) match {
         case Validated.Valid(artifacts) =>
           artifacts.foreach { artifact =>
             pathTracker.writeArtifact(context, label, artifact.relativePath, artifact.content)

@@ -5,6 +5,21 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
+  test("standalone tag misses reject duplicate output IDs and emit nothing for valid decks") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    val settings = clientSettings("python", "httpx").copy(tagFilter = Set("missing"))
+    val invalid  = settings.copy(artifacts = settings.artifacts ++ settings.artifacts)
+    List(renderer.render(invalid), HttpServiceCodegenRenderer.render(model, invalid)).foreach {
+      case Validated.Invalid(errors) => assert(errors.head.message.contains("Duplicate codegen output id"))
+      case Validated.Valid(files)    => fail(s"accepted duplicate output IDs: $files")
+    }
+    List(renderer.render(settings), HttpServiceCodegenRenderer.render(model, settings)).foreach { result =>
+      assertEquals(result.fold(errors => fail(errors.toString), identity), List.empty[HttpCodegenArtifact])
+    }
+  }
+
   test("one renderer preserves standalone conventions across language roots") {
     import HttpServiceCodegenRendererSpec.internal.*
     val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)

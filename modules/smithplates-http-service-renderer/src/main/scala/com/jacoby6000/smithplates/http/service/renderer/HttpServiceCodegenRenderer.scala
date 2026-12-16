@@ -42,6 +42,12 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
   private val baseConfigs = new java.util.concurrent.ConcurrentHashMap[String, CodegenValidated[LanguageBaseConfig]]
 
   def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
+    render(settings, deckValidated = false)
+
+  private[smithplates] def render(
+      settings: HttpServiceCodegenSettings,
+      deckValidated: Boolean
+  ): HttpValidated[List[HttpCodegenArtifact]] =
     RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>
       val resource = HttpCodegenLanguageConventions.baseConfigResource(settings)
       val config   = baseConfigs.computeIfAbsent(resource, HttpCodegenLanguageConventions.loadResource(_))
@@ -71,8 +77,10 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
           else modelSet
         val scopedServices       =
           filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
-        if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) List.empty[HttpCodegenArtifact].validNel
-        else
+        if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) {
+          if (deckValidated) List.empty[HttpCodegenArtifact].validNel
+          else internal.toHttpValidated(settings.indexedArtifacts).map(_ => List.empty[HttpCodegenArtifact])
+        } else
           (
             internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
             RustHttpCapabilities.validate(
