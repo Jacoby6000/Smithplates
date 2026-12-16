@@ -166,7 +166,7 @@ object ScalateSspTemplateEngine {
     }
 
     def templateEngine(normalizedTemplateRoot: String): TemplateEngine = {
-      val created = new ConfiguredTemplateEngine
+      val created = new ConfiguredTemplateEngine(normalizedTemplateRoot)
       created.allowCaching = true
       created.allowReload = false
       created.escapeMarkup = false
@@ -183,7 +183,7 @@ object ScalateSspTemplateEngine {
         bundledTemplateRoot: String,
         filesystemTemplate: java.nio.file.Path
     ): TemplateEngine = {
-      val created = new ConfiguredTemplateEngine
+      val created = new ConfiguredTemplateEngine(bundledTemplateRoot)
       created.allowCaching = true
       created.allowReload = false
       created.escapeMarkup = false
