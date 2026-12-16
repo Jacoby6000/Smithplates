@@ -25,6 +25,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
     assertEquals(
       outputs.map(_.id.value),
       List(
+        "python.http.server.auth",
         "python.http.server.app_factory",
         "python.http.server.app_services",
         "python.http.server.model_validation",
@@ -53,6 +54,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
       modelIds,
       List(
         "python.http.models.init",
+        "python.http.models.bindings",
         "python.http.models.http_problem",
         "python.http.models.structure",
         "python.http.models.union",
@@ -66,6 +68,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
     assertEquals(
       outputs.map(_.id.value),
       List(
+        "python.http.client.auth",
         "python.http.client.model_validation",
         "python.http.client.operation_bindings",
         "python.http.client.client_response",
@@ -82,6 +85,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
     assertEquals(
       outputs.map(_.id.value),
       List(
+        "python.http.client.auth",
         "python.http.client.model_validation",
         "python.http.client.operation_bindings",
         "python.http.client.client_response",
@@ -98,6 +102,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
     assertEquals(
       outputs.map(_.id.value),
       List(
+        "python.http.client.auth",
         "python.http.client.model_validation",
         "python.http.client.operation_bindings",
         "python.http.client.client_response",
@@ -116,6 +121,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
     assertEquals(
       outputs.map(_.id.value),
       List(
+        "python.http.client.auth",
         "python.http.client.model_validation",
         "python.http.client.operation_bindings",
         "python.http.client.client_response",

@@ -256,12 +256,14 @@ Generated paths are relative to `build/smithy/source/smithplates/`. For bundled 
 <sourceOutputDir>/<smithy namespace>/app_factory.py
 <sourceOutputDir>/<smithy namespace>/app_services.py
 <sourceOutputDir>/<smithy namespace>/api_response.py
-<sourceOutputDir>/<smithy namespace>/operation_bindings.py
+<sourceOutputDir>/<smithy namespace>/<service>/operation_bindings.py
 <sourceOutputDir>/<smithy namespace>/apis/<route_group>_api.py
 <sourceOutputDir>/<smithy namespace>/apis/<route_group>_api_base.py
 <sourceOutputDir>/<smithy namespace>/websocket_routes.py
 <sourceOutputDir>/<smithy namespace>/<model_shape>.py
 <sourceOutputDir>/smithplates/codegen/http/http_problem.py
+<sourceOutputDir>/smithplates/codegen/http/bindings.py
+<sourceOutputDir>/smithplates/codegen/http/server_auth.py
 ```
 
 `websocket_routes.py` is emitted only when the service declares `@websocket` operations. The shared `HttpProblem` base is emitted when `@httpProblem` is used (see [Problem details](#problem-details)).
@@ -280,6 +282,7 @@ Both bundled Python HTTP libraries use one `client/` package per service:
 <sourceOutputDir>/<smithy namespace>/<service>/client/sync_client_registry.py
 <sourceOutputDir>/<smithy namespace>/<service>/client/client_response.py
 <sourceOutputDir>/<smithy namespace>/<service>/client/operation_bindings.py
+<sourceOutputDir>/smithplates/codegen/http/client_auth.py
 <sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_client.py
 <sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_sync_client.py
 <sourceOutputDir>/<smithy namespace>/<service>/client/websocket_client.py
@@ -287,6 +290,8 @@ Both bundled Python HTTP libraries use one `client/` package per service:
 ```
 
 When upgrading from 0.10.0 or earlier, regenerate into a clean directory and change direct imports such as `from example.store.clients import orders_client` to `from example.store.client import orders_client`. Registry imports stay the same.
+
+Package `smithplates/codegen/http/bindings.py` with the generated models and include the corresponding `client_auth.py` or `server_auth.py` with each target. Regenerate models and targets together. Equivalent operations share read-only binding values; both Python and Smithy names remain valid lookup keys.
 
 The async files are emitted for `mode: "async"` or `"both"`; the `_sync_` files are emitted for `mode: "sync"` or `"both"`. Generated client modules serialize request inputs from Smithy HTTP bindings, issue requests through the selected library, and deserialize responses into the shared models at the namespace root.
 

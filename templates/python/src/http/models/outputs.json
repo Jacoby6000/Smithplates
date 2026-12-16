@@ -8,6 +8,13 @@
       "binding": { "type": "service" }
     },
     {
+      "id": "python.http.models.bindings",
+      "artifactKind": "src",
+      "template": "models/bindings.py",
+      "outputPath": "smithplates/codegen/http/bindings.py",
+      "binding": { "type": "once" }
+    },
+    {
       "id": "python.http.models.http_problem",
       "artifactKind": "src",
       "template": "models/http_problem.ssp",

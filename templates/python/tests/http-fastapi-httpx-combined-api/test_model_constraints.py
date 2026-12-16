@@ -9,6 +9,7 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.warehouse_api.app_factory import configure_services
 from generated.example.warehouse_api.app_services import ApiServices
 from generated.example.warehouse_api.model_validation import validate_api_model
+from generated.smithplates.codegen.http.bindings import ResponseVariantBinding, responses
 from pydantic import ValidationError
 
 
@@ -82,6 +83,11 @@ def test_order_and_independent_collection_defaults() -> None:
     first.sets.append({"b": 3})
     assert item().attributes == {}
     assert item().sets == []
+
+
+def test_returning_request_uses_shared_response_binding() -> None:
+    variant = ResponseVariantBinding("ItemDetails", 200, "application/json")
+    assert responses(variant).variant_for(item()) is variant
 
 
 def test_http_validation_is_request_only() -> None:

@@ -2,159 +2,69 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from pydantic import BaseModel
-
-
-@dataclass(frozen=True)
-class ResponseVariantBinding:
-    status_code: int
-    media_type: str | None
-    header_bindings: tuple[tuple[str, str], ...]
-    static_headers: tuple[tuple[str, str], ...]
-
-
-@dataclass(frozen=True)
-class OperationHttpBinding:
-    variants_by_type_name: dict[str, ResponseVariantBinding]
-
-    def variant_for(self, response: BaseModel | None) -> ResponseVariantBinding:
-        if response is None:
-            binding = self.variants_by_type_name.get(
-                "__empty__",
-            )
-            if binding is None:
-                msg = "Service returned None but operation has no empty-response binding"
-                raise TypeError(msg)
-            return binding
-        type_name = type(response).__name__
-        binding = self.variants_by_type_name.get(type_name)
-        if binding is None:
-            msg = f"No HTTP binding registered for response type {type_name!r}"
-            raise KeyError(msg)
-        return binding
-
+from generated.smithplates.codegen.http.bindings import (
+    OperationHttpBinding as OperationHttpBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    ResponseVariantBinding as ResponseVariantBinding,
+)
+from generated.smithplates.codegen.http.bindings import (
+    responses,
+)
 
 OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
-    "create_project_task": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskOutput": ResponseVariantBinding(
-                status_code=201,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "create_project",
+            "CreateProject",
+        ),
+        responses(
+            ResponseVariantBinding("ProjectOutput", 201, "application/json"),
+        ),
     ),
-    "CreateProjectTask": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskOutput": ResponseVariantBinding(
-                status_code=201,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "create_project_task",
+            "CreateProjectTask",
+        ),
+        responses(
+            ResponseVariantBinding("TaskOutput", 201, "application/json"),
+        ),
     ),
-    "get_project_task": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "get_project",
+            "GetProject",
+        ),
+        responses(
+            ResponseVariantBinding("ProjectOutput", 200, "application/json"),
+        ),
     ),
-    "GetProjectTask": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "get_project_task",
+            "GetProjectTask",
+        ),
+        responses(
+            ResponseVariantBinding("TaskOutput", 200, "application/json"),
+        ),
     ),
-    "list_project_tasks": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskListOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "list_project_tasks",
+            "ListProjectTasks",
+        ),
+        responses(
+            ResponseVariantBinding("TaskListOutput", 200, "application/json"),
+        ),
     ),
-    "ListProjectTasks": OperationHttpBinding(
-        variants_by_type_name={
-            "TaskListOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "create_project": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectOutput": ResponseVariantBinding(
-                status_code=201,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "CreateProject": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectOutput": ResponseVariantBinding(
-                status_code=201,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "get_project": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "GetProject": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "list_projects": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectListOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
-    ),
-    "ListProjects": OperationHttpBinding(
-        variants_by_type_name={
-            "ProjectListOutput": ResponseVariantBinding(
-                status_code=200,
-                media_type="application/json",
-                header_bindings=(),
-                static_headers=(),
-            ),
-        },
+    **dict.fromkeys(
+        (
+            "list_projects",
+            "ListProjects",
+        ),
+        responses(
+            ResponseVariantBinding("ProjectListOutput", 200, "application/json"),
+        ),
     ),
 }
