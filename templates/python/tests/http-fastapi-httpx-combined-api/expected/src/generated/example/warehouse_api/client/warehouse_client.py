@@ -270,11 +270,19 @@ class WarehouseApiClient:
     async def slot_packages(
         self,
         room: int,
+        sizes: list[int] | None,
         slots: list[PackageDetails | None] | None,
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
         _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if sizes is not None:
+            for value in sizes:
+                query_params.append(("sizes", _serialize_query_value(value)))
+        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/slots/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,

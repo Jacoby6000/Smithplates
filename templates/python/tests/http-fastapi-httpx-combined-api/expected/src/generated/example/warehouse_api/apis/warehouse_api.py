@@ -293,6 +293,7 @@ async def slot_packages(
     services: Annotated[ApiServices, Depends(get_api_services)],
     *,
     room: Annotated[int, Path()],
+    sizes: Annotated[list[Annotated[int, Field(ge=1)]] | None, Query(alias="sizes")] = None,
     slots: Annotated[
         Annotated[list[PackageDetails | None], _validation.as_request(list[_InputPackageDetails | None])] | None, Body()
     ] = None,
@@ -300,7 +301,11 @@ async def slot_packages(
     return cast(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api.slot_packages(room=room, slots=slots),
+            await services.warehouse_api.slot_packages(
+                room=room,
+                sizes=sizes,
+                slots=slots,
+            ),
             OPERATION_HTTP_BINDINGS["slot_packages"],
         ),
     )

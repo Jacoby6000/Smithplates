@@ -19,7 +19,7 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val default = defaults(op.id).get(member.name)
   val required = member.required || default.isDefined
   val validated = input.map { case (f, rules) =>
-    val tpe = valueType(f)
+    val tpe = if (body) valueType(f) else R.internal.wireType(member)
     val base = resolver.underlying(tpe)
     val bound = !hasEnumPattern(base, rules)
     val name = if (body) requestOverride(ctx, validation, tpe, rules, Models.renderType(tpe, ctx), bound)

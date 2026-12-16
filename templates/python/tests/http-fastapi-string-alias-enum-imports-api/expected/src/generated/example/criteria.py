@@ -11,5 +11,5 @@ class Criteria(BaseModel):
     count: int = Field(...)
 
 
-class _SmithplatesRequest(Criteria, extra="ignore"):
+class _SmithplatesRequest(Criteria, extra="ignore", defer_build=True):
     count: Annotated[int, Field(strict=True)] = Field(...)

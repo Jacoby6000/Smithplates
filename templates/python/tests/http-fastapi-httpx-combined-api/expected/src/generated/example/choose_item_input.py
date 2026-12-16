@@ -24,12 +24,12 @@ class ChooseItemInput(BaseModel):
     selection: Selection | None = Field(default=None)
 
 
-class _SmithplatesRequest(ChooseItemInput, extra="forbid"):
+class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
-    condition: Annotated[Condition, Field(pattern="^new$"), AfterValidator(lambda value: Condition(value))] = Field(
-        default=Condition.NEW, validate_default=True
-    )
+    condition: Annotated[
+        Condition, _validation.python_pattern("^(?=new)new$"), AfterValidator(lambda value: Condition(value))
+    ] = Field(default=Condition.NEW, validate_default=True)
     priorities: list[Annotated[Priority, _validation.strict_integer]] | None = Field(default=None)
     packages: Annotated[
         list[PackageDetails] | None,

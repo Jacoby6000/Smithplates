@@ -65,7 +65,7 @@ list Priorities {
 @http(method: "POST", uri: "/priority/{room}", code: 200)
 operation SetPriority {
     input := {
-        @required @httpLabel room: Integer
+        @required @httpLabel room: Integer = 1
         @required priority: Priority = 1
     }
     output: ShelfSkuOutput
@@ -112,11 +112,18 @@ list PackageSlots {
     member: PackageDetails
 }
 
+@sparse
+list Sizes {
+    @range(min: 1)
+    member: Integer
+}
+
 @tags(["warehouse"])
 @http(method: "POST", uri: "/slots/{room}", code: 200)
 operation SlotPackages {
     input := {
         @required @httpLabel room: Integer
+        @httpQuery("sizes") sizes: Sizes
         slots: PackageSlots
     }
     output: ShelfSkuOutput
@@ -191,7 +198,7 @@ operation ChooseItem {
     input := {
         @required count: Integer = 5
         priority: Priority = 1
-        @pattern("^new$")
+        @pattern("^(?=new)new$")
         condition: Condition = "new"
         priorities: Priorities
         packages: Packages

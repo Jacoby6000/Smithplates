@@ -77,6 +77,7 @@ class WarehouseApiServiceProtocol(Protocol):
     async def slot_packages(
         self,
         room: int,
+        sizes: list[int] | None,
         slots: list[PackageDetails | None] | None,
     ) -> ShelfSkuOutput: ...
     async def sort_packages(

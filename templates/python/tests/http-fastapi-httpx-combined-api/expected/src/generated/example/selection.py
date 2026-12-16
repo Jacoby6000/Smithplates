@@ -44,30 +44,30 @@ Selection = (
 )
 
 
-class _InputSelectionOrdered(SelectionOrdered, extra="forbid"):
+class _InputSelectionOrdered(SelectionOrdered, extra="forbid", defer_build=True):
     ordered: Annotated[
         list[PackageDetails],
         _validation.as_request(Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items]),
     ]
 
 
-class _InputSelectionNamed(SelectionNamed, extra="forbid"):
+class _InputSelectionNamed(SelectionNamed, extra="forbid", defer_build=True):
     named: Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails])]
 
 
-class _InputSelectionDetails(SelectionDetails, extra="forbid"):
+class _InputSelectionDetails(SelectionDetails, extra="forbid", defer_build=True):
     details: _InputSelectionDetailsShape
 
 
-class _InputSelectionLevel(SelectionLevel, extra="forbid"):
+class _InputSelectionLevel(SelectionLevel, extra="forbid", defer_build=True):
     level: Annotated[SelectionLevelShapeShapeShape, _validation.strict_integer]
 
 
-class _InputSelectionOther(SelectionOther, extra="forbid"):
+class _InputSelectionOther(SelectionOther, extra="forbid", defer_build=True):
     other: _InputSelectionLevelShape
 
 
-class _InputSelectionLevelShapeShape(SelectionLevelShapeShape, extra="forbid"):
+class _InputSelectionLevelShapeShape(SelectionLevelShapeShape, extra="forbid", defer_build=True):
     levelShapeShape: str
 
 

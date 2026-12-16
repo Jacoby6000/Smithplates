@@ -161,10 +161,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     val resolver = internal.typeResolver(ctx)
     operations(ctx).exists(operation =>
       operation.meta.feature.inputMembers.exists(member =>
-        internal.containsType(
-          internal.toNeutralType(member.typeName, member.timestampFormat),
-          TimestampT(TimestampFormat.DateTime),
-          resolver)))
+        internal.containsType(internal.wireType(member), TimestampT(TimestampFormat.DateTime), resolver)))
   }
 
   def operationImportedModelNames(
@@ -583,9 +580,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
       if (member.typeName == "Unit") {
         "None"
       } else {
-        val tpe = toNeutralType(member.typeName, member.timestampFormat)
-        ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
+        ctx.typeRenderer.render(wireType(member), RenderContext(typeResolver(ctx), ctx.conventions))
       }
+
+    def wireType(member: HttpOperationInputMemberMeta): NeutralType =
+      toNeutralType(member.typeName, member.timestampFormat)
 
     def typeResolver(ctx: RouteGroupView): TypeResolver[HttpMeta] =
       TypeResolver.fromModelSet(ModelSet(if (ctx.resolutionModels.nonEmpty) ctx.resolutionModels else ctx.usedTypes))

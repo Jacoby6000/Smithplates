@@ -11,5 +11,5 @@ class FindItemInput(BaseModel):
     criteria: Criteria = Field(...)
 
 
-class _SmithplatesRequest(FindItemInput, extra="ignore"):
+class _SmithplatesRequest(FindItemInput, extra="ignore", defer_build=True):
     criteria: _InputCriteria = Field(...)

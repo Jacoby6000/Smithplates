@@ -14,5 +14,5 @@ class CreateContentInput(BaseModel):
     attachment: MediaAttachment = Field(...)
 
 
-class _SmithplatesRequest(CreateContentInput, extra="ignore"):
+class _SmithplatesRequest(CreateContentInput, extra="ignore", defer_build=True):
     attachment: _InputMediaAttachment = Field(...)

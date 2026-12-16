@@ -63,7 +63,7 @@ class ${H.unionVariantTypeName(ctx, member.name)}(BaseModel):
 <% if (input) { %>
 
 <% for ((name, request, member, tpe) <- overrides) { %>
-class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)}):
+class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
     ${member}: ${tpe}
 
 <% } %>_SmithplatesRequest = ${unionAlias(variants.map(_._2))}

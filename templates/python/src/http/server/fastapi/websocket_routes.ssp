@@ -22,7 +22,8 @@ val paths = wsOps.flatMap { op =>
     val input = validation.inputField(op, label.name)
     val base = input.map(v => validation.resolver.underlying(valueType(v._1))).getOrElse(StringT)
     val name = S.websocketPathLabelName(ctx, label)
-    val tpe = Models.renderType(base, ctx)
+    val tpe = input.map(v => requestType(ctx, validation, base, v._2, false, bound = true))
+      .getOrElse(Models.renderType(base, ctx))
     val args = input.toList.flatMap(v => validationArgs(base, v._2, false))
     val annotation = if (args.isEmpty) tpe else s"Annotated[$tpe, Path(${args.mkString(", ")})]"
     val value = if (base == StringT) name else s"websocket.path_params[${pythonStringLiteral(name)}]"
@@ -60,7 +61,7 @@ from typing import Annotated
 <% if (memberTypes.values.exists(_.contains("Field("))) { %>
 from pydantic import Field
 <% } %>
-<% if (memberTypes.values.exists(_.contains("AfterValidator("))) { %>
+<% if (annotations.exists(_.contains("AfterValidator("))) { %>
 from pydantic import AfterValidator
 <% } %>
 <% if (memberMessageOps.nonEmpty && validation.settings.extra != "ignore") { %>
@@ -96,7 +97,7 @@ from ${module} import ${typeName}
 from ${module} import _SmithplatesRequest as _Input${typeName}
 <% } %>
 <% } %>
-<% if (memberTypes.values.exists(_.contains("_validation."))) { %>
+<% if (annotations.exists(_.contains("_validation."))) { %>
 from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 <% for (operation <- memberMessageOps) { %>

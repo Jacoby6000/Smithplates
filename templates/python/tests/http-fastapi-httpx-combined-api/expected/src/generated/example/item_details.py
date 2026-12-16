@@ -26,7 +26,7 @@ class ItemDetails(BaseModel):
     price: Decimal = Field(default=Decimal("0.01"), validate_default=True)
 
 
-class _SmithplatesRequest(ItemDetails, extra="forbid"):
+class _SmithplatesRequest(ItemDetails, extra="forbid", defer_build=True):
     name: Annotated[str, Field(min_length=1, max_length=32)] = Field(...)
     package: _InputPackageDetails = Field(...)
     labels: (

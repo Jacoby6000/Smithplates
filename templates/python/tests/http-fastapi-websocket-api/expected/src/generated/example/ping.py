@@ -11,5 +11,5 @@ class Ping(BaseModel):
     nonce: str = Field(...)
 
 
-class _SmithplatesRequest(Ping, extra="ignore"):
+class _SmithplatesRequest(Ping, extra="ignore", defer_build=True):
     nonce: Annotated[str, Field(min_length=1)] = Field(...)

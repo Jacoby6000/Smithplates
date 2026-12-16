@@ -41,11 +41,12 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
 def restBindings(view: Routes.RouteGroupView) = {
   val resolver = Routes.internal.typeResolver(view)
   Routes.restOperations(view).map { op =>
-    val defaults = Routes.internal.inputFields(view, op).flatMap { field =>
+    val feature = op.meta.feature
+    val labels = feature.inputMembers.filter(Routes.internal.isPathLabelBinding).map(_.name).toSet
+    val defaults = Routes.internal.inputFields(view, op).filterNot(f => labels(f.name)).flatMap { field =>
       memberDefault(view, field, resolver).map(field.name -> _)
     }.toMap
     def effective(m: InputMember) = m.copy(required = m.required && !defaults.contains(m.name))
-    val feature = op.meta.feature
     val body = feature.bodyBinding match {
       case BodyBinding.Members(members) => BodyBinding.Members(members.map(effective))
       case other => other
@@ -81,6 +82,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
   val enumPattern = hasEnumPattern(base, rules)
   val annotations = Option.when(args.nonEmpty)(s"Field(${args.mkString(", ")})").toList ++
+    lookaround(rules).map(s => s"_validation.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
     Option.when(enumPattern)(s"AfterValidator(lambda value: $name(value))") ++
     Option.when(rules.traits.contains("uniqueItems"))("_validation.unique_items") ++
     Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])("_validation.strict_integer")
@@ -102,6 +104,10 @@ def requestOverride[S](view: Models.ModelView[S], validation: HttpRequestValidat
 def hasEnumPattern(base: NeutralType, rules: InputRules): Boolean =
   base.isInstanceOf[ModelRef] && rules.traits.contains("pattern")
 
+def lookaround(rules: InputRules): Option[String] = rules.traits.get("pattern").collect {
+  case StringValue(s) if List("(?=", "(?!", "(?<=", "(?<!").exists(s.contains) => s
+}
+
 def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
   def bounds(kind: String, lower: String, upper: String): List[String] =
     rules.traits.get(kind).toList.flatMap {
@@ -113,7 +119,7 @@ def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean): Lis
       case _ => Nil
     }
   val pattern = rules.traits.get("pattern").collect {
-    case StringValue(s) => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
+    case StringValue(s) if lookaround(rules).isEmpty => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
   }
   val strict = Option.when(jsonBody && rules.strict && !base.isInstanceOf[ModelRef])("strict=True")
   bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict

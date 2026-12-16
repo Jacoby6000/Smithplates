@@ -11,5 +11,5 @@ class SelectionDetails(BaseModel):
     rating: int = Field(...)
 
 
-class _SmithplatesRequest(SelectionDetails, extra="forbid"):
+class _SmithplatesRequest(SelectionDetails, extra="forbid", defer_build=True):
     rating: Annotated[int, Field(strict=True)] = Field(...)

@@ -24,7 +24,7 @@ class MediaAttachmentArchivedAt(BaseModel):
 MediaAttachment = MediaAttachmentCaption | MediaAttachmentImage | MediaAttachmentArchivedAt
 
 
-class _InputMediaAttachmentImage(MediaAttachmentImage, extra="ignore"):
+class _InputMediaAttachmentImage(MediaAttachmentImage, extra="ignore", defer_build=True):
     image: _InputImageAsset
 
 

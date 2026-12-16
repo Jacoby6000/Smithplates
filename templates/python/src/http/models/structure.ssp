@@ -61,7 +61,7 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 <% if (input) { %>
 
 
-class _SmithplatesRequest(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}):
+class _SmithplatesRequest(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
 <% if (overrides.isEmpty) { %>
     pass
 <% } %>

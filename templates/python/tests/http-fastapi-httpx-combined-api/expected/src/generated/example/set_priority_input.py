@@ -7,5 +7,5 @@ from pydantic import BaseModel, Field
 
 
 class SetPriorityInput(BaseModel):
-    room: int = Field(...)
+    room: int = Field(default=1, validate_default=True)
     priority: Priority = Field(default=Priority.LOW, validate_default=True)

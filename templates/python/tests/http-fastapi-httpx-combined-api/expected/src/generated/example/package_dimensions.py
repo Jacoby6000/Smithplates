@@ -13,7 +13,7 @@ class PackageDimensions(BaseModel):
     heightCm: int = Field(...)
 
 
-class _SmithplatesRequest(PackageDimensions, extra="forbid"):
+class _SmithplatesRequest(PackageDimensions, extra="forbid", defer_build=True):
     lengthCm: Annotated[int, Field(strict=True)] = Field(...)
     widthCm: Annotated[int, Field(strict=True)] = Field(...)
     heightCm: Annotated[int, Field(strict=True)] = Field(...)

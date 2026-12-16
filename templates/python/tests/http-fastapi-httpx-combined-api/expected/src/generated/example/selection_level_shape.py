@@ -11,5 +11,5 @@ class SelectionLevelShape(BaseModel):
     x: int = Field(...)
 
 
-class _SmithplatesRequest(SelectionLevelShape, extra="forbid"):
+class _SmithplatesRequest(SelectionLevelShape, extra="forbid", defer_build=True):
     x: Annotated[int, Field(strict=True)] = Field(...)

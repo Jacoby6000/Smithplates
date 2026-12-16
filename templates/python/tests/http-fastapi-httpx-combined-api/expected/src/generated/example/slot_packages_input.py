@@ -8,4 +8,5 @@ from pydantic import BaseModel, Field
 
 class SlotPackagesInput(BaseModel):
     room: int = Field(...)
+    sizes: list[int | None] | None = Field(default=None)
     slots: list[PackageDetails | None] | None = Field(default=None)

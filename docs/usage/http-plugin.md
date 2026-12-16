@@ -65,16 +65,19 @@ Omitting `quantity` supplies `1`. FastAPI rejects requests with explicit `null`,
 Either bound may be omitted. Member bounds take precedence over the same trait on the target.
 
 FastAPI checks request bodies, path labels, query parameters, headers and WebSocket
-inputs before dispatch. `@pattern` uses Pydantic's regex engine. `@uniqueItems`
+inputs before dispatch. `@pattern` uses Pydantic's default regex engine except
+for lookarounds, which use Python `re`. `@uniqueItems`
 rejects duplicates without reordering lists. Nested list elements, map keys and
 map values retain their constraints. Required fields and enum values follow the
 generated types. Shared models and HTTP clients skip request constraints on responses.
 
 Boolean, string, numeric and enum defaults are validated on construction.
 Pattern checks preserve enum members. Sparse list bodies accept `null` elements
-and validate each non-null element before service dispatch.
+and validate each non-null element before service dispatch. Repeated query
+parameters always have non-null elements.
 Omitting a document whose members are optional or have supported defaults supplies
-a model with its defaults. This includes `@required` members with a non-null default. Empty list
+a model with its defaults. This includes `@required` members with a non-null default.
+Path labels remain mandatory on the wire even when the model has a default. Empty list
 and map defaults create fresh collections per instance or WebSocket frame.
 Explicit `null` is accepted only for optional members without a non-null default.
 With path, header or query bindings, multiple body members form one JSON object;

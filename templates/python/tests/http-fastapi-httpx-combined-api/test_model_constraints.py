@@ -1,6 +1,7 @@
 import subprocess
 import sys
 from decimal import Decimal
+from typing import get_type_hints
 from unittest.mock import ANY, AsyncMock
 
 import httpx
@@ -14,6 +15,7 @@ from generated.example.priority import Priority
 from generated.example.selection_details import SelectionDetails
 from generated.example.selection_level import SelectionLevel
 from generated.example.selection_level_shape import SelectionLevelShape
+from generated.example.set_priority_input import SetPriorityInput
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.app_factory import configure_services
@@ -151,7 +153,8 @@ async def test_generated_client_body_defaults_and_typed_parameters() -> None:
         assert await client.record_package(7, Decimal("2.5"), None, 0, False) == output
         service.record_package.assert_awaited_with(room=7, price=Decimal("2.5"), details=None, count=0, active=False)
         package = item().package
-        assert await client.slot_packages(7, [None, package]) == output
+        assert await client.slot_packages(7, [1, 2], [None, package]) == output
+        assert service.slot_packages.await_args.kwargs["sizes"] == [1, 2]
         empty, filled = service.slot_packages.await_args.kwargs["slots"]
         assert empty is None
         assert filled.weightKg == package.weightKg
@@ -226,8 +229,21 @@ def test_bound_priority(warehouse: tuple[TestClient, AsyncMock]) -> None:
     assert explicit.kwargs["priority"] is Priority.HIGH
 
 
+def test_path_default_is_model_only(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    assert SetPriorityInput.model_validate({}).room == 1
+    assert get_type_hints(WarehouseApiClient.set_priority)["room"] is int
+    assert client.post("/priority/7").status_code == 200
+    service.set_priority.assert_awaited_once_with(room=7, priority=Priority.LOW)
+
+
 def test_sparse_body_preserves_null_slots_and_validates_items(warehouse: tuple[TestClient, AsyncMock]) -> None:
     client, service = warehouse
+    params = client.get("/openapi.json").json()["paths"]["/slots/{room}"]["post"]["parameters"]
+    sizes = next(p["schema"] for p in params if p["name"] == "sizes")
+    items = next(t["items"] for t in sizes["anyOf"] if t["type"] == "array")
+    assert items["type"] == "integer"
+    assert client.post("/slots/7?sizes=1&sizes=0").status_code == 422
     package = item().package.model_dump(mode="json")
     assert client.post("/slots/7", json=[None, {**package, "weightKg": 0}]).status_code == 422
     service.slot_packages.assert_not_awaited()
@@ -279,7 +295,10 @@ def test_combined_client_import_without_fastapi() -> None:
             sys.executable,
             "-c",
             "import sys; sys.modules['fastapi'] = None; "
-            "from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient",
+            "from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient; "
+            "from generated.example.choose_item_input import ChooseItemInput, _SmithplatesRequest; "
+            "assert ChooseItemInput.model_validate({'condition': 'used'}).condition.value == 'used'; "
+            "assert not _SmithplatesRequest.__pydantic_complete__",
         ],
         check=True,
     )

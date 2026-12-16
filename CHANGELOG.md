@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python HTTP keeps defaulted path labels mandatory and sparse query elements non-null. Combined clients defer request schemas. Servers support lookaround patterns with Python `re`.
 - Python HTTP bindings accept omitted `@required` members with supported defaults, import `Decimal` for bound aliases, and serialize mixed structure bodies. Union target aliases avoid other imports and variant classes.
 - Python HTTP bindings preserve patterned enums and sparse list element types. Clients send unwrapped enum bodies and omit `None` to use the server default.
 - FastAPI distinguishes missing defaultable bodies from JSON null. Optional `@nestedProperties` payloads pass `None` for either.

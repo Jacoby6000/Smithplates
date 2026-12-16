@@ -12,5 +12,5 @@ class ItemDetails(BaseModel):
     package: PackageDetails = Field(...)
 
 
-class _SmithplatesRequest(ItemDetails, extra="ignore"):
+class _SmithplatesRequest(ItemDetails, extra="ignore", defer_build=True):
     package: _InputPackageDetails = Field(...)

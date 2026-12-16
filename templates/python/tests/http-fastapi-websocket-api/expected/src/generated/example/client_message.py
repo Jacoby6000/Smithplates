@@ -24,7 +24,7 @@ class ClientMessagePing(BaseModel):
 ClientMessage = ClientMessageJoin | ClientMessageLeave | ClientMessagePing
 
 
-class _InputClientMessagePing(ClientMessagePing, extra="ignore"):
+class _InputClientMessagePing(ClientMessagePing, extra="ignore", defer_build=True):
     ping: _InputPing
 
 
