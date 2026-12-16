@@ -38,6 +38,8 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
             "PutItems",
             "record_package",
             "RecordPackage",
+            "reject_null_body",
+            "RejectNullBody",
             "require_package",
             "RequirePackage",
             "send_package",
@@ -54,6 +56,8 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
             "StorePackages",
             "update_shelf",
             "UpdateShelf",
+            "_validation",
+            "_Validation",
         ),
         responses(
             ResponseVariantBinding("ShelfSkuOutput", 200, "application/json"),

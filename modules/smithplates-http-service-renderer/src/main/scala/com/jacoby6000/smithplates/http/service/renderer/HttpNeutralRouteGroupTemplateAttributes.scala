@@ -24,6 +24,7 @@ import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.http.codegen.HttpResponseVariantMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
 import com.jacoby6000.smithplates.http.model.HttpTimestampFormat
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes.internal.containsType
 
 /** Neutral [[TemplateView]] helpers for HTTP route-group SSP templates. */
 object HttpNeutralRouteGroupTemplateAttributes {
@@ -153,7 +154,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     restOperations(ctx).exists { op =>
       val feature = op.meta.feature
       val bound   = (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(op)).map(_.name).toSet
-      internal.inputFields(ctx, op).exists(f => bound(f.name) && internal.containsType(f.tpe, BigDecimalT, resolver))
+      internal.inputFields(ctx, op).exists(f => bound(f.name) && containsType(f.tpe, BigDecimalT, resolver))
     }
   }
 
@@ -161,7 +162,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     val resolver = internal.typeResolver(ctx)
     restOperations(ctx).exists(operation =>
       operation.meta.feature.inputMembers.exists(member =>
-        internal.containsType(internal.wireType(member), TimestampT(TimestampFormat.DateTime), resolver)))
+        containsType(internal.wireType(member), TimestampT(TimestampFormat.DateTime), resolver)))
   }
 
   def operationImportedModelNames(
@@ -622,12 +623,5 @@ object HttpNeutralRouteGroupTemplateAttributes {
         }
       }
 
-    def containsType(tpe: NeutralType, target: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
-      resolver.underlying(tpe) match {
-        case OptionalT(inner) => containsType(inner, target, resolver)
-        case ListT(element)   => containsType(element, target, resolver)
-        case MapT(key, value) => containsType(key, target, resolver) || containsType(value, target, resolver)
-        case other            => other == target
-      }
   }
 }

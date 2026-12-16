@@ -6,6 +6,7 @@ given fw: FrameworkNames = modelFramework(ctx, ctx.subject.members.map(m => H.un
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
 val targets = fw.typed(H.unionTargetView(ctx))
+val resolver = H.internal.resolver(ctx)
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val rules = validation.fields(ctx.subject.id)(m.name)
   val shared = H.renderType(m.tpe, targets)
@@ -28,7 +29,7 @@ from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("TypeAdapter")}
 <% if (overrides.exists(_._4.contains(fw("AfterValidator") + "("))) { %>
 from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
-<% if (ctx.subject.members.exists(m => Routes.internal.containsType(m.tpe, BigDecimalT, H.internal.resolver(ctx)))) { %>
+<% if (ctx.subject.members.exists(m => H.internal.containsType(m.tpe, BigDecimalT, resolver))) { %>
 from decimal import ${fw.binding("Decimal")}
 <% } %>
 <% if (overrides.exists(_._4.contains(fw("Annotated") + "["))) { %>
@@ -51,8 +52,8 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)} a
 from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${importAlias}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._4.contains("_validation."))) { %>
-from ${ctx.runtimeModule}.http import request_validation as _validation
+<% if (overrides.exists(_._4.contains(fw.validationModule + "."))) { %>
+from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
 

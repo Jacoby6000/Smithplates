@@ -18,6 +18,7 @@ val dateTimeType = TimestampT(TimestampFormat.DateTime)
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
 class FrameworkNames(reserved: Set[String]) {
+  val validationModule = freshName("_validation", reserved)
   def apply(name: String): String = if (reserved(name)) freshName("_" + name, reserved) else name
   def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
 
@@ -123,7 +124,7 @@ def websocketNeeds(view: Services.ServiceView, target: NeutralType) = {
   Services.websocketOperations(view).exists { op =>
     val members = Services.websocketBodyMembers(op).map(_.name).toSet
     Routes.internal.inputFields(view, op).exists(f =>
-      members(f.name) && Routes.internal.containsType(f.tpe, target, resolver))
+      members(f.name) && Models.internal.containsType(f.tpe, target, resolver))
   }
 }
 
@@ -155,10 +156,10 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
   val enumPattern = hasEnumPattern(base, rules)
   val annotations = Option.when(args.nonEmpty)(s"${fw("Field")}(${args.mkString(", ")})").toList ++
-    lookaround(rules).map(s => s"_validation.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
+    lookaround(rules).map(s => s"${fw.validationModule}.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
     Option.when(enumPattern)(s"${fw("AfterValidator")}(lambda value: $name(value))") ++
-    Option.when(rules.traits.contains("uniqueItems"))("_validation.unique_items") ++
-    Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])("_validation.strict_integer")
+    Option.when(rules.traits.contains("uniqueItems"))(s"${fw.validationModule}.unique_items") ++
+    Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])(s"${fw.validationModule}.strict_integer")
   if (annotations.isEmpty) name
   else if (enumPattern || name.length + annotations.mkString.length > 58)
     s"${fw("Annotated")}[\n        $name,\n        ${annotations.mkString(",\n        ")}\n    ]"
@@ -170,7 +171,7 @@ def requestOverride[S](view: Models.ModelView[S], validation: HttpRequestValidat
   val request = requestType(view, validation, tpe, rules, true, bound)
   // Mutable collections are invariant. Keep their shared annotation and validate the request schema.
   if (rules.children.nonEmpty && rules.targets.exists(validation.requestModels))
-    s"${fw("Annotated")}[\n        $shared,\n        _validation.as_request($request)\n    ]"
+    s"${fw("Annotated")}[\n        $shared,\n        ${fw.validationModule}.as_request($request)\n    ]"
   else request
 }
 

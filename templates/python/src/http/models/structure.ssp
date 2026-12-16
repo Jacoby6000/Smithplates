@@ -39,7 +39,7 @@ from pydantic import ${fw.binding("AfterValidator")}
 <% if (overrides.exists(_._2.contains(fw("Annotated") + "["))) { %>
 from typing import ${fw.binding("Annotated")}
 <% } %>
-<% if (fields.exists(f => Routes.internal.containsType(f.tpe, BigDecimalT, resolver))) { %>
+<% if (fields.exists(f => H.internal.containsType(f.tpe, BigDecimalT, resolver))) { %>
 from decimal import ${fw.binding("Decimal")}
 <% } %>
 <% if (H.structureNeedsDatetimeImport(ctx)) { %>
@@ -54,8 +54,8 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${ctx.conventions.className(model.id)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._2.contains("_validation."))) { %>
-from ${ctx.runtimeModule}.http import request_validation as _validation
+<% if (overrides.exists(_._2.contains(fw.validationModule + "."))) { %>
+from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
 

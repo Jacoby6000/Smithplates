@@ -58,10 +58,10 @@ object HttpNeutralModelTemplateAttributes {
       .sortBy(model => ctx.conventions.modulePath(model.id))
 
   def structureNeedsDatetimeImport(ctx: StructureView): Boolean =
-    structureFields(ctx).exists(field => internal.typeContainsDatetime(field.tpe, ctx))
+    internal.needsDatetimeImport(ctx, structureFields(ctx).iterator.map(_.tpe))
 
   def unionNeedsDatetimeImport(ctx: UnionView): Boolean =
-    ctx.subject.members.exists(member => internal.typeContainsDatetime(member.tpe, ctx))
+    internal.needsDatetimeImport(ctx, ctx.subject.members.iterator.map(_.tpe))
 
   def fieldName(ctx: StructureView, field: Field): String =
     field.name
@@ -148,26 +148,17 @@ object HttpNeutralModelTemplateAttributes {
         .filter(_ => !existingFieldNames.contains(name))
         .map(inner => name -> inner)
 
-    def typeContainsDatetime[S](tpe: NeutralType, ctx: ModelView[S]): Boolean =
-      tpe match {
-        case TimestampT(TimestampFormat.DateTime) => true
-        case OptionalT(inner)                     => typeContainsDatetime(inner, ctx)
-        case ListT(element)                       => typeContainsDatetime(element, ctx)
-        case MapT(key, value)                     =>
-          typeContainsDatetime(key, ctx) || typeContainsDatetime(value, ctx)
-        case ref: ModelRef                        =>
-          // DESNOTE(jbarber, 2026-07-07): Mirror `renderType`'s stop condition.
-          // `TypeResolver.underlying` returns the ref unchanged for a non-alias
-          // model reference (structure/union/enum) or an unresolved id, so
-          // recursing on that same `ModelRef` loops forever. A reference to
-          // another model is imported by class name and never introduces a
-          // `datetime` import in this file, so only aliases that resolve to a
-          // concrete (non-`ModelRef`) type can require one.
-          resolver(ctx).underlying(ref) match {
-            case _: ModelRef => false
-            case other       => typeContainsDatetime(other, ctx)
-          }
-        case _                                    => false
+    def needsDatetimeImport[S](ctx: ModelView[S], types: Iterator[NeutralType]): Boolean = {
+      val resolve = resolver(ctx)
+      types.exists(containsType(_, TimestampT(TimestampFormat.DateTime), resolve))
+    }
+
+    def containsType(tpe: NeutralType, target: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
+      resolver.underlying(tpe) match {
+        case OptionalT(inner) => containsType(inner, target, resolver)
+        case ListT(element)   => containsType(element, target, resolver)
+        case MapT(key, value) => containsType(key, target, resolver) || containsType(value, target, resolver)
+        case other            => other == target
       }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =

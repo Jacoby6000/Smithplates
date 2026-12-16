@@ -14,8 +14,23 @@ service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
                  SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage,
-                 RecordPackage, SendPackage, PutItems]
+                 RecordPackage, SendPackage, PutItems, RejectNullBody, _Validation]
     errors: [ServiceUnavailable]
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/reject", code: 200)
+operation RejectNullBody {
+    input := {
+        count: Integer = 5
+    }
+    output: ShelfSkuOutput
+}
+
+@tags(["warehouse"])
+@http(method: "GET", uri: "/validation", code: 200)
+operation _Validation {
+    output: ShelfSkuOutput
 }
 
 structure BaseModel { @required count: Integer }

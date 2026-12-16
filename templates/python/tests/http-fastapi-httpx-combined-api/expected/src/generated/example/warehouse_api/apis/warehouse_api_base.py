@@ -14,6 +14,7 @@ from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
+from generated.example.reject_null_body_input import RejectNullBodyInput
 from generated.example.require_package_input import RequirePackageInput
 from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
@@ -74,6 +75,10 @@ class WarehouseApiServiceProtocol(Protocol):
         count: int,
         active: bool | None,
     ) -> ShelfSkuOutput: ...
+    async def reject_null_body(
+        self,
+        reject_null_body_input: RejectNullBodyInput,
+    ) -> ShelfSkuOutput: ...
     async def require_package(
         self,
         require_package_input: RequirePackageInput,
@@ -124,4 +129,7 @@ class WarehouseApiServiceProtocol(Protocol):
         shelf_id: str,
         text: str,
         item_count: int | None,
+    ) -> ShelfSkuOutput: ...
+    async def _validation(
+        self,
     ) -> ShelfSkuOutput: ...

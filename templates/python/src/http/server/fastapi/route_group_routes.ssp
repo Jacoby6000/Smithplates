@@ -155,10 +155,10 @@ from ${R.modelTypeImportModule(ctx, typeName)} import _SmithplatesRequest as _In
 <% } %>
 <% } %>
 <% if (defaultBodies.nonEmpty) { %>
-from ${ctx.runtimeModule}.http.body_validation import reject_null_body
+from ${ctx.runtimeModule}.http.body_validation import ${fw.binding("reject_null_body")}
 <% } %>
-<% if (renderedParams.contains("_validation.")) { %>
-from ${ctx.runtimeModule}.http import request_validation as _validation
+<% if (renderedParams.contains(fw.validationModule + ".")) { %>
+from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
 router = ${fw("APIRouter")}(${if (ctx.openTelemetry.enabled) "route_class=_otel_server.Route" else ""})
@@ -175,7 +175,7 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 @router.${operation.meta.feature.method.toLowerCase}(
     "${operation.meta.feature.uriPattern}",
 <% if (defaultBodies(operation.id)) { %>
-    dependencies=[${fw("Depends")}(reject_null_body)],
+    dependencies=[${fw("Depends")}(${fw("reject_null_body")})],
 <% } %>
     responses={
 <% val responseStatuses = operation.meta.feature.responseVariants.map(_.statusCode).distinct.sorted %>

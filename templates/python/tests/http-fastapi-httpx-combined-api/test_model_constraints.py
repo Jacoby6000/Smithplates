@@ -219,6 +219,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
     for method in (
         "choose_item",
         "record_package",
+        "reject_null_body",
         "set_count",
         "set_priority",
         "store_packages",
@@ -231,6 +232,17 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
         getattr(service, method).return_value = ShelfSkuOutput(shelfId="1", sku="sku")
     configure_services(app, ApiServices(warehouse_api=service))
     return TestClient(app), service
+
+
+def test_operation_names_do_not_replace_validation_helpers(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    assert client.post("/counts/7").status_code == 200
+    assert client.post("/counts/7", content=b"null", headers={"content-type": "application/json"}).status_code == 422
+    assert client.post("/counts/7", json=1).status_code == 200
+    assert [call.kwargs["count"] for call in service.set_count.await_args_list] == [5, 1]
+    service.reject_null_body.assert_not_awaited()
+    assert client.post("/reject").status_code == 200
+    service.reject_null_body.assert_awaited_once()
 
 
 def test_explicit_null_uses_validation_handler() -> None:

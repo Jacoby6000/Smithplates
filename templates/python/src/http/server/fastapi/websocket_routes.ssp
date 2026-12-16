@@ -100,8 +100,8 @@ from ${module} import ${typeName}
 from ${module} import _SmithplatesRequest as _Input${typeName}
 <% } %>
 <% } %>
-<% if (annotations.exists(_.contains("_validation."))) { %>
-from ${ctx.runtimeModule}.http import request_validation as _validation
+<% if (annotations.exists(_.contains(fw.validationModule + "."))) { %>
+from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 <% for (operation <- memberMessageOps) { %>
 

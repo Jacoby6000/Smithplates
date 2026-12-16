@@ -22,6 +22,7 @@ from generated.example.item_details import _SmithplatesRequest as _InputItemDeta
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from generated.example.priority import Priority
+from generated.example.reject_null_body_input import _SmithplatesRequest as _InputRejectNullBodyInput
 from generated.example.require_package_input import RequirePackageInput
 from generated.example.selection_details import _SmithplatesRequest as _InputSelectionDetails
 from generated.example.shelf_item_output import ShelfItemOutput
@@ -30,8 +31,8 @@ from generated.example.type_adapter import _SmithplatesRequest as _InputTypeAdap
 from generated.example.warehouse_api.api_response import dispatch_api_response
 from generated.example.warehouse_api.app_services import ApiServices, get_api_services
 from generated.example.warehouse_api.operation_bindings import OPERATION_HTTP_BINDINGS
-from generated.smithplates.codegen.http import request_validation as _validation
-from generated.smithplates.codegen.http.body_validation import reject_null_body
+from generated.smithplates.codegen.http import request_validation as _validation_
+from generated.smithplates.codegen.http.body_validation import reject_null_body as _reject_null_body
 from pydantic import AfterValidator
 from pydantic import BaseModel as _BaseModel
 from pydantic import Field as _Field
@@ -68,7 +69,7 @@ async def assign_shelf_sku(
 
 @router.post(
     "/choose",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -105,7 +106,7 @@ async def create_shelf_item(
     shelf_id: _Annotated[str, Path(alias="shelfId")],
     limit: _Annotated[int, Query(alias="limit", ge=1, le=10)] = 5,
     tags: _Annotated[
-        _Annotated[list[_Annotated[str, _Field(pattern="^[a-z]+$")]], _validation.unique_items] | None,
+        _Annotated[list[_Annotated[str, _Field(pattern="^[a-z]+$")]], _validation_.unique_items] | None,
         Query(alias="tag", min_length=1, max_length=3),
     ] = None,
     details: _Annotated[_InputItemDetails, Body()],
@@ -149,7 +150,7 @@ async def inspect_package(
 
 @router.post(
     "/name/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -160,7 +161,7 @@ async def name_packages(
     *,
     room: _Annotated[int, Path()],
     named: _Annotated[
-        _Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails])],
+        _Annotated[dict[str, PackageDetails], _validation_.as_request(dict[str, _InputPackageDetails])],
         Body(default_factory=dict),
     ],
 ) -> ShelfSkuOutput:
@@ -186,7 +187,7 @@ class _PutItemsBody(_BaseModel, extra="forbid"):
 
 @router.post(
     "/items/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -223,7 +224,7 @@ class _RecordPackageBody(_BaseModel, extra="forbid"):
 
 @router.post(
     "/record/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -247,6 +248,28 @@ async def record_package(
                 active=_body_.field_active,
             ),
             OPERATION_HTTP_BINDINGS["record_package"],
+        ),
+    )
+
+
+@router.post(
+    "/reject",
+    dependencies=[Depends(_reject_null_body)],
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def reject_null_body(
+    services: _Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    reject_null_body_input: _InputRejectNullBodyInput = Body(default_factory=_InputRejectNullBodyInput),
+) -> ShelfSkuOutput:
+    return _cast_(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.reject_null_body(reject_null_body_input=reject_null_body_input),
+            OPERATION_HTTP_BINDINGS["reject_null_body"],
         ),
     )
 
@@ -281,7 +304,7 @@ class _SendPackageBody(_BaseModel, extra="forbid"):
 
 @router.post(
     "/send/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -316,7 +339,7 @@ async def send_package(
 
 @router.post(
     "/counts/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -349,7 +372,7 @@ async def set_count(
 
 @router.post(
     "/priority/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -359,7 +382,7 @@ async def set_priority(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
     room: _Annotated[int, Path()],
-    priority: _Annotated[_Annotated[Priority, _validation.strict_integer], Body()] = Priority.LOW,
+    priority: _Annotated[_Annotated[Priority, _validation_.strict_integer], Body()] = Priority.LOW,
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
@@ -383,7 +406,7 @@ async def slot_packages(
     room: _Annotated[int, Path()],
     sizes: _Annotated[list[_Annotated[int, _Field(ge=1)]] | None, Query(alias="sizes")] = None,
     slots: _Annotated[
-        _Annotated[list[PackageDetails | None], _validation.as_request(list[_InputPackageDetails | None])] | None,
+        _Annotated[list[PackageDetails | None], _validation_.as_request(list[_InputPackageDetails | None])] | None,
         Body(),
     ] = None,
 ) -> ShelfSkuOutput:
@@ -403,19 +426,19 @@ async def slot_packages(
 class _SortPackagesBody(_BaseModel, extra="forbid"):
     field_packages: _Annotated[
         list[PackageDetails] | None,
-        _validation.as_request(
-            _Annotated[list[_InputPackageDetails], _Field(min_length=1), _validation.unique_items] | None
+        _validation_.as_request(
+            _Annotated[list[_InputPackageDetails], _Field(min_length=1), _validation_.unique_items] | None
         ),
     ] = _Field(default=None, alias="packages")
     field_named: _Annotated[
-        dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails] | None)
+        dict[str, PackageDetails] | None, _validation_.as_request(dict[str, _InputPackageDetails] | None)
     ] = _Field(default=None, alias="named")
-    field_priority: _Annotated[Priority, _validation.strict_integer] | None = _Field(default=None, alias="priority")
+    field_priority: _Annotated[Priority, _validation_.strict_integer] | None = _Field(default=None, alias="priority")
 
 
 @router.post(
     "/sort/{room}",
-    dependencies=[Depends(reject_null_body)],
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -455,7 +478,7 @@ async def store_packages(
     packages: _Annotated[
         _Annotated[
             list[PackageDetails],
-            _validation.as_request(_Annotated[list[_InputPackageDetails], _validation.unique_items]),
+            _validation_.as_request(_Annotated[list[_InputPackageDetails], _validation_.unique_items]),
         ],
         Body(min_length=1),
     ],
@@ -498,5 +521,24 @@ async def update_shelf(
                 item_count=_body_.field_itemCount,
             ),
             OPERATION_HTTP_BINDINGS["update_shelf"],
+        ),
+    )
+
+
+@router.get(
+    "/validation",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def _validation(
+    services: _Annotated[ApiServices, Depends(get_api_services)],
+) -> ShelfSkuOutput:
+    return _cast_(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api._validation(),
+            OPERATION_HTTP_BINDINGS["_validation"],
         ),
     )

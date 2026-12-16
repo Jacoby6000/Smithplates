@@ -18,6 +18,7 @@ from generated.example.field import Field
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
+from generated.example.reject_null_body_input import RejectNullBodyInput
 from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
@@ -237,6 +238,24 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["record_package"],
         )
 
+    async def reject_null_body(
+        self,
+        reject_null_body_input: RejectNullBodyInput,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/reject"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=reject_null_body_input.model_dump(mode="json", exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["reject_null_body"],
+        )
+
     async def require_package(
         self,
         item: PackageDetails,
@@ -433,4 +452,20 @@ class WarehouseApiClient:
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["update_shelf"],
+        )
+
+    async def _validation(
+        self,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/validation"
+        response = await self._client.request(
+            "GET",
+            request_url,
+            headers=headers,
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["_validation"],
         )
