@@ -3,8 +3,10 @@ package com.jacoby6000.smithplates.plugin
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArtifacts
+import com.jacoby6000.smithplates.http.service.renderer.HttpCodegenTemplatePaths
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
 import com.jacoby6000.smithplates.http.service.renderer.RequestValidationSettings
@@ -126,19 +128,51 @@ final case class HttpClientTarget(
   }
 }
 
+enum HttpOutputTarget {
+  case Client, Server, Models, Runtime
+}
+
 final case class HttpServiceOutputEntry(
     services: Option[List[String]],
     sourceOutputDir: String,
     testOutputDir: String,
-    packageName: Option[String]
-)
+    packageName: Option[String],
+    targets: Set[HttpOutputTarget] = Set.empty,
+    namespaces: Set[String] = Set.empty,
+    tags: Set[String] = Set.empty
+) {
+  import HttpOutputTarget.*
+
+  def select(
+      settings: HttpServiceCodegenSettings,
+      side: HttpOutputTarget,
+      namespacePackages: Boolean): HttpServiceCodegenSettings = {
+    def target(output: CodegenOutput): HttpOutputTarget = output match {
+      case t: CodegenOutput.CodegenTemplateBindingOutput =>
+        t.binding match {
+          case SmithyBinding.Once                                                    => Runtime
+          case _: SmithyBinding.Model                                                => Models
+          case _ if t.templatePath.startsWith(HttpCodegenTemplatePaths.ModelsPrefix) => Models
+          case _                                                                     => side
+        }
+      case _: CodegenOutput.CodegenStaticOutput          => side
+    }
+    val selected                                        = settings.artifacts.filter { output =>
+      val original      = output.overrides.flatMap(id => settings.artifacts.find(_.id == id)).getOrElse(output)
+      val namespaceInit = HttpServiceCodegenApiArtifacts.templatePath(original).contains("models/__init__.ssp")
+      !(namespacePackages && namespaceInit) && (targets.isEmpty || targets(target(original)))
+    }
+    settings.copy(artifacts = selected, tagFilter = tags, modelNamespaces = namespaces)
+  }
+}
 
 final case class HttpLanguageTarget(
     server: Option[HttpServerTarget],
     client: Option[HttpClientTarget],
     rootNamespace: Option[String],
     modelsPackageName: Option[String],
-    outputs: List[HttpServiceOutputEntry]
+    outputs: List[HttpServiceOutputEntry],
+    namespacePackages: Boolean = false
 )
 
 object HttpLanguageTarget {

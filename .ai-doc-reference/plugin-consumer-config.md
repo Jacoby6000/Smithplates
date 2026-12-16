@@ -47,6 +47,7 @@ Configure HTTP server/client outputs in
 `smithplates.<language>.http.outputs[]` (required). Each entry takes
 `sourceOutputDir`, `testOutputDir`, optional `services` filter (same semantics
 as SQL), and optional `packageName`.
+HTTP entries can select `targets` (`client`, `server`, `models`, `runtime`), route `tags`, and exact `namespaces` for models-only entries. With explicit `targets`, `testOutputDir` defaults to `tests`. Python `http.namespacePackages` omits the namespace initializer.
 
 Consumers can also append bundled outputs via `additionalTemplatesDirectory` on each
 `sql` / `http.server` / `http.client` block (and `enableExternalTemplates` on the

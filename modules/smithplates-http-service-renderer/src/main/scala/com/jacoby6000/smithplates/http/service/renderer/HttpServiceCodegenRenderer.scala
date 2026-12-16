@@ -5,9 +5,11 @@ import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated.*
 import com.jacoby6000.smithplates.codegen.core.CodegenValidationError
 import com.jacoby6000.smithplates.codegen.core.Model as CodegenModel
+import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
 import com.jacoby6000.smithplates.codegen.core.ServiceModel
 import com.jacoby6000.smithplates.codegen.core.TemplateRenderFailed
+import com.jacoby6000.smithplates.codegen.core.TypeUsageAnalyzer
 import com.jacoby6000.smithplates.codegen.core.planning.ArtifactKind
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
@@ -25,48 +27,68 @@ import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.ShapeId
 import software.amazon.smithy.model.traits.HttpBearerAuthTrait
 
-object HttpServiceCodegenRenderer {
-  def render(
-      model: Model,
-      settings: HttpServiceCodegenSettings
-  ): HttpValidated[List[HttpCodegenArtifact]] = RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>
-    (
-      internal.toHttpValidated(HttpCoreModelExtractor.extract(model)),
-      internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings))
-    ).mapN((_, _)).andThen { case ((modelSet, services), codegenSettings) =>
-      val filteredServices = internal.filterServices(services, settings.serviceFilter)
-      val emittableModels  =
-        internal.emittableModelSet(modelSet, filteredServices)
-      val validation       =
-        if (settings.defaultFrameworkKey == "fastapi")
-          HttpRequestValidation(model, modelSet, services.flatMap(_.operations), settings.validation)
-        else HttpRequestValidation.empty
-      val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
+/** Share extraction across output entries, after target-specific prevalidation. */
+final class HttpServiceCodegenRenderer(model: Model) {
+  import HttpServiceCodegenRenderer.internal
+
+  lazy val extracted = internal.toHttpValidated(HttpCoreModelExtractor.extract(model))
+
+  def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
+    RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>
       (
-        internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
-        RustHttpCapabilities.validate(
-          model,
-          emittableModels,
-          modelSet,
-          filteredServices,
-          settings,
-          codegenSettings.conventions)
-      ).mapN((_, _) => ()).andThen { _ =>
-        internal
-          .toHttpValidated(
-            CodegenPlanner.plan(
-              settings.artifacts,
+        extracted,
+        internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings))
+      ).mapN((_, _)).andThen { case ((modelSet, services), codegenSettings) =>
+        val selected         = internal.filterServices(services, settings.serviceFilter)
+        val filteredServices =
+          if (settings.tagFilter.isEmpty) selected
+          else
+            selected.flatMap { service =>
+              val operations = service.operations.filter(_.meta.tags.exists(settings.tagFilter))
+              Option.when(operations.nonEmpty)(service.copy(operations = operations))
+            }
+        val emittableModels  =
+          internal.emittableModelSet(modelSet, filteredServices, settings.tagFilter.nonEmpty, settings.modelNamespaces)
+        val scopedServices   =
+          filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
+        val validation       =
+          if (settings.defaultFrameworkKey == "fastapi")
+            HttpRequestValidation(model, modelSet, services.flatMap(_.operations), settings.validation)
+          else HttpRequestValidation.empty
+        val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
+        if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) List.empty[HttpCodegenArtifact].validNel
+        else
+          (
+            internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
+            RustHttpCapabilities.validate(
+              model,
               emittableModels,
+              modelSet,
               filteredServices,
-              codegenSettings,
-              templateRenderer,
-              resolutionModels = Some(modelSet)
-            )
-          )
-          .map(_.map(internal.httpArtifact))
+              settings,
+              codegenSettings.conventions)
+          ).mapN((_, _) => ()).andThen { _ =>
+            internal
+              .toHttpValidated(
+                CodegenPlanner.plan(
+                  settings.artifacts,
+                  emittableModels,
+                  scopedServices,
+                  codegenSettings,
+                  templateRenderer,
+                  resolutionModels = Some(modelSet)
+                )
+              )
+              .map(_.map(internal.httpArtifact))
+          }
       }
     }
-  }
+
+}
+
+object HttpServiceCodegenRenderer {
+  def render(model: Model, settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
+    new HttpServiceCodegenRenderer(model).render(settings)
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
@@ -89,10 +111,30 @@ object HttpServiceCodegenRenderer {
 
     def emittableModelSet(
         modelSet: ModelSet[HttpMeta],
-        services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]]
+        services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
+        restrictToOperations: Boolean = false,
+        namespaces: Set[String] = Set.empty
     ): ModelSet[HttpMeta] = {
       val emittedModelIds = services.flatMap(_.meta.feature.emittedModelIds).toSet
-      ModelSet(modelSet.all.filter(model => emittedModelIds.contains(model.id)))
+      val ids             =
+        if (!restrictToOperations) emittedModelIds
+        else {
+          val usage                                                              = TypeUsageAnalyzer.default
+          val roots                                                              = services.flatMap { service =>
+            service.meta.feature.serviceErrors.map(_.id) ++ service.operations.flatMap { op =>
+              usage.usedTypes(op).map(_.id) ++ op.meta.feature.responseVariants.flatMap(_.modelShapeId)
+            }
+          }
+          @scala.annotation.tailrec
+          def reachable(pending: Set[ModelId], seen: Set[ModelId]): Set[ModelId] =
+            if (pending.isEmpty) seen
+            else {
+              val next = pending.flatMap(id => modelSet.resolve(id).toList.flatMap(m => usage.usedTypes(m).map(_.id)))
+              reachable(next -- seen -- pending, seen ++ pending)
+            }
+          emittedModelIds.intersect(reachable(roots.toSet, Set.empty))
+        }
+      ModelSet(modelSet.all.filter(m => ids(m.id) && (namespaces.isEmpty || namespaces(m.id.namespace))))
     }
 
     def filterServices(

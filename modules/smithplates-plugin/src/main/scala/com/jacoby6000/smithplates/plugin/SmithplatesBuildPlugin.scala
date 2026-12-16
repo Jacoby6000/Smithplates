@@ -4,7 +4,9 @@ import cats.data.Validated
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.http.HttpIrExtractor
 import com.jacoby6000.smithplates.http.HttpValidated
+import com.jacoby6000.smithplates.http.model.HttpServiceIr
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenRenderer
+import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
 import com.jacoby6000.smithplates.http.transform.HttpProblemHttpErrorModelTransformer
 import com.jacoby6000.smithplates.sql.SqlIrExtractor
 import com.jacoby6000.smithplates.sql.SqlValidated
@@ -181,6 +183,7 @@ object SmithplatesBuildPlugin {
         pathTracker: PathCollisionTracker
     ): Unit = {
       val serviceIr = HttpIrExtractor.extractOrThrow(model)
+      val renderer  = new HttpServiceCodegenRenderer(model)
       serviceIr.warnings.foreach(warning => logger.warning(warning.message))
 
       httpSettings.languageTargets.keySet.toList.sorted.foreach { languageId =>
@@ -210,16 +213,14 @@ object SmithplatesBuildPlugin {
             // Preserve normal target validation (e.g. single-service clients) unless only helpers would be emitted.
             val instrumented          = languageTarget.target.server.exists(_.openTelemetry.enabled) ||
               languageTarget.target.client.exists(_.openTelemetry.enabled)
-            if (!unmatched || !instrumented) {
+            if (!unmatched || (!instrumented && entry.targets.isEmpty)) {
               runHttpCodegen(
                 context,
-                model,
+                renderer,
                 serviceIr,
                 overriddenSettings,
                 languageId,
-                entry.sourceOutputDir,
-                entry.testOutputDir,
-                serviceFilter,
+                entry,
                 entryLabel,
                 pathTracker
               )
@@ -231,61 +232,46 @@ object SmithplatesBuildPlugin {
 
     def runHttpCodegen(
         context: PluginContext,
-        model: Model,
-        serviceIr: com.jacoby6000.smithplates.http.model.HttpServiceIr,
+        renderer: HttpServiceCodegenRenderer,
+        serviceIr: HttpServiceIr,
         httpSettings: SmithplatesHttpSettings,
         languageId: String,
-        sourceOutputDir: String,
-        testOutputDir: String,
-        serviceFilter: Option[Set[String]],
+        entry: HttpServiceOutputEntry,
         entryLabel: String,
         pathTracker: PathCollisionTracker
     ): Unit = {
-      val labelSuffix = if (entryLabel.isEmpty) "" else s" $entryLabel"
-      httpSettings.toServerCodegenSettings(languageId, serviceIr, sourceOutputDir, testOutputDir, serviceFilter) match {
-        case Validated.Valid(Some(codegenSettings)) =>
-          renderHttpArtifacts(
-            context,
-            model,
-            serviceIr,
-            languageId,
-            s"HTTP service$labelSuffix",
-            codegenSettings,
-            pathTracker)
-        case Validated.Valid(None)                  => ()
-        case Validated.Invalid(errors)              =>
-          throw new IllegalArgumentException(
-            s"smithplates plugin failed $languageId HTTP server codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
-          )
-      }
-      httpSettings.toClientCodegenSettings(languageId, serviceIr, sourceOutputDir, testOutputDir, serviceFilter) match {
-        case Validated.Valid(Some(codegenSettings)) =>
-          renderHttpArtifacts(
-            context,
-            model,
-            serviceIr,
-            languageId,
-            s"HTTP client$labelSuffix",
-            codegenSettings,
-            pathTracker)
-        case Validated.Valid(None)                  => ()
-        case Validated.Invalid(errors)              =>
-          throw new IllegalArgumentException(
-            s"smithplates plugin failed $languageId HTTP client codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
-          )
-      }
+      val target                                                                                         = httpSettings.languageTargets(languageId).target
+      val filter                                                                                         = entry.services.map(_.toSet)
+      def render(side: HttpOutputTarget, result: SqlValidated[Option[HttpServiceCodegenSettings]]): Unit =
+        result match {
+          case Validated.Valid(settings) =>
+            settings.foreach { all =>
+              val selected = entry.select(all, side, target.namespacePackages)
+              if (selected.artifacts.nonEmpty)
+                renderHttpArtifacts(context, renderer, languageId, s"HTTP $side $entryLabel", selected, pathTracker)
+            }
+          case Validated.Invalid(errors) =>
+            throw new IllegalArgumentException(
+              s"smithplates plugin failed $languageId HTTP $side codegen settings: ${SqlValidated.toPluginExceptionMessage(errors)}"
+            )
+        }
+      render(
+        HttpOutputTarget.Server,
+        httpSettings.toServerCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter))
+      render(
+        HttpOutputTarget.Client,
+        httpSettings.toClientCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter))
     }
 
     def renderHttpArtifacts(
         context: PluginContext,
-        model: Model,
-        @scala.annotation.unused serviceIr: com.jacoby6000.smithplates.http.model.HttpServiceIr,
+        renderer: HttpServiceCodegenRenderer,
         languageId: String,
         label: String,
-        codegenSettings: com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings,
+        codegenSettings: HttpServiceCodegenSettings,
         pathTracker: PathCollisionTracker
     ): Unit =
-      HttpServiceCodegenRenderer.render(model, codegenSettings) match {
+      renderer.render(codegenSettings) match {
         case Validated.Valid(artifacts) =>
           artifacts.foreach { artifact =>
             pathTracker.writeArtifact(context, label, artifact.relativePath, artifact.content)

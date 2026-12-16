@@ -225,7 +225,7 @@ Optional `rootNamespace` (default `generated` for bundled Python) prefixes Pytho
 
 ### Output entries
 
-The `outputs` array is required — each entry controls one codegen pass. At minimum, every entry needs `sourceOutputDir` and `testOutputDir`. Omit `services` to generate all services in the model, or list specific service names to scope codegen to a subset:
+The `outputs` array is required. Omit `services` to select all HTTP services, or list specific services:
 
 ```json
 {
@@ -254,11 +254,41 @@ Each entry in `outputs` supports:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `sourceOutputDir` | Yes | Directory for generated source artifacts. |
-| `testOutputDir` | Yes | Directory for generated test artifacts. |
+| `testOutputDir` | Unless `targets` is set | Directory for generated test artifacts. Defaults to `tests` with explicit `targets`. |
+| `targets` | No | Select `client`, `server`, `models`, `runtime`, or a combination. Omit for the full configured output. |
+| `tags` | No | Include operations whose route group (first `@tags` value) matches any listed tag. |
+| `namespaces` | No | For `targets: ["models"]`, emit only exact Smithy namespaces. |
 | `services` | No | List of `@httpService` shape IDs to include. Accepts either the full shape ID (`com.example#MyService`) or just the shape name (`MyService`). An empty list is treated as omitted. |
 | `packageName` | No | Overrides `server.packageName` / `client.packageName` for this entry's output. |
 
-Each entry in `outputs` runs a full server + client codegen pass scoped to the listed services. A single entry without `services` generates all services into one tree.
+### Split HTTP output
+
+For separate Python distributions, give each target its own source root. This example assumes the service and all its models live in `example.catalog`.
+
+```json
+{
+  "python": {
+    "http": {
+      "rootNamespace": "",
+      "namespacePackages": true,
+      "server": { "webFramework": "fastapi" },
+      "client": { "httpLibrary": "httpx" },
+      "outputs": [
+        { "services": ["Catalog"], "targets": ["client"], "sourceOutputDir": "catalog-client" },
+        { "services": ["Catalog"], "targets": ["server"], "sourceOutputDir": "catalog-server" },
+        { "namespaces": ["example.catalog"], "targets": ["models"], "sourceOutputDir": "catalog-models" },
+        { "targets": ["runtime"], "sourceOutputDir": "shared-runtime" }
+      ]
+    }
+  }
+}
+```
+
+Put the client or server root, the models root and the runtime root on the Python import path. Destinations do not change imports. `namespacePackages` omits the namespace `__init__.py` but preserves the `client/` and `apis/` initializers. The models root includes service-level `model_validation.py`. Runtime includes shared bindings, auth and validation helpers, the problem base and enabled telemetry helpers.
+
+`targets` selects files, not dependencies. Configure the corresponding `client` or `server` before selecting it. Selectors must be nonempty. Without `namespaces`, model output includes referenced shapes across namespaces. With it, generate each required namespace, including the service namespace for service-scoped helpers. Namespace filtering applies to reachable HTTP shapes, not unrelated shapes in the Smithy model.
+
+For a write-only server, use `{ "services": ["Catalog"], "tags": ["write"], "targets": ["server"], "sourceOutputDir": "writer" }`. The generated factory, service protocol and operation bindings see only matching operations. No match emits no files. Different subsets of the same service still use the same import names; install them in separate environments.
 
 ## Generated server output
 

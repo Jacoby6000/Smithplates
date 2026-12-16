@@ -19,6 +19,8 @@ Group operations by ordered authentication alternatives and anonymous access, an
 
 The models deck emits the response helpers. Client and server decks emit separate authentication helpers so client imports do not require FastAPI.
 
+`HttpServiceOutputEntry.select` routes existing bindings before planning. `once` belongs to `runtime`; model bindings and `models/` templates belong to `models`; other outputs follow the client or server pass. Overrides follow the original output. Keep shared model helpers under `models/`. Tag filters narrow operations before service and route-group expansion. Follow their model references before restricting emitted namespaces. Resolve types and compute request validation against the complete model so shared definitions stay identical across roots.
+
 Python WebSocket handshakes use the operation auth tables, including inherited
 and optional bearer auth. `HTTPConnection` lets the verifier share credential
 extraction across requests and WebSockets. Keep verification before `accept()`

@@ -31,7 +31,7 @@
     {
       "id": "python.http.server.model_validation",
       "artifactKind": "src",
-      "template": "model_validation.ssp",
+      "template": "models/model_validation.ssp",
       "outputPath": "{{smithyNamespaceDir}}/{{serviceModuleName}}/model_validation.py",
       "binding": { "type": "service" }
     },
