@@ -44,7 +44,9 @@ through shared models. Defer request subclass schemas so client imports
 never compile server patterns. FastAPI routes import the JSON null guard from
 `body_validation.py`. Raise `RequestValidationError` for explicit null so
 fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
-identical to the shared model, including flattened parameters. Put FastAPI bindings
+identical to the shared model via `requestOverride`, including flattened parameters
+and WebSocket message members. Resolve recursive structure references to the local
+`_SmithplatesRequest` even inside collections. Put FastAPI bindings
 and validators in `Annotated` so the framework retains both.
 Use `wireBindings` for REST and WebSocket client presence: only defaults rendered by `memberDefault`
 permit omission of required members, excluding path labels. Use `wireType`

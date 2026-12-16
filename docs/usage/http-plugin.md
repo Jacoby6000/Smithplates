@@ -68,7 +68,9 @@ FastAPI checks request bodies, path labels, query parameters, headers and WebSoc
 inputs before dispatch. `@pattern` uses Pydantic's default regex engine except
 for lookarounds, which use Python `re`. `@uniqueItems`
 rejects duplicates without reordering lists. Nested list elements, map keys and
-map values retain their constraints. Required fields and enum values follow the
+map values retain their constraints. Recursive structure inputs validate at each level.
+Sparse WebSocket lists preserve `null` elements on both client and server.
+Required fields and enum values follow the
 generated types. Shared models and HTTP clients skip request constraints on responses.
 
 Boolean, string, numeric and enum defaults are validated on construction.

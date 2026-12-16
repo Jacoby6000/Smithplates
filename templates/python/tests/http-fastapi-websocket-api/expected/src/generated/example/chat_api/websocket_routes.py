@@ -12,6 +12,8 @@ from generated.example.client_message import _SmithplatesRequest as _InputClient
 from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
+from generated.example.slot import Slot
+from generated.example.slot import _SmithplatesRequest as _InputSlot
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import Field, TypeAdapter
 from typing_extensions import TypedDict
@@ -26,6 +28,7 @@ class SendRoomMessageInputMessage(TypedDict):
     ]
     amount: NotRequired[Annotated[Decimal, Field(default=Decimal("1.25"), validate_default=True)]]
     metadata: NotRequired[Room | None]
+    slots: NotRequired[Annotated[list[Slot | None], _validation.as_request(list[_InputSlot | None])] | None]
 
 
 class WebsocketHandlers(Protocol):

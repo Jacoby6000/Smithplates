@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- FastAPI resolves recursive request structures in bodies and OpenAPI. Python WebSocket messages preserve shared collection types and sparse elements.
 - FastAPI reports explicit null through the validation handler. Python WebSocket clients accept omitted defaulted keys and import `Decimal` for message members.
 - Python HTTP keeps defaulted path labels mandatory and sparse query elements non-null. Combined clients defer request schemas. Servers support lookaround patterns with Python `re`.
 - Python HTTP bindings accept omitted `@required` members with supported defaults, import `Decimal` for bound aliases, and serialize mixed structure bodies. Union target aliases avoid other imports and variant classes.

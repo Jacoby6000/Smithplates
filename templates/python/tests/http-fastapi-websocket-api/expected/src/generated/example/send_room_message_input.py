@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from generated.example.priority import Priority
 from generated.example.room import Room
+from generated.example.slot import Slot
 from pydantic import BaseModel, Field
 
 
@@ -17,3 +18,4 @@ class SendRoomMessageInput(BaseModel):
     priority: Priority = Field(default=Priority.LOW, validate_default=True)
     amount: Decimal = Field(default=Decimal("1.25"), validate_default=True)
     metadata: Room | None = Field(default=None)
+    slots: list[Slot | None] | None = Field(default=None)

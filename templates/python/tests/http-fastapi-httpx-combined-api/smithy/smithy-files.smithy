@@ -186,6 +186,12 @@ structure SelectionLevelShape {
 structure SelectionDetails {
     @required
     rating: Integer
+    child: SelectionDetails
+    children: Selections
+}
+
+list Selections {
+    member: SelectionDetails
 }
 
 intEnum SelectionLevel {

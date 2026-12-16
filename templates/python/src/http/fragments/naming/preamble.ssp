@@ -88,7 +88,9 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
       val key = child(k, 0)
       val value = child(v, 1)
       if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
-    case ModelRef(id) if validation.requestModels(id) => "_Input" + view.conventions.className(id)
+    case ModelRef(id) if validation.requestModels(id) =>
+      if (Models.internal.subjectModel(view).exists(_.id == id)) "_SmithplatesRequest"
+      else "_Input" + view.conventions.className(id)
     case _ => Models.renderType(base, view)
   }
   // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.

@@ -320,6 +320,19 @@ def test_combined_client_import_without_fastapi() -> None:
     )
 
 
+def test_recursive_request_schema(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    assert client.get("/openapi.json").status_code == 200
+    details = {"rating": 1, "child": {"rating": 2, "children": [{"rating": 3}]}}
+    assert client.post("/choose", json={"selection": {"details": details}}).status_code == 200
+    parsed = service.choose_item.await_args.kwargs["choose_item_input"].selection.details
+    assert parsed.child.children[0].rating == 3
+    for nested in ({"child": {"rating": "2"}}, {"children": [{"rating": "3"}]}):
+        body = {"selection": {"details": {"rating": 1, **nested}}}
+        assert client.post("/choose", json=body).status_code == 422
+    service.choose_item.assert_awaited_once()
+
+
 def test_union_variants_preserve_colliding_target_types(warehouse: tuple[TestClient, AsyncMock]) -> None:
     client, service = warehouse
     for value, status in (("1", 422), (1, 200)):

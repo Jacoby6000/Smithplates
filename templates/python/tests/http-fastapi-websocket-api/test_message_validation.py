@@ -9,6 +9,7 @@ from generated.example.chat_api.client.websocket_client import SendRoomMessageCo
 from generated.example.chat_api.websocket_routes import SendRoomMessageInputMessage, build_websocket_router
 from generated.example.client_message import _SmithplatesRequest, validate_client_message
 from generated.example.priority import Priority
+from generated.example.slot import Slot
 from pydantic import TypeAdapter, ValidationError
 
 
@@ -37,6 +38,24 @@ def test_member_message_validates_fields_without_path_labels() -> None:
     ):
         with pytest.raises(ValidationError):
             adapter.validate_python(invalid)
+
+
+def message_slots(message: SendRoomMessageInputMessage) -> list[Slot | None] | None:
+    return message.get("slots")
+
+
+@pytest.mark.asyncio
+async def test_sparse_message_round_trip() -> None:
+    socket = AsyncMock()
+    await SendRoomMessageConnection(socket).send({"text": "hi", "slots": [None, Slot(count=1)]})
+    frame = json.loads(socket.send.await_args.args[0])
+    assert frame["slots"] == [None, {"count": 1}]
+    adapter = TypeAdapter(SendRoomMessageInputMessage)
+    slots = message_slots(adapter.validate_python(frame))
+    assert slots is not None and slots[0] is None
+    assert isinstance(slots[1], Slot) and slots[1].count == 1
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"text": "hi", "slots": [None, {"count": "1"}]})
 
 
 @pytest.mark.asyncio

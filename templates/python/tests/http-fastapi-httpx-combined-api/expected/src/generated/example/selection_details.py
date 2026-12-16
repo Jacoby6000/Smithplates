@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
 class SelectionDetails(BaseModel):
     rating: int = Field(...)
+    child: SelectionDetails | None = Field(default=None)
+    children: list[SelectionDetails] | None = Field(default=None)
 
 
 class _SmithplatesRequest(SelectionDetails, extra="forbid", defer_build=True):
     rating: Annotated[int, Field(strict=True)] = Field(...)
+    child: _SmithplatesRequest | None = Field(default=None)
+    children: Annotated[list[SelectionDetails] | None, _validation.as_request(list[_SmithplatesRequest] | None)] = (
+        Field(default=None)
+    )

@@ -250,7 +250,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
       .find(_.name == member.name)
       .map { field =>
         val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
-        ctx.typeRenderer.render(tpe, RenderContext(internal.typeResolver(ctx), ctx.conventions))
+        internal.renderInputType(ctx, tpe)
       }
       .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
 
@@ -484,6 +484,9 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def renderInputType[S](ctx: TemplateView[S, HttpMeta], tpe: NeutralType): String =
+      ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
+
     def inputFields[S](ctx: TemplateView[S, HttpMeta], operation: OperationModel[HttpOperationMeta]): List[Field] =
       operation.input
         .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))

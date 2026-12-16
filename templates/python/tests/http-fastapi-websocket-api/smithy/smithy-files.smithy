@@ -54,6 +54,16 @@ structure SendRoomMessageInput {
     amount: Money = 1.25
 
     metadata: Room
+    slots: Slots
+}
+
+@sparse
+list Slots {
+    member: Slot
+}
+
+structure Slot {
+    @required count: Integer
 }
 
 intEnum Priority {

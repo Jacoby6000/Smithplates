@@ -9,7 +9,8 @@ val inputs = validation.requestModels.map(ctx.conventions.className)
 val memberTypes = memberMessageOps.flatMap { op =>
   S.websocketBodyMembers(op).map { member =>
     val input = validation.inputField(op, member.name).map { case (field, rules) =>
-      val tpe = requestType(ctx, validation, valueType(field), rules, true)
+      val base = valueType(field)
+      val tpe = requestOverride(ctx, validation, base, rules, Routes.internal.renderInputType(ctx, base))
       val default = memberDefault(ctx, field, validation.resolver)
       if (default.isDefined) s"Annotated[\n        $tpe,\n        Field(${modelDefault(field, default)})\n    ]"
       else if (member.required) tpe else tpe + " | None"

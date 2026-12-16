@@ -12,6 +12,7 @@ from generated.example.client_message import ClientMessage
 from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
+from generated.example.slot import Slot
 from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
@@ -23,6 +24,7 @@ class SendRoomMessageInputMessage(TypedDict):
     priority: NotRequired[Priority | None]
     amount: NotRequired[Decimal | None]
     metadata: NotRequired[Room | None]
+    slots: NotRequired[list[Slot | None] | None]
 
 
 class ChatApiWebsocketClient:

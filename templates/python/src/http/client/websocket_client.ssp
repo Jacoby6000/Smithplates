@@ -52,7 +52,9 @@ from ${module} import ${typeName}
 
 class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 <% for (member <- S.websocketBodyMembers(operation)) { %>
-    ${S.websocketMemberName(ctx, member)}: ${if (member.required) "Required" else "NotRequired"}[${S.websocketMemberTypeAnnotation(ctx, member)}${if (member.required) "" else " | None"}]
+<% val shared = Routes.internal.inputFields(ctx, operation).find(_.name == member.name)
+    .map(field => Routes.internal.renderInputType(ctx, valueType(field))).getOrElse(S.websocketMemberTypeAnnotation(ctx, member)) %>
+    ${S.websocketMemberName(ctx, member)}: ${if (member.required) "Required" else "NotRequired"}[${shared}${if (member.required) "" else " | None"}]
 <% } %>
 <% } %>
 
