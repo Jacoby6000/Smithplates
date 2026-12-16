@@ -77,7 +77,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
             internal
               .toHttpValidated(
                 CodegenPlanner.plan(
-                  settings.artifacts,
+                  settings.planningArtifacts,
                   emittableModels,
                   scopedServices,
                   codegenSettings,

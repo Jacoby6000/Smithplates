@@ -173,10 +173,10 @@ final case class HttpServiceOutputEntry(
         !(namespacePackages && path == "models/__init__.ssp") && (targets.isEmpty || targets(owner))
       case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
-    val selected                                  =
-      if (targets.isEmpty && !namespacePackages) settings.artifacts
-      else settings.artifacts.filter(output => selectedChain(output, Set.empty))
-    settings.copy(artifacts = selected, tagFilter = tags, modelNamespaces = namespaces)
+    val selected                                  = Option.when(targets.nonEmpty || namespacePackages) {
+      settings.artifacts.filter(output => selectedChain(output, Set.empty))
+    }
+    settings.copy(selectedArtifacts = selected, tagFilter = tags, modelNamespaces = namespaces)
   }
 }
 

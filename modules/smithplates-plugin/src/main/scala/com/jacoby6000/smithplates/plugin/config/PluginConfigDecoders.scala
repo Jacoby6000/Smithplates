@@ -48,27 +48,26 @@ object PluginConfigDecoders {
   given Decoder[internal.HttpClientTargetJson] =
     deriveDecoder[internal.HttpClientTargetJson].makeStrict
 
-  given Decoder[internal.HttpServiceOutputEntryJson] = {
-    val entry     = deriveDecoder[internal.HttpServiceOutputEntryJson].makeStrict
-    val selectors = Set("targets", "namespaces", "tags")
-    Decoder.instance { cursor =>
-      // Legacy keys retain makeStrict's case handling. Only omitted selectors may default to all.
-      val invalid = cursor.value.asObject.flatMap(_.toList.collectFirst {
-        case (key, value) if selectors(key.toLowerCase(java.util.Locale.ROOT)) && (!selectors(key) || value.isNull) =>
-          DecodingFailure(s"HTTP selector '$key' must be lowercase and non-null", cursor.history)
-      })
-      invalid.toLeft(()).flatMap(_ => entry(cursor))
-    }
-  }
+  given Decoder[internal.HttpServiceOutputEntryJson] =
+    internal.exactFields(deriveDecoder[internal.HttpServiceOutputEntryJson].makeStrict, "targets", "namespaces", "tags")
 
   given Decoder[internal.HttpLanguageTargetJson] =
-    deriveDecoder[internal.HttpLanguageTargetJson].makeStrict
+    internal.exactFields(deriveDecoder[internal.HttpLanguageTargetJson].makeStrict, "namespacePackages")
 
   given Decoder[internal.LanguageTargetJson] =
     deriveDecoder[internal.LanguageTargetJson].makeStrict
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    // Legacy keys retain makeStrict's case handling. Only omitted fields may default.
+    def exactFields[A](decoder: Decoder[A], names: String*): Decoder[A] =
+      Decoder.instance { cursor =>
+        val invalid = cursor.value.asObject.flatMap(_.toList.collectFirst {
+          case (key, value) if names.exists(name => name.equalsIgnoreCase(key) && (name != key || value.isNull)) =>
+            DecodingFailure(s"HTTP field '$key' must use exact case and be non-null", cursor.history)
+        })
+        invalid.toLeft(()).flatMap(_ => decoder(cursor))
+      }
 
     /** Keep the enable switch separate until all target overrides have been applied. */
     final case class TelemetryDefaults(enabled: Boolean = false, traces: Boolean = true, metrics: Boolean = true) {

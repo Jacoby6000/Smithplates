@@ -4,7 +4,6 @@ import cats.data.Validated
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.http.HttpIrExtractor
 import com.jacoby6000.smithplates.http.HttpValidated
-import com.jacoby6000.smithplates.http.model.HttpServiceIr
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenRenderer
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
 import com.jacoby6000.smithplates.http.transform.HttpProblemHttpErrorModelTransformer
@@ -194,10 +193,6 @@ object SmithplatesBuildPlugin {
         } else {
           val languageTarget = httpSettings.languageTargets(languageId)
           languageTarget.target.outputs.zipWithIndex.foreach { case (entry, index) =>
-            val overriddenTarget      = languageTarget.withOutputEntryOverrides(entry)
-            val overriddenSettings    = SmithplatesHttpSettings(
-              httpSettings.languageTargets.updated(languageId, overriddenTarget)
-            )
             val serviceFilter         = entry.services.map(_.toSet)
             val entryLabel            = s"output[${index}] (services=${entry.services.getOrElse(Nil).mkString(", ")})"
             val availableServiceNames = serviceIr.services.map(_.shapeId.getName)
@@ -217,8 +212,7 @@ object SmithplatesBuildPlugin {
               runHttpCodegen(
                 context,
                 renderer,
-                serviceIr,
-                overriddenSettings,
+                languageTarget.withOutputEntryOverrides(entry).target,
                 languageId,
                 entry,
                 entryLabel,
@@ -233,14 +227,12 @@ object SmithplatesBuildPlugin {
     def runHttpCodegen(
         context: PluginContext,
         renderer: HttpServiceCodegenRenderer,
-        serviceIr: HttpServiceIr,
-        httpSettings: SmithplatesHttpSettings,
+        target: HttpLanguageTarget,
         languageId: String,
         entry: HttpServiceOutputEntry,
         entryLabel: String,
         pathTracker: PathCollisionTracker
     ): Unit = {
-      val target = httpSettings.languageTargets(languageId).target
       val filter = entry.services.map(_.toSet)
       def render(
           side: HttpOutputTarget,
@@ -250,7 +242,7 @@ object SmithplatesBuildPlugin {
           case Validated.Valid(settings) =>
             settings.foreach { all =>
               val selected = entry.select(all, side, target.namespacePackages, additionalDir)
-              if (selected.artifacts.nonEmpty)
+              if (selected.planningArtifacts.nonEmpty)
                 renderHttpArtifacts(context, renderer, languageId, s"HTTP $side $entryLabel", selected, pathTracker)
             }
           case Validated.Invalid(errors) =>
@@ -261,12 +253,14 @@ object SmithplatesBuildPlugin {
       render(
         HttpOutputTarget.Server,
         target.server.flatMap(_.additionalTemplatesDirectory),
-        httpSettings.toServerCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter)
+        SmithplatesHttpSettings.internal
+          .toServerCodegenSettings(languageId, target, entry.sourceOutputDir, entry.testOutputDir, filter)
       )
       render(
         HttpOutputTarget.Client,
         target.client.flatMap(_.additionalTemplatesDirectory),
-        httpSettings.toClientCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter)
+        SmithplatesHttpSettings.internal
+          .toClientCodegenSettings(languageId, target, entry.sourceOutputDir, entry.testOutputDir, filter)
       )
     }
 

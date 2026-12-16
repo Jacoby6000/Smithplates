@@ -11,19 +11,20 @@ import java.nio.file.Files
 import scala.jdk.CollectionConverters.*
 
 class HttpOutputSelectionSpec extends FunSuite {
-  lazy val model: Model = Model
+  lazy val model: Model            = catalog("")
+  def catalog(auth: String): Model = Model
     .assembler()
     .discoverModels()
     .addUnparsedModel(
       "catalog.smithy",
-      """$version: "2"
+      s"""$$version: "2"
       |namespace catalog
       |use smithplates.codegen.http#httpService
-      |@httpService service Catalog { version: "1", operations: [Put, ListItems] }
+      |$auth @httpService service Catalog { version: "1", operations: [Put, ListItems] }
       |@tags(["write"]) @http(method: "POST", uri: "/items", code: 200)
       |operation Put { input: WriteInput }
       |structure WriteInput { @required item: shared#Item }
-      |@readonly @tags(["read"]) @http(method: "GET", uri: "/items", code: 200)
+      |@auth([]) @readonly @tags(["read"]) @http(method: "GET", uri: "/items", code: 200)
       |operation ListItems { output: ReadOutput }
       |structure ReadOutput { item: shared#Item }
       |""".stripMargin
@@ -39,15 +40,16 @@ class HttpOutputSelectionSpec extends FunSuite {
 
   def generate(
       outputs: String,
-      namespacePackages: Boolean = true,
+      packaging: String = """"namespacePackages":true,""",
+      input: Model = model,
       targets: String = """"server":{},"client":{"mode":"both"}"""): Map[String, String] = {
     val dir = Files.createTempDirectory("smithplates-output-")
     try {
       val config  = s"""{"python":{"openTelemetry":{"enabled":true},"http":{
-        "namespacePackages":$namespacePackages,$targets,"outputs":[$outputs]}}}"""
+        $packaging$targets,"outputs":[$outputs]}}}"""
       val context = PluginContext
         .builder()
-        .model(model)
+        .model(input)
         .fileManifest(FileManifest.create(dir))
         .settings(Node.parse(config).expectObjectNode())
         .build()
@@ -56,6 +58,30 @@ class HttpOutputSelectionSpec extends FunSuite {
         dir.relativize(path).toString -> Files.readString(path)
       }.toMap
     } finally SmithyBuildTemplateRunner.internal.deleteRecursively(dir)
+  }
+
+  test("auth validation sees runtime overrides in combined and split server outputs") {
+    val input   = catalog("@httpBearerAuth")
+    val server  = """"server":{"additionalTemplatesDirectory":"classpath:python/selection/auth"}"""
+    val runtime = """{"targets":["runtime"],"tags":["read"],"sourceOutputDir":"runtime"}"""
+    assert(
+      generate(runtime, input = input, targets = server).contains("runtime/smithplates/codegen/http/server_auth.py"))
+    List(
+      """{"sourceOutputDir":"all","testOutputDir":"tests"}""",
+      s"""{"targets":["server","models"],"tags":["write"],"sourceOutputDir":"server"},$runtime"""
+    ).foreach { outputs =>
+      val error = intercept[IllegalArgumentException](generate(outputs, input = input, targets = server))
+      assert(error.getMessage.contains("authenticated REST operation 'Put'"), error.getMessage)
+    }
+  }
+
+  test("namespacePackages requires exact case and a boolean when present") {
+    val outputs = """{"sourceOutputDir":"all","testOutputDir":"tests"}"""
+    List(""""NamespacePackages":true,""", """"namespacePackages":null,""", """"namespacePackages":"true",""").foreach {
+      field =>
+        val error = intercept[IllegalArgumentException](generate(outputs, packaging = field))
+        assert(error.getMessage.contains("failed validation"), error.getMessage)
+    }
   }
 
   test("split decks inherit root ownership and resolve additional helpers relative to their deck") {
@@ -79,7 +105,8 @@ class HttpOutputSelectionSpec extends FunSuite {
   }
 
   test("split roots reproduce combined output with unique ownership and unchanged imports") {
-    val combined = generate("""{"sourceOutputDir":"all","testOutputDir":"test"}""", namespacePackages = false)
+    val combined = generate("""{"sourceOutputDir":"all","testOutputDir":"test"}""", packaging = "")
+    assert(combined.contains("all/catalog/__init__.py"))
     val files    = generate("""
       {"targets":["client"],"services":["Catalog"],"sourceOutputDir":"client"},
       {"targets":["server"],"services":["catalog#Catalog"],"sourceOutputDir":"server"},

@@ -74,8 +74,12 @@ final case class HttpServiceCodegenSettings(
     openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
     validation: RequestValidationSettings = RequestValidationSettings(),
     tagFilter: Set[String] = Set.empty,
-    modelNamespaces: Set[String] = Set.empty
+    modelNamespaces: Set[String] = Set.empty,
+    selectedArtifacts: Option[List[CodegenOutput]] = None
 ) {
+  // Capability checks need the full composed deck, including overrides emitted in other roots.
+  def planningArtifacts: List[CodegenOutput] = selectedArtifacts.getOrElse(artifacts)
+
   def resolvedModelTemplateDirectory: String =
     modelTemplateDirectory.getOrElse(templateDirectory)
 }
