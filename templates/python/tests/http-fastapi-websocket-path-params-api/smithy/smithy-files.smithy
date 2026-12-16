@@ -47,7 +47,7 @@ structure StreamListOutput {
 /// any client-to-server messages.
 @tags(["streams"])
 @suppress(["HttpMethodSemantics"])
-@http(method: "GET", uri: "/streams/{streamId}/{auth}/events/ws", code: 200)
+@http(method: "GET", uri: "/streams/{streamId}/{auth}/{applyOperationAuth}/{getAuthVerifier}/{authenticateRequiredRequest}/events/ws", code: 200)
 @readonly
 @websocket
 operation StreamEvents {
@@ -63,6 +63,18 @@ structure StreamEventsInput {
     @httpLabel
     @required
     auth: String
+
+    @httpLabel
+    @required
+    applyOperationAuth: String
+
+    @httpLabel
+    @required
+    getAuthVerifier: String
+
+    @httpLabel
+    @required
+    authenticateRequiredRequest: String
 }
 
 union ServerEvent {

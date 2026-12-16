@@ -6,11 +6,9 @@ from typing import Protocol
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from generated.example.server_event import ServerEvent
-from generated.example.stream_api.app_services import AuthContext, get_auth_verifier
-from generated.example.stream_api.operation_bindings import (
-    OPERATION_AUTH_BINDINGS,
-    authenticate_required_request,
-)
+from generated.example.stream_api import operation_bindings as _AUTH
+from generated.example.stream_api.app_services import AuthContext
+from generated.example.stream_api.app_services import get_auth_verifier as _GET_AUTH_VERIFIER
 
 
 class WebsocketHandlers(Protocol):
@@ -20,6 +18,9 @@ class WebsocketHandlers(Protocol):
         auth: AuthContext,
         stream_id: str,
         auth_label: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
     ) -> None: ...
 
 
@@ -32,17 +33,22 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     ) -> None:
         await websocket.send_text(message.model_dump_json(exclude_none=True))
 
-    @websocket_router.websocket("/streams/{stream_id}/{auth}/events/ws")
+    @websocket_router.websocket(
+        "/streams/{stream_id}/{auth}/{apply_operation_auth}/{get_auth_verifier}/{authenticate_required_request}/events/ws"
+    )
     async def _stream_events_websocket(
         websocket: WebSocket,
         stream_id: str,
         auth: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
     ) -> None:
         try:
-            _auth = await authenticate_required_request(
+            _auth = await _AUTH.authenticate_required_request(
                 websocket,
-                OPERATION_AUTH_BINDINGS["StreamEvents"],
-                get_auth_verifier(websocket),
+                _AUTH.OPERATION_AUTH_BINDINGS["StreamEvents"],
+                _GET_AUTH_VERIFIER(websocket),
             )
         except HTTPException as error:
             if error.status_code not in (401, 403):
@@ -56,6 +62,9 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                 auth=_auth,
                 stream_id=stream_id,
                 auth_label=auth,
+                apply_operation_auth=apply_operation_auth,
+                get_auth_verifier=get_auth_verifier,
+                authenticate_required_request=authenticate_required_request,
             )
         except WebSocketDisconnect:
             return

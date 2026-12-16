@@ -8,11 +8,8 @@ from urllib.parse import quote
 
 import websockets
 from generated.example.server_event import ServerEvent
-from generated.example.stream_api.client.operation_bindings import (
-    OPERATION_AUTH_BINDINGS,
-    AuthProvider,
-    apply_operation_auth,
-)
+from generated.example.stream_api.client.operation_bindings import OPERATION_AUTH_BINDINGS, AuthProvider
+from generated.example.stream_api.client.operation_bindings import apply_operation_auth as _APPLY_OPERATION_AUTH
 from pydantic import TypeAdapter
 
 
@@ -21,9 +18,16 @@ class StreamApiWebsocketClient:
         self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 
-    async def connect_stream_events(self, stream_id: str, auth: str) -> StreamEventsConnection:
+    async def connect_stream_events(
+        self,
+        stream_id: str,
+        auth: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
+    ) -> StreamEventsConnection:
         _headers: dict[str, str] = {}
-        apply_operation_auth(
+        _APPLY_OPERATION_AUTH(
             OPERATION_AUTH_BINDINGS["StreamEvents"],
             self._auth_provider,
             _headers,
@@ -33,7 +37,12 @@ class StreamApiWebsocketClient:
         if _headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
             raise RuntimeError("Bearer authentication requires websockets>=17.4")
         websocket = await websockets.connect(
-            f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/{quote(str(auth), safe='')}/events/ws",
+            f"{self._base_url}/streams/"
+            f"{quote(str(stream_id), safe='')}/"
+            f"{quote(str(auth), safe='')}/"
+            f"{quote(str(apply_operation_auth), safe='')}/"
+            f"{quote(str(get_auth_verifier), safe='')}/"
+            f"{quote(str(authenticate_required_request), safe='')}/events/ws",
             additional_headers=_headers,
         )
         return StreamEventsConnection(websocket)

@@ -27,7 +27,7 @@ from typing_extensions import NotRequired, Required, TypedDict
 
 import websockets
 <% if (hasAuth) { %>
-from ${S.servicePackageName(ctx)}.client.operation_bindings import AuthProvider, OPERATION_AUTH_BINDINGS, apply_operation_auth
+from ${S.servicePackageName(ctx)}.client.operation_bindings import AuthProvider, OPERATION_AUTH_BINDINGS, apply_operation_auth as _APPLY_OPERATION_AUTH
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from ${ctx.openTelemetryModule} import _otel_websocket
@@ -80,6 +80,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
 <% val connection = S.websocketConnectionName(ctx, operation) %>
 <% val pathLabels = S.websocketPathLabels(operation) %>
 <% val authenticated = S.operationAuthSchemeIds(operation).nonEmpty %>
+<% val connectPath = if (authenticated) path.replace("{quote(", "'\n            f'{quote(") else path %>
 
     async def connect_${S.operationMethodName(ctx, operation.id.name)}(
         self<% for (label <- pathLabels) { %>,
@@ -87,7 +88,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
     ) -> ${connection}:
 <% if (authenticated) { %>
         _headers: dict[str, str] = {}
-        apply_operation_auth(
+        _APPLY_OPERATION_AUTH(
             OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], self._auth_provider, _headers, [],
         )
         # Older clients forward Authorization across origins on redirects.
@@ -96,7 +97,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
         websocket = await _otel_websocket.connect(
-            f'{self._base_url}${path}',
+            f'{self._base_url}${connectPath}',
             ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))},
             traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=self._carrier,
 <% if (authenticated) { %>
@@ -106,7 +107,7 @@ class ${S.serviceName(ctx)}WebsocketClient:
 <% } else { %>
 <% if (authenticated) { %>
         websocket = await websockets.connect(
-            f'{self._base_url}${path}',
+            f'{self._base_url}${connectPath}',
             additional_headers=_headers,
         )
 <% } else { %>

@@ -150,12 +150,14 @@ object HttpServiceCodegenRenderer {
               HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(op).nonEmpty)) {
             service.operations
               .flatMap(op =>
-                HttpNeutralServiceTemplateAttributes.operationBindingKeys(conventions, op.id.name).map(_ -> op.id.name))
+                HttpNeutralServiceTemplateAttributes.operationBindingKeys(conventions, op.id.name).map(_ -> op))
               .groupMap(_._1)(_._2)
               .toList
               .sortBy(_._1)
               .collect {
-                case (key, names) if names.size > 1 =>
+                case (key, ops)
+                    if ops.distinctBy(HttpNeutralServiceTemplateAttributes.operationAuthAlternatives).size > 1 =>
+                  val names = ops.map(_.id.name)
                   InvalidHttpService(
                     ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
                     s"ambiguous Python auth binding '$key' for operations ${names.mkString(", ")}"

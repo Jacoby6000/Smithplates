@@ -27,16 +27,8 @@ from fastapi import APIRouter, WebSocket
 from fastapi import WebSocketDisconnect
 <% if (wsOps.exists(R.operationUsesAuth)) { %>
 from fastapi import HTTPException
-from ${S.servicePackageName(ctx)}.app_services import AuthContext, get_auth_verifier
-from ${S.servicePackageName(ctx)}.operation_bindings import (
-    OPERATION_AUTH_BINDINGS,
-<% if (wsOps.exists(S.operationRequiresAuth)) { %>
-    authenticate_required_request,
-<% } %>
-<% if (wsOps.exists(S.operationHasOptionalAuth)) { %>
-    authenticate_optional_request,
-<% } %>
-)
+from ${S.servicePackageName(ctx)} import operation_bindings as _AUTH
+from ${S.servicePackageName(ctx)}.app_services import AuthContext, get_auth_verifier as _GET_AUTH_VERIFIER
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from fastapi import FastAPI
@@ -161,8 +153,8 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% } %>
 <% if (authenticated) { %>
 ${indent}try:
-${indent}    _auth = await ${R.operationAuthenticateFunction(operation)}(
-${indent}        ${connection}, OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], get_auth_verifier(${connection}),
+${indent}    _auth = await _AUTH.${R.operationAuthenticateFunction(operation)}(
+${indent}        ${connection}, _AUTH.OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], _GET_AUTH_VERIFIER(${connection}),
 ${indent}    )
 ${indent}except HTTPException as error:
 ${indent}    if error.status_code not in (401, 403):

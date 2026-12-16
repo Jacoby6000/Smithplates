@@ -13,6 +13,15 @@ from generated.example.stream_api.websocket_routes import build_websocket_router
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
+PATH = "/streams/news/channel/apply/verify/check/events/ws"
+LABELS = {
+    "stream_id": "news",
+    "auth": "channel",
+    "apply_operation_auth": "apply",
+    "get_auth_verifier": "verify",
+    "authenticate_required_request": "check",
+}
+
 
 class Streams:
     def __init__(self) -> None:
@@ -22,8 +31,16 @@ class Streams:
         return "subscriber" if credential.value == "valid" else None
 
     async def handle_stream_events(
-        self, websocket: WebSocket, auth: AuthContext, stream_id: str, auth_label: str
+        self,
+        websocket: WebSocket,
+        auth: AuthContext,
+        stream_id: str,
+        auth_label: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
     ) -> None:
+        assert (apply_operation_auth, get_auth_verifier, authenticate_required_request) == ("apply", "verify", "check")
         self.calls.append((stream_id, auth_label, auth))
         await websocket.close()
 
@@ -34,13 +51,12 @@ def test_push_only_handshake_checks_auth_before_accepting() -> None:
     app.state.auth_verifier = streams
     app.include_router(build_websocket_router(streams))
     client = TestClient(app)
-    path = "/streams/news/channel/events/ws"
     for headers in ({}, {"Authorization": "Bearer invalid"}):
-        with pytest.raises(WebSocketDisconnect) as denied, client.websocket_connect(path, headers=headers):
+        with pytest.raises(WebSocketDisconnect) as denied, client.websocket_connect(PATH, headers=headers):
             pytest.fail("Unexpected upgrade")
         assert denied.value.code == 1008
     assert not streams.calls
-    with client.websocket_connect(path, headers={"Authorization": "Bearer valid"}) as socket:
+    with client.websocket_connect(PATH, headers={"Authorization": "Bearer valid"}) as socket:
         assert socket.receive()["type"] == "websocket.close"
     assert streams.calls == [("news", "channel", AuthContext("smithy.api#httpBearerAuth", "subscriber"))]
 
@@ -54,7 +70,7 @@ async def test_unsafe_redirect_version_fails_before_connect(monkeypatch: pytest.
     monkeypatch.setattr(websockets, "__version__", "16.0")
     client = StreamApiWebsocketClient("invalid-url", auth_provider=Provider())
     with pytest.raises(RuntimeError, match=r"websockets>=17\.4"):
-        await client.connect_stream_events(stream_id="news", auth="channel")
+        await client.connect_stream_events(**LABELS)
 
 
 async def test_cross_origin_redirect_drops_bearer() -> None:
@@ -65,6 +81,7 @@ async def test_cross_origin_redirect_drops_bearer() -> None:
         credentials.append(socket.request.headers.get("Authorization"))
 
     def redirect(socket: ServerConnection, request: Request) -> Response:
+        assert request.path == PATH
         credentials.append(request.headers.get("Authorization"))
         response = socket.respond(HTTPStatus.FOUND, "")
         response.headers["Location"] = f"ws://127.0.0.1:{target.sockets[0].getsockname()[1]}/"
@@ -77,6 +94,6 @@ async def test_cross_origin_redirect_drops_bearer() -> None:
         client = StreamApiWebsocketClient(
             f"ws://127.0.0.1:{origin.sockets[0].getsockname()[1]}", auth_provider=Provider()
         )
-        async with await client.connect_stream_events(stream_id="news", auth="channel"):
+        async with await client.connect_stream_events(**LABELS):
             pass
     assert credentials == ["Bearer valid", None]

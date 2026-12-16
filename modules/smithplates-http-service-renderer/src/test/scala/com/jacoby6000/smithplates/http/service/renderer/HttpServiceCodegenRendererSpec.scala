@@ -669,7 +669,31 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     assert(HttpServiceCodegenRenderer.render(publicWebsocket, fetchSettings).isValid)
   }
 
-  test("Python client and server reject overlapping REST and WebSocket auth keys") {
+  test("Python client and server allow shared public REST and WebSocket aliases alongside bearer auth") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+      .replace("operation Stream {", "operation StreamEvents {")
+      .replace("[Stream]", "[StreamEvents, stream_events, Lookup]")
+      .replace("@websocket\n", "@auth([])\n@websocket\n") +
+      """
+        |@auth([])
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/events", code: 200)
+        |operation stream_events {}
+        |
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/lookup", code: 200)
+        |operation Lookup {}
+        |""".stripMargin
+    val model  = HttpTestModelLoader.assemble("shared.smithy" -> source)
+    List(
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(model),
+      HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
+    ).foreach { settings =>
+      assert(HttpServiceCodegenRenderer.render(model, settings).isValid)
+    }
+  }
+
+  test("Python client and server reject conflicting REST and WebSocket auth keys") {
     val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
       .replace("operation Stream {", "operation stream_events {")
       .replace("[Stream]", "[StreamEvents, stream_events]") +

@@ -8,3 +8,6 @@ from pydantic import BaseModel, Field
 class StreamEventsInput(BaseModel):
     streamId: str = Field(...)
     auth: str = Field(...)
+    applyOperationAuth: str = Field(...)
+    getAuthVerifier: str = Field(...)
+    authenticateRequiredRequest: str = Field(...)
