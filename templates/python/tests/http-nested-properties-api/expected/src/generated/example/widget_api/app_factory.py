@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from generated.widget_api.widget_api.api_exception_handler import FallbackApiExceptionHandler
-from generated.widget_api.widget_api.api_exceptions import NotImplementedApiError
-from generated.widget_api.widget_api.apis.widgets_api import router as WidgetsApiRouter
-from generated.widget_api.widget_api.app_services import ApiServices
+from generated.example.widget_api.api_exception_handler import FallbackApiExceptionHandler
+from generated.example.widget_api.api_exceptions import NotImplementedApiError
+from generated.example.widget_api.apis.widgets_api import router as WidgetsApiRouter
+from generated.example.widget_api.app_services import ApiServices
 
 
 def configure_fallback_exception_handlers(

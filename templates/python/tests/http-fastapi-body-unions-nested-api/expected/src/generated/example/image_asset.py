@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class ImageAsset(BaseModel):
     url: str = Field(...)
     width: int = Field(...)
+
+
+class _SmithplatesRequest(ImageAsset, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "ImageAsset"
+    width: Annotated[int, Field(strict=True)] = Field(...)

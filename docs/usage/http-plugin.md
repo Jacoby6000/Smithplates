@@ -44,6 +44,60 @@ Use Smithy HTTP traits for the wire contract and Smithplates HTTP traits for cod
 
 Keep HTTP shapes in a namespace dedicated to the API contract. Do not reuse SQL table shapes as HTTP request or response shapes; map between generated API and database models in hand-written application code.
 
+### Python request validation
+
+FastAPI validates HTTP bodies, path labels, query parameters, headers and WebSocket
+messages before dispatch. Shared Python models and clients skip request constraints
+on responses. Declare bounds on a member or its target:
+
+```smithy
+@range(min: 1, max: 100)
+integer Quantity
+
+structure Order {
+    @required @length(min: 1, max: 32)
+    sku: String
+    quantity: Quantity = 1
+    expedited: Boolean = false
+}
+```
+
+Omitting `quantity` supplies `1`. FastAPI rejects requests with explicit `null`, `0` or `101`.
+`@range` bounds are inclusive. `@length` constrains strings, blobs, lists and maps.
+Either bound may be omitted. Member bounds take precedence over the same trait on the target.
+
+`@pattern` uses Python `re` for lookarounds. `@uniqueItems` rejects duplicates
+without reordering lists. Validation recurses through structures, unions, list
+elements, map keys and values. Sparse HTTP and WebSocket lists preserve `null`
+elements; repeated query parameters require non-null elements.
+
+Defaults under `python.http.server.validation`:
+
+```json
+{"strict": true, "extra_fields": "ignore"}
+```
+
+- `strict` checks JSON primitive and `intEnum` types. An integer accepts `2` but rejects `"2"`.
+  Set it to `false` to permit coercion. Path, query and header values still decode from text.
+- `extra_fields` drops unknown fields by default. Use `"allow"` to retain them or `"forbid"` to reject them.
+
+**Omission and null.** Omitted members receive scalar, enum or empty collection
+defaults, even on `@required` members and WebSocket messages. Collections are fresh
+per instance or frame. Path labels remain mandatory. A whole document may be omitted
+if every member is optional or defaulted. Explicit `null` on a defaulted body returns
+422 through `handle_validation_error`. Optional `@nestedProperties` payloads accept
+both omission and `null` as `None`.
+
+**Wire format.** With path, header or query bindings, multiple body members form
+one JSON object; a single member stays unwrapped. String payloads accept UTF-8
+`text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted
+body argument. Generated transports use Smithy wire names and keep response headers
+out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias=True)`.
+
+When packaging combined server and client output, include
+`smithplates/codegen/http/request_validation.py` with the models.
+Only the server needs `body_validation.py` and FastAPI.
+
 ### Authentication
 
 Smithplates implements Smithy 2.0 authentication alternatives for generated

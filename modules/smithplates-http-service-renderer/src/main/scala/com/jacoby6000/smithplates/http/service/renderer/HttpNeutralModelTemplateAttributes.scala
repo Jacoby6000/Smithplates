@@ -3,12 +3,14 @@ package com.jacoby6000.smithplates.http.service.renderer
 import com.jacoby6000.smithplates.codegen.core.EnumValue
 import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
+import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
 import com.jacoby6000.smithplates.codegen.core.NeutralType
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.TypeResolver
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
+import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.RenderContext
 import com.jacoby6000.smithplates.http.codegen.HttpErrorMeta
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
@@ -56,16 +58,21 @@ object HttpNeutralModelTemplateAttributes {
       .sortBy(model => ctx.conventions.modulePath(model.id))
 
   def structureNeedsDatetimeImport(ctx: StructureView): Boolean =
-    structureFields(ctx).exists(field => internal.typeContainsDatetime(field.tpe, ctx))
+    internal.needsDatetimeImport(ctx, structureFields(ctx).iterator.map(_.tpe))
 
   def unionNeedsDatetimeImport(ctx: UnionView): Boolean =
-    ctx.subject.members.exists(member => internal.typeContainsDatetime(member.tpe, ctx))
+    internal.needsDatetimeImport(ctx, ctx.subject.members.iterator.map(_.tpe))
 
   def fieldName(ctx: StructureView, field: Field): String =
     field.name
 
   def fieldType(ctx: StructureView, field: Field): String =
     renderType(field.tpe, ctx)
+
+  def valueType(field: Field): NeutralType = field.tpe match {
+    case OptionalT(inner) => inner
+    case other            => other
+  }
 
   def fieldDefault(field: Field): String =
     if (isOptional(field.tpe)) {
@@ -90,18 +97,27 @@ object HttpNeutralModelTemplateAttributes {
     memberName
 
   def unionMemberType(ctx: UnionView, member: com.jacoby6000.smithplates.codegen.core.Variant): String =
-    if (internal.unionMemberTypeNameCollidesWithVariant(ctx, member)) {
-      s"${internal.modelRefClassName(member.tpe, ctx)}Shape"
-    } else {
-      renderType(member.tpe, ctx)
+    renderType(member.tpe, unionTargetView(ctx))
+
+  def unionTargetView(ctx: UnionView): UnionView = {
+    val imports  = importModels(ctx, ctx.subject).map(m => m.id -> ctx.conventions.className(m.id))
+    val wrappers = ctx.subject.members.map(m => unionVariantTypeName(ctx, m.name)).toSet + className(ctx)
+    val reserved = wrappers ++ imports.map(_._2)
+    val aliases  = imports.foldLeft(Map.empty[ModelId, String]) { case (names, (id, name)) =>
+      val used   = names.values.toSet
+      val target =
+        if (!wrappers(name) && !used(name)) name
+        else Iterator.iterate(name + "Shape")(_ + "Shape").find(n => !reserved(n) && !used(n)).get
+      names.updated(id, target)
     }
+    ctx.copy(conventions = new Conventions {
+      export ctx.conventions.{className as _, *}
+      def className(id: ModelId): String = aliases.getOrElse(id, ctx.conventions.className(id))
+    })
+  }
 
   def unionImportedTypeAlias(ctx: UnionView, model: Model[HttpMeta]): String =
-    if (ctx.subject.members.exists(member => internal.unionMemberTypeNameCollidesWithVariant(ctx, member))) {
-      s"${ctx.conventions.className(model.id)}Shape"
-    } else {
-      ctx.conventions.className(model.id)
-    }
+    unionTargetView(ctx).conventions.className(model.id)
 
   def validateFunctionName(ctx: UnionView): String =
     s"validate_${ctx.conventions.memberName(ctx.subject.id.name).stripSuffix("_")}"
@@ -132,39 +148,17 @@ object HttpNeutralModelTemplateAttributes {
         .filter(_ => !existingFieldNames.contains(name))
         .map(inner => name -> inner)
 
-    def typeContainsDatetime[S](tpe: NeutralType, ctx: ModelView[S]): Boolean =
-      tpe match {
-        case TimestampT(TimestampFormat.DateTime) => true
-        case OptionalT(inner)                     => typeContainsDatetime(inner, ctx)
-        case ListT(element)                       => typeContainsDatetime(element, ctx)
-        case MapT(key, value)                     =>
-          typeContainsDatetime(key, ctx) || typeContainsDatetime(value, ctx)
-        case ref: ModelRef                        =>
-          // DESNOTE(jbarber, 2026-07-07): Mirror `renderType`'s stop condition.
-          // `TypeResolver.underlying` returns the ref unchanged for a non-alias
-          // model reference (structure/union/enum) or an unresolved id, so
-          // recursing on that same `ModelRef` loops forever. A reference to
-          // another model is imported by class name and never introduces a
-          // `datetime` import in this file, so only aliases that resolve to a
-          // concrete (non-`ModelRef`) type can require one.
-          resolver(ctx).underlying(ref) match {
-            case _: ModelRef => false
-            case other       => typeContainsDatetime(other, ctx)
-          }
-        case _                                    => false
-      }
+    def needsDatetimeImport[S](ctx: ModelView[S], types: Iterator[NeutralType]): Boolean = {
+      val resolve = resolver(ctx)
+      types.exists(containsType(_, TimestampT(TimestampFormat.DateTime), resolve))
+    }
 
-    def unionMemberTypeNameCollidesWithVariant(
-        ctx: UnionView,
-        member: com.jacoby6000.smithplates.codegen.core.Variant
-    ): Boolean =
-      HttpNeutralModelTemplateAttributes.unionVariantTypeName(ctx, member.name) ==
-        modelRefClassName(member.tpe, ctx)
-
-    def modelRefClassName[S](tpe: NeutralType, ctx: ModelView[S]): String =
-      tpe match {
-        case ref: ModelRef => ctx.conventions.className(ref.id)
-        case _             => HttpNeutralModelTemplateAttributes.renderType(tpe, ctx)
+    def containsType(tpe: NeutralType, target: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
+      resolver.underlying(tpe) match {
+        case OptionalT(inner) => containsType(inner, target, resolver)
+        case ListT(element)   => containsType(element, target, resolver)
+        case MapT(key, value) => containsType(key, target, resolver) || containsType(value, target, resolver)
+        case other            => other == target
       }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =

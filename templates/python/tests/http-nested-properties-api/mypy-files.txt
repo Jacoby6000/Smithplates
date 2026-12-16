@@ -1,0 +1,4 @@
+expected/src/generated/example/_smithplates_request.py
+expected/src/generated/example/widget_source.py
+expected/src/generated/example/widget_create_request.py
+test_request_exports.py

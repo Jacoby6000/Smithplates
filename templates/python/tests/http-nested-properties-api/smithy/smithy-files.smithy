@@ -14,7 +14,32 @@ use smithplates.codegen.http#httpService
 @httpService
 service WidgetApi {
     version: "1"
-    operations: [CreateWidget, GetWidget]
+    operations: [CreateWidget, GetWidget, GetResult, EchoResult]
+}
+
+@tags(["widgets"])
+@readonly
+@http(method: "GET", uri: "/result", code: 200)
+operation GetResult {
+    output: _SmithplatesRequest
+}
+
+@tags(["widgets"])
+@http(method: "POST", uri: "/result", code: 200)
+operation EchoResult {
+    input: _SmithplatesRequest
+    output: _SmithplatesRequest
+}
+
+structure _SmithplatesRequest {
+    @range(min: 1)
+    result: Integer
+    child: _SmithplatesRequest
+}
+
+union WidgetSource {
+    previous: _SmithplatesRequest
+    name: String
 }
 
 @tags(["widgets"])
@@ -60,6 +85,8 @@ structure GetWidgetOutput {
 }
 
 structure WidgetCreateRequest {
+    source: WidgetSource
+
     @required
     name: String
 

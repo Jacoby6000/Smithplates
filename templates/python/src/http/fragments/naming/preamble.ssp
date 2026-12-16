@@ -1,4 +1,228 @@
 <%
+import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, TypeResolver}
+import com.jacoby6000.smithplates.http.codegen.{HttpMeta, HttpOperationMeta}
+import com.jacoby6000.smithplates.codegen.core.OperationModel
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes as Services
+import com.jacoby6000.smithplates.codegen.core.NeutralType.*
+import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
+import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
+
+import Models.valueType
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes as Routes
+import com.jacoby6000.smithplates.http.codegen.{HttpOperationBodyBindingMeta as BodyBinding, HttpOperationInputMemberMeta as InputMember}
+
+import com.jacoby6000.smithplates.codegen.core.TimestampFormat
+import com.jacoby6000.smithplates.codegen.core.strategy.config.ConfigurableTypeRenderer
+
+val dateTimeType = TimestampT(TimestampFormat.DateTime)
+
+// Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
+class FrameworkNames(reserved: Set[String]) {
+  // Allocate once per module: a fallback may itself be another target's preferred alias.
+  lazy val request = reserved.toList.sorted.foldLeft((reserved, Map.empty[String, String])) {
+    case ((used, names), name) =>
+      val alias = freshName("_Input" + name, used)
+      (used + alias, names.updated(name, alias))
+  }._2
+  val validationModule = freshName("_validation", reserved)
+  def apply(name: String): String = if (reserved(name)) freshName("_" + name, reserved) else name
+  def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
+
+  def typed[S](view: Models.ModelView[S]): Models.ModelView[S] = view.typeRenderer match {
+    case ConfigurableTypeRenderer(config) if reserved("Decimal") || reserved("datetime") =>
+      val syntax = config.copy(
+        primitives = config.primitives.updated("bigDecimal", apply("Decimal")),
+        timestamp = config.timestamp.updated("dateTime", apply("datetime")))
+      view.copy(typeRenderer = ConfigurableTypeRenderer(syntax))
+    case _ => view
+  }
+}
+
+def modelFramework[S](view: Models.ModelView[S], local: Set[String]): FrameworkNames =
+  new FrameworkNames(local ++ view.usedTypes.map(m => view.conventions.className(m.id)) + Models.className(view))
+
+def websocketFramework(view: Services.ServiceView): FrameworkNames = {
+  val names = Services.websocketOperations(view).flatMap { op =>
+    Services.websocketMemberModelImports(view, op).map(_._1) ++ Services.websocketInputTypeName(view, op) ++
+      Services.websocketOutputTypeName(view, op) ++ Services.websocketPathLabels(op).map(_.typeName)
+  }
+  new FrameworkNames(names.toSet)
+}
+
+def numericLiteral(base: NeutralType, n: String)(using fw: FrameworkNames): String =
+  if (base == BigDecimalT) s"${fw("Decimal")}(${pythonStringLiteral(n)})" else n
+
+def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeResolver[HttpMeta])(using fw: FrameworkNames): Option[String] = {
+  val base = resolver.underlying(valueType(field))
+  field.traits.collectFirst {
+    case AppliedTrait(ModelId("smithy.api", "default"), value, _) => value
+  }.flatMap { value =>
+    (base, value) match {
+      case (ref: ModelRef, _) =>
+        resolver.resolve(ref).flatMap(_.asEnum).flatMap(_.values.find { v =>
+          (v.value, value) match {
+            case (PrimitiveLiteral.IntValue(i), NumberValue(n)) => i.toString == n
+            case (PrimitiveLiteral.StringValue(s), StringValue(t)) => s == t
+            case _ => false
+          }
+        }).map(v => s"${view.conventions.className(ref.id)}.${v.name}")
+      case (BooleanT, BooleanValue(b)) => Some(if (b) "True" else "False")
+      case (StringT, StringValue(s)) => Some(io.circe.Json.fromString(s).noSpaces)
+      case (IntegerT | LongT | BigIntegerT | FloatT | DoubleT | BigDecimalT, NumberValue(n)) =>
+        Some(numericLiteral(base, n))
+      case (ListT(_), ArrayValue(Nil)) => Some("[]")
+      case (MapT(_, _), ObjectValue(Nil)) => Some("{}")
+      case _ => None
+    }
+  }
+}
+
+// Wire presence differs from nullability: a supported default permits omission even on @required.
+def wireBindings[S](view: Models.ModelView[S], operations: List[OperationModel[HttpOperationMeta]])(using fw: FrameworkNames) = {
+  val resolver = Routes.internal.typeResolver(view)
+  operations.map { op =>
+    val feature = op.meta.feature
+    val labels = feature.inputMembers.filter(Routes.internal.isPathLabelBinding).map(_.name).toSet
+    val defaults = Routes.internal.inputFields(view, op).filterNot(f => labels(f.name)).flatMap { field =>
+      memberDefault(view, field, resolver).map(field.name -> _)
+    }.toMap
+    def effective(m: InputMember) = m.copy(required = m.required && !defaults.contains(m.name))
+    val body = feature.bodyBinding match {
+      case BodyBinding.Members(members) => BodyBinding.Members(members.map(effective))
+      case other => other
+    }
+    val bindings = feature.copy(inputMembers = feature.inputMembers.map(effective), bodyBinding = body)
+    op.copy(meta = op.meta.copy(feature = bindings)) -> defaults
+  }
+}
+
+def routeImports(view: Routes.RouteGroupView, client: Boolean) = {
+  val ops = Routes.restOperations(view)
+  val names = ops.flatMap { op =>
+    if (client) Routes.clientOperationImportedModelNames(view, op) else Routes.operationImportedModelNames(view, op)
+  }.distinct.sorted
+  (names, names.toSet ++ routeNames(view, ops))
+}
+
+def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBindings(view, Routes.restOperations(view))
+
+def freshName(base: String, reserved: Set[String]): String =
+  Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
+
+// Exporters and importers must agree even when their local aliases differ.
+def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidation): String = {
+  val reserved = validation.models.all.flatMap { model =>
+    val variants = model.asUnion.toList.flatMap { union =>
+      union.members.map(m => Models.unionVariantTypeName(view.copy(subject = union), m.name))
+    }
+    view.conventions.className(model.id) :: variants
+  }
+  freshName("_SmithplatesRequest", reserved.toSet)
+}
+
+def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[HttpOperationMeta]]): Set[String] =
+  operations.flatMap { op =>
+    Routes.operationMethodName(view, op.id.name) ::
+      (op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)) ++
+        Routes.documentBodyParameter(view, op).map(_._1))
+  }.toSet
+
+def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], name: String): String = {
+  val keyword = Set("True", "False", "None")(name) || (name != "id" && view.conventions.memberName(name) == name + "_")
+  if (keyword || name.startsWith("_"))
+    Iterator.iterate("field_" + name)("field_" + _).find(n => !wireNames(n)).get
+  else name
+}
+
+def fieldArgs(field: Field, default: Option[String], name: String): String =
+  modelDefault(field, default) + (if (name == field.name) "" else s", alias=${pythonStringLiteral(field.name)}")
+
+def fieldDeclaration(name: String, tpe: String, args: String)(using fw: FrameworkNames): String = {
+  val prefix = s"$name: $tpe = ${fw("Field")}("
+  if (prefix.length + args.length <= 115) s"$prefix$args)"
+  else s"$prefix\n        $args\n    )"
+}
+
+def websocketNeeds(view: Services.ServiceView, target: NeutralType) = {
+  val resolver = Routes.internal.typeResolver(view)
+  Services.websocketOperations(view).exists { op =>
+    val members = Services.websocketBodyMembers(op).map(_.name).toSet
+    Routes.internal.inputFields(view, op).exists(f =>
+      members(f.name) && Models.internal.containsType(f.tpe, target, resolver))
+  }
+}
+
+def collectionFactory(default: Option[String]): Option[String] = default.collect {
+  case "[]" => "default_factory=list"
+  case "{}" => "default_factory=dict"
+}
+
+def modelDefault(field: Field, default: Option[String]): String =
+  collectionFactory(default).getOrElse(default.fold(Models.fieldDefault(field))(v => s"default=$v, validate_default=True"))
+
+def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
+                   rules: InputRules, jsonBody: Boolean, bound: Boolean = false)(using fw: FrameworkNames): String = {
+  val base = validation.resolver.underlying(tpe)
+  def child(inner: NeutralType, index: Int) = requestType(view, validation, inner, rules.children(index), jsonBody)
+  val name = base match {
+    case OptionalT(inner) => return requestType(view, validation, inner, rules, jsonBody) + " | None"
+    case ListT(inner) => s"list[${child(inner, 0)}]"
+    case MapT(k, v) =>
+      val key = child(k, 0)
+      val value = child(v, 1)
+      if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
+    case ModelRef(id) if validation.requestModels(id) =>
+      if (Models.internal.subjectModel(view).exists(_.id == id)) requestExport(view, validation)
+      else fw.request(view.conventions.className(id))
+    case _ => Models.renderType(base, view)
+  }
+  // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.
+  val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
+  val enumPattern = hasEnumPattern(base, rules)
+  val annotations = Option.when(args.nonEmpty)(s"${fw("Field")}(${args.mkString(", ")})").toList ++
+    lookaround(rules).map(s => s"${fw.validationModule}.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
+    Option.when(enumPattern)(s"${fw("AfterValidator")}(lambda value: $name(value))") ++
+    Option.when(rules.traits.contains("uniqueItems"))(s"${fw.validationModule}.unique_items") ++
+    Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])(s"${fw.validationModule}.strict_integer")
+  if (annotations.isEmpty) name
+  else if (enumPattern || name.length + annotations.mkString.length > 58)
+    s"${fw("Annotated")}[\n        $name,\n        ${annotations.mkString(",\n        ")}\n    ]"
+  else s"${fw("Annotated")}[$name, ${annotations.mkString(", ")}]"
+}
+
+def requestOverride[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
+                       rules: InputRules, shared: String, bound: Boolean = false)(using fw: FrameworkNames): String = {
+  val request = requestType(view, validation, tpe, rules, true, bound)
+  // Mutable collections are invariant. Keep their shared annotation and validate the request schema.
+  if (rules.children.nonEmpty && rules.targets.exists(validation.requestModels))
+    s"${fw("Annotated")}[\n        $shared,\n        ${fw.validationModule}.as_request($request)\n    ]"
+  else request
+}
+
+def hasEnumPattern(base: NeutralType, rules: InputRules): Boolean =
+  base.isInstanceOf[ModelRef] && rules.traits.contains("pattern")
+
+def lookaround(rules: InputRules): Option[String] = rules.traits.get("pattern").collect {
+  case StringValue(s) if List("(?=", "(?!", "(?<=", "(?<!").exists(s.contains) => s
+}
+
+def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean)(using fw: FrameworkNames): List[String] = {
+  def bounds(kind: String, lower: String, upper: String): List[String] =
+    rules.traits.get(kind).toList.flatMap {
+      case ObjectValue(members) =>
+        def bound(key: String, arg: String) = members.collectFirst {
+          case (`key`, NumberValue(n)) => s"$arg=${numericLiteral(base, n)}"
+        }
+        List(bound("min", lower), bound("max", upper)).flatten
+      case _ => Nil
+    }
+  val pattern = rules.traits.get("pattern").collect {
+    case StringValue(s) if lookaround(rules).isEmpty => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
+  }
+  val strict = Option.when(jsonBody && rules.strict && !base.isInstanceOf[ModelRef])("strict=True")
+  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict
+}
+
 def enumBaseClass(base: com.jacoby6000.smithplates.codegen.core.NeutralType): String =
   base match {
     case com.jacoby6000.smithplates.codegen.core.NeutralType.IntegerT => "IntEnum"

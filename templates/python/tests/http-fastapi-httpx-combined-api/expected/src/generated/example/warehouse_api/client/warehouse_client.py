@@ -2,21 +2,50 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from datetime import datetime, timezone
+from decimal import Decimal as _Decimal
+from email.utils import format_datetime
+from urllib.parse import quote, urlencode
 
 import httpx
+from generated.example._input_package_details import _InputPackageDetails
+from generated.example.annotated import Annotated
+from generated.example.base_model import BaseModel
+from generated.example.choose_item_input import ChooseItemInput
+from generated.example.condition import Condition
 from generated.example.conflict import Conflict
+from generated.example.decimal import Decimal
+from generated.example.field import Field
 from generated.example.item_details import ItemDetails
+from generated.example.package_details import PackageDetails
+from generated.example.priority import Priority
+from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
-from generated.warehouse_api_client.warehouse_api.client.client_response import parse_client_response
-from generated.warehouse_api_client.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
-from pydantic import Field  # noqa: F401
+from generated.example.type_adapter import TypeAdapter
+from generated.example.warehouse_api.client.client_response import body_adapter as _body_adapter_
+from generated.example.warehouse_api.client.client_response import parse_client_response
+from generated.example.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
+from pydantic import Field as _Field  # noqa: F401
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
     return quote(str(value), safe="/" if greedy else "")
+
+
+def _serialize_query_value(value: object, *, timestamp_format: str = "date-time") -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, datetime):
+        if timestamp_format == "epoch-seconds":
+            return str(value.timestamp())
+        if timestamp_format == "http-date":
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return format_datetime(value.astimezone(timezone.utc), usegmt=True)
+        return value.isoformat()
+    return str(value)
 
 
 class WarehouseApiClient:
@@ -40,11 +69,29 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=sku,
+            json=_body_adapter_.dump_python(sku, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["assign_shelf_sku"],
+        )
+
+    async def choose_item(
+        self,
+        choose_item_input: ChooseItemInput,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/choose"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=choose_item_input.model_dump(mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["choose_item"],
         )
 
     async def create_shelf_item(
@@ -52,6 +99,8 @@ class WarehouseApiClient:
         idempotency_key: str | None,
         warehouse_id: str,
         shelf_id: str,
+        limit: int | None,
+        tags: list[str] | None,
         details: ItemDetails,
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
         """POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body."""
@@ -60,14 +109,337 @@ class WarehouseApiClient:
             headers["X-Idempotency-Key"] = str(idempotency_key)
         _encoded_warehouse_id = _encode_path_label(warehouse_id)
         _encoded_shelf_id = _encode_path_label(shelf_id)
+        query_params: list[tuple[str, str]] = []
+        if limit is not None:
+            query_params.append(("limit", _serialize_query_value(limit)))
+        if tags is not None:
+            for value in tags:
+                query_params.append(("tag", _serialize_query_value(value)))
+        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/warehouses/{_encoded_warehouse_id}/shelves/{_encoded_shelf_id}/items"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,
             headers=headers,
-            json=details.model_dump(mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(details, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["create_shelf_item"],
+        )
+
+    async def inspect_package(
+        self,
+        from_: PackageDetails | None = None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/inspect"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=from_.model_dump(mode="json", by_alias=True, exclude_none=True) if from_ is not None else None,
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["inspect_package"],
+        )
+
+    async def put_items(
+        self,
+        room: int,
+        items: BaseModel | None,
+        adapter: TypeAdapter | None,
+        detail: Field | None,
+        note: Annotated | None,
+        number: Decimal | None,
+        price: _Decimal | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/items/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {
+                    "items": items,
+                    "adapter": adapter,
+                    "detail": detail,
+                    "note": note,
+                    "number": number,
+                    **({"price": price} if price is not None else {}),
+                },
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["put_items"],
+        )
+
+    async def record_package(
+        self,
+        room: int,
+        price: _Decimal | None,
+        details: SelectionDetails | None,
+        count: int | None,
+        active: bool | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if price is not None:
+            query_params.append(("price", _serialize_query_value(price)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/record/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {
+                    "details": details,
+                    **({"count": count} if count is not None else {}),
+                    **({"active": active} if active is not None else {}),
+                },
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["record_package"],
+        )
+
+    async def reject_null_body(
+        self,
+        room: int,
+        named: dict[str, PackageDetails] | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/name/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(named, mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["reject_null_body"],
+        )
+
+    async def require_package(
+        self,
+        class_: PackageDetails,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/require"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=class_.model_dump(mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["require_package"],
+        )
+
+    async def send_package(
+        self,
+        room: int,
+        cast: str | None,
+        _cast: str | None,
+        _body: str | None,
+        from_: str | None,
+        _token: str | None,
+        _body_adapter: str | None,
+        field_from: str | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if cast is not None:
+            query_params.append(("cast", _serialize_query_value(cast)))
+        if _cast is not None:
+            query_params.append(("mode", _serialize_query_value(_cast)))
+        if _body is not None:
+            query_params.append(("format", _serialize_query_value(_body)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/send/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {"from": from_, "_token": _token, "_bodyAdapter": _body_adapter, "field_from": field_from},
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["send_package"],
+        )
+
+    async def set_count(
+        self,
+        room: int,
+        size: int | None,
+        condition: Condition | None,
+        count: int | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if size is not None:
+            query_params.append(("size", _serialize_query_value(size)))
+        if condition is not None:
+            query_params.append(("condition", _serialize_query_value(condition)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/counts/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(count, mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["set_count"],
+        )
+
+    async def set_priority(
+        self,
+        room: int,
+        priority: Priority | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/priority/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(priority, mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["set_priority"],
+        )
+
+    async def slot_packages(
+        self,
+        room: int,
+        sizes: list[int] | None,
+        slots: list[PackageDetails | None] | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if sizes is not None:
+            for value in sizes:
+                query_params.append(("sizes", _serialize_query_value(value)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/slots/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(slots, mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["slot_packages"],
+        )
+
+    async def sort_packages(
+        self,
+        room: int,
+        packages: list[PackageDetails] | None,
+        named: dict[str, PackageDetails] | None,
+        priority: Priority | None,
+        receipt: _InputPackageDetails | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/sort/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {"packages": packages, "named": named, "priority": priority, "receipt": receipt},
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["sort_packages"],
+        )
+
+    async def update_shelf(
+        self,
+        shelf_id: str,
+        text: str,
+        item_count: int | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_shelf_id = _encode_path_label(shelf_id)
+        request_url = f"{self._base_url}/shelves/{_encoded_shelf_id}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {"text": text, **({"itemCount": item_count} if item_count is not None else {})},
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["update_shelf"],
+        )
+
+    async def _validation(
+        self,
+        room: int,
+        packages: list[PackageDetails],
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/store/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(packages, mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["_validation"],
         )

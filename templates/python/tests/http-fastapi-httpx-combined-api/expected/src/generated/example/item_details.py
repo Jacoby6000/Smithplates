@@ -2,10 +2,49 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from typing import Annotated
+
+from generated.example.condition import Condition
 from generated.example.package_details import PackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
 class ItemDetails(BaseModel):
     name: str = Field(...)
     package: PackageDetails = Field(...)
+    labels: list[str] | None = Field(default=None)
+    quantity: int = Field(default=1, validate_default=True)
+    fragile: bool = Field(default=False, validate_default=True)
+    note: str = Field(default='Store "upright"\r\nKeep dry', validate_default=True)
+    rating: int | None = Field(default=None)
+    attributes: dict[str, int] = Field(default_factory=dict)
+    sets: list[dict[str, int]] = Field(default_factory=list)
+    condition: Condition | None = Field(default=None)
+    price: Decimal = Field(default=Decimal("0.01"), validate_default=True)
+
+
+class _SmithplatesRequest(ItemDetails, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "ItemDetails"
+    name: Annotated[str, Field(min_length=1, max_length=32)] = Field(...)
+    package: _InputPackageDetails = Field(...)
+    labels: (
+        Annotated[
+            list[Annotated[str, Field(pattern="^[a-z]+$")]], Field(min_length=1, max_length=3), _validation.unique_items
+        ]
+        | None
+    ) = Field(default=None)
+    quantity: Annotated[int, Field(ge=1, le=100, strict=True)] = Field(default=1, validate_default=True)
+    fragile: Annotated[bool, Field(strict=True)] = Field(default=False, validate_default=True)
+    rating: Annotated[int, Field(le=5, strict=True)] | None = Field(default=None)
+    attributes: Annotated[
+        dict[Annotated[str, Field(pattern="^[a-z]+$")], Annotated[int, Field(ge=1, le=100, strict=True)]],
+        Field(max_length=1),
+    ] = Field(default_factory=dict)
+    sets: Annotated[
+        list[dict[Annotated[str, Field(pattern="^[a-z]+$")], Annotated[int, Field(ge=1, le=100, strict=True)]]],
+        _validation.unique_items,
+    ] = Field(default_factory=list)
+    price: Annotated[Decimal, Field(ge=Decimal("0.01"))] = Field(default=Decimal("0.01"), validate_default=True)

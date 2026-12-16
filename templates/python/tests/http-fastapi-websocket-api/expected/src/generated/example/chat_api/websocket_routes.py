@@ -3,20 +3,41 @@
 from __future__ import annotations
 
 import json
-from typing import NotRequired, Protocol, Required
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, NotRequired, Protocol, Required
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
+from generated.example._input_slot import _InputSlot
 from generated.example.client_message import ClientMessage
+from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
+from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
-from pydantic import TypeAdapter
+from generated.example.slot import Slot
+from generated.example.slot import _SmithplatesRequest as _InputSlot_
+from generated.example.type_adapter import _SmithplatesRequest as _InputTypeAdapter
+from generated.smithplates.codegen.http import request_validation as _validation
+from pydantic import Field
+from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
-    text: Required[str]
-    tags: NotRequired[list[str] | None]
+    text: Required[Annotated[str, Field(min_length=1)]]
+    count: NotRequired[Annotated[Annotated[int, Field(strict=True)], Field(default=5, validate_default=True)]]
+    tags: NotRequired[Annotated[Annotated[list[str], _validation.unique_items], Field(default_factory=list)]]
+    priority: Required[
+        Annotated[Annotated[Priority, _validation.strict_integer], Field(default=Priority.LOW, validate_default=True)]
+    ]
+    amount: NotRequired[Annotated[Decimal, Field(default=Decimal("1.25"), validate_default=True)]]
     metadata: NotRequired[Room | None]
+    slots: NotRequired[Annotated[list[Slot | None], _validation.as_request(list[_InputSlot_ | None])] | None]
+    source: NotRequired[_InputSlot | None]
+    at: NotRequired[datetime | None]
+    times: NotRequired[list[datetime] | None]
+    epoch: NotRequired[float | None]
+    detail: NotRequired[_InputTypeAdapter | None]
 
 
 class WebsocketHandlers(Protocol):
@@ -31,18 +52,23 @@ class WebsocketHandlers(Protocol):
         room_id: str,
         message: SendRoomMessageInputMessage,
     ) -> None: ...
+    async def handle_watch_channel(
+        self,
+        websocket: WebSocket,
+        channel: str,
+    ) -> None: ...
 
 
 def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     websocket_router = APIRouter()
 
-    _chat_stream_input_adapter = TypeAdapter(ClientMessage)
+    _chat_stream_input_adapter: _TypeAdapter[_InputClientMessage] = _TypeAdapter(_InputClientMessage)
 
     async def send_chat_stream_message(
         websocket: WebSocket,
         message: ServerMessage,
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
     @websocket_router.websocket("/chat")
     async def _chat_stream_websocket(
@@ -60,18 +86,20 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         except WebSocketDisconnect:
             return
 
-    _send_room_message_input_adapter = TypeAdapter(SendRoomMessageInputMessage)
+    _send_room_message_input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(
+        SendRoomMessageInputMessage
+    )
 
     async def send_send_room_message_message(
         websocket: WebSocket,
         message: ServerMessage,
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
     @websocket_router.websocket("/rooms/{room_id}/send")
     async def _send_room_message_websocket(
         websocket: WebSocket,
-        room_id: str,
+        room_id: Annotated[str, Path(pattern="^[a-z]+$")],
     ) -> None:
         await websocket.accept()
         try:
@@ -83,6 +111,26 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                     room_id=room_id,
                     message=message,
                 )
+        except WebSocketDisconnect:
+            return
+
+    async def send_watch_channel_message(
+        websocket: WebSocket,
+        message: ServerMessage,
+    ) -> None:
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
+
+    @websocket_router.websocket("/channels/{channel}")
+    async def _watch_channel_websocket(
+        websocket: WebSocket,
+        channel: Annotated[int, Path(ge=1)],
+    ) -> None:
+        await websocket.accept()
+        try:
+            await handlers.handle_watch_channel(
+                websocket,
+                channel=websocket.path_params["channel"],
+            )
         except WebSocketDisconnect:
             return
 

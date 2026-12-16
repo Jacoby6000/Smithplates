@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
 import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
@@ -23,6 +24,7 @@ import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.http.codegen.HttpResponseVariantMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
 import com.jacoby6000.smithplates.http.model.HttpTimestampFormat
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes.internal.containsType
 
 /** Neutral [[TemplateView]] helpers for HTTP route-group SSP templates. */
 object HttpNeutralRouteGroupTemplateAttributes {
@@ -147,10 +149,21 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def routeGroupHasBody(ctx: RouteGroupView): Boolean =
     operations(ctx).exists(operation => internal.operationHasBody(operation.meta.feature))
 
-  def routeGroupNeedsDatetimeImport(ctx: RouteGroupView): Boolean =
-    operations(ctx).exists(operation =>
+  def routeGroupNeedsDecimalImport(ctx: RouteGroupView): Boolean = {
+    val resolver = internal.typeResolver(ctx)
+    restOperations(ctx).exists { op =>
+      val feature = op.meta.feature
+      val bound   = (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(op)).map(_.name).toSet
+      internal.inputFields(ctx, op).exists(f => bound(f.name) && containsType(f.tpe, BigDecimalT, resolver))
+    }
+  }
+
+  def routeGroupNeedsDatetimeImport(ctx: RouteGroupView): Boolean = {
+    val resolver = internal.typeResolver(ctx)
+    restOperations(ctx).exists(operation =>
       operation.meta.feature.inputMembers.exists(member =>
-        internal.typeContainsDatetime(internal.toNeutralType(member.typeName, member.timestampFormat))))
+        containsType(internal.wireType(member), TimestampT(TimestampFormat.DateTime), resolver)))
+  }
 
   def operationImportedModelNames(
       ctx: RouteGroupView,
@@ -228,6 +241,20 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def bodyBindingMembers(operation: OperationModel[HttpOperationMeta]): List[HttpOperationInputMemberMeta] =
     internal.bodyBindingMembers(operation.meta.feature)
 
+  def bodyMemberTypeAnnotation(
+      ctx: RouteGroupView,
+      operation: OperationModel[HttpOperationMeta],
+      member: HttpOperationInputMemberMeta
+  ): String =
+    internal
+      .inputFields(ctx, operation)
+      .find(_.name == member.name)
+      .map { field =>
+        val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
+        internal.renderInputType(ctx, tpe)
+      }
+      .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
+
   def documentBodyRequired(operation: OperationModel[HttpOperationMeta]): Boolean =
     operation.meta.feature.inputMembers.exists(_.required)
 
@@ -255,9 +282,10 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def operationServiceCallExpression(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      payload: Option[String => String] = None
   ): String = {
-    val args   = internal.operationCallArgumentList(ctx, operation)
+    val args   = internal.operationCallArgumentList(ctx, operation, payload)
     val target =
       s"services.${HttpNeutralServiceTemplateAttributes.apiModuleName(tag(ctx))}.${operationMethodName(ctx, operation.id.name)}"
     if (args.length <= 2) {
@@ -281,10 +309,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
         List(s"${routeParameterName(ctx, inputShapeName)}: $inputShapeName")
       case HttpOperationBodyBindingMeta.Members(members)         =>
         members.map { member =>
-          s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}"
+          s"${routeParameterName(ctx, member.name)}: ${bodyMemberTypeAnnotation(ctx, operation, member)}"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
-        List(s"${routeParameterName(ctx, nested.payloadMemberName)}: ${nested.payloadTargetShapeName}")
+        val suffix = if (documentBodyRequired(operation)) "" else " | None = None"
+        List(s"${routeParameterName(ctx, nested.payloadMemberName)}: ${nested.payloadTargetShapeName}$suffix")
       case HttpOperationBodyBindingMeta.None                     =>
         Nil
     }
@@ -420,30 +449,36 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def clientRequestJsonArgument(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      defaults: Set[String] = Set.empty,
+      adapter: String = "_body_adapter"
   ): String =
     operation.meta.feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.None                     =>
         ""
       case HttpOperationBodyBindingMeta.Document(inputShapeName) =>
         val paramName = routeParameterName(ctx, inputShapeName)
-        s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
+        s", json=$paramName.model_dump(mode=\"json\", by_alias=True, exclude_none=True)"
       case HttpOperationBodyBindingMeta.Members(members)         =>
-        if (members.size == 1) {
-          val member = members.head
-          if (HttpSmithyTypeResolver.isStructureTypeName(member.typeName)) {
-            s", json=${routeParameterName(ctx, member.name)}.model_dump(mode=\"json\", exclude_none=True)"
-          } else {
-            s", json=${routeParameterName(ctx, member.name)}"
-          }
+        val value = if (members.size == 1) {
+          routeParameterName(ctx, members.head.name)
         } else {
-          val entries =
-            members.map(member => s"\"${member.name}\": ${routeParameterName(ctx, member.name)}").mkString(", ")
-          s", json={$entries}"
+          members
+            .map { member =>
+              val param = routeParameterName(ctx, member.name)
+              val entry = s"\"${member.name}\": $param"
+              if (defaults(member.name)) s"**({$entry} if $param is not None else {})" else entry
+            }
+            .mkString("{\n                    ", ",\n                    ", "\n                }")
         }
+        s""", json=$adapter.dump_python(
+            |                $value, mode="json", by_alias=True, exclude_none=True
+            |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
-        s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
+        val value     = s"""$paramName.model_dump(mode="json", by_alias=True, exclude_none=True)"""
+        if (documentBodyRequired(operation)) s", json=$value"
+        else s",\n            json=$value if $paramName is not None else None"
     }
 
   def routeParameterName(ctx: RouteGroupView, name: String): String =
@@ -454,6 +489,16 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def renderInputType[S](ctx: TemplateView[S, HttpMeta], tpe: NeutralType): String =
+      ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
+
+    def inputFields[S](ctx: TemplateView[S, HttpMeta], operation: OperationModel[HttpOperationMeta]): List[Field] =
+      operation.input
+        .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))
+        .flatMap(_.asStructure)
+        .toList
+        .flatMap(_.fields)
+
     def modelsPackageName(ctx: RouteGroupView): String =
       s"${packageName(ctx)}.models"
 
@@ -509,7 +554,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
     def operationCallArgumentList(
         ctx: RouteGroupView,
-        operation: OperationModel[HttpOperationMeta]
+        operation: OperationModel[HttpOperationMeta],
+        payload: Option[String => String] = None
     ): List[String] = {
       val feature   = operation.meta.feature
       val routeArgs =
@@ -522,13 +568,17 @@ object HttpNeutralRouteGroupTemplateAttributes {
           val paramName = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, inputShapeName)
           List(s"$paramName=$paramName")
         case HttpOperationBodyBindingMeta.Members(members)         =>
-          members.map(member =>
-            s"${HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, member.name)}=${HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, member.name)}")
+          members.map { member =>
+            val name  = routeParameterName(ctx, member.name)
+            val value = payload.fold(name)(_(member.name))
+            s"$name=$value"
+          }
         case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
           val inputParamName  = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.inputShapeName)
           val memberParamName =
             HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.payloadMemberName)
-          List(s"$inputParamName=${nested.inputShapeName}($memberParamName=$memberParamName)")
+          val fields          = s"""**{"${nested.payloadMemberName}": $memberParamName}"""
+          List(s"$inputParamName=${nested.inputShapeName}(\n                $fields\n            )")
         case HttpOperationBodyBindingMeta.None                     =>
           Nil
       }
@@ -540,12 +590,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
       if (member.typeName == "Unit") {
         "None"
       } else {
-        val tpe = toNeutralType(member.typeName, member.timestampFormat)
-        ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
+        ctx.typeRenderer.render(wireType(member), RenderContext(typeResolver(ctx), ctx.conventions))
       }
 
-    def typeResolver(ctx: RouteGroupView): TypeResolver[HttpMeta] =
-      TypeResolver.fromModelSet(ModelSet(ctx.usedTypes))
+    def wireType(member: HttpOperationInputMemberMeta): NeutralType =
+      toNeutralType(member.typeName, member.timestampFormat)
+
+    def typeResolver[S](ctx: TemplateView[S, HttpMeta]): TypeResolver[HttpMeta] =
+      TypeResolver.fromModelSet(ModelSet(if (ctx.resolutionModels.nonEmpty) ctx.resolutionModels else ctx.usedTypes))
 
     def toNeutralType(typeName: String, timestampFormat: Option[HttpTimestampFormat]): NeutralType =
       if (typeName.startsWith("List[")) {
@@ -575,13 +627,5 @@ object HttpNeutralRouteGroupTemplateAttributes {
         }
       }
 
-    def typeContainsDatetime(tpe: NeutralType): Boolean =
-      tpe match {
-        case TimestampT(TimestampFormat.DateTime) => true
-        case OptionalT(inner)                     => typeContainsDatetime(inner)
-        case ListT(element)                       => typeContainsDatetime(element)
-        case MapT(key, value)                     => typeContainsDatetime(key) || typeContainsDatetime(value)
-        case _                                    => false
-      }
   }
 }

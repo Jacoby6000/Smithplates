@@ -2,6 +2,7 @@ package com.jacoby6000.smithplates.http
 
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.http.model.*
+import com.jacoby6000.smithplates.smithy.neutral.SmithyPrelude
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.MemberShape
 import software.amazon.smithy.model.shapes.Shape
@@ -62,7 +63,7 @@ object HttpSmithyTypeResolver {
         member: MemberShape,
         shape: Shape
     ): HttpValidated[HttpMemberType] =
-      if (shape.getId == SmithyHttpTimestampFormatResolver.TimestampShapeId) {
+      if (shape.isTimestampShape) {
         SmithyHttpTimestampFormatResolver
           .resolve(model, serviceShape, operationName, memberName, member)
           .map { timestampFormat =>
@@ -89,43 +90,11 @@ object HttpSmithyTypeResolver {
             timestampFormat = None
           )
         }
-      } else if (shape.isStructureShape && !HttpSmithyTypeResolver.isPreludeShape(shape.getId)) {
-        HttpMemberType(
-          typeName = shape.getId.getName,
-          timestampFormat = None
-        ).validNel
-      } else if (shape.isEnumShape || shape.isIntEnumShape || shape.isUnionShape) {
-        HttpMemberType(
-          typeName = shape.getId.getName,
-          timestampFormat = None
-        ).validNel
-      } else if (shape.isStringShape) {
-        HttpMemberType(
-          typeName = "String",
-          timestampFormat = None
-        ).validNel
       } else {
-        HttpMemberType(
-          typeName = primitiveTypeName(shape.getId),
-          timestampFormat = None
-        ).validNel
-      }
-
-    def primitiveTypeName(shapeId: ShapeId): String =
-      shapeId.getName match {
-        case "String"     => "String"
-        case "Integer"    => "Integer"
-        case "Long"       => "Long"
-        case "Float"      => "Float"
-        case "Double"     => "Double"
-        case "BigDecimal" => "BigDecimal"
-        case "BigInteger" => "BigInteger"
-        case "Boolean"    => "Boolean"
-        case "Blob"       => "Blob"
-        case "Timestamp"  => "Timestamp"
-        case "Document"   => "Document"
-        case "Unit"       => "Unit"
-        case other        => other
+        val name =
+          if (SmithyPrelude.isUserDefinedAliasShape(shape)) shape.getType.toString.capitalize
+          else shape.getId.getName
+        HttpMemberType(name, timestampFormat = None).validNel
       }
   }
 }

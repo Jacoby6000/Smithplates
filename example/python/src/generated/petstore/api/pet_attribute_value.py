@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, TypeAdapter
+from typing import Annotated
+
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class PetAttributeValueColor(BaseModel):
@@ -20,7 +22,18 @@ class PetAttributeValueVaccinated(BaseModel):
 PetAttributeValue = PetAttributeValueColor | PetAttributeValueWeight_kg | PetAttributeValueVaccinated
 
 
-_PetAttributeValue_ADAPTER = TypeAdapter(PetAttributeValue)
+class _InputPetAttributeValueWeight_kg(PetAttributeValueWeight_kg, extra="ignore"):
+    weight_kg: Annotated[float, Field(strict=True)]
+
+
+class _InputPetAttributeValueVaccinated(PetAttributeValueVaccinated, extra="ignore"):
+    vaccinated: Annotated[bool, Field(strict=True)]
+
+
+_SmithplatesRequest = PetAttributeValueColor | _InputPetAttributeValueWeight_kg | _InputPetAttributeValueVaccinated
+
+
+_PetAttributeValue_ADAPTER: TypeAdapter[PetAttributeValue] = TypeAdapter(PetAttributeValue)
 
 
 def validate_pet_attribute_value(value: object) -> PetAttributeValue:

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.pet_attribute import PetAttribute
+from generated.petstore.api.pet_attribute import _SmithplatesRequest as _InputPetAttribute
 from generated.petstore.api.pet_species import PetSpecies
 from generated.petstore.api.pet_status import PetStatus
+from generated.smithplates.codegen.http import request_validation as _validation
 
 
 class UpdatePetBody(BaseModel):
@@ -23,3 +26,9 @@ class UpdatePetBody(BaseModel):
     photo: bytes | None = Field(default=None)
     metadata: object | None = Field(default=None)
     adopted_at: datetime | None = Field(default=None)
+
+
+class _SmithplatesRequest(UpdatePetBody, extra="ignore"):
+    species: Annotated[PetSpecies, _validation.strict_integer] = Field(...)
+    tag_count: Annotated[int, Field(strict=True)] = Field(...)
+    attributes: Annotated[list[PetAttribute], _validation.as_request(list[_InputPetAttribute])] = Field(...)

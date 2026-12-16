@@ -25,6 +25,10 @@ class OperationHttpBinding:
         name = "__empty__" if response is None else type(response).__name__
         variant = self.variants_by_type_name.get(name)
         if variant is None:
+            shared = vars(type(response)).get("__smithplates_response_type__")
+            if isinstance(shared, str):
+                variant = self.variants_by_type_name.get(shared)
+        if variant is None:
             if response is None:
                 raise TypeError("Service returned None but operation has no empty-response binding")
             raise KeyError(f"No HTTP binding registered for response type {name!r}")

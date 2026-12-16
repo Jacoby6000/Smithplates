@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 class CreateShelfItemInput(BaseModel):
     idempotencyKey: str | None = Field(default=None)
+    limit: int = Field(default=5, validate_default=True)
+    tags: list[str] | None = Field(default=None)
     warehouseId: str = Field(...)
     shelfId: str = Field(...)
     details: ItemDetails = Field(...)

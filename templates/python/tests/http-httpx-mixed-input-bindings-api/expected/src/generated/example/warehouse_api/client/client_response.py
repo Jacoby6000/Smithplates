@@ -9,7 +9,9 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.warehouse_api_client.warehouse_api.client.operation_bindings import ClientOperationHttpBinding
 from generated.warehouse_api_client.warehouse_api.model_validation import validate_api_model
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
+
+body_adapter = TypeAdapter(object)
 
 
 class ClientResponseError(Exception):

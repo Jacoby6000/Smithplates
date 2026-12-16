@@ -24,6 +24,17 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
     ),
     **dict.fromkeys(
         (
+            "echo_result",
+            "EchoResult",
+            "get_result",
+            "GetResult",
+        ),
+        responses(
+            ResponseVariantBinding("_SmithplatesRequest", 200, "application/json"),
+        ),
+    ),
+    **dict.fromkeys(
+        (
             "get_widget",
             "GetWidget",
         ),

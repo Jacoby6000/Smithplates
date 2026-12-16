@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from generated.example.package_details import PackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from pydantic import BaseModel, Field
 
 
 class ItemDetails(BaseModel):
     name: str = Field(...)
     package: PackageDetails = Field(...)
+
+
+class _SmithplatesRequest(ItemDetails, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "ItemDetails"
+    package: _InputPackageDetails = Field(...)

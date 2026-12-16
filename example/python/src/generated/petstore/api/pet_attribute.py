@@ -5,8 +5,13 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.pet_attribute_value import PetAttributeValue
+from generated.petstore.api.pet_attribute_value import _SmithplatesRequest as _InputPetAttributeValue
 
 
 class PetAttribute(BaseModel):
     name: str = Field(...)
     value: PetAttributeValue = Field(...)
+
+
+class _SmithplatesRequest(PetAttribute, extra="ignore"):
+    value: _InputPetAttributeValue = Field(...)

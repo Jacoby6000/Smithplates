@@ -9,11 +9,10 @@
         "http": {
           "server": {
             "webFramework": "fastapi",
-            "packageName": "generated.warehouse_api"
+            "validation": {"extra_fields": "forbid"}
           },
           "client": {
-            "httpLibrary": "httpx",
-            "packageName": "generated.warehouse_api_client"
+            "httpLibrary": "httpx"
           },
           "outputs": [
             {

@@ -2,12 +2,28 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from decimal import Decimal
+
+from generated.example._input_slot import _InputSlot
+from generated.example.priority import Priority
 from generated.example.room import Room
+from generated.example.slot import Slot
+from generated.example.type_adapter import TypeAdapter
 from pydantic import BaseModel, Field
 
 
 class SendRoomMessageInput(BaseModel):
     roomId: str = Field(...)
     text: str = Field(...)
-    tags: list[str] | None = Field(default=None)
+    count: int = Field(default=5, validate_default=True)
+    tags: list[str] = Field(default_factory=list)
+    priority: Priority = Field(default=Priority.LOW, validate_default=True)
+    amount: Decimal = Field(default=Decimal("1.25"), validate_default=True)
     metadata: Room | None = Field(default=None)
+    slots: list[Slot | None] | None = Field(default=None)
+    source: _InputSlot | None = Field(default=None)
+    at: datetime | None = Field(default=None)
+    times: list[datetime] | None = Field(default=None)
+    epoch: float | None = Field(default=None)
+    detail: TypeAdapter | None = Field(default=None)

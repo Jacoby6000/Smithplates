@@ -19,6 +19,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "ChatStream",
             "send_room_message",
             "SendRoomMessage",
+            "watch_channel",
+            "WatchChannel",
         ),
         responses(
             ResponseVariantBinding("ServerMessage", 200, "application/json"),

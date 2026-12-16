@@ -3,21 +3,36 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from decimal import Decimal
 from typing import Any, NotRequired, Required, Self
 from urllib.parse import quote
 
 import websockets
+from generated.example._input_slot import _InputSlot
 from generated.example.client_message import ClientMessage
+from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
-from pydantic import TypeAdapter
+from generated.example.slot import Slot
+from generated.example.type_adapter import TypeAdapter
+from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
     text: Required[str]
+    count: NotRequired[int | None]
     tags: NotRequired[list[str] | None]
+    priority: NotRequired[Priority | None]
+    amount: NotRequired[Decimal | None]
     metadata: NotRequired[Room | None]
+    slots: NotRequired[list[Slot | None] | None]
+    source: NotRequired[_InputSlot | None]
+    at: NotRequired[datetime | None]
+    times: NotRequired[list[datetime] | None]
+    epoch: NotRequired[float | None]
+    detail: NotRequired[TypeAdapter | None]
 
 
 class ChatApiWebsocketClient:
@@ -32,14 +47,18 @@ class ChatApiWebsocketClient:
         websocket = await websockets.connect(f"{self._base_url}/rooms/{quote(str(room_id), safe='')}/send")
         return SendRoomMessageConnection(websocket)
 
+    async def connect_watch_channel(self, channel: str) -> WatchChannelConnection:
+        websocket = await websockets.connect(f"{self._base_url}/channels/{quote(str(channel), safe='')}")
+        return WatchChannelConnection(websocket)
+
 
 class ChatStreamConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
 
     async def send(self, message: ClientMessage) -> None:
-        await self._websocket.send(message.model_dump_json(exclude_none=True))
+        await self._websocket.send(message.model_dump_json(by_alias=True, exclude_none=True))
 
     async def receive(self) -> ServerMessage:
         raw = await self._websocket.recv()
@@ -67,12 +86,40 @@ class ChatStreamConnection:
 class SendRoomMessageConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerMessage] = TypeAdapter(ServerMessage)
-        self._input_adapter: TypeAdapter[SendRoomMessageInputMessage] = TypeAdapter(SendRoomMessageInputMessage)
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
+        self._input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(SendRoomMessageInputMessage)
 
     async def send(self, message: SendRoomMessageInputMessage) -> None:
-        payload = self._input_adapter.dump_json(message, exclude_none=True).decode()
+        payload = self._input_adapter.dump_json(message, by_alias=True, exclude_none=True).decode()
         await self._websocket.send(payload)
+
+    async def receive(self) -> ServerMessage:
+        raw = await self._websocket.recv()
+        return self._output_adapter.validate_python(json.loads(raw))
+
+    async def close(self) -> None:
+        await self._websocket.close()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
+        await self.close()
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> ServerMessage:
+        try:
+            return await self.receive()
+        except websockets.ConnectionClosed:
+            raise StopAsyncIteration from None
+
+
+class WatchChannelConnection:
+    def __init__(self, websocket: Any) -> None:
+        self._websocket = websocket
+        self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
 
     async def receive(self) -> ServerMessage:
         raw = await self._websocket.recv()

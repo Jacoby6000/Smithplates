@@ -104,6 +104,9 @@ structure AssignShelfSkuInput {
     @httpQuery("tag")
     tags: StringList
 
+    @httpQuery("price")
+    prices: Prices
+
     @timestampFormat("http-date")
     @httpQuery("if-modified-since")
     modifiedSince: Timestamp
@@ -118,6 +121,13 @@ structure AssignShelfSkuInput {
 
 list StringList {
     member: String
+}
+
+@range(min: 0.1)
+bigDecimal Money
+
+list Prices {
+    member: Money
 }
 
 list TimestampList {

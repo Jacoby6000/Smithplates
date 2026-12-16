@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
-from generated.warehouse_api.warehouse_api.apis.warehouse_api_base import WarehouseApiServiceProtocol
+from generated.example.warehouse_api.apis.warehouse_api_base import WarehouseApiServiceProtocol
 
 
 @dataclass(frozen=True)

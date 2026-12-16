@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
@@ -9,3 +11,10 @@ class PackageDimensions(BaseModel):
     lengthCm: int = Field(...)
     widthCm: int = Field(...)
     heightCm: int = Field(...)
+
+
+class _SmithplatesRequest(PackageDimensions, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "PackageDimensions"
+    lengthCm: Annotated[int, Field(strict=True)] = Field(...)
+    widthCm: Annotated[int, Field(strict=True)] = Field(...)
+    heightCm: Annotated[int, Field(strict=True)] = Field(...)

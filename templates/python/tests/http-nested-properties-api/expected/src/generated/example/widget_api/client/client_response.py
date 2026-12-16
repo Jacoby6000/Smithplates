@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import httpx
+from generated.example._smithplates_request import _SmithplatesRequest
+from generated.example.widget_api.client.operation_bindings import ClientOperationHttpBinding
+from generated.example.widget_api.model_validation import validate_api_model
 from generated.example.widget_summary import WidgetSummary
-from generated.widget_client.widget_api.client.operation_bindings import ClientOperationHttpBinding
-from generated.widget_client.widget_api.model_validation import validate_api_model
 from pydantic import BaseModel
 
 
@@ -15,6 +16,7 @@ class ClientResponseError(Exception):
 
 _MODEL_TYPES: dict[str, type[object]] = {
     "WidgetSummary": WidgetSummary,
+    "_SmithplatesRequest": _SmithplatesRequest,
 }
 
 

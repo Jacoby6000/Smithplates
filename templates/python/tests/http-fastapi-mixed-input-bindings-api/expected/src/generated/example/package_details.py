@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from generated.example.package_dimensions import PackageDimensions
+from generated.example.package_dimensions import _SmithplatesRequest as _InputPackageDimensions
 from pydantic import BaseModel, Field
 
 
 class PackageDetails(BaseModel):
     weightKg: float = Field(...)
     dimensions: PackageDimensions = Field(...)
+
+
+class _SmithplatesRequest(PackageDetails, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "PackageDetails"
+    weightKg: Annotated[float, Field(strict=True)] = Field(...)
+    dimensions: _InputPackageDimensions = Field(...)

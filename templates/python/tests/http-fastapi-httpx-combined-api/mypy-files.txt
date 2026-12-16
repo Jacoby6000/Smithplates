@@ -1,0 +1,16 @@
+expected/src/generated/example/item_details.py
+expected/src/generated/example/package_details.py
+expected/src/generated/example/warehouse_api/apis/warehouse_api.py
+expected/src/generated/example/warehouse_api/apis/warehouse_api_base.py
+expected/src/generated/example/put_items_input.py
+expected/src/generated/example/base_model.py
+expected/src/generated/example/type_adapter.py
+expected/src/generated/example/annotated.py
+expected/src/generated/example/field.py
+expected/src/generated/example/decimal.py
+test_model_constraints.py
+expected/src/generated/example/choose_item_input.py
+expected/src/generated/example/send_package_input.py
+expected/src/generated/example/selection.py
+expected/src/generated/smithplates/codegen/http/request_validation.py
+expected/src/generated/smithplates/codegen/http/body_validation.py

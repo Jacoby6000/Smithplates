@@ -9,4 +9,4 @@ from pydantic import BaseModel, Field
 
 class ListItemsInput(BaseModel):
     kind: ItemKind | None = Field(default=None)
-    priority: ItemPriority | None = Field(default=None)
+    priority: ItemPriority = Field(default=ItemPriority.HIGH, validate_default=True)
