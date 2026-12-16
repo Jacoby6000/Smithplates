@@ -279,7 +279,7 @@ object SmithplatesBuildPlugin {
     def renderHttpArtifacts(
         context: PluginContext,
         model: Model,
-        serviceIr: com.jacoby6000.smithplates.http.model.HttpServiceIr,
+        @scala.annotation.unused serviceIr: com.jacoby6000.smithplates.http.model.HttpServiceIr,
         languageId: String,
         label: String,
         codegenSettings: com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings,

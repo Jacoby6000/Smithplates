@@ -404,7 +404,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     )
 
     val allSettings =
-      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(model)
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings()
     HttpServiceCodegenRenderer.render(model, allSettings) match {
       case Validated.Valid(allArtifacts) =>
         val allPaths = allArtifacts.map(_.relativePath).toSet
@@ -416,7 +416,6 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
 
     val filteredSettings =
       HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(
-        model,
         serviceFilter = Some(Set("AlphaApi"))
       )
     HttpServiceCodegenRenderer.render(model, filteredSettings) match {
@@ -491,7 +490,6 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
 
     val fullShapeIdSettings =
       HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(
-        model,
         serviceFilter = Some(Set("example#AlphaApi"))
       )
     HttpServiceCodegenRenderer.render(model, fullShapeIdSettings) match {
@@ -848,7 +846,7 @@ object HttpServiceCodegenRendererSpec {
       }
 
     def renderFastApiProtocolBase(model: software.amazon.smithy.model.Model, routeGroupTag: String): String =
-      renderFastApiArtifacts(model, routeGroupTag)
+      renderFastApiArtifacts(model)
         .find(_.relativePath == s"src/generated/example/widget_api/apis/${routeGroupTag}_api_base.py")
         .map(_.content)
         .getOrElse(
@@ -858,10 +856,9 @@ object HttpServiceCodegenRendererSpec {
         )
 
     def renderFastApiArtifacts(
-        model: software.amazon.smithy.model.Model,
-        routeGroupTag: String = "v1_widgets"
+        model: software.amazon.smithy.model.Model
     ): List[HttpCodegenArtifact] = {
-      val settings = defaultFastApiSettings(model)
+      val settings = defaultFastApiSettings()
 
       HttpServiceCodegenRenderer.render(model, settings) match {
         case Validated.Valid(artifacts) => artifacts
@@ -871,7 +868,6 @@ object HttpServiceCodegenRendererSpec {
     }
 
     def defaultFastApiSettings(
-        model: software.amazon.smithy.model.Model,
         serviceFilter: Option[Set[String]] = None
     ): HttpServiceCodegenSettings =
       HttpServiceCodegenSettings(

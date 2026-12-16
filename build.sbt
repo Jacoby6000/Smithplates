@@ -23,7 +23,7 @@ inThisBuild(
   )
 )
 
-ThisBuild / scalaVersion := "3.3.6"
+ThisBuild / scalaVersion := "3.3.9"
 ThisBuild / scalafmtOnCompile := false
 ThisBuild / semanticdbEnabled := true
 ThisBuild / semanticdbVersion := scalafixSemanticdb.revision
@@ -105,6 +105,7 @@ def unpublishedModuleSettings: Seq[Def.Setting[_]] = Seq(
  */
 def publishedModuleSettings: Seq[Def.Setting[_]] = Seq(
   crossPaths := false,
+  sharedScaladocAssets,
   Compile / packageDoc / publishArtifact := true,
   Test / packageDoc / publishArtifact := false,
   publishM2Configuration := publishM2Configuration.value.withOverwrite(true)
@@ -491,6 +492,13 @@ lazy val smithplatesSqlServiceRenderer = (project in file("modules/smithplates-s
     )
   )
 
+def sharedScaladocAssets: Def.Setting[_] =
+  Compile / packageDoc / mappings := ScaladocAssets.packagePages(
+    (Compile / packageDoc / mappings).value,
+    target.value / "packaged-scaladoc",
+    streams.value.log
+  )
+
 lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .dependsOn(
     smithplatesCodegenCore,
@@ -510,6 +518,7 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .settings(
     strictScala3Settings,
     name := "smithplates-plugin",
+    sharedScaladocAssets,
     languageNamespacedTemplateResources("python", "telemetry"),
     crossPaths := false,
     libraryDependencies ++= Seq(
@@ -611,6 +620,8 @@ lazy val smithplatesSqlDdlRendererSqliteIt = (project in file("modules/smithplat
     )
   )
 
+lazy val trimSignatureChecksums = taskKey[Unit]("Remove optional signature checksums before bundling for Central.")
+
 lazy val root = (project in file("."))
   .settings(
     strictScala3Settings,
@@ -620,6 +631,11 @@ lazy val root = (project in file("."))
     Compile / sources := Nil,
     Compile / resources := Nil,
     generateGoldenTemplatesFor / aggregate := false,
+    trimSignatureChecksums := {
+      val staging = stagingDirectory.value
+      IO.delete((staging ** ("*.asc.md5" || "*.asc.sha1")).get)
+    },
+    sonaBundle := sonaBundle.dependsOn(trimSignatureChecksums).value,
     generateGoldenTemplatesFor := (smithplatesPlugin / generateGoldenTemplatesFor).evaluated
   )
   .aggregate(

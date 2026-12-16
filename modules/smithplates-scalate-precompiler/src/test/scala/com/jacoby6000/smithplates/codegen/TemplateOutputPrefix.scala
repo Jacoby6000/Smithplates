@@ -13,7 +13,7 @@ object TemplateOutputPrefix {
     segments match {
       case language :: "src" :: rest if language != "templates" =>
         rest.mkString("/")
-      case "templates" :: _language :: "src" :: rest            =>
+      case "templates" :: _ :: "src" :: rest                    =>
         rest.mkString("/")
       case _                                                    =>
         normalized

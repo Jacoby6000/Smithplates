@@ -1,8 +1,10 @@
 package com.jacoby6000.smithplates.scalate.precompiler
 
+import com.jacoby6000.smithplates.scalate.ScalateTemplatePaths
 import org.fusesource.scalate.TemplateEngine
 import org.fusesource.scalate.support.Compiler
 import org.fusesource.scalate.support.ScalaCompiler
+import org.fusesource.scalate.support.UriTemplateSource
 
 import java.io.File
 
@@ -33,7 +35,11 @@ final class ConfiguredScalaCompiler(
   * occasions a template is compiled at runtime (for example in tests, where precompiled classes are not on the
   * classpath), the diagnostics match the build and the pervasive optional-braces indentation warnings are not emitted.
   */
-final class ConfiguredTemplateEngine extends TemplateEngine {
+final class ConfiguredTemplateEngine(templateRoot: String) extends TemplateEngine {
+  // Includes resolve to root-prefixed paths. Normalize before Scalate computes its cache key and class name.
+  override protected def uriToSource(uri: String): UriTemplateSource =
+    super.uriToSource(ScalateTemplatePaths.templateUriRelativeToRoot(uri, templateRoot))
+
   override protected def createCompiler: Compiler = {
     compilerInitialized = true
     new ConfiguredScalaCompiler(bytecodeDirectory, classpath, combinedClassPath)

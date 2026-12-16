@@ -3,7 +3,6 @@ package com.jacoby6000.smithplates.plugin
 import cats.data.Validated
 import com.jacoby6000.smithplates.codegen.core.planning.ArtifactKind
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
-import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner.internal.mergeOutputs
 import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding

@@ -35,8 +35,8 @@ and the precompiler share the same per-template-root `packagePrefix`
 (`ScalateTemplatePrecompiler.packagePrefix`, e.g.
 `scalate.precompiled.python.src.db`) so `TemplateEngine.load` (with
 `allowReload=false`) loads precompiled classes instead of recompiling. Templates
-are precompiled for both URI conventions (root-relative top-level and
-root-prefixed `include`/`render`); injected `preamble.ssp` fragments are
+are precompiled once per root. `ConfiguredTemplateEngine` normalizes
+root-prefixed `include`/`render` URIs before lookup. Injected `preamble.ssp` fragments are
 excluded. The default compile/test flow is unchanged — only the packaged jar
 gains the extra classes.
 

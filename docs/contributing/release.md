@@ -20,9 +20,35 @@ sbtn print smithplatesPlugin/version
 
 Build and publish require **JDK 17**.
 
+Javadoc JARs keep API pages, navigation links, search indexes and configuration.
+`sbt-salad-days` removes fonts and Inkuire scripts. `project/ScaladocAssets.scala`
+rewrites shared asset links in packaged HTML to a pinned jsDelivr URL. Styling,
+icons and interactive features need network access. Run `sbtn doc` for local
+assets and type-signature search. Packaging never downloads assets.
+
+### Refreshing shared Scaladoc assets
+
+If the generated assets differ from the pinned set, packaging logs the new
+fingerprint and keeps the local files after `sbt-salad-days` filtering.
+
+1. Run `sbtn smithplatesPlugin/Compile/doc`. From `modules/smithplates-plugin/target/api/`,
+   copy `favicon.ico`, `images/`, `fonts/`, `styles/`, `hljs/` and `scripts/`
+   into a Scala-version directory on the `static-scaladoc-assets` branch.
+   Exclude `scripts/inkuire*`, `scripts/data.js`, `scripts/searchData.js` and
+   `scripts/scastieConfiguration.js`. Check upstream licenses and notices.
+2. Commit and push the assets without rewriting history. Update `revision`,
+   the version in `baseUrl`, and `fingerprint` in `project/ScaladocAssets.scala`.
+   The fingerprint covers the shared paths and bytes after plugin filtering.
+3. Run `sbtn publishM2`. Extract a Javadoc JAR and check a nested API page,
+   its styles, navigation and search. Confirm `sbtn doc` still uses local files.
+
 ## Maven Central
 
 Releases are automated with `sbt-ci-release`.
+
+Before `sonaBundle` creates the upload ZIP, `trimSignatureChecksums` removes
+only `.asc.md5` and `.asc.sha1` from staging. Central gets the signatures and
+the MD5 and SHA-1 checksums for each original artifact.
 
 - Stable releases are created from annotated tags beginning with `v`.
 - Main-branch snapshots publish unique `-SNAPSHOT` versions derived from git history.

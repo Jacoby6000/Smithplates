@@ -51,7 +51,6 @@ final case class HttpServerTarget(
           .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http", "server")))
           .map { artifacts =>
             HttpLanguageTarget.buildCodegenSettings(
-              languageId = languageId,
               validation = validation,
               frameworkKey = frameworkKey,
               openTelemetry = openTelemetry,
@@ -109,7 +108,6 @@ final case class HttpClientTarget(
           .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http")))
           .map { artifacts =>
             HttpLanguageTarget.buildCodegenSettings(
-              languageId = languageId,
               frameworkKey = libraryKey,
               openTelemetry = openTelemetry,
               templateDirectory = clientTemplateDirectory,
@@ -167,7 +165,6 @@ object HttpLanguageTarget {
   }
 
   private[plugin] def buildCodegenSettings(
-      languageId: String,
       frameworkKey: String,
       openTelemetry: OpenTelemetrySettings,
       templateDirectory: String,

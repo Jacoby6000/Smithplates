@@ -48,7 +48,7 @@ After `pre-commit install` (see [`.pre-commit-config.yaml`](../../.pre-commit-co
 
 ## Scala
 
-- **Scala 3.3.6** with strict compiler options (`-Werror`, `-Wunused:all`,
+- **Scala 3.3.9** with strict compiler options (`-Werror`, `-Wunused:all`,
   `-Wvalue-discard`, `-deprecation`, `-feature`, `-unchecked`, `-no-indent`)
 - Use **`{ }` brace syntax** only — do not use `:`/`end` optional-brace blocks
   or significant-indent `then`/`do` forms

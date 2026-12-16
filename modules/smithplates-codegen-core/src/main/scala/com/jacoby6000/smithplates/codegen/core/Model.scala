@@ -104,7 +104,7 @@ final case class ModelSet[A](all: List[Model[A]]) {
 }
 
 object ModelSet {
-  given [A: Eq]: Eq[ModelSet[A]] = semiauto.eq
+  given [A](using @scala.annotation.unused eqA: Eq[A]): Eq[ModelSet[A]] = semiauto.eq
 
   given [A]: Order[ModelSet[A]] =
     Order.by(_.all)
@@ -117,7 +117,7 @@ final case class ServiceModel[A, B](
 )
 
 object ServiceModel {
-  given [A: Eq, B: Eq]: Eq[ServiceModel[A, B]] = semiauto.eq
+  given [A, B](using eqA: Eq[A], @scala.annotation.unused eqB: Eq[B]): Eq[ServiceModel[A, B]] = semiauto.eq
 
   given [A, B]: Order[ServiceModel[A, B]] =
     Order.by(service => (service.id, service.operations))

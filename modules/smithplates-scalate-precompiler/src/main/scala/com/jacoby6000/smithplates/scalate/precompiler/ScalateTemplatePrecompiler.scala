@@ -9,8 +9,7 @@ import java.nio.file.Files
 /** A bundled SSP template root to precompile.
   *
   * @param templateRoot
-  *   the classpath template root (for example `<language>/src/db`) used to configure the engine and to derive the
-  *   root-prefixed URI form
+  *   the classpath template root (for example `<language>/src/db`) used to configure the engine
   * @param sourceDirectory
   *   the directory whose tree enumerates the `.ssp` templates belonging to `templateRoot`
   */
@@ -44,28 +43,6 @@ object ScalateTemplatePrecompiler {
     */
   val templateScalacOptions: Seq[String] = Seq("-no-indent")
 
-  /** Generates Scala sources for every template under each root (excluding injected `preamble.ssp` fragments) and
-    * compiles them in a single batch into `outputDirectory` as `.class` files.
-    *
-    * Each template is generated under both URI conventions Scalate uses at runtime so the precompiled class is found
-    * regardless of how the template is loaded:
-    *   - the root-relative form (top-level templates loaded via `renderClasspathTemplate` and partials loaded via
-    *     `renderClasspathPartial`), for example `model/models.ssp`
-    *   - the root-prefixed form (`render`/`include` targets resolved through the resource loader), for example
-    *     `<language>/src/db/model/models.ssp`
-    *
-    * @param engineFactory
-    *   builds a template engine for a given template root, configured identically to the runtime engine (same preamble
-    *   injection, bindings and `packagePrefix`)
-    * @param roots
-    *   the template roots to precompile
-    * @param outputDirectory
-    *   directory that receives the compiled `.class` files
-    * @param generatedSourceDirectory
-    *   directory that receives the intermediate generated `.scala` sources
-    * @param log
-    *   sink for progress messages
-    */
   /** Derives the stable `packagePrefix` applied to every generated template class for a template root.
     *
     * The prefix namespaces precompiled classes per template root so that templates sharing a relative path across
@@ -82,6 +59,7 @@ object ScalateTemplatePrecompiler {
     (Seq("scalate", "precompiled") ++ segments).mkString(".")
   }
 
+  /** Compile one root-relative source per template, excluding injected preambles. */
   def precompile(
       engineFactory: String => TemplateEngine,
       roots: Seq[PrecompileRoot],
@@ -116,19 +94,11 @@ object ScalateTemplatePrecompiler {
         generatedSourceDirectory: File,
         log: String => Unit
     ): Seq[File] = {
-      val engine         = engineFactory(root.templateRoot)
-      val normalizedRoot = normalizeRoot(root.templateRoot)
-      val templateFiles  = sspFiles(root.sourceDirectory)
-
-      templateFiles.flatMap { templateFile =>
-        val relativeUri = relativeTemplateUri(root.sourceDirectory, templateFile)
-        if (isInjectedPreamble(relativeUri)) {
-          Seq.empty
-        } else {
-          val templateUris = Seq(relativeUri, s"$normalizedRoot/$relativeUri")
-          templateUris.map(uri => generateSource(engine, uri, generatedSourceDirectory, log))
-        }
-      }
+      val engine = engineFactory(root.templateRoot)
+      sspFiles(root.sourceDirectory)
+        .map(relativeTemplateUri(root.sourceDirectory, _))
+        .filterNot(isInjectedPreamble)
+        .map(generateSource(engine, _, generatedSourceDirectory, log))
     }
 
     def generateSource(
