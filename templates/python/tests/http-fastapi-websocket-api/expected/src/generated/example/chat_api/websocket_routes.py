@@ -8,32 +8,37 @@ from decimal import Decimal
 from typing import Annotated, NotRequired, Protocol, Required
 
 from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
-from generated.example._input_slot import _InputSlot
+from generated.example._input_slot import _SmithplatesRequest as _Input_InputSlot
 from generated.example.client_message import ClientMessage
 from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
 from generated.example.priority import Priority
-from generated.example.room import Room
+from generated.example.room import _SmithplatesRequest as _InputRoom
 from generated.example.server_message import ServerMessage
 from generated.example.slot import Slot
 from generated.example.slot import _SmithplatesRequest as _InputSlot_
 from generated.example.type_adapter import _SmithplatesRequest as _InputTypeAdapter
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import Field
+from pydantic import BeforeValidator, ConfigDict, Field, with_config
 from pydantic import TypeAdapter as _TypeAdapter
 from typing_extensions import TypedDict
 
 
+@with_config(ConfigDict(extra="allow"))
 class SendRoomMessageInputMessage(TypedDict):
     text: Required[Annotated[str, Field(min_length=1)]]
+    id_: NotRequired[Annotated[str | None, Field(alias="id")]]
+    sent_by: NotRequired[Annotated[str | None, Field(alias="sentBy")]]
+    reply_to: NotRequired[Annotated[Annotated[str, Field(min_length=1)] | None, Field(alias="reply-to")]]
+    escaped: NotRequired[Annotated[str | None, Field(alias="a\rb\u0000c")]]
     count: NotRequired[Annotated[Annotated[int, Field(strict=True)], Field(default=5, validate_default=True)]]
     tags: NotRequired[Annotated[Annotated[list[str], _validation.unique_items], Field(default_factory=list)]]
     priority: Required[
         Annotated[Annotated[Priority, _validation.strict_integer], Field(default=Priority.LOW, validate_default=True)]
     ]
     amount: NotRequired[Annotated[Decimal, Field(default=Decimal("1.25"), validate_default=True)]]
-    metadata: NotRequired[Room | None]
+    metadata: NotRequired[_InputRoom | None]
     slots: NotRequired[Annotated[list[Slot | None], _validation.as_request(list[_InputSlot_ | None])] | None]
-    source: NotRequired[_InputSlot | None]
+    source: NotRequired[_Input_InputSlot | None]
     at: NotRequired[datetime | None]
     times: NotRequired[list[datetime] | None]
     epoch: NotRequired[float | None]
@@ -86,8 +91,13 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         except WebSocketDisconnect:
             return
 
+    def _check_send_room_message_keys(value: object) -> object:
+        if isinstance(value, dict) and {"id_", "sent_by", "reply_to", "escaped"}.intersection(value):
+            raise ValueError("Extra frame key conflicts with a Python member name")
+        return value
+
     _send_room_message_input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(
-        SendRoomMessageInputMessage
+        Annotated[SendRoomMessageInputMessage, BeforeValidator(_check_send_room_message_keys)]
     )
 
     async def send_send_room_message_message(

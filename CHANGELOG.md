@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.
 - Published Scaladoc loads shared styles, images and scripts from jsDelivr. Run `sbtn doc` for local assets.
 
+### Fixed
+
+- Python WebSocket member frames use `@jsonName` or the original Smithy name on the wire. Client and handler dictionaries keep Python keys.
+
 ## [0.12.0] - 2026-12-16
 
 ### Changed

@@ -138,6 +138,19 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
 def fieldArgs(field: Field, default: Option[String], name: String): String =
   modelDefault(field, default) + (if (name == field.name) "" else s", alias=${pythonStringLiteral(field.name)}")
 
+def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
+  traits.collectFirst {
+    case AppliedTrait(ModelId("smithy.api", "jsonName"), StringValue(value), _) => value
+  }.getOrElse(name)
+
+def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
+  val wire = jsonMemberName(field.name, field.traits)
+  val args = default.map(_ => modelDefault(field, default)).toList ++
+    Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
+  if (args.isEmpty) tpe
+  else s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${args.mkString(", ")})\n    ]"
+}
+
 def fieldDeclaration(name: String, tpe: String, args: String)(using fw: FrameworkNames): String = {
   val prefix = s"$name: $tpe = ${fw("Field")}("
   if (prefix.length + args.length <= 115) s"$prefix$args)"

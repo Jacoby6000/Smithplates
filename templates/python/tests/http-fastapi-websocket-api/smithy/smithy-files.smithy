@@ -48,6 +48,14 @@ structure SendRoomMessageInput {
     @length(min: 1)
     text: String
 
+    id: String
+    sentBy: String
+    @jsonName("reply-to")
+    @length(min: 1)
+    reply_to: String
+    @jsonName("a\rb\u0000c")
+    escaped: String
+
     count: Integer = 5
     tags: StringList = []
     @required priority: Priority = 1
