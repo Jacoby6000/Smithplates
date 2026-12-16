@@ -35,6 +35,8 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
   lazy val extracted = internal.toHttpValidated(
     serviceIr.fold(HttpCoreModelExtractor.extract(model))(ir => HttpCoreModelExtractor.extractValidated(model, ir)))
 
+  private val validations = new java.util.concurrent.ConcurrentHashMap[RequestValidationSettings, HttpRequestValidation]
+
   def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
     RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>
       (
@@ -53,11 +55,6 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
           internal.emittableModelSet(modelSet, filteredServices, settings.tagFilter.nonEmpty, settings.modelNamespaces)
         val scopedServices   =
           filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
-        val validation       =
-          if (settings.defaultFrameworkKey == "fastapi")
-            HttpRequestValidation(model, modelSet, services.flatMap(_.operations), settings.validation)
-          else HttpRequestValidation.empty
-        val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
         if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) List.empty[HttpCodegenArtifact].validNel
         else
           (
@@ -70,6 +67,13 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
               settings,
               codegenSettings.conventions)
           ).mapN((_, _) => ()).andThen { _ =>
+            // Request exports must agree across roots, regardless of the current service or tag filter.
+            val validation =
+              if (settings.defaultFrameworkKey == "fastapi")
+                validations.computeIfAbsent(
+                  settings.validation,
+                  key => HttpRequestValidation(model, modelSet, services.flatMap(_.operations), key))
+              else HttpRequestValidation.empty
             internal
               .toHttpValidated(
                 CodegenPlanner.plan(
@@ -77,7 +81,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
                   emittableModels,
                   scopedServices,
                   codegenSettings,
-                  templateRenderer,
+                  internal.HttpPlannerTemplateRenderer(settings, validation),
                   resolutionModels = Some(modelSet)
                 )
               )

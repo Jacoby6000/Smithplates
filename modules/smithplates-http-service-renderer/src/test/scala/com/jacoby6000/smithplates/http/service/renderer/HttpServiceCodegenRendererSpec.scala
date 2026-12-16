@@ -5,6 +5,34 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
+  test("FastAPI validation spans route filters and isolates settings on one renderer") {
+    val model                                      = HttpTestModelLoader.assemble(
+      "validation.smithy" ->
+        """$version: "2"
+          |namespace example
+          |use smithplates.codegen.http#httpService
+          |@httpService service Catalog { version: "1", operations: [Read, Write] }
+          |@readonly @tags(["read"]) @http(method: "GET", uri: "/items")
+          |operation Read { output: Result }
+          |structure Result { item: Item }
+          |@tags(["write"]) @http(method: "POST", uri: "/items")
+          |operation Write { input: Put }
+          |structure Put { item: Item }
+          |structure Item { count: Integer }
+          |""".stripMargin)
+    val renderer                                   = new HttpServiceCodegenRenderer(model)
+    val settings                                   = HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings()
+    def item(tag: String, strict: Boolean): String =
+      renderer
+        .render(settings.copy(tagFilter = Set(tag), validation = RequestValidationSettings(strict = strict)))
+        .fold(errors => fail(errors.toString), _.find(_.relativePath.endsWith("/item.py")).get.content)
+
+    val read = item("read", strict = true)
+    assert(read.contains("_SmithplatesRequest"))
+    assert(!item("write", strict = false).contains("_SmithplatesRequest"))
+    assertEquals(item("write", strict = true), read)
+  }
+
   test("HttpServiceCodegenRenderer emits configured HTTP server artifacts") {
     val model = HttpTestModelLoader.assemble(
       "example.smithy" ->

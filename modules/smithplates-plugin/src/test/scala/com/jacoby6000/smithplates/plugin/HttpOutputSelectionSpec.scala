@@ -108,6 +108,18 @@ class HttpOutputSelectionSpec extends FunSuite {
     assert(generate("""{"targets":["server"],"tags":["missing"],"sourceOutputDir":"out"}""").isEmpty)
   }
 
+  test("null and mis-cased selectors fail before generation even with both directories configured") {
+    List("targets" -> "client", "namespaces" -> "catalog", "tags" -> "write").foreach { case (key, value) =>
+      val target = if (key == "namespaces") """"targets":["models"],""" else ""
+      List(s""""$key":null""", s""""${key.capitalize}":["$value"]""").foreach { selector =>
+        val error = intercept[IllegalArgumentException] {
+          generate(s"""{"sourceOutputDir":"out","testOutputDir":"tests",$target$selector}""")
+        }
+        assert(error.getMessage.toLowerCase.contains(key), error.getMessage)
+      }
+    }
+  }
+
   test("reject invalid or empty selectors rather than generating all targets") {
     List(
       """"targets":["unknown"]""",

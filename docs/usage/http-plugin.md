@@ -286,7 +286,7 @@ For separate Python distributions, give each target its own source root. This ex
 
 Put the client or server root, the models root and the runtime root on the Python import path. Destinations do not change imports. `namespacePackages` omits the namespace `__init__.py` but preserves the `client/` and `apis/` initializers. The models root includes service-level `model_validation.py`. Runtime includes shared bindings, auth and validation helpers, the problem base and enabled telemetry helpers.
 
-`targets` selects files, not dependencies. Configure the corresponding `client` or `server` before selecting it. Selectors must be nonempty. Without `namespaces`, model output includes referenced shapes across namespaces. With it, generate each required namespace, including the service namespace for service-scoped helpers. Namespace filtering applies to reachable HTTP shapes, not unrelated shapes in the Smithy model.
+`targets` selects files, not dependencies. Configure the corresponding `client` or `server` before selecting it. Use lowercase keys for `targets`, `namespaces` and `tags`. Omit a selector or supply a nonempty array; `null` is invalid. Without `namespaces`, model output includes referenced shapes across namespaces. With it, generate each required namespace, including the service namespace for service-scoped helpers. Namespace filtering applies to reachable HTTP shapes, not unrelated shapes in the Smithy model.
 
 In an additional deck, put service-bound model helpers under `models/` relative to `additionalTemplatesDirectory`. Overrides inherit the original output’s target through the entire chain.
 
