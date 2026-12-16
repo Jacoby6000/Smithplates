@@ -358,9 +358,9 @@ private[service] object SqlDeriveSelectExtractor {
           .resolveTableColumn(operationShape, reference, scope)
           .map(column => SqlSelectGroupBy(column))
           .leftMap(_.map {
-            case error: InvalidDeriveSelect =>
+            case _: InvalidDeriveSelect =>
               InvalidGroupByColumn(operationShape, reference, scope.primary.tableRef, reference)
-            case other                      =>
+            case other                  =>
               other
           })
       }

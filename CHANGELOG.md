@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.
+
 ## [0.12.0] - 2026-12-16
 
 ### Changed

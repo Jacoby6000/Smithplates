@@ -7,7 +7,7 @@ one selected service per output entry. Original-shape and neutral capability
 validation live adjacent to the HTTP renderer; Rust wire syntax stays in
 templates and verbatim runtime resources.
 
-Smithplates is an SBT multi-module project (**Scala 3.3.6**, strict compiler options) that publishes Smithy build plugins to Maven.
+Smithplates is an SBT multi-module project (**Scala 3.3.9**, strict compiler options) that publishes Smithy build plugins to Maven.
 
 ## Codegen pipeline
 

@@ -345,7 +345,9 @@ object HttpNeutralServiceTemplateAttributes {
       case nested: HttpOperationBodyBindingMeta.NestedDocument   => Some(nested.payloadTargetShapeName)
     }
 
-  def websocketInputModelTypeName(ctx: ServiceView, operation: OperationModel[HttpOperationMeta]): Option[String] =
+  def websocketInputModelTypeName(
+      @scala.annotation.unused ctx: ServiceView,
+      operation: OperationModel[HttpOperationMeta]): Option[String] =
     operation.meta.feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.None                   => None
       case HttpOperationBodyBindingMeta.Document(name)         => Some(name)

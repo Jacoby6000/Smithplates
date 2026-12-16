@@ -527,10 +527,10 @@ object SqlCodegenIntegrationTestBuilder {
           unionVariantSampleExpression(context, union, member, variant, enumSamples)
         case other if enumSamples.contains(other)            =>
           enumSamples(other)
-        case other if typeName.startsWith("List[")           =>
+        case _ if typeName.startsWith("List[")               =>
           val inner = typeName.substring(5, typeName.length - 1)
           s"[${sampleLiteral(context, inner, variant, seed, enumSamples)}]"
-        case other if typeName.startsWith("Map[String, ")    =>
+        case _ if typeName.startsWith("Map[String, ")        =>
           val inner = typeName.substring(12, typeName.length - 1)
           s"{\"integration-key\": ${sampleLiteral(context, inner, variant, seed, enumSamples)}}"
         case other                                           =>

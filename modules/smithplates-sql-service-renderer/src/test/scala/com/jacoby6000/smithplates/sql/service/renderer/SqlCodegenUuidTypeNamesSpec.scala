@@ -3,7 +3,6 @@ package com.jacoby6000.smithplates.sql.service.renderer
 import cats.data.Validated
 import com.jacoby6000.smithplates.sql.SqlShapeIrExtractor
 import com.jacoby6000.smithplates.sql.SqlTestModelBuilder
-import com.jacoby6000.smithplates.sql.model.*
 import com.jacoby6000.smithplates.sql.service.SqlModelExtractor
 
 class SqlCodegenUuidTypeNamesSpec extends munit.FunSuite {

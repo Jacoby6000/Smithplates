@@ -20,6 +20,9 @@ sbtn print smithplatesPlugin/version
 
 Build and publish require **JDK 17**.
 
+`sbt-salad-days` omits bundled fonts and Inkuire scripts from Javadoc JARs.
+The API pages remain available. Run `sbtn doc` for local docs with type-signature search.
+
 ## Maven Central
 
 Releases are automated with `sbt-ci-release`.
