@@ -3,9 +3,10 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
-import websockets
+import websockets.version
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
+from generated.example.http_exception import HTTPException
 from generated.example.stream_api.app_services import AuthContext, AuthCredential
 from generated.example.stream_api.client import websocket_client
 from generated.example.stream_api.client.operation_bindings import AuthCredential as ClientCredential
@@ -82,11 +83,11 @@ class Provider:
 def shadow_client_builtins(monkeypatch: pytest.MonkeyPatch) -> None:
     # Message models are imported into the client under their public Smithy names.
     for name in ("map", "tuple", "int", "RuntimeError"):
-        monkeypatch.setattr(websocket_client, name, websocket_client.HTTPException, raising=False)
+        monkeypatch.setattr(websocket_client, name, HTTPException, raising=False)
 
 
 async def test_unsafe_redirect_version_fails_before_connect(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(websockets, "__version__", "16.0")
+    monkeypatch.setattr(websockets.version, "version", "16.0")
     client = StreamApiWebsocketClient("invalid-url", auth_provider=Provider())
     with pytest.raises(RuntimeError, match=r"websockets>=17\.4"):
         await client.connect_stream_events(**LABELS)

@@ -72,10 +72,10 @@ def websocket_headers(operation: str, provider: AuthProvider | None) -> dict[str
     headers: dict[str, str] = {}
     apply_operation_auth(OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
     if headers:
-        import websockets
+        from websockets.version import version
 
         # Older clients forward Authorization across origins on redirects.
-        if tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
+        if tuple(map(int, version.split(".")[:2])) < (17, 4):
             raise RuntimeError("Bearer authentication requires websockets>=17.4")
     return headers
 

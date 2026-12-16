@@ -6,7 +6,7 @@ from collections import Counter
 import aiosqlite
 import psycopg
 import pytest
-import websockets
+import websockets.version
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 from websockets.asyncio.client import connect
@@ -236,7 +236,7 @@ async def test_websocket_auth(repository, telemetry, monkeypatch):
         provider = Provider()
         client = GatewayWebsocketClient(url, auth_provider=provider)
         with monkeypatch.context() as legacy:
-            legacy.setattr(websockets, "__version__", "16.0")
+            legacy.setattr(websockets.version, "version", "16.0")
             with pytest.raises(RuntimeError, match="websockets>=17.4"):
                 await client.connect_optional_events("private-channel")
             assert not telemetry.spans()
