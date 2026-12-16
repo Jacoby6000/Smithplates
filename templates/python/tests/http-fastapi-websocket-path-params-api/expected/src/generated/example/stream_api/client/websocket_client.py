@@ -12,15 +12,6 @@ from generated.example.stream_api.client import operation_bindings as _AUTH
 from pydantic import TypeAdapter
 
 
-def _HANDSHAKE_HEADERS(operation: str, provider: _AUTH.AuthProvider | None) -> dict[str, str]:
-    headers: dict[str, str] = {}
-    _AUTH.apply_operation_auth(_AUTH.OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
-    # Older clients forward Authorization across origins on redirects.
-    if headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
-        raise RuntimeError("Bearer authentication requires websockets>=17.4")
-    return headers
-
-
 class StreamApiWebsocketClient:
     def __init__(self, base_url: str, *, auth_provider: _AUTH.AuthProvider | None = None) -> None:
         self._auth_provider = auth_provider
@@ -51,7 +42,7 @@ class StreamApiWebsocketClient:
             f"{quote(str(map), safe='')}/"
             f"{quote(str(tuple), safe='')}/"
             f"{quote(str(int), safe='')}/events/ws",
-            additional_headers=_HANDSHAKE_HEADERS("StreamEvents", self._auth_provider),
+            additional_headers=_AUTH.websocket_headers("StreamEvents", self._auth_provider),
         )
         return StreamEventsConnection(websocket)
 

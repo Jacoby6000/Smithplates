@@ -7,6 +7,7 @@ import websockets
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 from generated.example.stream_api.app_services import AuthContext, AuthCredential
+from generated.example.stream_api.client import websocket_client
 from generated.example.stream_api.client.operation_bindings import AuthCredential as ClientCredential
 from generated.example.stream_api.client.websocket_client import StreamApiWebsocketClient
 from generated.example.stream_api.websocket_routes import build_websocket_router
@@ -75,6 +76,13 @@ def test_push_only_handshake_checks_auth_before_accepting() -> None:
 class Provider:
     def resolve_auth(self, scheme_id: str) -> ClientCredential:
         return ClientCredential(scheme_id, "valid")
+
+
+@pytest.fixture(autouse=True)
+def shadow_client_builtins(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Message models are imported into the client under their public Smithy names.
+    for name in ("map", "tuple", "int", "RuntimeError"):
+        monkeypatch.setattr(websocket_client, name, websocket_client.HTTPException, raising=False)
 
 
 async def test_unsafe_redirect_version_fails_before_connect(monkeypatch: pytest.MonkeyPatch) -> None:

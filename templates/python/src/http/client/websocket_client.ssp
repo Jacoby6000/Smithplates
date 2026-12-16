@@ -2,7 +2,6 @@
 <% val S = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
 <% given fw: FrameworkNames = websocketFramework(ctx) %>
 <% val auth = fw.alias("_AUTH") %>
-<% val handshakeHeaders = fw.alias("_HANDSHAKE_HEADERS") %>
 <% val types = fw.typed(ctx) %>
 <% val wsOps = S.websocketOperations(ctx) %>
 <% val hasAuth = wsOps.exists(op => S.operationAuthSchemeIds(op).nonEmpty) %>
@@ -35,7 +34,9 @@ from typing import Any, Self
 from typing_extensions import NotRequired, Required, TypedDict
 <% } %>
 
-import websockets
+<% if (!ctx.openTelemetry.enabled || hasOutputOps) { %>
+import ${fw.binding("websockets")}
+<% } %>
 <% if (hasAuth) { %>
 from ${S.servicePackageName(ctx)}.client import operation_bindings as ${auth}
 <% } %>
@@ -57,17 +58,6 @@ from ${module} import ${S.websocketOutputTypeName(ctx, operation).get}
 <% } %>
 <% for ((typeName, module) <- memberMessageOps.flatMap(operation => S.websocketMemberModelImports(ctx, operation)).distinct) { %>
 from ${module} import ${typeName}
-<% } %>
-<% if (hasAuth) { %>
-
-
-def ${handshakeHeaders}(operation: str, provider: ${auth}.AuthProvider | None) -> dict[str, str]:
-    headers: dict[str, str] = {}
-    ${auth}.apply_operation_auth(${auth}.OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
-    # Older clients forward Authorization across origins on redirects.
-    if headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
-        raise RuntimeError("Bearer authentication requires websockets>=17.4")
-    return headers
 <% } %>
 <% for (operation <- memberMessageOps) { %>
 
@@ -115,17 +105,17 @@ class ${S.serviceName(ctx)}WebsocketClient:
             ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))},
             traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=self._carrier,
 <% if (authenticated) { %>
-            headers=${handshakeHeaders}(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
+            headers=${auth}.websocket_headers(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
 <% } %>
         )
 <% } else { %>
 <% if (authenticated) { %>
-        websocket = await websockets.connect(
+        websocket = await ${fw("websockets")}.connect(
             f'{self._base_url}${connectPath}',
-            additional_headers=${handshakeHeaders}(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
+            additional_headers=${auth}.websocket_headers(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
         )
 <% } else { %>
-        websocket = await websockets.connect(f'{self._base_url}${connectPath}')
+        websocket = await ${fw("websockets")}.connect(f'{self._base_url}${connectPath}')
 <% } %>
 <% } %>
         return ${connection}(websocket)
@@ -195,7 +185,7 @@ class ${S.websocketConnectionName(ctx, operation)}:
     async def __anext__(self) -> ${outputType.get}:
         try:
             return await self.receive()
-        except websockets.ConnectionClosed:
+        except ${fw("websockets")}.ConnectionClosed:
             raise StopAsyncIteration from None
 <% } %>
 <% } %>
