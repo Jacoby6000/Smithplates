@@ -13,7 +13,7 @@ val memberNames = ctx.subject.members.map(_.name).toSet
 val attributes = ctx.subject.members.map { m =>
   val name = structureAttribute(targetView, memberNames, H.unionFieldName(ctx, m.name))
   val wire = jsonMemberName(m.name, m.traits)
-  m.name -> (name, Option.when(name != wire)(s"alias=${pythonStringLiteral(wire)}"))
+  m.name -> (name, fieldAlias(name, wire))
 }.toMap
 def declaration(member: String, tpe: String): String = {
   val (name, alias) = attributes(member)

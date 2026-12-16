@@ -134,8 +134,11 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
   else name
 }
 
+def fieldAlias(name: String, wire: String): Option[String] =
+  Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
+
 def fieldArgs(field: Field, default: Option[String], name: String, wire: String): String =
-  modelDefault(field, default) + (if (name == wire) "" else s", alias=${pythonStringLiteral(wire)}")
+  modelDefault(field, default) + fieldAlias(name, wire).fold("")(", " + _)
 
 def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
   traits.collectFirst {
@@ -144,8 +147,7 @@ def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
 
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
   val wire = jsonMemberName(field.name, field.traits)
-  val args = default.map(_ => modelDefault(field, default)).toList ++
-    Option.when(name != wire)(s"alias=${pythonStringLiteral(wire)}")
+  val args = default.map(_ => modelDefault(field, default)).toList ++ fieldAlias(name, wire)
   if (args.isEmpty) tpe
   else s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${args.mkString(", ")})\n    ]"
 }

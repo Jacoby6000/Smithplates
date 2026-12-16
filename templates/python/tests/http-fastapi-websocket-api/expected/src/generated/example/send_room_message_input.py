@@ -19,6 +19,7 @@ class SendRoomMessageInput(BaseModel):
     id: str | None = Field(default=None)
     sentBy: str | None = Field(default=None)
     reply_to: str | None = Field(default=None, alias="reply-to")
+    escaped: str | None = Field(default=None, alias="a\rb\u0000c")
     count: int = Field(default=5, validate_default=True)
     tags: list[str] = Field(default_factory=list)
     priority: Priority = Field(default=Priority.LOW, validate_default=True)

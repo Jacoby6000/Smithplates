@@ -433,6 +433,7 @@ Wire it like this:
 Handlers receive the FastAPI `WebSocket`, any path-label arguments, and (when the operation has input messages) a validated inbound message. The generated router accepts the connection, loops over inbound frames, and dispatches each one to your handler.
 
 For member messages, use the generated `TypedDict` keys in Python. For example, `id_` and `sent_by` serialize as `id` and `sentBy` for Smithy members `id` and `sentBy`. An explicit `@jsonName("sent-by")` overrides `sentBy` on the wire. The router maps these JSON keys back to Python keys before dispatch. Path labels stay out of the frame.
+With `extra_fields: "allow"`, the router rejects extra keys that would overwrite Python members, even when the corresponding wire key is absent.
 
 Python HTTP structure and union models also honor `@jsonName`, including nested frames. For example, `@jsonName("ping-request") ping: Ping` uses `"ping-request"` in JSON and `.ping` in Python. Pass wire keys to `model_validate` and use `model_dump(by_alias=True)` when serializing manually.
 

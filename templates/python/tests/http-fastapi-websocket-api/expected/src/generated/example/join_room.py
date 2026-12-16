@@ -7,3 +7,7 @@ from pydantic import BaseModel, Field
 
 class JoinRoom(BaseModel):
     roomId: str = Field(...)
+
+
+class _SmithplatesRequest(JoinRoom, extra="allow", defer_build=True):
+    __smithplates_response_type__ = "JoinRoom"

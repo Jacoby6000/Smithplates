@@ -47,7 +47,7 @@ async def test_union_frame_aliases() -> None:
 def test_member_message_validates_fields_without_path_labels() -> None:
     adapter = TypeAdapter(SendRoomMessageInputMessage)
     expected = {"text": "hello", "count": 5, "tags": [], "priority": Priority.LOW, "amount": Decimal("1.25")}
-    assert adapter.validate_python({"text": "hello", "unknown": 1}) == expected
+    assert adapter.validate_python({"text": "hello"}) == expected
     for invalid in (
         {},
         {"text": ""},
@@ -67,14 +67,38 @@ def message_slots(message: SendRoomMessageInputMessage) -> list[Slot | None] | N
 @pytest.mark.asyncio
 async def test_frame_keys_round_trip_without_path_labels() -> None:
     socket = AsyncMock()
-    await SendRoomMessageConnection(socket).send({"text": "hi", "id_": "1", "sent_by": "Ada", "reply_to": "2"})
+    await SendRoomMessageConnection(socket).send(
+        {"text": "hi", "id_": "1", "sent_by": "Ada", "reply_to": "2", "escaped": "3"}
+    )
     frame = json.loads(socket.send.await_args.args[0])
-    assert frame == {"text": "hi", "id": "1", "sentBy": "Ada", "reply-to": "2"}
+    assert frame == {"text": "hi", "id": "1", "sentBy": "Ada", "reply-to": "2", "a\rb\0c": "3"}
     adapter = TypeAdapter(SendRoomMessageInputMessage)
     message = adapter.validate_python(frame)
     assert (message["id_"], message["sent_by"], message["reply_to"]) == ("1", "Ada", "2")
+    assert message["escaped"] == "3"
     with pytest.raises(ValidationError):
         adapter.validate_python({**frame, "reply-to": ""})
+
+
+def test_allowed_extras_cannot_shadow_frame_members() -> None:
+    async def echo(websocket: WebSocket, room_id: str, message: SendRoomMessageInputMessage) -> None:
+        await websocket.send_text(message["text"])
+
+    app = FastAPI()
+    handlers = AsyncMock()
+    handlers.handle_send_room_message.side_effect = echo
+    app.include_router(build_websocket_router(handlers))
+    client = TestClient(app)
+    for keys in ({"reply_to": ""}, {"reply-to": "ok", "reply_to": 42}):
+        with pytest.raises(ValidationError, match="Extra frame key"), client.websocket_connect("/rooms/abc/send") as ws:
+            ws.send_json({"text": "hi", **keys})
+            ws.receive_text()
+    handlers.handle_send_room_message.assert_not_awaited()
+    with client.websocket_connect("/rooms/abc/send") as ws:
+        ws.send_json({"text": "hi", "reply-to": "ok", "unknown": 1})
+        assert ws.receive_text() == "hi"
+    message = handlers.handle_send_room_message.await_args.kwargs["message"]
+    assert message["reply_to"] == "ok" and message["unknown"] == 1
 
 
 @pytest.mark.asyncio
