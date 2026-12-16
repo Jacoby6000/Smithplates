@@ -14,6 +14,7 @@ import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
 import com.jacoby6000.smithplates.codegen.core.planning.ResolvedArtifact
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateRenderer
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
+import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.http.HttpValidated
 import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
@@ -39,7 +40,7 @@ object HttpServiceCodegenRenderer {
       val templateRenderer =
         internal.HttpPlannerTemplateRenderer(settings)
       (
-        internal.validateAuthCapabilities(filteredServices, settings),
+        internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
         RustHttpCapabilities.validate(
           model,
           emittableModels,
@@ -110,7 +111,8 @@ object HttpServiceCodegenRenderer {
 
     def validateAuthCapabilities(
         services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
-        settings: HttpServiceCodegenSettings
+        settings: HttpServiceCodegenSettings,
+        conventions: Conventions
     ): HttpValidated[Unit] = {
       val errors = services.flatMap { service =>
         val pythonAuth      = supportsRestAuthentication(settings) &&
@@ -143,7 +145,24 @@ object HttpServiceCodegenRenderer {
               )
             }
           }
-        websocketErrors ++ targetErrors
+        val bindingErrors   =
+          if (pythonAuth && service.operations.exists(op =>
+              HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(op).nonEmpty)) {
+            service.operations
+              .flatMap(op =>
+                HttpNeutralServiceTemplateAttributes.operationBindingKeys(conventions, op.id.name).map(_ -> op.id.name))
+              .groupMap(_._1)(_._2)
+              .toList
+              .sortBy(_._1)
+              .collect {
+                case (key, names) if names.size > 1 =>
+                  InvalidHttpService(
+                    ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+                    s"ambiguous Python auth binding '$key' for operations ${names.mkString(", ")}"
+                  )
+              }
+          } else Nil
+        websocketErrors ++ targetErrors ++ bindingErrors
       }
       errors match {
         case Nil          => ().validNel

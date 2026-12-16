@@ -90,6 +90,9 @@ class ${S.serviceName(ctx)}WebsocketClient:
         apply_operation_auth(
             OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], self._auth_provider, _headers, [],
         )
+        # Older clients forward Authorization across origins on redirects.
+        if _headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
+            raise RuntimeError("Bearer authentication requires websockets>=17.4")
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
         websocket = await _otel_websocket.connect(
@@ -103,7 +106,8 @@ class ${S.serviceName(ctx)}WebsocketClient:
 <% } else { %>
 <% if (authenticated) { %>
         websocket = await websockets.connect(
-            f'{self._base_url}${path}', additional_headers=_headers,
+            f'{self._base_url}${path}',
+            additional_headers=_headers,
         )
 <% } else { %>
         websocket = await websockets.connect(f"{self._base_url}${path}")

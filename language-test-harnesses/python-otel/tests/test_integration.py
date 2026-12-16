@@ -6,6 +6,7 @@ from collections import Counter
 import aiosqlite
 import psycopg
 import pytest
+import websockets
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 from websockets.asyncio.client import connect
@@ -217,7 +218,7 @@ async def test_outage_and_cancellation(telemetry):
     assert_private(telemetry)
 
 
-async def test_websocket_auth(repository, telemetry):
+async def test_websocket_auth(repository, telemetry, monkeypatch):
     class Provider:
         token = TOKEN
         calls = 0
@@ -234,8 +235,16 @@ async def test_websocket_auth(repository, telemetry):
         assert not telemetry.spans()
         provider = Provider()
         client = GatewayWebsocketClient(url, auth_provider=provider)
+        with monkeypatch.context() as legacy:
+            legacy.setattr(websockets, "__version__", "16.0")
+            with pytest.raises(RuntimeError, match="websockets>=17.4"):
+                await client.connect_optional_events("private-channel")
+            assert not telemetry.spans()
+            async with await anonymous.connect_optional_events("private-channel"):
+                pass
+        assert provider.calls == 1
         async with await client.connect_item_events("private-channel"):
-            assert provider.calls == 0
+            assert provider.calls == 1
         for operation, expected in (
             (client.connect_private_events, PAYLOAD),
             (client.connect_optional_events, PAYLOAD),
@@ -245,7 +254,7 @@ async def test_websocket_auth(repository, telemetry):
                 for _ in range(2):
                     await connection.send({"value": PAYLOAD})
                     assert (await connection.receive()).value == expected
-        assert provider.calls == 2
+        assert provider.calls == 3
         provider.token = "private-invalid"
         for operation in (client.connect_private_events, client.connect_optional_events):
             with pytest.raises(InvalidStatus) as denial:

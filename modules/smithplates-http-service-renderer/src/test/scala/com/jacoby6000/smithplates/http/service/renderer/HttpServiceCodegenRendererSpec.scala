@@ -669,6 +669,29 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     assert(HttpServiceCodegenRenderer.render(publicWebsocket, fetchSettings).isValid)
   }
 
+  test("Python client and server reject overlapping REST and WebSocket auth keys") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+      .replace("operation Stream {", "operation stream_events {")
+      .replace("[Stream]", "[StreamEvents, stream_events]") +
+      """
+        |@optionalAuth
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/events", code: 200)
+        |operation StreamEvents {}
+        |""".stripMargin
+    val model  = HttpTestModelLoader.assemble("ambiguous.smithy" -> source)
+    List(
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(model),
+      HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
+    ).foreach { settings =>
+      HttpServiceCodegenRenderer.render(model, settings) match {
+        case Validated.Valid(_)        => fail("expected ambiguous auth keys to fail generation")
+        case Validated.Invalid(errors) =>
+          assert(errors.exists(_.message.contains("ambiguous Python auth binding 'stream_events'")))
+      }
+    }
+  }
+
   test("Python WebSocket clients accept bearer auth but never discard unsupported alternatives") {
     val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
     val bearer = HttpTestModelLoader.assemble("bearer.smithy" -> source)

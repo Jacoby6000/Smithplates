@@ -23,8 +23,9 @@ Python WebSocket handshakes use the operation auth tables, including inherited
 and optional bearer auth. `HTTPConnection` lets the verifier share credential
 extraction across requests and WebSockets. Keep verification before `accept()`
 and outside the message loop, including in the telemetry branch. Resolve client
-credentials before opening the transport. Gate unsupported targets and scheme
-combinations in `validateAuthCapabilities`; never drop alternatives.
+credentials and check redirect safety before opening either transport.
+Gate unsupported targets, scheme combinations and ambiguous Python binding
+keys in `validateAuthCapabilities`; never drop alternatives.
 The path-label golden covers plain sockets. The Python OpenTelemetry loopback
 harness exercises required, optional and public operations together.
 

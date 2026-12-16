@@ -378,12 +378,18 @@ like REST operations. If the service defines several schemes, select only
 Pass `auth_provider=provider` to the generated Python WebSocket client. It
 resolves a credential on every connection attempt and fails before network I/O
 if a required credential is unavailable. Use `wss://` for remote connections.
+Sending credentials requires `websockets>=17.4` to strip `Authorization` on
+cross-origin redirects. Older versions can still open anonymous connections.
+Python generation rejects ambiguous auth keys: keep Smithy operation names and
+their snake-case aliases distinct across REST and WebSocket operations.
 
 Configure the FastAPI app with the same `AuthVerifier` used for REST through
 `create_app` or `configure_services`. The router verifies once before accepting,
 then passes the resulting context to each handler call. Invalid, duplicate or
 malformed credentials cause a pre-accept close (HTTP 403), even for optional
 auth. Applications own resource authorization and session revocation.
+On authenticated handlers, the `{auth}` path label becomes `auth_label`
+(with trailing underscores as needed). `auth` carries the verified context.
 
 ### 2. Implement the server (Python / FastAPI)
 

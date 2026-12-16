@@ -21,7 +21,7 @@ class StreamApiWebsocketClient:
         self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 
-    async def connect_stream_events(self, stream_id: str) -> StreamEventsConnection:
+    async def connect_stream_events(self, stream_id: str, auth: str) -> StreamEventsConnection:
         _headers: dict[str, str] = {}
         apply_operation_auth(
             OPERATION_AUTH_BINDINGS["StreamEvents"],
@@ -29,8 +29,11 @@ class StreamApiWebsocketClient:
             _headers,
             [],
         )
+        # Older clients forward Authorization across origins on redirects.
+        if _headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
+            raise RuntimeError("Bearer authentication requires websockets>=17.4")
         websocket = await websockets.connect(
-            f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/events/ws",
+            f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/{quote(str(auth), safe='')}/events/ws",
             additional_headers=_headers,
         )
         return StreamEventsConnection(websocket)

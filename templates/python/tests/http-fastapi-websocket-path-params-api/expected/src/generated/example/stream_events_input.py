@@ -7,3 +7,4 @@ from pydantic import BaseModel, Field
 
 class StreamEventsInput(BaseModel):
     streamId: str = Field(...)
+    auth: str = Field(...)

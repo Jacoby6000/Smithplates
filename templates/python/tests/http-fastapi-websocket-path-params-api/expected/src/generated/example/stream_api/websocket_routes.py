@@ -19,6 +19,7 @@ class WebsocketHandlers(Protocol):
         websocket: WebSocket,
         auth: AuthContext,
         stream_id: str,
+        auth_label: str,
     ) -> None: ...
 
 
@@ -31,10 +32,11 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
     ) -> None:
         await websocket.send_text(message.model_dump_json(exclude_none=True))
 
-    @websocket_router.websocket("/streams/{stream_id}/events/ws")
+    @websocket_router.websocket("/streams/{stream_id}/{auth}/events/ws")
     async def _stream_events_websocket(
         websocket: WebSocket,
         stream_id: str,
+        auth: str,
     ) -> None:
         try:
             _auth = await authenticate_required_request(
@@ -53,6 +55,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                 websocket,
                 auth=_auth,
                 stream_id=stream_id,
+                auth_label=auth,
             )
         except WebSocketDisconnect:
             return
