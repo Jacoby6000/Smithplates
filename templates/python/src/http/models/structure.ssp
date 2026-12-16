@@ -7,13 +7,22 @@ val importModels = H.importModels(ctx, ctx.subject)
 val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
+val wireNames = fields.map(_.name).toSet
+val aliases = fields.flatMap { field =>
+  val name = field.name
+  val keyword = Set("True", "False", "None")(name) || (name != "id" && ctx.conventions.memberName(name) == name + "_")
+  Option.when(keyword || name.startsWith("_")) {
+    name -> Iterator.iterate("field_" + name)("field_" + _).find(n => !wireNames(n)).get
+  }
+}.toMap
 val declarations = fields.map { field =>
   val default = memberDefault(ctx, field, resolver)
   val tpe = if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, ctx)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
     .map(requestOverride(ctx, validation, tpe, _, base)).filterNot(_ == base)
-  (H.fieldName(ctx, field), base, modelDefault(field, default), request)
+  val name = aliases.getOrElse(field.name, H.fieldName(ctx, field))
+  (name, base, fieldArgs(field, default, name), request)
 }
 val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name, tpe, args) }
 %>
@@ -48,7 +57,7 @@ from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>BaseModel<% } %>):
+class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>BaseModel<% } %><% if (aliases.nonEmpty) { %>, serialize_by_alias=True<% } %>):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>
@@ -56,7 +65,7 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
     ${fieldName}: str | None = Field(default=${pythonStringLiteral(literal)})
 <% } %>
 <% for ((name, fieldType, args, _) <- declarations) { %>
-    ${name}: ${fieldType} = Field(${args})
+    ${fieldDeclaration(name, fieldType, args)}
 <% } %>
 <% if (input) { %>
 
@@ -66,6 +75,6 @@ class _SmithplatesRequest(${H.className(ctx)}, extra=${pythonStringLiteral(valid
     pass
 <% } %>
 <% for ((name, fieldType, args) <- overrides) { %>
-    ${name}: ${fieldType} = Field(${args})
+    ${fieldDeclaration(name, fieldType, args)}
 <% } %>
 <% } %>

@@ -34,6 +34,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "RecordPackage",
             "require_package",
             "RequirePackage",
+            "send_package",
+            "SendPackage",
             "set_count",
             "SetCount",
             "set_priority",

@@ -60,6 +60,28 @@ def wireBindings[S](view: Models.ModelView[S], operations: List[OperationModel[H
 
 def restBindings(view: Routes.RouteGroupView) = wireBindings(view, Routes.restOperations(view))
 
+def freshName(base: String, reserved: Set[String]): String =
+  Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
+
+def castAlias(reserved: Set[String]): String =
+  if (reserved("cast")) freshName("_cast", reserved) else "cast"
+
+def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[HttpOperationMeta]]): Set[String] =
+  operations.flatMap { op =>
+    Routes.operationMethodName(view, op.id.name) ::
+      (op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)) ++
+        Routes.documentBodyParameter(view, op).map(_._1))
+  }.toSet
+
+def fieldArgs(field: Field, default: Option[String], name: String): String =
+  modelDefault(field, default) + (if (name == field.name) "" else s", alias=${pythonStringLiteral(field.name)}")
+
+def fieldDeclaration(name: String, tpe: String, args: String): String = {
+  val prefix = s"$name: $tpe = Field("
+  if (prefix.length + args.length <= 115) s"$prefix$args)"
+  else s"$prefix\n        $args\n    )"
+}
+
 def websocketNeedsDecimal(view: Services.ServiceView) = {
   val resolver = Routes.internal.typeResolver(view)
   Services.websocketOperations(view).exists { op =>

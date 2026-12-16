@@ -15,6 +15,7 @@ from generated.example.priority import Priority
 from generated.example.selection_details import SelectionDetails
 from generated.example.selection_level import SelectionLevel
 from generated.example.selection_level_shape import SelectionLevelShape
+from generated.example.send_package_input import SendPackageInput
 from generated.example.set_priority_input import SetPriorityInput
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
@@ -120,6 +121,32 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
     assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
     assert service.update_shelf.await_args.kwargs["item_count"] == 2
     assert client.post("/shelves/1/skus", json="sku").status_code == 201
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [None, "abc"])
+async def test_mixed_wire_names_and_dispatch_helpers(value: str | None) -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    output = ShelfSkuOutput(shelfId="1", sku="sku")
+    service.send_package.return_value = output
+    configure_services(app, ApiServices(warehouse_api=service))
+    body = {"from": "origin", "_token": "key", "_bodyAdapter": "raw", "field_from": "other"}
+    shared = SendPackageInput.model_validate({"room": 1, **body})
+    assert shared.model_dump(exclude_none=True, by_alias=True) == {"room": 1, **body}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as transport:
+        client = WarehouseApiClient(transport, "http://testserver")
+        assert await client.send_package(1, value, "mode", "json", "origin", "key", "raw", "other") == output
+    service.send_package.assert_awaited_once_with(
+        room=1,
+        cast=value,
+        _cast="mode",
+        _body="json",
+        from_="origin",
+        _token="key",
+        _body_adapter="raw",
+        field_from="other",
+    )
 
 
 @pytest.mark.asyncio

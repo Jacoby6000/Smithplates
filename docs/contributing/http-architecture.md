@@ -35,7 +35,9 @@ Start here when changing how Smithy HTTP models are interpreted.
 It retains traits on inline collections and gives member traits precedence over target traits.
 The Python templates generate request subclasses for document bodies and nested
 objects. Mixed bindings validate multiple body members in one payload-only model
-before passing individual arguments to the service. WebSocket labels decode for
+before passing individual arguments to the service. Reuse the payload field map
+for declarations and dispatch; `Field` aliases carry the original JSON keys.
+Reserve route parameter names before choosing local helpers. WebSocket labels decode for
 validation but handlers receive the original text. Keep defaults on shared models
 and constraints on request types and route bindings. The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested

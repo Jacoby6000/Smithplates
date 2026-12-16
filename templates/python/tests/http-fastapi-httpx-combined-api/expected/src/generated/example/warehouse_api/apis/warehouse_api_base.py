@@ -62,6 +62,17 @@ class WarehouseApiServiceProtocol(Protocol):
         self,
         require_package_input: RequirePackageInput,
     ) -> ShelfSkuOutput: ...
+    async def send_package(
+        self,
+        room: int,
+        cast: str | None,
+        _cast: str | None,
+        _body: str | None,
+        from_: str | None,
+        _token: str | None,
+        _body_adapter: str | None,
+        field_from: str | None,
+    ) -> ShelfSkuOutput: ...
     async def set_count(
         self,
         room: int,

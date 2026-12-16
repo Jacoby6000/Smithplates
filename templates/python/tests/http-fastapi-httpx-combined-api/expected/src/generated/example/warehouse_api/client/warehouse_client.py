@@ -25,7 +25,7 @@ from pydantic import (
     TypeAdapter,
 )
 
-_body_adapter = TypeAdapter(object)
+_body_adapter_ = TypeAdapter(object)
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
@@ -67,7 +67,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(sku, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(sku, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -121,7 +121,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(details, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(details, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -158,7 +158,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(named, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(named, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -186,7 +186,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(
+            json=_body_adapter_.dump_python(
                 {
                     "details": details,
                     **({"count": count} if count is not None else {}),
@@ -219,6 +219,45 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["require_package"],
         )
 
+    async def send_package(
+        self,
+        room: int,
+        cast: str | None,
+        _cast: str | None,
+        _body: str | None,
+        from_: str | None,
+        _token: str | None,
+        _body_adapter: str | None,
+        field_from: str | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if cast is not None:
+            query_params.append(("cast", _serialize_query_value(cast)))
+        if _cast is not None:
+            query_params.append(("mode", _serialize_query_value(_cast)))
+        if _body is not None:
+            query_params.append(("format", _serialize_query_value(_body)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/send/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter_.dump_python(
+                {"from": from_, "_token": _token, "_bodyAdapter": _body_adapter, "field_from": field_from},
+                mode="json",
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["send_package"],
+        )
+
     async def set_count(
         self,
         room: int,
@@ -241,7 +280,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(count, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(count, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -260,7 +299,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(priority, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(priority, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -287,7 +326,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(slots, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(slots, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -308,7 +347,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(
+            json=_body_adapter_.dump_python(
                 {"packages": packages, "named": named, "priority": priority}, mode="json", exclude_none=True
             ),
         )
@@ -329,7 +368,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(packages, mode="json", exclude_none=True),
+            json=_body_adapter_.dump_python(packages, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -349,7 +388,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(
+            json=_body_adapter_.dump_python(
                 {"text": text, **({"itemCount": item_count} if item_count is not None else {})},
                 mode="json",
                 exclude_none=True,

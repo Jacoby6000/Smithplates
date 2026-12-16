@@ -14,8 +14,24 @@ service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
                  SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage,
-                 RecordPackage]
+                 RecordPackage, SendPackage]
     errors: [ServiceUnavailable]
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/send/{room}", code: 200)
+operation SendPackage {
+    input := {
+        @required @httpLabel room: Integer
+        @httpQuery("cast") cast: String
+        @httpQuery("mode") _cast: String
+        @httpQuery("format") _body: String
+        from: String
+        _token: String
+        _bodyAdapter: String
+        field_from: String
+    }
+    output: ShelfSkuOutput
 }
 
 @tags(["warehouse"])
