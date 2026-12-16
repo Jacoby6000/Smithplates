@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class PostalAddress(BaseModel):
     street: str = Field(...)
     city: str = Field(...)
+
+
+class _SmithplatesRequest(PostalAddress, extra="ignore"):
+    street: Annotated[str, Field(strict=True)] = Field(...)
+    city: Annotated[str, Field(strict=True)] = Field(...)

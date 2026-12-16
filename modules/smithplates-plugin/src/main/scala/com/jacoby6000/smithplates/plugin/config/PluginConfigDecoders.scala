@@ -172,7 +172,7 @@ object PluginConfigDecoders {
         }
     }
 
-    final case class ValidationJson(strict: Option[Boolean], extra: Option[String])
+    final case class ValidationJson(strict: Option[Boolean], extra_fields: Option[String])
 
     final case class HttpServerTargetJson(
         webFramework: Option[String] = None,
@@ -184,8 +184,8 @@ object PluginConfigDecoders {
       def toDomain: HttpServerTarget =
         HttpServerTarget(
           validation = RequestValidationSettings(
-            strict = validation.flatMap(_.strict).getOrElse(false),
-            extra = validation.flatMap(_.extra).getOrElse("ignore")
+            strict = validation.flatMap(_.strict).getOrElse(RequestValidationSettings().strict),
+            extra = validation.flatMap(_.extra_fields).getOrElse(RequestValidationSettings().extra)
           ),
           webFramework = webFramework,
           templateDirectory = templateDirectory,
@@ -250,9 +250,13 @@ object PluginConfigDecoders {
         if (server.flatMap(_.validation).isDefined && languageId != "python") {
           SqlValidated.invalid(
             InvalidPluginConfig(s"smithplates.$languageId.http.server.validation is supported only for python"))
-        } else if (server.flatMap(_.validation).flatMap(_.extra).exists(v => !Set("ignore", "allow", "forbid")(v))) {
+        } else if (server
+            .flatMap(_.validation)
+            .flatMap(_.extra_fields)
+            .exists(v => !Set("ignore", "allow", "forbid")(v))) {
           SqlValidated.invalid(
-            InvalidPluginConfig("smithplates.python.http.server.validation.extra must be ignore, allow or forbid"))
+            InvalidPluginConfig(
+              "smithplates.python.http.server.validation.extra_fields must be ignore, allow or forbid"))
         } else if (server.isEmpty && client.isEmpty) {
           SqlValidated.invalid(
             InvalidPluginConfig("smithplates.http requires `server` and/or `client`")

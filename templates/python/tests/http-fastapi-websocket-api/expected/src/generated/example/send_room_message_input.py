@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from generated.example.room import Room
+from generated.example.room import _SmithplatesRequest as _InputRoom
 from pydantic import BaseModel, Field
 
 
@@ -16,5 +17,7 @@ class SendRoomMessageInput(BaseModel):
 
 
 class _SmithplatesRequest(SendRoomMessageInput, extra="ignore"):
-    roomId: Annotated[str, Field(pattern="^[a-z]+$")] = Field(...)
-    text: Annotated[str, Field(min_length=1)] = Field(...)
+    roomId: Annotated[str, Field(pattern="^[a-z]+$", strict=True)] = Field(...)
+    text: Annotated[str, Field(min_length=1, strict=True)] = Field(...)
+    tags: list[Annotated[str, Field(strict=True)]] | None = Field(default=None)
+    metadata: _InputRoom | None = Field(default=None)

@@ -15,5 +15,6 @@ def test_input_union_validates_nested_models() -> None:
 def test_member_message_validates_fields_without_path_labels() -> None:
     adapter = TypeAdapter(SendRoomMessageInputMessage)
     assert adapter.validate_python({"text": "hello"}) == {"text": "hello"}
+    assert adapter.validate_python({"text": "hello", "unknown": 1}) == {"text": "hello"}
     with pytest.raises(ValidationError):
         adapter.validate_python({"text": ""})

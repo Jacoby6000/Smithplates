@@ -9,7 +9,7 @@
         "http": {
           "server": {
             "webFramework": "fastapi",
-            "validation": {"strict": true, "extra": "forbid"}
+            "validation": {"extra_fields": "forbid"}
           },
           "client": {
             "httpLibrary": "httpx"

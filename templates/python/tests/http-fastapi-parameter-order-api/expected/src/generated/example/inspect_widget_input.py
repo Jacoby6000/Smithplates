@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
@@ -10,3 +12,9 @@ class InspectWidgetInput(BaseModel):
     id: str = Field(...)
     category: str | None = Field(default=None)
     since: float | None = Field(default=None)
+
+
+class _SmithplatesRequest(InspectWidgetInput, extra="ignore"):
+    region: Annotated[str, Field(strict=True)] | None = Field(default=None)
+    id: Annotated[str, Field(strict=True)] = Field(...)
+    category: Annotated[str, Field(strict=True)] | None = Field(default=None)

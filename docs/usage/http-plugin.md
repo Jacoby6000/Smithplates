@@ -74,16 +74,17 @@ Boolean, string and numeric defaults are validated on construction. Empty list
 and map defaults create fresh collections per instance. Optional members without
 a non-null default still accept `None`.
 
-To reject coercion of JSON primitives and unknown object fields, set
+To reject unknown object fields as well as incorrectly typed JSON primitives, set
 `python.http.server.validation` in the Smithplates plugin:
 
 ```json
-{"strict": true, "extra": "forbid"}
+{"strict": true, "extra_fields": "forbid"}
 ```
 
-`strict` defaults to `false`. It applies to JSON strings, booleans, integers and
-floating-point fields. HTTP path, query and header values still decode from text.
-`extra` defaults to `"ignore"`; use `"allow"` to retain unknown fields or
+`strict` defaults to `true`. It applies to JSON strings, booleans, integers and
+floating-point fields. For example, an integer field accepts `2` but rejects `"2"`.
+Set `strict` to `false` to permit coercion. HTTP path, query and header values still decode from text.
+`extra_fields` defaults to `"ignore"`; use `"allow"` to retain unknown fields or
 `"forbid"` to reject them.
 
 ### Authentication

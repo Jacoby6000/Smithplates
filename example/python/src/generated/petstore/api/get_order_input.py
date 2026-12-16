@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class GetOrderInput(BaseModel):
     orderId: str = Field(...)
+
+
+class _SmithplatesRequest(GetOrderInput, extra="ignore"):
+    orderId: Annotated[str, Field(strict=True)] = Field(...)

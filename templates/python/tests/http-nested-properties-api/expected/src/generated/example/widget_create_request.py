@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class WidgetCreateRequest(BaseModel):
     name: str = Field(...)
     description: str = Field(...)
+
+
+class _SmithplatesRequest(WidgetCreateRequest, extra="ignore"):
+    name: Annotated[str, Field(strict=True)] = Field(...)
+    description: Annotated[str, Field(strict=True)] = Field(...)

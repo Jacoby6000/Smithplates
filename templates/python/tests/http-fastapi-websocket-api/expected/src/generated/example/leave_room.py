@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class LeaveRoom(BaseModel):
     roomId: str = Field(...)
+
+
+class _SmithplatesRequest(LeaveRoom, extra="ignore"):
+    roomId: Annotated[str, Field(strict=True)] = Field(...)

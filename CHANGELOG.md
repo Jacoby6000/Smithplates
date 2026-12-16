@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on incoming requests, including nested collections and HTTP bindings. Configure `strict` and `extra` under `python.http.server.validation`. Shared Python models apply scalar and empty collection defaults without enforcing request constraints on responses.
+- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on incoming requests, including nested collections and HTTP bindings. JSON primitive validation is strict by default. Set `python.http.server.validation.strict` to `false` to allow coercion. Shared Python models apply scalar and empty collection defaults without enforcing request constraints on responses.
 
 ## [0.11.0] - 2026-12-15
 

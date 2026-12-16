@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.order_priority import OrderPriority
@@ -12,3 +14,7 @@ class PlaceOrderInput(BaseModel):
     label: str = Field(...)
     status: OrderStatus = Field(...)
     priority: OrderPriority = Field(...)
+
+
+class _SmithplatesRequest(PlaceOrderInput, extra="ignore"):
+    label: Annotated[str, Field(strict=True)] = Field(...)

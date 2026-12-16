@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class ListProjectTasksInput(BaseModel):
     projectId: str = Field(...)
     page: str | None = Field(default=None)
+
+
+class _SmithplatesRequest(ListProjectTasksInput, extra="ignore"):
+    projectId: Annotated[str, Field(strict=True)] = Field(...)
+    page: Annotated[str, Field(strict=True)] | None = Field(default=None)

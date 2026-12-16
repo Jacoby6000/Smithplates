@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from generated.example.asset_state_patch import AssetStatePatch
+from generated.example.asset_state_patch import _SmithplatesRequest as _InputAssetStatePatch
 from pydantic import BaseModel, Field
 
 
 class UpdateAssetStateInput(BaseModel):
     id: str = Field(...)
     body: AssetStatePatch = Field(...)
+
+
+class _SmithplatesRequest(UpdateAssetStateInput, extra="ignore"):
+    id: Annotated[str, Field(strict=True)] = Field(...)
+    body: _InputAssetStatePatch = Field(...)

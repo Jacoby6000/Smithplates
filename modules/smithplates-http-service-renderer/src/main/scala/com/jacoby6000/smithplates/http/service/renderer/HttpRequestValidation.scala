@@ -9,7 +9,7 @@ import software.amazon.smithy.model.shapes.MemberShape
 
 import scala.jdk.CollectionConverters.*
 
-final case class RequestValidationSettings(strict: Boolean = false, extra: String = "ignore")
+final case class RequestValidationSettings(strict: Boolean = true, extra: String = "ignore")
 
 /** Keep constraints at their original depth even when a collection is rendered inline. */
 final case class InputRules(

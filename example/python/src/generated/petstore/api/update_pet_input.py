@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.update_pet_body import UpdatePetBody
+from generated.petstore.api.update_pet_body import _SmithplatesRequest as _InputUpdatePetBody
 
 
 class UpdatePetInput(BaseModel):
     petId: str = Field(...)
     body: UpdatePetBody = Field(...)
+
+
+class _SmithplatesRequest(UpdatePetInput, extra="ignore"):
+    petId: Annotated[str, Field(strict=True)] = Field(...)
+    body: _InputUpdatePetBody = Field(...)

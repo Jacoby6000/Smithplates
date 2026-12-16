@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from generated.example.widget_create_request import WidgetCreateRequest
+from generated.example.widget_create_request import _SmithplatesRequest as _InputWidgetCreateRequest
 from pydantic import BaseModel, Field
 
 
 class CreateWidgetInput(BaseModel):
     body: WidgetCreateRequest = Field(...)
+
+
+class _SmithplatesRequest(CreateWidgetInput, extra="ignore"):
+    body: _InputWidgetCreateRequest = Field(...)

@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class GetPetInput(BaseModel):
     petId: str = Field(...)
+
+
+class _SmithplatesRequest(GetPetInput, extra="ignore"):
+    petId: Annotated[str, Field(strict=True)] = Field(...)

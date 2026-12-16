@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class GetContentInput(BaseModel):
     contentId: str = Field(...)
+
+
+class _SmithplatesRequest(GetContentInput, extra="ignore"):
+    contentId: Annotated[str, Field(strict=True)] = Field(...)

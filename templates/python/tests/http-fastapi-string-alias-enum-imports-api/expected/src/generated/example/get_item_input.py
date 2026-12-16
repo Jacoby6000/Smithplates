@@ -13,5 +13,5 @@ class GetItemInput(BaseModel):
 
 class _SmithplatesRequest(GetItemInput, extra="ignore"):
     itemId: Annotated[
-        str, Field(pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        str, Field(pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", strict=True)
     ] = Field(...)

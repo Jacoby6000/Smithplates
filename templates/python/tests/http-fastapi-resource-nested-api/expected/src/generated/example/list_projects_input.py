@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class ListProjectsInput(BaseModel):
     limit: int | None = Field(default=None)
+
+
+class _SmithplatesRequest(ListProjectsInput, extra="ignore"):
+    limit: Annotated[int, Field(strict=True)] | None = Field(default=None)

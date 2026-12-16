@@ -6,16 +6,20 @@ import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArt
 import munit.FunSuite
 
 class SmithplatesHttpSettingsSpec extends FunSuite {
-  test("Python request validation is opt-in and rejects invalid options") {
+  test("Python requests default to strict validation and reject invalid options") {
     def parse(validation: String) = SmithplatesSettings.parseJson(s"""{
       "python": {"http": {"server": {"validation": $validation},
         "outputs": [{"sourceOutputDir": "src", "testOutputDir": "test"}]}}
     }""")
-    val parsed                    = parse("""{"strict":true,"extra":"forbid"}""")
-    val server                    = parsed.toOption.flatMap(_.http).flatMap(_.languageTargets("python").target.server).get
-    assert(server.validation.strict)
-    assertEquals(server.validation.extra, "forbid")
-    assert(parse("""{"extra":"reject"}""").isInvalid)
+    def settings(json: String)    =
+      parse(json).toOption.flatMap(_.http).flatMap(_.languageTargets("python").target.server).get.validation
+    assert(settings("{}").strict)
+    assertEquals(settings("{}").extra, "ignore")
+    assert(!settings("""{"strict":false}""").strict)
+    assertEquals(settings("""{"extra_fields":"forbid"}""").extra, "forbid")
+    assertEquals(settings("""{"extra_fields":"allow"}""").extra, "allow")
+    assert(parse("""{"extra_fields":"reject"}""").isInvalid)
+    assert(parse("""{"extra":"forbid"}""").isInvalid)
     assert(parse("""{"strict":"true"}""").isInvalid)
     assert(parse("""{"unknown":true}""").isInvalid)
   }

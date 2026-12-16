@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class AssetStatePatch(BaseModel):
     status: str = Field(...)
+
+
+class _SmithplatesRequest(AssetStatePatch, extra="ignore"):
+    status: Annotated[str, Field(strict=True)] = Field(...)
