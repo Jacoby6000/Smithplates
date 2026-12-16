@@ -115,19 +115,32 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generated_client_omits_defaulted_members_and_decodes_long_query() -> None:
+async def test_generated_client_body_defaults_and_typed_parameters() -> None:
     app = FastAPI()
     service = AsyncMock()
     output = ShelfSkuOutput(shelfId="1", sku="sku")
     service.update_shelf.return_value = output
     service.set_count.return_value = output
+    service.set_priority.return_value = output
+    service.slot_packages.return_value = output
     configure_services(app, ApiServices(warehouse_api=service))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as transport:
         client = WarehouseApiClient(transport, "http://testserver")
         assert await client.update_shelf("1", "hi", None) == output
         service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=5)
-        assert await client.set_count(room=7, size=2**34, count=0) == output
-        service.set_count.assert_awaited_once_with(room=7, size=2**34, count=0)
+        assert await client.set_count(room=7, size=2**34, condition=Condition.NEW, count=0) == output
+        service.set_count.assert_awaited_once_with(room=7, size=2**34, condition=Condition.NEW, count=0)
+        assert service.set_count.await_args.kwargs["condition"] is Condition.NEW
+        assert await client.set_priority(7, None) == output
+        assert await client.set_priority(7, Priority.HIGH) == output
+        default, explicit = service.set_priority.await_args_list
+        assert default.kwargs["priority"] is Priority.LOW
+        assert explicit.kwargs["priority"] is Priority.HIGH
+        package = item().package
+        assert await client.slot_packages(7, [None, package]) == output
+        empty, filled = service.slot_packages.await_args.kwargs["slots"]
+        assert empty is None
+        assert filled.weightKg == package.weightKg
 
 
 @pytest.fixture
@@ -138,6 +151,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
         "set_count",
         "set_priority",
         "store_packages",
+        "slot_packages",
         "name_packages",
         "sort_packages",
         "inspect_package",
@@ -154,6 +168,7 @@ def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, Asyn
         for content in (b"null", b"\xef\xbb\xbfnull", "null".encode("utf-16")):
             assert client.post(url, content=content, headers={"content-type": "application/json"}).status_code == 422
     assert client.post("/counts/7?size=0").status_code == 422
+    assert client.post("/counts/7?condition=used").status_code == 422
     assert client.post("/counts/7", json="5").status_code == 422
     service.set_count.assert_not_awaited()
     service.choose_item.assert_not_awaited()
@@ -164,7 +179,8 @@ def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, Asyn
     assert client.post("/sort/7").status_code == 200
     service.sort_packages.assert_awaited_once_with(room=7, packages=None, named=None, priority=None)
     assert client.post("/counts/7", content=b"").status_code == 200
-    service.set_count.assert_awaited_once_with(room=7, size=2, count=5)
+    service.set_count.assert_awaited_once_with(room=7, size=2, condition=Condition.NEW, count=5)
+    assert service.set_count.await_args.kwargs["condition"] is Condition.NEW
 
 
 def test_bound_priority(warehouse: tuple[TestClient, AsyncMock]) -> None:
@@ -179,6 +195,17 @@ def test_bound_priority(warehouse: tuple[TestClient, AsyncMock]) -> None:
     default, explicit = service.set_priority.await_args_list
     assert default.kwargs["priority"] is Priority.LOW
     assert explicit.kwargs["priority"] is Priority.HIGH
+
+
+def test_sparse_body_preserves_null_slots_and_validates_items(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    package = item().package.model_dump(mode="json")
+    assert client.post("/slots/7", json=[None, {**package, "weightKg": 0}]).status_code == 422
+    service.slot_packages.assert_not_awaited()
+    assert client.post("/slots/7", json=[None, package]).status_code == 200
+    empty, filled = service.slot_packages.await_args.kwargs["slots"]
+    assert empty is None
+    assert filled.weightKg == 0.1
 
 
 def test_bound_collections(warehouse: tuple[TestClient, AsyncMock]) -> None:
@@ -246,8 +273,14 @@ def test_defaultable_documents_and_strict_int_enums() -> None:
         assert client.post("/choose", json={"priority": invalid}).status_code == 422
         assert client.post("/choose", json={"priorities": [invalid]}).status_code == 422
     assert client.post("/choose", json={"condition": None}).status_code == 422
+    assert client.post("/choose", json={"condition": "used"}).status_code == 422
+    assert ChooseItemInput.model_validate({"condition": "used"}).condition is Condition.USED
     service.choose_item.assert_not_awaited()
-    for response in (client.post("/choose"), client.post("/choose", json={})):
+    for response in (
+        client.post("/choose"),
+        client.post("/choose", json={}),
+        client.post("/choose", json={"condition": "new"}),
+    ):
         assert response.status_code == 200
     for call in service.choose_item.await_args_list:
         model = call.kwargs["choose_item_input"]

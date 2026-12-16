@@ -11,7 +11,7 @@ from generated.example.priority import Priority
 from generated.example.selection import Selection
 from generated.example.selection import _SmithplatesRequest as _InputSelection
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 
 class ChooseItemInput(BaseModel):
@@ -27,6 +27,9 @@ class ChooseItemInput(BaseModel):
 class _SmithplatesRequest(ChooseItemInput, extra="forbid"):
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
+    condition: Annotated[Condition, Field(pattern="^new$"), AfterValidator(lambda value: Condition(value))] = Field(
+        default=Condition.NEW, validate_default=True
+    )
     priorities: list[Annotated[Priority, _validation.strict_integer]] | None = Field(default=None)
     packages: Annotated[
         list[PackageDetails] | None,

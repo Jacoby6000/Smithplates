@@ -13,7 +13,7 @@ use smithy.api#tags
 service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
-                 SetPriority, StorePackages, NamePackages, SortPackages, InspectPackage, RequirePackage]
+                 SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage]
     errors: [ServiceUnavailable]
 }
 
@@ -43,6 +43,9 @@ operation SetCount {
         room: Integer
         @httpQuery("size")
         size: Size = 2
+        @httpQuery("condition")
+        @pattern("^new$")
+        condition: Condition = "new"
         count: Integer = 5
     }
     output: ShelfSkuOutput
@@ -83,6 +86,21 @@ operation NamePackages {
     input := {
         @required @httpLabel room: Integer
         named: PackageMap = {}
+    }
+    output: ShelfSkuOutput
+}
+
+@sparse
+list PackageSlots {
+    member: PackageDetails
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/slots/{room}", code: 200)
+operation SlotPackages {
+    input := {
+        @required @httpLabel room: Integer
+        slots: PackageSlots
     }
     output: ShelfSkuOutput
 }
@@ -139,6 +157,7 @@ operation ChooseItem {
     input := {
         count: Integer = 5
         priority: Priority = 1
+        @pattern("^new$")
         condition: Condition = "new"
         priorities: Priorities
         packages: Packages

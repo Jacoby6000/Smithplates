@@ -60,6 +60,9 @@ from typing import Annotated
 <% if (memberTypes.values.exists(_.contains("Field("))) { %>
 from pydantic import Field
 <% } %>
+<% if (memberTypes.values.exists(_.contains("AfterValidator("))) { %>
+from pydantic import AfterValidator
+<% } %>
 <% if (memberMessageOps.nonEmpty && validation.settings.extra != "ignore") { %>
 from pydantic import ConfigDict, with_config
 <% } %>

@@ -5,10 +5,7 @@ import com.jacoby6000.smithplates.codegen.core.NeutralType.*
 import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
 import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
 
-def valueType(field: Field): NeutralType = field.tpe match {
-  case OptionalT(inner) => inner
-  case other => other
-}
+import Models.valueType
 
 def numericLiteral(base: NeutralType, n: String): String =
   if (base == BigDecimalT) s"Decimal(${pythonStringLiteral(n)})" else n
@@ -60,12 +57,15 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
     case ModelRef(id) if validation.requestModels(id) => "_Input" + view.conventions.className(id)
     case _ => Models.renderType(base, view)
   }
+  // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.
   val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
+  val enumPattern = hasEnumPattern(base, rules)
   val annotations = Option.when(args.nonEmpty)(s"Field(${args.mkString(", ")})").toList ++
+    Option.when(enumPattern)(s"AfterValidator(lambda value: $name(value))") ++
     Option.when(rules.traits.contains("uniqueItems"))("_validation.unique_items") ++
     Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])("_validation.strict_integer")
   if (annotations.isEmpty) name
-  else if (name.length + annotations.mkString.length > 58)
+  else if (enumPattern || name.length + annotations.mkString.length > 58)
     s"Annotated[\n        $name,\n        ${annotations.mkString(",\n        ")}\n    ]"
   else s"Annotated[$name, ${annotations.mkString(", ")}]"
 }
@@ -78,6 +78,9 @@ def requestOverride[S](view: Models.ModelView[S], validation: HttpRequestValidat
     s"Annotated[\n        $shared,\n        _validation.as_request($request)\n    ]"
   else request
 }
+
+def hasEnumPattern(base: NeutralType, rules: InputRules): Boolean =
+  base.isInstanceOf[ModelRef] && rules.traits.contains("pattern")
 
 def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
   def bounds(kind: String, lower: String, upper: String): List[String] =

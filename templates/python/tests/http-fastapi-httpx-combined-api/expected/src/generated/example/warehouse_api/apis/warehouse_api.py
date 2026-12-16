@@ -10,6 +10,7 @@ from fastapi import (
     Query,
 )
 from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
+from generated.example.condition import Condition
 from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
 from generated.example.package_details import PackageDetails
@@ -23,6 +24,7 @@ from generated.example.warehouse_api.app_services import ApiServices, get_api_se
 from generated.example.warehouse_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import (
+    AfterValidator,
     BaseModel,
     Field,
 )
@@ -198,6 +200,10 @@ async def set_count(
     *,
     room: Annotated[int, Path()],
     size: Annotated[int, Query(alias="size", ge=1)] = 2,
+    condition: Annotated[
+        Annotated[Condition, Field(pattern="^new$"), AfterValidator(lambda value: Condition(value))],
+        Query(alias="condition"),
+    ] = Condition.NEW,
     count: Annotated[int, Body(strict=True)] = 5,
 ) -> ShelfSkuOutput:
     return cast(
@@ -206,6 +212,7 @@ async def set_count(
             await services.warehouse_api.set_count(
                 room=room,
                 size=size,
+                condition=condition,
                 count=count,
             ),
             OPERATION_HTTP_BINDINGS["set_count"],
@@ -232,6 +239,30 @@ async def set_priority(
         dispatch_api_response(
             await services.warehouse_api.set_priority(room=room, priority=priority),
             OPERATION_HTTP_BINDINGS["set_priority"],
+        ),
+    )
+
+
+@router.post(
+    "/slots/{room}",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def slot_packages(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    room: Annotated[int, Path()],
+    slots: Annotated[
+        Annotated[list[PackageDetails | None], _validation.as_request(list[_InputPackageDetails | None])] | None, Body()
+    ] = None,
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.slot_packages(room=room, slots=slots),
+            OPERATION_HTTP_BINDINGS["slot_packages"],
         ),
     )
 

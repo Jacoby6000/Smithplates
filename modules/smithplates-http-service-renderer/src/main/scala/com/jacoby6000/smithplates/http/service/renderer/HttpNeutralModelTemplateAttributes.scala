@@ -67,6 +67,11 @@ object HttpNeutralModelTemplateAttributes {
   def fieldType(ctx: StructureView, field: Field): String =
     renderType(field.tpe, ctx)
 
+  def valueType(field: Field): NeutralType = field.tpe match {
+    case OptionalT(inner) => inner
+    case other            => other
+  }
+
   def fieldDefault(field: Field): String =
     if (isOptional(field.tpe)) {
       "default=None"

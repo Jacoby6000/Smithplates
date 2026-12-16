@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python HTTP bindings preserve patterned enums and sparse list element types. Clients send unwrapped enum bodies and omit `None` to use the server default.
 - FastAPI distinguishes missing defaultable bodies from JSON null. Optional `@nestedProperties` payloads pass `None` for either.
 - FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on incoming requests, including nested collections, mixed HTTP bindings and WebSocket messages. JSON primitives and `intEnum` inputs are strict by default. Set `python.http.server.validation.strict` to `false` to allow coercion. Shared Python models apply scalar, enum and empty collection defaults without enforcing request constraints on responses. Package `smithplates/codegen/http/request_validation.py` with generated servers.
 

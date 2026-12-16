@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.Model
 import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
@@ -228,6 +229,20 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def bodyBindingMembers(operation: OperationModel[HttpOperationMeta]): List[HttpOperationInputMemberMeta] =
     internal.bodyBindingMembers(operation.meta.feature)
 
+  def bodyMemberTypeAnnotation(
+      ctx: RouteGroupView,
+      operation: OperationModel[HttpOperationMeta],
+      member: HttpOperationInputMemberMeta
+  ): String =
+    internal
+      .inputFields(ctx, operation)
+      .find(_.name == member.name)
+      .map { field =>
+        val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
+        ctx.typeRenderer.render(tpe, RenderContext(internal.typeResolver(ctx), ctx.conventions))
+      }
+      .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
+
   def documentBodyRequired(operation: OperationModel[HttpOperationMeta]): Boolean =
     operation.meta.feature.inputMembers.exists(_.required)
 
@@ -282,7 +297,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         List(s"${routeParameterName(ctx, inputShapeName)}: $inputShapeName")
       case HttpOperationBodyBindingMeta.Members(members)         =>
         members.map { member =>
-          s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}"
+          s"${routeParameterName(ctx, member.name)}: ${bodyMemberTypeAnnotation(ctx, operation, member)}"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         List(s"${routeParameterName(ctx, nested.payloadMemberName)}: ${nested.payloadTargetShapeName}")
@@ -430,19 +445,35 @@ object HttpNeutralRouteGroupTemplateAttributes {
         val paramName = routeParameterName(ctx, inputShapeName)
         s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
       case HttpOperationBodyBindingMeta.Members(members)         =>
+        val fields                      = internal.inputFields(ctx, operation)
+        val resolver                    = internal.typeResolver(ctx)
+        val bodyTypes                   = fields
+          .filter(f => members.exists(_.name == f.name))
+          .map { f =>
+            f.name -> resolver.underlying(HttpNeutralModelTemplateAttributes.valueType(f))
+          }
+          .toMap
+        val collection                  = bodyTypes.values.exists {
+          case ListT(_) | MapT(_, _) => true
+          case _                     => false
+        }
+        def json(value: String): String =
+          if (collection) s""", json=_body_adapter.dump_python(
+            |                $value, mode="json", exclude_none=True
+            |            )""".stripMargin
+          else s", json=$value"
         if (members.size == 1) {
           val member = members.head
-          if (HttpSmithyTypeResolver.isStructureTypeName(member.typeName)) {
-            s", json=${routeParameterName(ctx, member.name)}.model_dump(mode=\"json\", exclude_none=True)"
-          } else {
-            s", json=${routeParameterName(ctx, member.name)}"
+          val param  = routeParameterName(ctx, member.name)
+          bodyTypes.get(member.name) match {
+            case Some(ref: ModelRef) if resolver.resolve(ref).exists(_.asEnum.isDefined) =>
+              json(if (member.required) s"$param.value" else s"$param.value if $param is not None else None")
+            case _ if HttpSmithyTypeResolver.isStructureTypeName(member.typeName)        =>
+              s", json=$param.model_dump(mode=\"json\", exclude_none=True)"
+            case _                                                                       => json(param)
           }
         } else {
-          val defaults = operation.input
-            .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))
-            .flatMap(_.asStructure)
-            .toList
-            .flatMap(_.fields)
+          val defaults = fields
             .filter(_.traits.exists(_.id == ModelId("smithy.api", "default")))
             .map(_.name)
             .toSet
@@ -453,7 +484,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
               if (defaults(member.name)) s"**({$entry} if $param is not None else {})" else entry
             }
             .mkString(", ")
-          s", json={$entries}"
+          json(s"{$entries}")
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
@@ -468,6 +499,13 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def inputFields(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): List[Field] =
+      operation.input
+        .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))
+        .flatMap(_.asStructure)
+        .toList
+        .flatMap(_.fields)
+
     def modelsPackageName(ctx: RouteGroupView): String =
       s"${packageName(ctx)}.models"
 
@@ -562,7 +600,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
       }
 
     def typeResolver(ctx: RouteGroupView): TypeResolver[HttpMeta] =
-      TypeResolver.fromModelSet(ModelSet(ctx.usedTypes))
+      TypeResolver.fromModelSet(ModelSet(if (ctx.resolutionModels.nonEmpty) ctx.resolutionModels else ctx.usedTypes))
 
     def toNeutralType(typeName: String, timestampFormat: Option[HttpTimestampFormat]): NeutralType =
       if (typeName.startsWith("List[")) {

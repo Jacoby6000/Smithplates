@@ -8,6 +8,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 from generated.example.choose_item_input import ChooseItemInput
+from generated.example.condition import Condition
 from generated.example.conflict import Conflict
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
@@ -17,7 +18,12 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.client.client_response import parse_client_response
 from generated.example.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
-from pydantic import Field  # noqa: F401
+from pydantic import (
+    Field,  # noqa: F401
+    TypeAdapter,
+)
+
+_body_adapter = TypeAdapter(object)
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
@@ -150,7 +156,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=named,
+            json=_body_adapter.dump_python(named, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -179,6 +185,7 @@ class WarehouseApiClient:
         self,
         room: int,
         size: int | None,
+        condition: Condition | None,
         count: int | None,
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
@@ -186,6 +193,8 @@ class WarehouseApiClient:
         query_params: list[tuple[str, str]] = []
         if size is not None:
             query_params.append(("size", _serialize_query_value(size)))
+        if condition is not None:
+            query_params.append(("condition", _serialize_query_value(condition)))
         query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/counts/{_encoded_room}"
         if query_string:
@@ -213,11 +222,30 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=priority.model_dump(mode="json", exclude_none=True),
+            json=priority.value if priority is not None else None,
         )
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["set_priority"],
+        )
+
+    async def slot_packages(
+        self,
+        room: int,
+        slots: list[PackageDetails | None] | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        request_url = f"{self._base_url}/slots/{_encoded_room}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter.dump_python(slots, mode="json", exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["slot_packages"],
         )
 
     async def sort_packages(
@@ -234,7 +262,9 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json={"packages": packages, "named": named, "priority": priority},
+            json=_body_adapter.dump_python(
+                {"packages": packages, "named": named, "priority": priority}, mode="json", exclude_none=True
+            ),
         )
         return parse_client_response(
             response,
@@ -253,7 +283,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=packages,
+            json=_body_adapter.dump_python(packages, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,

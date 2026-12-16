@@ -19,6 +19,9 @@ val overrides = variants.filter(v => v._1 != v._2)
 from __future__ import annotations
 
 from pydantic import BaseModel, TypeAdapter
+<% if (overrides.exists(_._4.contains("AfterValidator("))) { %>
+from pydantic import AfterValidator
+<% } %>
 <% if (ctx.subject.members.exists(m => H.unionMemberType(ctx, m).contains("Decimal"))) { %>
 from decimal import Decimal
 <% } %>

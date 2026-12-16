@@ -18,10 +18,11 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val required = member.required || default.isDefined
   val validated = input.map { case (f, rules) =>
     val tpe = valueType(f)
-    val name = if (body) requestOverride(ctx, validation, tpe, rules, Models.renderType(tpe, ctx), bound = true)
-      else requestType(ctx, validation, tpe, rules, false, bound = true)
     val base = resolver.underlying(tpe)
-    val constraints = validationArgs(base, rules, body) ++
+    val bound = !hasEnumPattern(base, rules)
+    val name = if (body) requestOverride(ctx, validation, tpe, rules, Models.renderType(tpe, ctx), bound)
+      else requestType(ctx, validation, tpe, rules, false, bound)
+    val constraints = if (!bound) Nil else validationArgs(base, rules, body) ++
       Option.when(body && base == StringT && validation.settings.strict)("strict=True")
     (name + (if (required) "" else " | None"), constraints)
   }
@@ -88,6 +89,9 @@ from typing import Annotated, cast  # noqa: F401
 from pydantic import BaseModel
 <% } %>
 from pydantic import Field  # noqa: F401
+<% if (renderedParams.contains("AfterValidator(")) { %>
+from pydantic import AfterValidator
+<% } %>
 <% if (renderedParams.contains("Decimal")) { %>
 from decimal import Decimal
 <% } %>

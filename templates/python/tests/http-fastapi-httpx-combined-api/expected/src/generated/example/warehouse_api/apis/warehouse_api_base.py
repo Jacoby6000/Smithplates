@@ -2,6 +2,7 @@
 from typing import Annotated, Protocol  # noqa: F401
 
 from generated.example.choose_item_input import ChooseItemInput
+from generated.example.condition import Condition
 from generated.example.conflict import Conflict
 from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import ItemDetails
@@ -55,12 +56,18 @@ class WarehouseApiServiceProtocol(Protocol):
         self,
         room: int,
         size: int | None,
+        condition: Condition | None,
         count: int | None,
     ) -> ShelfSkuOutput: ...
     async def set_priority(
         self,
         room: int,
         priority: Priority | None,
+    ) -> ShelfSkuOutput: ...
+    async def slot_packages(
+        self,
+        room: int,
+        slots: list[PackageDetails | None] | None,
     ) -> ShelfSkuOutput: ...
     async def sort_packages(
         self,

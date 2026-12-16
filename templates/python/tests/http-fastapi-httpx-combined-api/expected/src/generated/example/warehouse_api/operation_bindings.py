@@ -36,6 +36,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "SetCount",
             "set_priority",
             "SetPriority",
+            "slot_packages",
+            "SlotPackages",
             "sort_packages",
             "SortPackages",
             "store_packages",

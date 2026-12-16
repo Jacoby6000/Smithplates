@@ -22,6 +22,9 @@ val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name,
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
+<% if (overrides.exists(_._2.contains("AfterValidator("))) { %>
+from pydantic import AfterValidator
+<% } %>
 <% if (overrides.exists(_._2.contains("Annotated["))) { %>
 from typing import Annotated
 <% } %>
