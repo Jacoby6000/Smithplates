@@ -12,7 +12,7 @@ use smithy.api#tags
 @httpService
 service WarehouseApi {
     version: "1"
-    operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem]
+    operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount]
     errors: [ServiceUnavailable]
 }
 
@@ -30,6 +30,23 @@ operation UpdateShelf {
     output: ShelfSkuOutput
 }
 
+@range(min: 1)
+long Size
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/counts/{room}", code: 200)
+operation SetCount {
+    input := {
+        @required
+        @httpLabel
+        room: Integer
+        @httpQuery("size")
+        size: Size = 2
+        count: Integer = 5
+    }
+    output: ShelfSkuOutput
+}
+
 intEnum Priority {
     LOW = 1
     HIGH = 2
@@ -37,6 +54,20 @@ intEnum Priority {
 
 list Priorities {
     member: Priority
+}
+
+list Packages {
+    member: PackageDetails
+}
+
+map PackageMap {
+    key: String
+    value: PackageDetails
+}
+
+union Selection {
+    ordered: Packages
+    named: PackageMap
 }
 
 @tags(["warehouse"])
@@ -47,6 +78,9 @@ operation ChooseItem {
         priority: Priority = 1
         condition: Condition = "new"
         priorities: Priorities
+        packages: Packages
+        byName: PackageMap
+        selection: Selection
     }
     output: ShelfSkuOutput
 }

@@ -12,7 +12,7 @@ val declarations = fields.map { field =>
   val tpe = if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, ctx)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
-    .map(requestType(ctx, validation, tpe, _, true)).filterNot(_ == base)
+    .map(requestOverride(ctx, validation, tpe, _, base)).filterNot(_ == base)
   (H.fieldName(ctx, field), base, modelDefault(field, default), request)
 }
 val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name, tpe, args) }

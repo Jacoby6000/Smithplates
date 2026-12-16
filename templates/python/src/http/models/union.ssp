@@ -6,7 +6,7 @@ val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val rules = validation.fields(ctx.subject.id)(m.name)
-  val tpe = requestType(ctx, validation, m.tpe, rules, true)
+  val tpe = requestOverride(ctx, validation, m.tpe, rules, H.unionMemberType(ctx, m))
   val name = H.unionVariantTypeName(ctx, m.name)
   val unchanged = tpe == H.renderType(m.tpe, ctx)
   val request = if (unchanged && validation.settings.extra == "ignore") name else "_Input" + name
@@ -24,7 +24,9 @@ from decimal import Decimal
 <% } %>
 <% if (overrides.exists(_._4.contains("Annotated["))) { %>
 from typing import Annotated
+<% if (overrides.exists(_._4.contains("Field("))) { %>
 from pydantic import Field
+<% } %>
 <% } %>
 <% if (H.unionNeedsDatetimeImport(ctx)) { %>
 from datetime import datetime

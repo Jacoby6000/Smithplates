@@ -1,6 +1,7 @@
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.app_factory import configure_services
 from generated.example.warehouse_api.app_services import ApiServices
+from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient
 from generated.example.warehouse_api.model_validation import validate_api_model
 from generated.smithplates.codegen.http.bindings import ResponseVariantBinding, responses
 from pydantic import ValidationError
@@ -110,6 +112,57 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
     assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
     assert service.update_shelf.await_args.kwargs["item_count"] == 2
     assert client.post("/shelves/1/skus", json="sku").status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_generated_client_omits_defaulted_members_and_decodes_long_query() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    output = ShelfSkuOutput(shelfId="1", sku="sku")
+    service.update_shelf.return_value = output
+    service.set_count.return_value = output
+    configure_services(app, ApiServices(warehouse_api=service))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as transport:
+        client = WarehouseApiClient(transport, "http://testserver")
+        assert await client.update_shelf("1", "hi", None) == output
+        service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=5)
+        assert await client.set_count(room=7, size=2**34, count=0) == output
+        service.set_count.assert_awaited_once_with(room=7, size=2**34, count=0)
+
+
+def test_empty_body_and_json_null_are_distinct() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    service.set_count.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
+    configure_services(app, ApiServices(warehouse_api=service))
+    client = TestClient(app)
+    for url in ("/counts/7", "/choose"):
+        assert client.post(url, content=b"null", headers={"content-type": "application/json"}).status_code == 422
+    assert client.post("/counts/7?size=0").status_code == 422
+    assert client.post("/counts/7", json="5").status_code == 422
+    service.set_count.assert_not_awaited()
+    service.choose_item.assert_not_awaited()
+    assert client.post("/counts/7", content=b"").status_code == 200
+    service.set_count.assert_awaited_once_with(room=7, size=2, count=5)
+
+
+def test_nested_collection_overrides_validate_structure_and_union_children() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    service.choose_item.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
+    configure_services(app, ApiServices(warehouse_api=service))
+    client = TestClient(app)
+    package = item().package.model_dump(mode="json")
+    for weight, status in ((0, 422), (0.1, 200)):
+        child = {**package, "weightKg": weight}
+        for body in (
+            {"packages": [child]},
+            {"byName": {"a": child}},
+            {"selection": {"ordered": [child]}},
+            {"selection": {"named": {"a": child}}},
+        ):
+            assert client.post("/choose", json=body).status_code == status
+    assert service.choose_item.await_count == 4
 
 
 def test_defaultable_documents_and_strict_int_enums() -> None:

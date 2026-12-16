@@ -6,8 +6,10 @@ from fastapi import (
     Body,
     Depends,
     Header,
+    HTTPException,
     Path,
     Query,
+    Request,
 )
 from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
 from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
@@ -23,6 +25,12 @@ from pydantic import (
 )
 
 router = APIRouter()
+
+
+async def _reject_null_body(request: Request) -> None:
+    # FastAPI applies Body defaults to both missing bodies and JSON null.
+    if (await request.body()).strip() == b"null":
+        raise HTTPException(status_code=422, detail="Request body cannot be null")
 
 
 @router.post(
@@ -53,6 +61,7 @@ async def assign_shelf_sku(
 
 @router.post(
     "/choose",
+    dependencies=[Depends(_reject_null_body)],
     responses={
         200: {"description": "Response"},
     },
@@ -103,6 +112,33 @@ async def create_shelf_item(
                 details=details,
             ),
             OPERATION_HTTP_BINDINGS["create_shelf_item"],
+        ),
+    )
+
+
+@router.post(
+    "/counts/{room}",
+    dependencies=[Depends(_reject_null_body)],
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def set_count(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    room: int = Path(...),
+    size: int = Query(2, alias="size", ge=1),
+    count: int = Body(5, strict=True),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.set_count(
+                room=room,
+                size=size,
+                count=count,
+            ),
+            OPERATION_HTTP_BINDINGS["set_count"],
         ),
     )
 

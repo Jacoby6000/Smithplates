@@ -438,8 +438,21 @@ object HttpNeutralRouteGroupTemplateAttributes {
             s", json=${routeParameterName(ctx, member.name)}"
           }
         } else {
-          val entries =
-            members.map(member => s"\"${member.name}\": ${routeParameterName(ctx, member.name)}").mkString(", ")
+          val defaults = operation.input
+            .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))
+            .flatMap(_.asStructure)
+            .toList
+            .flatMap(_.fields)
+            .filter(_.traits.exists(_.id == ModelId("smithy.api", "default")))
+            .map(_.name)
+            .toSet
+          val entries  = members
+            .map { member =>
+              val param = routeParameterName(ctx, member.name)
+              val entry = s"\"${member.name}\": $param"
+              if (defaults(member.name)) s"**({$entry} if $param is not None else {})" else entry
+            }
+            .mkString(", ")
           s", json={$entries}"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>

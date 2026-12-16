@@ -5,7 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from generated.example.condition import Condition
+from generated.example.package_details import PackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from generated.example.priority import Priority
+from generated.example.selection import Selection
+from generated.example.selection import _SmithplatesRequest as _InputSelection
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
@@ -15,9 +19,19 @@ class ChooseItemInput(BaseModel):
     priority: Priority = Field(default=Priority.LOW, validate_default=True)
     condition: Condition = Field(default=Condition.NEW, validate_default=True)
     priorities: list[Priority] | None = Field(default=None)
+    packages: list[PackageDetails] | None = Field(default=None)
+    byName: dict[str, PackageDetails] | None = Field(default=None)
+    selection: Selection | None = Field(default=None)
 
 
 class _SmithplatesRequest(ChooseItemInput, extra="forbid"):
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
     priorities: list[Annotated[Priority, _validation.strict_integer]] | None = Field(default=None)
+    packages: Annotated[list[PackageDetails] | None, _validation.as_request(list[_InputPackageDetails] | None)] = Field(
+        default=None
+    )
+    byName: Annotated[
+        dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails] | None)
+    ] = Field(default=None)
+    selection: _InputSelection | None = Field(default=None)

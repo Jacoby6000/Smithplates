@@ -52,6 +52,13 @@ val payloads = operations.filter(op => R.bodyBindingMembers(op).size > 1).map { 
   }
   op.id -> ("_" + ctx.conventions.className(op.id) + "Body", fields)
 }.toMap
+val defaultBodies = operations.filter { op =>
+  val members = R.bodyBindingMembers(op)
+  if (members.size == 1)
+    validation.inputField(op, members.head.name).exists { case (f, _) => memberDefault(ctx, f, resolver).isDefined }
+  else if (members.nonEmpty) !members.exists(_.required)
+  else R.documentBodyParameter(ctx, op).isDefined && !R.documentBodyRequired(op)
+}.map(_.id).toSet
 val parameters = operations.map { op =>
   val route = op.meta.feature.inputMembers.filter(R.isRouteParameter).map(parameter(op, _))
   val doc = R.documentBodyParameter(ctx, op).map { case (name, tpe) =>
@@ -82,7 +89,10 @@ from fastapi import (  # noqa: F401
     Body,
 <% } %>
     Depends,
-<% if (R.routeGroupUsesAuth(ctx)) { %>
+<% if (defaultBodies.nonEmpty) { %>
+    HTTPException,
+<% } %>
+<% if (R.routeGroupUsesAuth(ctx) || defaultBodies.nonEmpty) { %>
     Request,
 <% } %>
 <% if (R.routeGroupUsesHeaderBinding(ctx)) { %>
@@ -130,6 +140,15 @@ from ${ctx.runtimeModule}.http import request_validation as _validation
 
 router = APIRouter(${if (ctx.openTelemetry.enabled) "route_class=_otel_server.Route" else ""})
 
+<% if (defaultBodies.nonEmpty) { %>
+
+async def _reject_null_body(request: Request) -> None:
+    # FastAPI applies Body defaults to both missing bodies and JSON null.
+    if (await request.body()).strip() == b"null":
+        raise HTTPException(status_code=422, detail="Request body cannot be null")
+
+
+<% } %>
 <% for (operation <- operations) { %>
 <% payloads.get(operation.id).foreach { case (name, fields) => %>
 class ${name}(BaseModel, extra=${pythonStringLiteral(validation.settings.extra)}):
@@ -141,6 +160,9 @@ class ${name}(BaseModel, extra=${pythonStringLiteral(validation.settings.extra)}
 <% } %>
 @router.${operation.meta.feature.method.toLowerCase}(
     "${operation.meta.feature.uriPattern}",
+<% if (defaultBodies(operation.id)) { %>
+    dependencies=[Depends(_reject_null_body)],
+<% } %>
     responses={
 <% val responseStatuses = operation.meta.feature.responseVariants.map(_.statusCode).distinct.sorted %>
 <% for (statusCode <- responseStatuses) { %>

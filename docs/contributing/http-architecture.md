@@ -38,7 +38,9 @@ objects. Mixed bindings validate multiple body members in one payload-only model
 before passing individual arguments to the service. WebSocket labels decode for
 validation but handlers receive the original text. Keep defaults on shared models
 and constraints on request types and route bindings. The server deck emits
-`request_validation.py` once for list uniqueness and strict integer enums.
+`request_validation.py` once for list uniqueness, strict integer enums and nested
+request schemas. Keep invariant list and dict annotations identical to the shared
+model; attach child validation through `Annotated` metadata.
 Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:

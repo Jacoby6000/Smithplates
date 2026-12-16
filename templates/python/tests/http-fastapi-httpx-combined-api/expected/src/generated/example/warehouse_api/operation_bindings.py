@@ -26,6 +26,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
         (
             "choose_item",
             "ChooseItem",
+            "set_count",
+            "SetCount",
             "update_shelf",
             "UpdateShelf",
         ),

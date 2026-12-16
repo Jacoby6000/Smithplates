@@ -118,6 +118,32 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["create_shelf_item"],
         )
 
+    async def set_count(
+        self,
+        room: int,
+        size: int | None,
+        count: int | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if size is not None:
+            query_params.append(("size", _serialize_query_value(size)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/counts/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=count,
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["set_count"],
+        )
+
     async def update_shelf(
         self,
         shelf_id: str,
@@ -131,7 +157,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json={"text": text, "itemCount": item_count},
+            json={"text": text, **({"itemCount": item_count} if item_count is not None else {})},
         )
         return parse_client_response(
             response,

@@ -69,6 +69,15 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   else s"Annotated[$name, ${annotations.mkString(", ")}]"
 }
 
+def requestOverride[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
+                       rules: InputRules, shared: String): String = {
+  val request = requestType(view, validation, tpe, rules, true)
+  // Mutable collections are invariant. Keep their shared annotation and validate the request schema.
+  if (rules.children.nonEmpty && rules.targets.exists(validation.requestModels))
+    s"Annotated[\n        $shared,\n        _validation.as_request($request)\n    ]"
+  else request
+}
+
 def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
   def bounds(kind: String, lower: String, upper: String): List[String] =
     rules.traits.get(kind).toList.flatMap {

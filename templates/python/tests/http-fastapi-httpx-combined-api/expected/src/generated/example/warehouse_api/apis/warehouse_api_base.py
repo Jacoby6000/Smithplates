@@ -34,6 +34,12 @@ class WarehouseApiServiceProtocol(Protocol):
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
         """POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body."""
 
+    async def set_count(
+        self,
+        room: int,
+        size: int | None,
+        count: int | None,
+    ) -> ShelfSkuOutput: ...
     async def update_shelf(
         self,
         shelf_id: str,

@@ -75,7 +75,8 @@ Omitting an all-optional document supplies a model with its defaults. Empty list
 and map defaults create fresh collections per instance or WebSocket frame.
 Explicit `null` is accepted only for optional members without a non-null default.
 With path, header or query bindings, multiple body members form one JSON object;
-a single body member stays unwrapped.
+a single body member stays unwrapped. Pass `None` for a defaulted body argument
+in a generated Python client to omit it and use the server default.
 
 To reject unknown object fields as well as incorrectly typed JSON primitives, set
 `python.http.server.validation` in the Smithplates plugin:
