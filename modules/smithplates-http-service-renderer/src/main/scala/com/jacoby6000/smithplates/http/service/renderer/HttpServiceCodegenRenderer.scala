@@ -14,6 +14,7 @@ import com.jacoby6000.smithplates.codegen.core.planning.CodegenTemplatePaths
 import com.jacoby6000.smithplates.codegen.core.planning.ResolvedArtifact
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateRenderer
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
+import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.http.HttpValidated
 import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
@@ -22,6 +23,7 @@ import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
 import com.jacoby6000.smithplates.http.model.InvalidHttpService
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.ShapeId
+import software.amazon.smithy.model.traits.HttpBearerAuthTrait
 
 object HttpServiceCodegenRenderer {
   def render(
@@ -41,7 +43,7 @@ object HttpServiceCodegenRenderer {
         else HttpRequestValidation.empty
       val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
       (
-        internal.validateAuthCapabilities(filteredServices, settings),
+        internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
         RustHttpCapabilities.validate(
           model,
           emittableModels,
@@ -108,19 +110,26 @@ object HttpServiceCodegenRenderer {
 
     def validateAuthCapabilities(
         services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
-        settings: HttpServiceCodegenSettings
+        settings: HttpServiceCodegenSettings,
+        conventions: Conventions
     ): HttpValidated[Unit] = {
       val errors = services.flatMap { service =>
-        val authenticatedWebsockets = service.operations.filter(operation =>
-          operation.meta.feature.websocket.isDefined &&
-            HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation).nonEmpty)
-        val websocketErrors         = authenticatedWebsockets.map { operation =>
-          InvalidHttpService(
-            ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
-            s"authenticated WebSocket operation '${operation.id.name}' is not supported; declare @auth([]) or remove @websocket"
-          )
-        }
-        val targetErrors            =
+        val pythonAuth      = supportsRestAuthentication(settings) &&
+          Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+        val websocketErrors = service.operations
+          .filter { operation =>
+            val schemes = HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation)
+            operation.meta.feature.websocket.isDefined && schemes.nonEmpty &&
+            (!pythonAuth || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
+          }
+          .map { operation =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"authenticated WebSocket operation '${operation.id.name}' is not supported; " +
+                "only bundled Python FastAPI, HTTPX and HTTPX2 targets support bearer authentication on WebSockets"
+            )
+          }
+        val targetErrors    =
           if (supportsRestAuthentication(settings)) {
             Nil
           } else {
@@ -135,7 +144,26 @@ object HttpServiceCodegenRenderer {
               )
             }
           }
-        websocketErrors ++ targetErrors
+        val bindingErrors   =
+          if (pythonAuth && service.operations.exists(op =>
+              HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(op).nonEmpty)) {
+            service.operations
+              .flatMap(op =>
+                HttpNeutralServiceTemplateAttributes.operationBindingKeys(conventions, op.id.name).map(_ -> op))
+              .groupMap(_._1)(_._2)
+              .toList
+              .sortBy(_._1)
+              .collect {
+                case (key, ops)
+                    if ops.distinctBy(HttpNeutralServiceTemplateAttributes.operationAuthAlternatives).size > 1 =>
+                  val names = ops.map(_.id.name)
+                  InvalidHttpService(
+                    ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+                    s"ambiguous Python auth binding '$key' for operations ${names.mkString(", ")}"
+                  )
+              }
+          } else Nil
+        websocketErrors ++ targetErrors ++ bindingErrors
       }
       errors match {
         case Nil          => ().validNel

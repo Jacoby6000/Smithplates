@@ -7,3 +7,12 @@ from pydantic import BaseModel, Field
 
 class StreamEventsInput(BaseModel):
     streamId: str = Field(...)
+    auth: str = Field(...)
+    applyOperationAuth: str = Field(...)
+    getAuthVerifier: str = Field(...)
+    authenticateRequiredRequest: str = Field(...)
+    field__headers: str = Field(..., alias="_headers")
+    field__auth: str = Field(..., alias="_auth")
+    map: str = Field(...)
+    tuple: str = Field(...)
+    int: str = Field(...)

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 from fastapi import HTTPException, Request
 
 <% if (H.serviceConfiguresAuth(ctx)) { %>
+from starlette.requests import HTTPConnection
 from ${ctx.runtimeModule}.http.server_auth import (
     AuthContext as AuthContext,
     AuthCredential as AuthCredential,
@@ -44,7 +45,7 @@ def get_api_services(request: Request) -> ApiServices:
 <% if (H.serviceConfiguresAuth(ctx)) { %>
 
 
-def get_auth_verifier(request: Request) -> AuthVerifier | None:
+def get_auth_verifier(request: HTTPConnection) -> AuthVerifier | None:
     return cast(
         "AuthVerifier | None",
         getattr(request.app.state, "auth_verifier", None),

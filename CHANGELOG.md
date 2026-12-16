@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
+
 ### Changed
 
 - Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.

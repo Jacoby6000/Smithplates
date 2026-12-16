@@ -9,6 +9,7 @@ import com.jacoby6000.smithplates.codegen.core.ServiceModel
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.TypeResolver
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
+import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.RenderContext
 import com.jacoby6000.smithplates.http.HttpSmithyTypeResolver
 import com.jacoby6000.smithplates.http.codegen.HttpApiKeyLocationMeta
@@ -155,14 +156,11 @@ object HttpNeutralServiceTemplateAttributes {
   def operationMethodName(ctx: ServiceView, operationName: String): String =
     ctx.conventions.functionName(operationName)
 
-  def operationBindingKeys(ctx: ServiceView, operation: OperationModel[HttpOperationMeta]): List[String] = {
-    val methodName = operationMethodName(ctx, operation.id.name)
-    if (methodName == operation.id.name) {
-      List(methodName)
-    } else {
-      List(methodName, operation.id.name)
-    }
-  }
+  def operationBindingKeys(ctx: ServiceView, operation: OperationModel[HttpOperationMeta]): List[String] =
+    operationBindingKeys(ctx.conventions, operation.id.name)
+
+  def operationBindingKeys(conventions: Conventions, name: String): List[String] =
+    List(conventions.functionName(name), name).distinct
 
   /** Keep each operation's lookup aliases together and order groups by their first method name. */
   def operationBindingGroups[A](ctx: ServiceView, ops: List[OperationModel[HttpOperationMeta]])(
@@ -281,7 +279,7 @@ object HttpNeutralServiceTemplateAttributes {
       ctx: ServiceView,
       operation: OperationModel[HttpOperationMeta]
   ): String =
-    websocketPathLabels(operation).foldLeft(websocketPath(operation)) { case (path, member) =>
+    websocketPathLabels(operation).foldLeft(websocketPath(operation).replace("'", "\\'")) { case (path, member) =>
       val parameter = websocketPathLabelName(ctx, member)
       path
         .replace("{" + member.name + "+}", "{quote(str(" + parameter + "), safe=\"/\")}")

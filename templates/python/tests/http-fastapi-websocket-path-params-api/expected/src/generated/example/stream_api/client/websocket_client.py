@@ -7,25 +7,52 @@ from typing import Any, Self
 from urllib.parse import quote
 
 import websockets
-from generated.example.server_event import ServerEvent
+from generated.example.http_exception import HTTPException
+from generated.example.stream_api.client import operation_bindings as _AUTH
 from pydantic import TypeAdapter
 
 
 class StreamApiWebsocketClient:
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, *, auth_provider: _AUTH.AuthProvider | None = None) -> None:
+        self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 
-    async def connect_stream_events(self, stream_id: str) -> StreamEventsConnection:
-        websocket = await websockets.connect(f"{self._base_url}/streams/{quote(str(stream_id), safe='')}/events/ws")
+    async def connect_stream_events(
+        self,
+        stream_id: str,
+        auth: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
+        _headers: str,
+        _auth: str,
+        map: str,
+        tuple: str,
+        int: str,
+    ) -> StreamEventsConnection:
+        websocket = await websockets.connect(
+            f"{self._base_url}/user's/stream/"
+            f"{quote(str(stream_id), safe='')}/"
+            f"{quote(str(auth), safe='')}/"
+            f"{quote(str(apply_operation_auth), safe='')}/"
+            f"{quote(str(get_auth_verifier), safe='')}/"
+            f"{quote(str(authenticate_required_request), safe='')}/"
+            f"{quote(str(_headers), safe='')}/"
+            f"{quote(str(_auth), safe='')}/"
+            f"{quote(str(map), safe='')}/"
+            f"{quote(str(tuple), safe='')}/"
+            f"{quote(str(int), safe='')}/events/ws",
+            additional_headers=_AUTH.websocket_headers("StreamEvents", self._auth_provider),
+        )
         return StreamEventsConnection(websocket)
 
 
 class StreamEventsConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerEvent] = TypeAdapter(ServerEvent)
+        self._output_adapter: TypeAdapter[HTTPException] = TypeAdapter(HTTPException)
 
-    async def receive(self) -> ServerEvent:
+    async def receive(self) -> HTTPException:
         raw = await self._websocket.recv()
         return self._output_adapter.validate_python(json.loads(raw))
 
@@ -41,7 +68,7 @@ class StreamEventsConnection:
     def __aiter__(self) -> Self:
         return self
 
-    async def __anext__(self) -> ServerEvent:
+    async def __anext__(self) -> HTTPException:
         try:
             return await self.receive()
         except websockets.ConnectionClosed:

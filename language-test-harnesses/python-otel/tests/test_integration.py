@@ -6,10 +6,14 @@ from collections import Counter
 import aiosqlite
 import psycopg
 import pytest
+import websockets.version
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
 
 from generated.fixture.api.backend.client.records_client import RecordsApiClient
+from generated.fixture.api.gateway.client.operation_bindings import AuthCredential
 from generated.fixture.api.gateway.client.websocket_client import GatewayWebsocketClient
 from generated.fixture.db.postgres.record_repository_psycopg import RecordRepositoryPsycopgService
 from generated.fixture.db.sqlite.record_repository_aiosqlite import RecordRepositoryAiosqliteService
@@ -67,6 +71,7 @@ def assert_private(telemetry):
             if "http.route" in labels:
                 assert labels["http.route"] in {
                     "/items/{id}", "/v1/items/{id}", "/records/{id}", "/events/{id}", "/events/{id_}",
+                    "/private/{id_}", "/optional/{id_}",
                 }
             assert not {"url.full", "url.path", "db.query.text", "db.statement", "exception.message"} & labels.keys()
     text = "\n".join(exported)
@@ -210,6 +215,56 @@ async def test_outage_and_cancellation(telemetry):
     } if METRICS else {})
     assert len(telemetry.spans()) == (2 if TRACES else 0)
     assert not trace.get_current_span().get_span_context().is_valid
+    assert_private(telemetry)
+
+
+async def test_websocket_auth(repository, telemetry, monkeypatch):
+    class Provider:
+        token = TOKEN
+        calls = 0
+
+        def resolve_auth(self, scheme_id):
+            self.calls += 1
+            return AuthCredential(scheme_id, self.token)
+
+    async with application(Records(repository), "async") as caller:
+        url = str(caller.base_url.copy_with(scheme="ws")).rstrip("/")
+        anonymous = GatewayWebsocketClient(url)
+        with pytest.raises(RuntimeError, match="No usable authentication credential"):
+            await anonymous.connect_private_events("private-channel")
+        assert not telemetry.spans()
+        provider = Provider()
+        client = GatewayWebsocketClient(url, auth_provider=provider)
+        with monkeypatch.context() as legacy:
+            legacy.setattr(websockets.version, "version", "16.0")
+            with pytest.raises(RuntimeError, match="websockets>=17.4"):
+                await client.connect_optional_events("private-channel")
+            assert not telemetry.spans()
+            async with await anonymous.connect_optional_events("private-channel"):
+                pass
+        assert provider.calls == 1
+        async with await client.connect_item_events("private-channel"):
+            assert provider.calls == 1
+        for operation, expected in (
+            (client.connect_private_events, PAYLOAD),
+            (client.connect_optional_events, PAYLOAD),
+            (anonymous.connect_optional_events, "anonymous"),
+        ):
+            async with await operation("private-channel") as connection:
+                for _ in range(2):
+                    await connection.send({"value": PAYLOAD})
+                    assert (await connection.receive()).value == expected
+        assert provider.calls == 3
+        provider.token = "private-invalid"
+        for operation in (client.connect_private_events, client.connect_optional_events):
+            with pytest.raises(InvalidStatus) as denial:
+                await operation("private-channel")
+            assert denial.value.response.status_code == 403
+        valid = ("Authorization", f"Bearer {TOKEN}")
+        for path, headers in (("private", []), ("optional", [valid, valid]), ("optional", [("Authorization", TOKEN)])):
+            with pytest.raises(InvalidStatus) as denial:
+                await connect(f"{url}/{path}/private-channel", additional_headers=headers)
+            assert denial.value.response.status_code == 403
     assert_private(telemetry)
 
 

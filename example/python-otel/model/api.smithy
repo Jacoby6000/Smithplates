@@ -9,7 +9,7 @@ use smithplates.codegen.http#websocket
 @auth([httpBearerAuth])
 service Gateway {
     version: "1"
-    operations: [LookupItem, ItemEvents]
+    operations: [LookupItem, ItemEvents, PrivateEvents, OptionalEvents]
 }
 
 @httpService
@@ -67,6 +67,36 @@ structure MissingItem {
 structure Unavailable {
     @required
     message: String
+}
+
+@tags(["items"])
+@suppress(["HttpMethodSemantics"])
+@http(method: "GET", uri: "/private/{id}", code: 200)
+@websocket
+operation PrivateEvents {
+    input: ItemEventsInput
+    output: _AUTH
+}
+
+// Exercise auth name collisions in both generated WebSocket modules.
+structure _AUTH {
+    @required
+    value: String
+}
+
+structure OPERATION_AUTH_BINDINGS {
+    @required
+    value: String
+}
+
+@optionalAuth
+@tags(["items"])
+@suppress(["HttpMethodSemantics"])
+@http(method: "GET", uri: "/optional/{id}", code: 200)
+@websocket
+operation OptionalEvents {
+    input: ItemEventsInput
+    output: OPERATION_AUTH_BINDINGS
 }
 
 @auth([])

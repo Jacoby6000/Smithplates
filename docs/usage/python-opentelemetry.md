@@ -43,7 +43,8 @@ Regenerate into clean output directories, including when rolling back. With
 all targets disabled, existing applications need no OpenTelemetry packages.
 Enabled generated code requires `opentelemetry-api>=1.30,<2` in addition to
 the [HTTP](http-plugin.md) or [SQL](sql-plugin.md) dependencies. Use
-`websockets>=15` for the instrumented WebSocket client. The
+`websockets>=15` for anonymous WebSockets and `websockets>=17.4` for bearer
+credentials. The
 [example lock](../../example/python-otel/uv.lock) uses Python 3.12+, FastAPI
 0.168.1, HTTPX 0.29.0, aiosqlite 0.22.1 and OpenTelemetry 1.46.1. The
 [integration lock](../../language-test-harnesses/python-otel/uv.lock) also

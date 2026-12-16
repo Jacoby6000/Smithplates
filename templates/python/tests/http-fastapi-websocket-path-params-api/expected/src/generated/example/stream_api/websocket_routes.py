@@ -5,14 +5,28 @@ from __future__ import annotations
 from typing import Protocol
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from generated.example.server_event import ServerEvent
+from fastapi import HTTPException as _HTTPException
+from generated.example.http_exception import HTTPException
+from generated.example.stream_api import operation_bindings as _AUTH
+from generated.example.stream_api.app_services import AuthContext as _AuthContext
+from generated.example.stream_api.app_services import get_auth_verifier as _GET_AUTH_VERIFIER
 
 
 class WebsocketHandlers(Protocol):
     async def handle_stream_events(
         self,
         websocket: WebSocket,
+        auth: _AuthContext,
         stream_id: str,
+        auth_label: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
+        _headers: str,
+        _auth: str,
+        map: str,
+        tuple: str,
+        int: str,
     ) -> None: ...
 
 
@@ -21,20 +35,52 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 
     async def send_stream_events_message(
         websocket: WebSocket,
-        message: ServerEvent,
+        message: HTTPException,
     ) -> None:
         await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
-    @websocket_router.websocket("/streams/{stream_id}/events/ws")
+    @websocket_router.websocket(
+        "/user's/stream/{stream_id}/{auth}/{apply_operation_auth}/{get_auth_verifier}/{authenticate_required_request}/{_headers}/{_auth}/{map}/{tuple}/{int}/events/ws"
+    )
     async def _stream_events_websocket(
         websocket: WebSocket,
         stream_id: str,
+        auth: str,
+        apply_operation_auth: str,
+        get_auth_verifier: str,
+        authenticate_required_request: str,
+        _headers: str,
+        _auth: str,
+        map: str,
+        tuple: str,
+        int: str,
     ) -> None:
+        try:
+            _AUTH_CONTEXT = await _AUTH.authenticate_required_request(
+                websocket,
+                _AUTH.OPERATION_AUTH_BINDINGS["StreamEvents"],
+                _GET_AUTH_VERIFIER(websocket),
+            )
+        except _HTTPException as error:
+            if error.status_code not in (401, 403):
+                raise
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         try:
             await handlers.handle_stream_events(
                 websocket,
+                auth=_AUTH_CONTEXT,
                 stream_id=stream_id,
+                auth_label=auth,
+                apply_operation_auth=apply_operation_auth,
+                get_auth_verifier=get_auth_verifier,
+                authenticate_required_request=authenticate_required_request,
+                _headers=_headers,
+                _auth=_auth,
+                map=map,
+                tuple=tuple,
+                int=int,
             )
         except WebSocketDisconnect:
             return

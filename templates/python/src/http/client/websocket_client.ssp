@@ -1,8 +1,10 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
 <% val S = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
 <% given fw: FrameworkNames = websocketFramework(ctx) %>
+<% val auth = fw.alias("_AUTH") %>
 <% val types = fw.typed(ctx) %>
 <% val wsOps = S.websocketOperations(ctx) %>
+<% val hasAuth = wsOps.exists(op => S.operationAuthSchemeIds(op).nonEmpty) %>
 <% val hasOutputOps = wsOps.exists(op => S.websocketOutputTypeName(ctx, op).isDefined) %>
 <% val memberMessageOps = wireBindings(ctx, wsOps.filter(S.websocketUsesMemberMessage)).map(_._1) %>
 <%
@@ -48,7 +50,12 @@ from pydantic import ${fw.binding("Field")}
 <% } %>
 <% } %>
 
-import websockets
+<% if (!ctx.openTelemetry.enabled || hasOutputOps) { %>
+import ${fw.binding("websockets")}
+<% } %>
+<% if (hasAuth) { %>
+from ${S.servicePackageName(ctx)}.client import operation_bindings as ${auth}
+<% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from ${ctx.openTelemetryModule} import _otel_websocket
 <% } %>
@@ -80,16 +87,27 @@ class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 
 class ${S.serviceName(ctx)}WebsocketClient:
 <% if (ctx.openTelemetry.enabled) { %>
-    def __init__(self, base_url: str, *, carrier: _otel_websocket.Carrier | None = None) -> None:
+    def __init__(
+        self, base_url: str, *,
+<% if (hasAuth) { %>
+        auth_provider: ${auth}.AuthProvider | None = None,
+<% } %>
+        carrier: _otel_websocket.Carrier | None = None,
+    ) -> None:
         self._carrier = carrier
 <% } else { %>
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str<% if (hasAuth) { %>, *, auth_provider: ${auth}.AuthProvider | None = None<% } %>) -> None:
+<% } %>
+<% if (hasAuth) { %>
+        self._auth_provider = auth_provider
 <% } %>
         self._base_url = base_url.rstrip("/")
 <% for (operation <- wsOps) { %>
 <% val path = S.websocketPythonClientPath(ctx, operation) %>
 <% val connection = S.websocketConnectionName(ctx, operation) %>
 <% val pathLabels = S.websocketPathLabels(operation) %>
+<% val authenticated = S.operationAuthSchemeIds(operation).nonEmpty %>
+<% val connectPath = if (authenticated) path.replace("{quote(", "'\n            f'{quote(") else path %>
 
     async def connect_${S.operationMethodName(ctx, operation.id.name)}(
         self<% for (label <- pathLabels) { %>,
@@ -97,12 +115,22 @@ class ${S.serviceName(ctx)}WebsocketClient:
     ) -> ${connection}:
 <% if (ctx.openTelemetry.enabled) { %>
         websocket = await _otel_websocket.connect(
-            f'{self._base_url}${path}',
+            f'{self._base_url}${connectPath}',
             ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))},
             traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=self._carrier,
+<% if (authenticated) { %>
+            headers=${auth}.websocket_headers(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
+<% } %>
         )
 <% } else { %>
-        websocket = await websockets.connect(f"{self._base_url}${path}")
+<% if (authenticated) { %>
+        websocket = await ${fw("websockets")}.connect(
+            f'{self._base_url}${connectPath}',
+            additional_headers=${auth}.websocket_headers(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
+        )
+<% } else { %>
+        websocket = await ${fw("websockets")}.connect(f'{self._base_url}${connectPath}')
+<% } %>
 <% } %>
         return ${connection}(websocket)
 <% } %>
@@ -171,7 +199,7 @@ class ${S.websocketConnectionName(ctx, operation)}:
     async def __anext__(self) -> ${outputType.get}:
         try:
             return await self.receive()
-        except websockets.ConnectionClosed:
+        except ${fw("websockets")}.ConnectionClosed:
             raise StopAsyncIteration from None
 <% } %>
 <% } %>

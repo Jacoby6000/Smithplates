@@ -3,9 +3,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException, Request
-from generated.stream_api.stream_api.apis.streams_api_base import StreamsApiServiceProtocol
+from generated.smithplates.codegen.http.server_auth import (
+    AuthContext as AuthContext,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    AuthCredential as AuthCredential,
+)
+from generated.smithplates.codegen.http.server_auth import (
+    AuthVerifier as AuthVerifier,
+)
+from starlette.requests import HTTPConnection
+
+if TYPE_CHECKING:
+    from generated.example.stream_api.apis.streams_api_base import StreamsApiServiceProtocol
 
 
 @dataclass(frozen=True)
@@ -18,3 +31,10 @@ def get_api_services(request: Request) -> ApiServices:
     if not isinstance(services, ApiServices):
         raise HTTPException(status_code=500, detail="API services are not configured")
     return services
+
+
+def get_auth_verifier(request: HTTPConnection) -> AuthVerifier | None:
+    return cast(
+        "AuthVerifier | None",
+        getattr(request.app.state, "auth_verifier", None),
+    )

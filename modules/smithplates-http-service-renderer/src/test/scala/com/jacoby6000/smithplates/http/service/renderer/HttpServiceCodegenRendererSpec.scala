@@ -632,7 +632,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
-  test("HttpServiceCodegenRenderer rejects authenticated axios and WebSocket operations") {
+  test("HttpServiceCodegenRenderer rejects unsupported authenticated targets") {
     val authModel     = HttpTestModelLoader.assemble("auth.smithy" -> HttpServiceCodegenRendererSpec.internal.authModel)
     val axiosSettings = HttpServiceCodegenRendererSpec.internal.clientSettings("typescript", "axios")
     HttpServiceCodegenRenderer.render(authModel, axiosSettings) match {
@@ -665,6 +665,70 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
         .replace("@websocket\n", "@auth([])\n@websocket\n")
     )
     assert(HttpServiceCodegenRenderer.render(publicWebsocket, fetchSettings).isValid)
+  }
+
+  test("Python client and server allow shared public REST and WebSocket aliases alongside bearer auth") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+      .replace("operation Stream {", "operation StreamEvents {")
+      .replace("[Stream]", "[StreamEvents, stream_events, Lookup]")
+      .replace("@websocket\n", "@auth([])\n@websocket\n") +
+      """
+        |@auth([])
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/events", code: 200)
+        |operation stream_events {}
+        |
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/lookup", code: 200)
+        |operation Lookup {}
+        |""".stripMargin
+    val model  = HttpTestModelLoader.assemble("shared.smithy" -> source)
+    List(
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(),
+      HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
+    ).foreach { settings =>
+      assert(HttpServiceCodegenRenderer.render(model, settings).isValid)
+    }
+  }
+
+  test("Python client and server reject conflicting REST and WebSocket auth keys") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+      .replace("operation Stream {", "operation stream_events {")
+      .replace("[Stream]", "[StreamEvents, stream_events]") +
+      """
+        |@optionalAuth
+        |@tags(["stream"])
+        |@http(method: "GET", uri: "/events", code: 200)
+        |operation StreamEvents {}
+        |""".stripMargin
+    val model  = HttpTestModelLoader.assemble("ambiguous.smithy" -> source)
+    List(
+      HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings(),
+      HttpServiceCodegenRendererSpec.internal.clientSettings("python", "httpx")
+    ).foreach { settings =>
+      HttpServiceCodegenRenderer.render(model, settings) match {
+        case Validated.Valid(_)        => fail("expected ambiguous auth keys to fail generation")
+        case Validated.Invalid(errors) =>
+          assert(errors.exists(_.message.contains("ambiguous Python auth binding 'stream_events'")))
+      }
+    }
+  }
+
+  test("Python WebSocket clients accept bearer auth but never discard unsupported alternatives") {
+    val source = HttpServiceCodegenRendererSpec.internal.authenticatedWebsocketModel
+    val bearer = HttpTestModelLoader.assemble("bearer.smithy" -> source)
+    val mixed  = HttpTestModelLoader.assemble(
+      "mixed.smithy" -> source.replace(
+        "@auth([httpBearerAuth])",
+        """@httpApiKeyAuth(name: "X-Key", in: "header")
+          |@auth([httpBearerAuth, httpApiKeyAuth])""".stripMargin
+      )
+    )
+    List("httpx", "httpx2").foreach { library =>
+      val settings = HttpServiceCodegenRendererSpec.internal.clientSettings("python", library)
+      assert(HttpServiceCodegenRenderer.render(bearer, settings).isValid)
+      assert(HttpServiceCodegenRenderer.render(mixed, settings).isInvalid)
+    }
   }
 }
 object HttpServiceCodegenRendererSpec {
