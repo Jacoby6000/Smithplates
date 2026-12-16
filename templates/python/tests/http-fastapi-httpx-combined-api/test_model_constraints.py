@@ -18,7 +18,8 @@ from generated.example.selection_level_shape import SelectionLevelShape
 from generated.example.set_priority_input import SetPriorityInput
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
-from generated.example.warehouse_api.app_factory import configure_services
+from generated.example.warehouse_api.api_exception_handler import DefaultFallbackApiExceptionHandler
+from generated.example.warehouse_api.app_factory import configure_services, create_app
 from generated.example.warehouse_api.app_services import ApiServices
 from generated.example.warehouse_api.client.warehouse_client import WarehouseApiClient
 from generated.example.warehouse_api.model_validation import validate_api_model
@@ -181,6 +182,21 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
     return TestClient(app), service
 
 
+def test_explicit_null_uses_validation_handler() -> None:
+    service = AsyncMock()
+    handler = AsyncMock(wraps=DefaultFallbackApiExceptionHandler())
+    client = TestClient(create_app(ApiServices(warehouse_api=service), handler))
+    for body in (b"false", b"null"):
+        response = client.post("/counts/7", content=body, headers={"content-type": "application/json"})
+        assert response.status_code == 422
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json()["title"] == "Request validation failed"
+        handler.handle_validation_error.assert_awaited_once()
+        assert handler.handle_validation_error.await_args.args[1].errors()[0]["loc"] == ("body",)
+        handler.reset_mock()
+    service.set_count.assert_not_awaited()
+
+
 def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, AsyncMock]) -> None:
     client, service = warehouse
     for url in ("/counts/7", "/choose", "/sort/7", "/name/7", "/record/7", "/priority/7"):
@@ -320,7 +336,7 @@ def test_union_variants_preserve_colliding_target_types(warehouse: tuple[TestCli
     assert ChooseItemInput.model_validate({"selection": {"level": "1"}}).selection is not None
 
 
-def test_nested_collection_overrides_validate_structure_and_union_children(warehouse: tuple[TestClient, AsyncMock]) -> None:
+def test_nested_collections_validate_structure_and_union_children(warehouse: tuple[TestClient, AsyncMock]) -> None:
     client, service = warehouse
     package = item().package.model_dump(mode="json")
     for weight, status in ((0, 422), (0.1, 200)):

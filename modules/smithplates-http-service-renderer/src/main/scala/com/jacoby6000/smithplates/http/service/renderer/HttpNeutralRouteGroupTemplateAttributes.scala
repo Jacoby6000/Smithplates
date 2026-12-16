@@ -484,7 +484,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
-    def inputFields(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): List[Field] =
+    def inputFields[S](ctx: TemplateView[S, HttpMeta], operation: OperationModel[HttpOperationMeta]): List[Field] =
       operation.input
         .flatMap(ref => ctx.resolutionModels.find(_.id == ref.id))
         .flatMap(_.asStructure)
@@ -586,7 +586,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     def wireType(member: HttpOperationInputMemberMeta): NeutralType =
       toNeutralType(member.typeName, member.timestampFormat)
 
-    def typeResolver(ctx: RouteGroupView): TypeResolver[HttpMeta] =
+    def typeResolver[S](ctx: TemplateView[S, HttpMeta]): TypeResolver[HttpMeta] =
       TypeResolver.fromModelSet(ModelSet(if (ctx.resolutionModels.nonEmpty) ctx.resolutionModels else ctx.usedTypes))
 
     def toNeutralType(typeName: String, timestampFormat: Option[HttpTimestampFormat]): NeutralType =

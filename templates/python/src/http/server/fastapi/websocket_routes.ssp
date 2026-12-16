@@ -11,7 +11,7 @@ val memberTypes = memberMessageOps.flatMap { op =>
     val input = validation.inputField(op, member.name).map { case (field, rules) =>
       val tpe = requestType(ctx, validation, valueType(field), rules, true)
       val default = memberDefault(ctx, field, validation.resolver)
-      if (default.isDefined) s"Annotated[$tpe, Field(${modelDefault(field, default)})]"
+      if (default.isDefined) s"Annotated[\n        $tpe,\n        Field(${modelDefault(field, default)})\n    ]"
       else if (member.required) tpe else tpe + " | None"
     }
     (op.id, member.name) -> input.getOrElse(S.websocketMemberTypeAnnotation(ctx, member))
@@ -46,7 +46,7 @@ from typing_extensions import NotRequired, Required, TypedDict
 <% } %>
 
 from fastapi import APIRouter, WebSocket
-<% if (annotations.exists(_.contains("Decimal"))) { %>
+<% if (websocketNeedsDecimal(ctx) || paths.values.exists(_._3 == BigDecimalT)) { %>
 from decimal import Decimal
 <% } %>
 <% if (annotations.exists(_.contains("datetime"))) { %>

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
+from generated.example.priority import Priority
 from generated.example.room import Room
 from pydantic import BaseModel, Field
 
@@ -11,4 +14,6 @@ class SendRoomMessageInput(BaseModel):
     text: str = Field(...)
     count: int = Field(default=5, validate_default=True)
     tags: list[str] = Field(default_factory=list)
+    priority: Priority = Field(default=Priority.LOW, validate_default=True)
+    amount: Decimal = Field(default=Decimal("1.25"), validate_default=True)
     metadata: Room | None = Field(default=None)

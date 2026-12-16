@@ -42,10 +42,11 @@ and constraints on request types and route bindings. The server deck emits
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
 never compile server patterns. FastAPI routes import the JSON null guard from
-`body_validation.py`. Keep invariant list and dict annotations
+`body_validation.py`. Raise `RequestValidationError` for explicit null so
+fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
 identical to the shared model, including flattened parameters. Put FastAPI bindings
 and validators in `Annotated` so the framework retains both.
-Use `restBindings` for wire presence: only defaults rendered by `memberDefault`
+Use `wireBindings` for REST and WebSocket client presence: only defaults rendered by `memberDefault`
 permit omission of required members, excluding path labels. Use `wireType`
 for text bindings across routes, protocols and clients. Serialize member bodies with the same
 JSON adapter for scalar, structure and collection values.

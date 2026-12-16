@@ -98,8 +98,10 @@ Set `strict` to `false` to permit coercion. HTTP path, query and header values s
 `"forbid"` to reject them.
 
 Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
-422. An optional `@nestedProperties` payload accepts omission or `null` as
+422 through `handle_validation_error`. An optional `@nestedProperties` payload accepts omission or `null` as
 `None`; supplied objects must satisfy the payload target's constraints.
+WebSocket clients may omit defaulted message keys, including `@required`
+keys. Handlers receive the validated defaults.
 
 When packaging combined server and client output, include
 `smithplates/codegen/http/request_validation.py` with the models.

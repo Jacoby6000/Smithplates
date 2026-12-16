@@ -1,10 +1,14 @@
+import json
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
+from generated.example.chat_api.client.websocket_client import SendRoomMessageConnection
 from generated.example.chat_api.websocket_routes import SendRoomMessageInputMessage, build_websocket_router
 from generated.example.client_message import _SmithplatesRequest, validate_client_message
+from generated.example.priority import Priority
 from pydantic import TypeAdapter, ValidationError
 
 
@@ -21,16 +25,41 @@ def test_input_union_validates_nested_models() -> None:
 
 def test_member_message_validates_fields_without_path_labels() -> None:
     adapter = TypeAdapter(SendRoomMessageInputMessage)
-    expected = {"text": "hello", "count": 5, "tags": []}
+    expected = {"text": "hello", "count": 5, "tags": [], "priority": Priority.LOW, "amount": Decimal("1.25")}
     assert adapter.validate_python({"text": "hello", "unknown": 1}) == expected
-    for invalid in ({"text": ""}, {"text": "hi", "count": None}, {"text": "hi", "tags": ["a", "a"]}):
+    for invalid in (
+        {},
+        {"text": ""},
+        {"text": "hi", "count": None},
+        {"text": "hi", "priority": None},
+        {"text": "hi", "amount": None},
+        {"text": "hi", "tags": ["a", "a"]},
+    ):
         with pytest.raises(ValidationError):
             adapter.validate_python(invalid)
 
 
+@pytest.mark.asyncio
+async def test_client_member_defaults_round_trip() -> None:
+    socket = AsyncMock()
+    connection = SendRoomMessageConnection(socket)
+    await connection.send({"text": "hi"})
+    await connection.send({"text": "hi", "priority": Priority.HIGH, "amount": Decimal("2.50")})
+    omitted, explicit = [json.loads(call.args[0]) for call in socket.send.await_args_list]
+    assert omitted == {"text": "hi"}
+    assert explicit == {"text": "hi", "priority": 2, "amount": "2.50"}
+    adapter = TypeAdapter(SendRoomMessageInputMessage)
+    default = adapter.validate_python(omitted)
+    assert default["priority"] is Priority.LOW
+    assert default["amount"] == Decimal("1.25")
+    supplied = adapter.validate_python(explicit)
+    assert supplied["priority"] is Priority.HIGH
+    assert supplied["amount"] == Decimal("2.50")
+
+
 def test_handshake_and_frame_defaults() -> None:
     async def handle(websocket: WebSocket, room_id: str, message: SendRoomMessageInputMessage) -> None:
-        await websocket.send_json([room_id, message])
+        await websocket.send_json([room_id, message["text"], message["count"], message["tags"]])
         message["tags"].append("changed")
 
     app = FastAPI()
@@ -47,4 +76,4 @@ def test_handshake_and_frame_defaults() -> None:
     with client.websocket_connect("/rooms/abc/send") as socket:
         for _ in range(2):
             socket.send_json({"text": "hi"})
-            assert socket.receive_json() == ["abc", {"text": "hi", "count": 5, "tags": []}]
+            assert socket.receive_json() == ["abc", "hi", 5, []]

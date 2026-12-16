@@ -1,6 +1,8 @@
 <%
 import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, TypeResolver}
-import com.jacoby6000.smithplates.http.codegen.HttpMeta
+import com.jacoby6000.smithplates.http.codegen.{HttpMeta, HttpOperationMeta}
+import com.jacoby6000.smithplates.codegen.core.OperationModel
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes as Services
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
 import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
 import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
@@ -38,9 +40,9 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
 }
 
 // Wire presence differs from nullability: a supported default permits omission even on @required.
-def restBindings(view: Routes.RouteGroupView) = {
+def wireBindings[S](view: Models.ModelView[S], operations: List[OperationModel[HttpOperationMeta]]) = {
   val resolver = Routes.internal.typeResolver(view)
-  Routes.restOperations(view).map { op =>
+  operations.map { op =>
     val feature = op.meta.feature
     val labels = feature.inputMembers.filter(Routes.internal.isPathLabelBinding).map(_.name).toSet
     val defaults = Routes.internal.inputFields(view, op).filterNot(f => labels(f.name)).flatMap { field =>
@@ -53,6 +55,17 @@ def restBindings(view: Routes.RouteGroupView) = {
     }
     val bindings = feature.copy(inputMembers = feature.inputMembers.map(effective), bodyBinding = body)
     op.copy(meta = op.meta.copy(feature = bindings)) -> defaults
+  }
+}
+
+def restBindings(view: Routes.RouteGroupView) = wireBindings(view, Routes.restOperations(view))
+
+def websocketNeedsDecimal(view: Services.ServiceView) = {
+  val resolver = Routes.internal.typeResolver(view)
+  Services.websocketOperations(view).exists { op =>
+    val members = Services.websocketBodyMembers(op).map(_.name).toSet
+    Routes.internal.inputFields(view, op).exists(f =>
+      members(f.name) && Routes.internal.containsType(f.tpe, BigDecimalT, resolver))
   }
 }
 

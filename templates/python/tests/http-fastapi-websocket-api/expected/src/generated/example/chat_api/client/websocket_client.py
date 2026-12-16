@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any, NotRequired, Required, Self
 from urllib.parse import quote
 
 import websockets
 from generated.example.client_message import ClientMessage
+from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from pydantic import TypeAdapter
@@ -18,6 +20,8 @@ class SendRoomMessageInputMessage(TypedDict):
     text: Required[str]
     count: NotRequired[int | None]
     tags: NotRequired[list[str] | None]
+    priority: NotRequired[Priority | None]
+    amount: NotRequired[Decimal | None]
     metadata: NotRequired[Room | None]
 
 

@@ -50,9 +50,18 @@ structure SendRoomMessageInput {
 
     count: Integer = 5
     tags: StringList = []
+    @required priority: Priority = 1
+    amount: Money = 1.25
 
     metadata: Room
 }
+
+intEnum Priority {
+    LOW = 1
+    HIGH = 2
+}
+
+bigDecimal Money
 
 @tags(["rooms"])
 @http(method: "GET", uri: "/channels/{channel}", code: 200)
