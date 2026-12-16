@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
-class SendPackageInput(BaseModel, serialize_by_alias=True):
+class SendPackageInput(BaseModel):
     room: int = Field(...)
     cast: str | None = Field(default=None)
     field__cast: str | None = Field(default=None, alias="_cast")

@@ -85,7 +85,7 @@ from pydantic import ${fw.binding("TypeAdapter")}
 <% S.websocketInputModule(ctx, operation).foreach { module => %>
 from ${module} import ${S.websocketInputModelTypeName(ctx, operation).get}
 <% if (inputs(S.websocketInputModelTypeName(ctx, operation).get)) { %>
-from ${module} import _SmithplatesRequest as _Input${S.websocketInputModelTypeName(ctx, operation).get}
+from ${module} import _SmithplatesRequest as ${fw.request(S.websocketInputModelTypeName(ctx, operation).get)}
 <% } %>
 <% } %>
 <% } %>
@@ -97,7 +97,7 @@ from ${module} import ${S.websocketOutputTypeName(ctx, operation).get}
 <% for ((typeName, module) <- (pathImports ++ memberMessageOps.flatMap(operation => S.websocketMemberModelImports(ctx, operation))).distinct) { %>
 from ${module} import ${typeName}
 <% if (inputs(typeName)) { %>
-from ${module} import _SmithplatesRequest as _Input${typeName}
+from ${module} import _SmithplatesRequest as ${fw.request(typeName)}
 <% } %>
 <% } %>
 <% if (annotations.exists(_.contains(fw.validationModule + "."))) { %>
@@ -172,7 +172,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
 <% val pathLabels = S.websocketPathLabels(operation) %>
 <% if (hasInput) { %>
 
-<% val validatedInput = if (inputs(inputType.get)) "_Input" + inputType.get else inputType.get %>
+<% val validatedInput = S.websocketInputModelTypeName(ctx, operation).filter(inputs).map(fw.request).getOrElse(inputType.get) %>
     _${methodName}_input_adapter: ${fw("TypeAdapter")}[${validatedInput}] = ${fw("TypeAdapter")}(
         ${validatedInput}
     )
@@ -183,7 +183,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         websocket: WebSocket,
         message: ${outputType.get},
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 <% } %>
 
     @websocket_router.websocket(${pythonStringLiteral(path)})

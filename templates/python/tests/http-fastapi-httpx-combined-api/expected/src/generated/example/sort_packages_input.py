@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from generated.example._input_package_details import _InputPackageDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
 from pydantic import BaseModel, Field
@@ -12,3 +13,4 @@ class SortPackagesInput(BaseModel):
     packages: list[PackageDetails] | None = Field(default=None)
     named: dict[str, PackageDetails] | None = Field(default=None)
     priority: Priority | None = Field(default=None)
+    receipt: _InputPackageDetails | None = Field(default=None)

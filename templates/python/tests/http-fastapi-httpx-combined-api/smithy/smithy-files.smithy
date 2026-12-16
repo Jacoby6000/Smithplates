@@ -189,6 +189,7 @@ operation SortPackages {
         packages: Packages
         named: PackageMap
         priority: Priority
+        receipt: _InputPackageDetails
     }
     output: ShelfSkuOutput
 }
@@ -223,6 +224,7 @@ map PackageMap {
 }
 
 union Selection {
+    receipt: _InputPackageDetails
     ordered: Packages
     named: PackageMap
     details: SelectionDetails
@@ -262,6 +264,7 @@ operation ChooseItem {
         packages: Packages
         byName: PackageMap
         selection: Selection
+        receipt: _InputPackageDetails
     }
     output: ShelfSkuOutput
 }
@@ -292,6 +295,11 @@ structure PackageDimensions {
 
     @required
     heightCm: Integer
+}
+
+structure _InputPackageDetails {
+    @required code: String
+    from: String
 }
 
 structure PackageDetails {

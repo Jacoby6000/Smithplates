@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from generated.example._input_package_details import _InputPackageDetails
+from generated.example._input_package_details import _SmithplatesRequest as _Input_InputPackageDetails
 from generated.example.condition import Condition
 from generated.example.package_details import PackageDetails
-from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails_
 from generated.example.priority import Priority
 from generated.example.selection import Selection
 from generated.example.selection import _SmithplatesRequest as _InputSelection
@@ -22,6 +24,7 @@ class ChooseItemInput(BaseModel):
     packages: list[PackageDetails] | None = Field(default=None)
     byName: dict[str, PackageDetails] | None = Field(default=None)
     selection: Selection | None = Field(default=None)
+    receipt: _InputPackageDetails | None = Field(default=None)
 
 
 class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
@@ -34,10 +37,11 @@ class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
     packages: Annotated[
         list[PackageDetails] | None,
         _validation.as_request(
-            Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items] | None
+            Annotated[list[_InputPackageDetails_], Field(min_length=1), _validation.unique_items] | None
         ),
     ] = Field(default=None)
     byName: Annotated[
-        dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails] | None)
+        dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails_] | None)
     ] = Field(default=None)
     selection: _InputSelection | None = Field(default=None)
+    receipt: _Input_InputPackageDetails | None = Field(default=None)

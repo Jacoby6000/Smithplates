@@ -51,7 +51,7 @@ from ${H.httpProblemImportModule(ctx)} import ${H.httpProblemClassName}
 <% for (model <- importModels) { %>
 from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 <% if (input && validation.requestModels(model.id)) { %>
-from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${ctx.conventions.className(model.id)}
+from ${H.modulePath(ctx, model)} import _SmithplatesRequest as ${fw.request(ctx.conventions.className(model.id))}
 <% } %>
 <% } %>
 <% if (overrides.exists(_._2.contains(fw.validationModule + "."))) { %>
@@ -59,7 +59,7 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %><% if (aliases.nonEmpty) { %>, serialize_by_alias=True<% } %>):
+class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %>):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>

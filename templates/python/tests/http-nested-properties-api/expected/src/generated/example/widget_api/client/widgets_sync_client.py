@@ -32,7 +32,7 @@ class WidgetsApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=body.model_dump(mode="json", exclude_none=True),
+            json=body.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

@@ -457,7 +457,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         ""
       case HttpOperationBodyBindingMeta.Document(inputShapeName) =>
         val paramName = routeParameterName(ctx, inputShapeName)
-        s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
+        s", json=$paramName.model_dump(mode=\"json\", by_alias=True, exclude_none=True)"
       case HttpOperationBodyBindingMeta.Members(members)         =>
         val value = if (members.size == 1) {
           routeParameterName(ctx, members.head.name)
@@ -471,11 +471,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
             .mkString("{\n                    ", ",\n                    ", "\n                }")
         }
         s""", json=$adapter.dump_python(
-            |                $value, mode="json", exclude_none=True
+            |                $value, mode="json", by_alias=True, exclude_none=True
             |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
-        s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
+        s", json=$paramName.model_dump(mode=\"json\", by_alias=True, exclude_none=True)"
     }
 
   def routeParameterName(ctx: RouteGroupView, name: String): String =

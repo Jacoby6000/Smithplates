@@ -9,6 +9,7 @@ from typing import Any, NotRequired, Required, Self
 from urllib.parse import quote
 
 import websockets
+from generated.example._input_slot import _InputSlot
 from generated.example.client_message import ClientMessage
 from generated.example.priority import Priority
 from generated.example.room import Room
@@ -27,6 +28,7 @@ class SendRoomMessageInputMessage(TypedDict):
     amount: NotRequired[Decimal | None]
     metadata: NotRequired[Room | None]
     slots: NotRequired[list[Slot | None] | None]
+    source: NotRequired[_InputSlot | None]
     at: NotRequired[datetime | None]
     times: NotRequired[list[datetime] | None]
     epoch: NotRequired[float | None]
@@ -56,7 +58,7 @@ class ChatStreamConnection:
         self._output_adapter: _TypeAdapter[ServerMessage] = _TypeAdapter(ServerMessage)
 
     async def send(self, message: ClientMessage) -> None:
-        await self._websocket.send(message.model_dump_json(exclude_none=True))
+        await self._websocket.send(message.model_dump_json(by_alias=True, exclude_none=True))
 
     async def receive(self) -> ServerMessage:
         raw = await self._websocket.recv()
@@ -88,7 +90,7 @@ class SendRoomMessageConnection:
         self._input_adapter: _TypeAdapter[SendRoomMessageInputMessage] = _TypeAdapter(SendRoomMessageInputMessage)
 
     async def send(self, message: SendRoomMessageInputMessage) -> None:
-        payload = self._input_adapter.dump_json(message, exclude_none=True).decode()
+        payload = self._input_adapter.dump_json(message, by_alias=True, exclude_none=True).decode()
         await self._websocket.send(payload)
 
     async def receive(self) -> ServerMessage:

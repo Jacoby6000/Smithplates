@@ -8,11 +8,14 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from generated.example._input_package_details import _InputPackageDetails
 from generated.example.base_model import BaseModel
 from generated.example.choose_item_input import ChooseItemInput
 from generated.example.condition import Condition
 from generated.example.item_details import ItemDetails, _SmithplatesRequest
+from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
+from generated.example.selection import SelectionReceipt
 from generated.example.selection_details import SelectionDetails
 from generated.example.selection_level import SelectionLevel
 from generated.example.selection_level_shape import SelectionLevelShape
@@ -275,7 +278,7 @@ def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, Asyn
     assert client.post("/name/7").status_code == 200
     service.name_packages.assert_awaited_once_with(room=7, named={})
     assert client.post("/sort/7").status_code == 200
-    service.sort_packages.assert_awaited_once_with(room=7, packages=None, named=None, priority=None)
+    service.sort_packages.assert_awaited_once_with(room=7, packages=None, named=None, priority=None, receipt=None)
     assert client.post("/counts/7", content=b"").status_code == 200
     service.set_count.assert_awaited_once_with(room=7, size=2, condition=Condition.NEW, count=5)
     assert service.set_count.await_args.kwargs["condition"] is Condition.NEW
@@ -330,6 +333,30 @@ def test_sparse_body_preserves_null_slots_and_validates_items(warehouse: tuple[T
     empty, filled = service.slot_packages.await_args.kwargs["slots"]
     assert empty is None
     assert filled.weightKg == 0.1
+
+
+@pytest.mark.asyncio
+async def test_request_aliases_preserve_shared_models_and_wire_keys(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    server, service = warehouse
+    receipt = {"code": "A", "from": "dock"}
+    package = item().package.model_dump(mode="json")
+    body = {"packages": [package], "receipt": receipt, "selection": {"receipt": receipt}}
+    shared = ChooseItemInput.model_validate(body)
+    assert isinstance(shared.receipt, _InputPackageDetails)
+    assert isinstance(shared.selection, SelectionReceipt)
+    assert isinstance(shared.selection.receipt, _InputPackageDetails)
+    assert shared.packages and isinstance(shared.packages[0], PackageDetails)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app)) as transport:
+        client = WarehouseApiClient(transport, "http://testserver")
+        await client.choose_item(shared)
+        await client.sort_packages(7, shared.packages, None, None, shared.receipt)
+    parsed = service.choose_item.await_args.kwargs["choose_item_input"]
+    assert parsed.receipt.field_from == parsed.selection.receipt.field_from == "dock"
+    mixed = service.sort_packages.await_args.kwargs
+    assert mixed["receipt"].field_from == "dock"
+    assert isinstance(mixed["packages"][0], PackageDetails)
+    assert server.post("/choose", json={"receipt": package}).status_code == 422
+    assert server.post("/sort/7", json={"packages": [receipt]}).status_code == 422
 
 
 def test_bound_collections(warehouse: tuple[TestClient, AsyncMock]) -> None:

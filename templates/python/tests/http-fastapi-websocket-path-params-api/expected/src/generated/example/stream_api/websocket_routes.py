@@ -23,7 +23,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         websocket: WebSocket,
         message: ServerEvent,
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
     @websocket_router.websocket("/streams/{stream_id}/events/ws")
     async def _stream_events_websocket(

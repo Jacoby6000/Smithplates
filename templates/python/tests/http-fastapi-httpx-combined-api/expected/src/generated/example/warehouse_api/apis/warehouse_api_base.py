@@ -3,6 +3,7 @@ from decimal import Decimal as _Decimal
 from typing import Annotated as _Annotated  # noqa: F401
 from typing import Protocol
 
+from generated.example._input_package_details import _InputPackageDetails
 from generated.example.annotated import Annotated
 from generated.example.base_model import BaseModel
 from generated.example.choose_item_input import ChooseItemInput
@@ -118,6 +119,7 @@ class WarehouseApiServiceProtocol(Protocol):
         packages: list[PackageDetails] | None,
         named: dict[str, PackageDetails] | None,
         priority: Priority | None,
+        receipt: _InputPackageDetails | None,
     ) -> ShelfSkuOutput: ...
     async def store_packages(
         self,

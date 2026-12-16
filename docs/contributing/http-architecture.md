@@ -38,7 +38,9 @@ objects. Mixed bindings validate multiple body members in one payload-only model
 before passing individual arguments to the service. Reuse the payload field map
 for declarations and dispatch; `Field` aliases carry the original JSON keys.
 Reserve route parameter names before choosing local helpers. Use `FrameworkNames`
-for Python imports, primitive annotations and validators. Both HTTP clients share
+for Python imports, primitive annotations and validators. Use its `request` map
+for both imports and references, including union target aliases. Pass `by_alias=True`
+at wire serialization sites for Pydantic 2.10 compatibility. Both HTTP clients share
 the member body adapter in `client_response.py`. WebSocket labels decode for
 validation but handlers receive the original text. Keep defaults on shared models
 and constraints on request types and route bindings. The server deck emits

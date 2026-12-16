@@ -103,6 +103,8 @@ Set `strict` to `false` to permit coercion. HTTP path, query and header values s
 
 Mixed HTTP bodies keep Smithy member names in JSON. For example, send `from` and
 `_token` on the wire; the Python service receives `from_` and `_token`.
+Generated transports serialize aliased fields by wire name. When dumping models
+directly, use `model_dump(mode="json", by_alias=True)`.
 
 Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
 422 through `handle_validation_error`. An optional `@nestedProperties` payload accepts omission or `null` as

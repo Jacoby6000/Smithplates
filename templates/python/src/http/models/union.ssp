@@ -2,10 +2,11 @@
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <%
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
-given fw: FrameworkNames = modelFramework(ctx, ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)).toSet)
+val targetView = H.unionTargetView(ctx)
+given fw: FrameworkNames = modelFramework(targetView, ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)).toSet)
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
-val targets = fw.typed(H.unionTargetView(ctx))
+val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val rules = validation.fields(ctx.subject.id)(m.name)
@@ -13,7 +14,7 @@ val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val tpe = requestOverride(targets, validation, m.tpe, rules, shared)
   val name = H.unionVariantTypeName(ctx, m.name)
   val unchanged = tpe == shared
-  val request = if (unchanged && validation.settings.extra == "ignore") name else "_Input" + name
+  val request = if (unchanged && validation.settings.extra == "ignore") name else fw.request(name)
   (name, request, H.unionFieldName(ctx, m.name), tpe)
 }
 val overrides = variants.filter(v => v._1 != v._2)
@@ -49,7 +50,7 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)} as ${importAlias}
 <% } %>
 <% if (input && validation.requestModels(model.id)) { %>
-from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${importAlias}
+from ${H.modulePath(ctx, model)} import _SmithplatesRequest as ${fw.request(importAlias)}
 <% } %>
 <% } %>
 <% if (overrides.exists(_._4.contains(fw.validationModule + "."))) { %>

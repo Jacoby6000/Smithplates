@@ -18,6 +18,12 @@ val dateTimeType = TimestampT(TimestampFormat.DateTime)
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
 class FrameworkNames(reserved: Set[String]) {
+  // Allocate once per module: a fallback may itself be another target's preferred alias.
+  lazy val request = reserved.toList.sorted.foldLeft((reserved, Map.empty[String, String])) {
+    case ((used, names), name) =>
+      val alias = freshName("_Input" + name, used)
+      (used + alias, names.updated(name, alias))
+  }._2
   val validationModule = freshName("_validation", reserved)
   def apply(name: String): String = if (reserved(name)) freshName("_" + name, reserved) else name
   def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
@@ -37,7 +43,7 @@ def modelFramework[S](view: Models.ModelView[S], local: Set[String]): FrameworkN
 
 def websocketFramework(view: Services.ServiceView): FrameworkNames = {
   val names = Services.websocketOperations(view).flatMap { op =>
-    Services.websocketMemberModelImports(view, op).map(_._1) ++ Services.websocketInputModelTypeName(view, op) ++
+    Services.websocketMemberModelImports(view, op).map(_._1) ++ Services.websocketInputTypeName(view, op) ++
       Services.websocketOutputTypeName(view, op) ++ Services.websocketPathLabels(op).map(_.typeName)
   }
   new FrameworkNames(names.toSet)
@@ -149,7 +155,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
       if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
     case ModelRef(id) if validation.requestModels(id) =>
       if (Models.internal.subjectModel(view).exists(_.id == id)) "_SmithplatesRequest"
-      else "_Input" + view.conventions.className(id)
+      else fw.request(view.conventions.className(id))
     case _ => Models.renderType(base, view)
   }
   // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.

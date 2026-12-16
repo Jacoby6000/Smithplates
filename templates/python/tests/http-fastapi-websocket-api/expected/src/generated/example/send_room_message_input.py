@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
+from generated.example._input_slot import _InputSlot
 from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.slot import Slot
@@ -21,6 +22,7 @@ class SendRoomMessageInput(BaseModel):
     amount: Decimal = Field(default=Decimal("1.25"), validate_default=True)
     metadata: Room | None = Field(default=None)
     slots: list[Slot | None] | None = Field(default=None)
+    source: _InputSlot | None = Field(default=None)
     at: datetime | None = Field(default=None)
     times: list[datetime] | None = Field(default=None)
     epoch: float | None = Field(default=None)

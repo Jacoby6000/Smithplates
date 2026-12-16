@@ -84,7 +84,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(sku, mode="json", exclude_none=True),
+            json=_body_adapter.dump_python(sku, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -112,7 +112,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(details, mode="json", exclude_none=True),
+            json=_body_adapter.dump_python(details, mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

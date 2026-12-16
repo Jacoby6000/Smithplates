@@ -11,6 +11,7 @@ from fastapi import (
     Path,
     Query,
 )
+from generated.example._input_package_details import _SmithplatesRequest as _Input_InputPackageDetails
 from generated.example.annotated import _SmithplatesRequest as _InputAnnotated
 from generated.example.base_model import _SmithplatesRequest as _InputBaseModel
 from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
@@ -20,7 +21,7 @@ from generated.example.field import _SmithplatesRequest as _InputField
 from generated.example.inspect_package_input import InspectPackageInput
 from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
 from generated.example.package_details import PackageDetails
-from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails_
 from generated.example.priority import Priority
 from generated.example.reject_null_body_input import _SmithplatesRequest as _InputRejectNullBodyInput
 from generated.example.require_package_input import RequirePackageInput
@@ -137,7 +138,7 @@ async def create_shelf_item(
 async def inspect_package(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
-    item: _InputPackageDetails | None = Body(None),
+    item: _InputPackageDetails_ | None = Body(None),
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
@@ -161,7 +162,7 @@ async def name_packages(
     *,
     room: _Annotated[int, Path()],
     named: _Annotated[
-        _Annotated[dict[str, PackageDetails], _validation_.as_request(dict[str, _InputPackageDetails])],
+        _Annotated[dict[str, PackageDetails], _validation_.as_request(dict[str, _InputPackageDetails_])],
         Body(default_factory=dict),
     ],
 ) -> ShelfSkuOutput:
@@ -284,7 +285,7 @@ async def reject_null_body(
 async def require_package(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
-    item: _InputPackageDetails = Body(...),
+    item: _InputPackageDetails_ = Body(...),
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
@@ -406,7 +407,7 @@ async def slot_packages(
     room: _Annotated[int, Path()],
     sizes: _Annotated[list[_Annotated[int, _Field(ge=1)]] | None, Query(alias="sizes")] = None,
     slots: _Annotated[
-        _Annotated[list[PackageDetails | None], _validation_.as_request(list[_InputPackageDetails | None])] | None,
+        _Annotated[list[PackageDetails | None], _validation_.as_request(list[_InputPackageDetails_ | None])] | None,
         Body(),
     ] = None,
 ) -> ShelfSkuOutput:
@@ -427,13 +428,14 @@ class _SortPackagesBody(_BaseModel, extra="forbid"):
     field_packages: _Annotated[
         list[PackageDetails] | None,
         _validation_.as_request(
-            _Annotated[list[_InputPackageDetails], _Field(min_length=1), _validation_.unique_items] | None
+            _Annotated[list[_InputPackageDetails_], _Field(min_length=1), _validation_.unique_items] | None
         ),
     ] = _Field(default=None, alias="packages")
     field_named: _Annotated[
-        dict[str, PackageDetails] | None, _validation_.as_request(dict[str, _InputPackageDetails] | None)
+        dict[str, PackageDetails] | None, _validation_.as_request(dict[str, _InputPackageDetails_] | None)
     ] = _Field(default=None, alias="named")
     field_priority: _Annotated[Priority, _validation_.strict_integer] | None = _Field(default=None, alias="priority")
+    field_receipt: _Input_InputPackageDetails | None = _Field(default=None, alias="receipt")
 
 
 @router.post(
@@ -458,6 +460,7 @@ async def sort_packages(
                 packages=_body_.field_packages,
                 named=_body_.field_named,
                 priority=_body_.field_priority,
+                receipt=_body_.field_receipt,
             ),
             OPERATION_HTTP_BINDINGS["sort_packages"],
         ),
@@ -478,7 +481,7 @@ async def store_packages(
     packages: _Annotated[
         _Annotated[
             list[PackageDetails],
-            _validation_.as_request(_Annotated[list[_InputPackageDetails], _validation_.unique_items]),
+            _validation_.as_request(_Annotated[list[_InputPackageDetails_], _validation_.unique_items]),
         ],
         Body(min_length=1),
     ],

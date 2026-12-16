@@ -55,6 +55,7 @@ structure SendRoomMessageInput {
 
     metadata: Room
     slots: Slots
+    source: _InputSlot
     at: EventTime
     times: EventTimes
     @timestampFormat("epoch-seconds")
@@ -73,6 +74,10 @@ list Slots {
 
 structure Slot {
     @required count: Integer
+}
+
+structure _InputSlot {
+    @required from: String
 }
 
 intEnum Priority {

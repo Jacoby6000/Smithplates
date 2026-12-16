@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from generated.example._input_package_details import _InputPackageDetails
+from generated.example._input_package_details import _SmithplatesRequest as _Input_InputPackageDetails
 from generated.example.package_details import PackageDetails
-from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
+from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails_
 from generated.example.selection_details import SelectionDetails as SelectionDetailsShape
 from generated.example.selection_details import _SmithplatesRequest as _InputSelectionDetailsShape
 from generated.example.selection_level import SelectionLevel as SelectionLevelShapeShapeShape
@@ -13,6 +15,10 @@ from generated.example.selection_level_shape import SelectionLevelShape
 from generated.example.selection_level_shape import _SmithplatesRequest as _InputSelectionLevelShape
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field, TypeAdapter
+
+
+class SelectionReceipt(BaseModel):
+    receipt: _InputPackageDetails
 
 
 class SelectionOrdered(BaseModel):
@@ -40,19 +46,29 @@ class SelectionLevelShapeShape(BaseModel):
 
 
 Selection = (
-    SelectionOrdered | SelectionNamed | SelectionDetails | SelectionLevel | SelectionOther | SelectionLevelShapeShape
+    SelectionReceipt
+    | SelectionOrdered
+    | SelectionNamed
+    | SelectionDetails
+    | SelectionLevel
+    | SelectionOther
+    | SelectionLevelShapeShape
 )
+
+
+class _InputSelectionReceipt(SelectionReceipt, extra="forbid", defer_build=True):
+    receipt: _Input_InputPackageDetails
 
 
 class _InputSelectionOrdered(SelectionOrdered, extra="forbid", defer_build=True):
     ordered: Annotated[
         list[PackageDetails],
-        _validation.as_request(Annotated[list[_InputPackageDetails], Field(min_length=1), _validation.unique_items]),
+        _validation.as_request(Annotated[list[_InputPackageDetails_], Field(min_length=1), _validation.unique_items]),
     ]
 
 
 class _InputSelectionNamed(SelectionNamed, extra="forbid", defer_build=True):
-    named: Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails])]
+    named: Annotated[dict[str, PackageDetails], _validation.as_request(dict[str, _InputPackageDetails_])]
 
 
 class _InputSelectionDetails(SelectionDetails, extra="forbid", defer_build=True):
@@ -72,7 +88,8 @@ class _InputSelectionLevelShapeShape(SelectionLevelShapeShape, extra="forbid", d
 
 
 _SmithplatesRequest = (
-    _InputSelectionOrdered
+    _InputSelectionReceipt
+    | _InputSelectionOrdered
     | _InputSelectionNamed
     | _InputSelectionDetails
     | _InputSelectionLevel

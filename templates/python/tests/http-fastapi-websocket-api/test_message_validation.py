@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
+from generated.example._input_slot import _InputSlot
 from generated.example.chat_api.client.websocket_client import SendRoomMessageConnection
 from generated.example.chat_api.websocket_routes import SendRoomMessageInputMessage, build_websocket_router
 from generated.example.client_message import _SmithplatesRequest, validate_client_message
@@ -64,11 +65,15 @@ async def test_timestamp_alias_round_trip() -> None:
 @pytest.mark.asyncio
 async def test_sparse_message_round_trip() -> None:
     socket = AsyncMock()
-    await SendRoomMessageConnection(socket).send({"text": "hi", "slots": [None, Slot(count=1)]})
+    source = _InputSlot.model_validate({"from": "lobby"})
+    await SendRoomMessageConnection(socket).send({"text": "hi", "slots": [None, Slot(count=1)], "source": source})
     frame = json.loads(socket.send.await_args.args[0])
     assert frame["slots"] == [None, {"count": 1}]
+    assert frame["source"] == {"from": "lobby"}
     adapter = TypeAdapter(SendRoomMessageInputMessage)
-    slots = message_slots(adapter.validate_python(frame))
+    parsed = adapter.validate_python(frame)
+    assert isinstance(parsed["source"], _InputSlot) and parsed["source"].field_from == "lobby"
+    slots = message_slots(parsed)
     assert slots is not None and slots[0] is None
     assert isinstance(slots[1], Slot) and slots[1].count == 1
     with pytest.raises(ValidationError):
