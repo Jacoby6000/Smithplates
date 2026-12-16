@@ -115,7 +115,6 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
     service = AsyncMock()
     output = ShelfSkuOutput(shelfId="1", sku="sku")
     service.update_shelf.return_value = output
-    service.assign_shelf_sku.return_value = output
     configure_services(app, ApiServices(warehouse_api=service))
     client = TestClient(app)
     for invalid in ({"unknown": 1}, {"shelfId": "2"}, {"itemCount": None}, {"itemCount": "2"}, {"itemCount": 0}):
@@ -125,7 +124,6 @@ def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
     service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=5)
     assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
     assert service.update_shelf.await_args.kwargs["item_count"] == 2
-    assert client.post("/shelves/1/skus", json="sku").status_code == 201
 
 
 @pytest.mark.asyncio
@@ -220,6 +218,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
     app = FastAPI()
     service = AsyncMock()
     for method in (
+        "assign_shelf_sku",
         "choose_item",
         "record_package",
         "reject_null_body",
@@ -235,6 +234,19 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
         getattr(service, method).return_value = ShelfSkuOutput(shelfId="1", sku="sku")
     configure_services(app, ApiServices(warehouse_api=service))
     return TestClient(app), service
+
+
+def test_string_payload_accepts_text_and_json_strings(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    url = "/shelves/1/skus"
+    headers = {"content-type": "text/plain"}
+    assert client.post(url, content=b"x", headers=headers).status_code == 422
+    for invalid in ("x", 123, True):
+        assert client.post(url, json=invalid).status_code == 422
+    service.assign_shelf_sku.assert_not_awaited()
+    assert client.post(url, content=b"sku", headers=headers).status_code == 201
+    assert client.post(url, json="abc").status_code == 201
+    assert [call.kwargs["sku"] for call in service.assign_shelf_sku.await_args_list] == ["sku", "abc"]
 
 
 def test_operation_names_do_not_replace_validation_helpers(warehouse: tuple[TestClient, AsyncMock]) -> None:
@@ -497,7 +509,6 @@ def test_http_validation_is_request_only() -> None:
     assert client.post(url + "?tag=abc&tag=abc", json=body).status_code == 422
     assert client.post(url + "?tag=ABC", json=body).status_code == 422
     assert client.post(url, headers={"X-Idempotency-Key": "x"}, json=body).status_code == 422
-    assert client.post("/shelves/1/skus", json="x").status_code == 422
     service.create_shelf_item.assert_not_awaited()
     response = client.post(url, json=body)
     assert response.status_code == 201

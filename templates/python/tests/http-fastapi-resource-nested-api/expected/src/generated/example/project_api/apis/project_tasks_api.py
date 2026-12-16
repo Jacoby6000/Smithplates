@@ -29,7 +29,7 @@ async def create_project_task(
     services: Annotated[ApiServices, Depends(get_api_services)],
     *,
     project_id: Annotated[str, Path(alias="projectId")],
-    title: Annotated[str, Body(strict=True)],
+    title: Annotated[str, Body()],
 ) -> TaskOutput:
     return cast(
         TaskOutput,

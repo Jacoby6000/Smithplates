@@ -43,7 +43,9 @@ for both imports and references, including union target aliases. Pass `by_alias=
 at wire serialization sites for Pydantic 2.10 compatibility. Both HTTP clients share
 the member body adapter in `client_response.py`. WebSocket labels decode for
 validation but handlers receive the original text. Keep defaults on shared models
-and constraints on request types and route bindings. The server deck emits
+and constraints on request types and route bindings. Use `validationArgs` for
+payloads: adding `strict=True` to string bodies blocks decoding `text/plain` bytes.
+The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports

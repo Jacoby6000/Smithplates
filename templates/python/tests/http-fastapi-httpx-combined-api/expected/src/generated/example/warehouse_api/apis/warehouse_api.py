@@ -53,7 +53,7 @@ async def assign_shelf_sku(
     *,
     request_id: _Annotated[str | None, Header(alias="X-Request-Id")] = None,
     shelf_id: _Annotated[str, Path(alias="shelfId")],
-    sku: _Annotated[str, Body(min_length=2, strict=True)],
+    sku: _Annotated[str, Body(min_length=2)],
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,

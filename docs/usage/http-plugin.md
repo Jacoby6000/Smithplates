@@ -75,7 +75,9 @@ Sparse WebSocket lists preserve `null` elements on both client and server.
 WebSocket member messages use `datetime` for date-time aliases, including collection elements.
 Python models keep names such as `BaseModel` and `TypeAdapter` in generated signatures.
 Required fields and enum values follow the
-generated types. Shared models and HTTP clients skip request constraints on responses.
+generated types. String `@httpPayload` members accept UTF-8 `text/plain` bodies
+and JSON strings with the same constraints. Shared models and HTTP clients skip
+request constraints on responses.
 
 Boolean, string, numeric and enum defaults are validated on construction.
 Pattern checks preserve enum members. Sparse list bodies accept `null` elements

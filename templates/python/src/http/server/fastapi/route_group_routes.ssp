@@ -29,8 +29,7 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
     val bound = !hasEnumPattern(base, rules)
     val name = if (body) requestOverride(types, validation, tpe, rules, Models.renderType(tpe, types), bound)
       else requestType(types, validation, tpe, rules, false, bound)
-    val constraints = if (!bound) Nil else validationArgs(base, rules, body) ++
-      Option.when(body && base == StringT && validation.settings.strict)("strict=True")
+    val constraints = if (!bound) Nil else validationArgs(base, rules, body)
     (name + (if (required) "" else " | None"), constraints)
   }
   val (tpe, constraints) = validated.getOrElse((R.httpMemberTypeAnnotation(types, member, required), Nil))
