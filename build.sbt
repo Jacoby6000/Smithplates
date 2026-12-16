@@ -611,6 +611,8 @@ lazy val smithplatesSqlDdlRendererSqliteIt = (project in file("modules/smithplat
     )
   )
 
+lazy val trimSignatureChecksums = taskKey[Unit]("Remove optional signature checksums before bundling for Central.")
+
 lazy val root = (project in file("."))
   .settings(
     strictScala3Settings,
@@ -620,6 +622,11 @@ lazy val root = (project in file("."))
     Compile / sources := Nil,
     Compile / resources := Nil,
     generateGoldenTemplatesFor / aggregate := false,
+    trimSignatureChecksums := {
+      val staging = stagingDirectory.value
+      IO.delete((staging ** ("*.asc.md5" || "*.asc.sha1")).get)
+    },
+    sonaBundle := sonaBundle.dependsOn(trimSignatureChecksums).value,
     generateGoldenTemplatesFor := (smithplatesPlugin / generateGoldenTemplatesFor).evaluated
   )
   .aggregate(

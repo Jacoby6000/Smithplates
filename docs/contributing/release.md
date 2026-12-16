@@ -24,6 +24,10 @@ Build and publish require **JDK 17**.
 
 Releases are automated with `sbt-ci-release`.
 
+Before `sonaBundle` creates the upload ZIP, `trimSignatureChecksums` removes
+only `.asc.md5` and `.asc.sha1` from staging. Central gets the signatures and
+the MD5 and SHA-1 checksums for each original artifact.
+
 - Stable releases are created from annotated tags beginning with `v`.
 - Main-branch snapshots publish unique `-SNAPSHOT` versions derived from git history.
 - Maintainers can trigger PR snapshots with the `!release` workflow when appropriate.
