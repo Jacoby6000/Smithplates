@@ -23,7 +23,7 @@ inThisBuild(
   )
 )
 
-ThisBuild / scalaVersion := "3.3.6"
+ThisBuild / scalaVersion := "3.3.9"
 ThisBuild / scalafmtOnCompile := false
 ThisBuild / semanticdbEnabled := true
 ThisBuild / semanticdbVersion := scalafixSemanticdb.revision
@@ -106,22 +106,6 @@ def unpublishedModuleSettings: Seq[Def.Setting[_]] = Seq(
 def publishedModuleSettings: Seq[Def.Setting[_]] = Seq(
   crossPaths := false,
   Compile / packageDoc / publishArtifact := true,
-  Compile / packageDoc / mappings := {
-    val readme = target.value / "javadoc" / "README.md"
-    val ref = if (isSnapshot.value) "main" else s"v${version.value}"
-    val repo = s"https://github.com/Jacoby6000/Smithplates/tree/$ref"
-    IO.write(
-      readme,
-      s"""# ${name.value} ${version.value}
-         |
-         |[Usage]($repo/docs/usage) · [Architecture]($repo/docs/contributing/architecture.md)
-         |
-         |For full API documentation, check out the matching Smithplates revision
-         |and run `sbtn doc` with JDK 17 from the repository root.
-         |""".stripMargin
-    )
-    Seq(readme -> "README.md")
-  },
   Test / packageDoc / publishArtifact := false,
   publishM2Configuration := publishM2Configuration.value.withOverwrite(true)
 )
@@ -527,7 +511,7 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
     strictScala3Settings,
     name := "smithplates-plugin",
     languageNamespacedTemplateResources("python", "telemetry"),
-    publishedModuleSettings,
+    crossPaths := false,
     libraryDependencies ++= Seq(
       "software.amazon.smithy" % "smithy-build" % smithyVersion,
       catsCoreDependency,
@@ -539,6 +523,9 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
       "software.amazon.smithy" % "smithy-openapi" % smithyVersion % Test
     ),
     Test / logBuffered := false,
+    Compile / packageDoc / publishArtifact := true,
+    Test / packageDoc / publishArtifact := false,
+    publishM2Configuration := publishM2Configuration.value.withOverwrite(true),
     bundledLanguagesManifestResource,
     Test / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "templates",
     // The codegen golden suites render bundled templates through the renderer engines. Put each renderer's precompiled

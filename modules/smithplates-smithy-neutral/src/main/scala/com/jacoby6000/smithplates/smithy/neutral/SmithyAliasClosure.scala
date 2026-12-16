@@ -36,7 +36,7 @@ object SmithyAliasClosure {
   def directMemberTargets(model: Model, shapeId: ShapeId): List[ShapeId] =
     model.getShape(shapeId).toScala.toList.flatMap(shape => directMemberTargets(model, shape))
 
-  def directMemberTargets(model: Model, shape: Shape): List[ShapeId] =
+  def directMemberTargets(@scala.annotation.unused model: Model, shape: Shape): List[ShapeId] =
     if (shape.isStructureShape) {
       shape.asStructureShape.get().getAllMembers.asScala.values.toList.map(_.getTarget)
     } else if (shape.isUnionShape) {

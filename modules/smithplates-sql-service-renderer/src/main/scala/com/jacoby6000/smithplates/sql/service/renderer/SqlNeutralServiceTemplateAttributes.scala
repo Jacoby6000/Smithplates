@@ -56,7 +56,9 @@ object SqlNeutralServiceTemplateAttributes {
   def serviceMeta(ctx: ServiceView): SqlServiceMeta =
     ctx.subject.meta.feature
 
-  def operationMeta(ctx: ServiceView, operation: OperationModel[SqlOperationMeta]): SqlOperationMeta =
+  def operationMeta(
+      @scala.annotation.unused ctx: ServiceView,
+      operation: OperationModel[SqlOperationMeta]): SqlOperationMeta =
     operation.meta.feature
 
   def serviceName(ctx: ServiceView): String =

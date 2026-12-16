@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Javadoc JARs link to the hosted guides. Generate full API docs locally with `sbtn doc`.
+- Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.
 
 ## [0.12.0] - 2026-12-16
 

@@ -1,6 +1,5 @@
 package com.jacoby6000.smithplates.sql.service.renderer
 
-import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader

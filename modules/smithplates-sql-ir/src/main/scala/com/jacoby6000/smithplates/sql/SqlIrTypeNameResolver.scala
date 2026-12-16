@@ -45,7 +45,7 @@ object SqlIrTypeNameResolver {
       resolveTypeName(model, model.expectShape(shapeId))
     }
 
-  def resolveMember(model: Model, memberName: String, member: MemberShape): MemberType = {
+  def resolveMember(model: Model, @scala.annotation.unused memberName: String, member: MemberShape): MemberType = {
     val targetShape      = model.expectShape(member.getTarget)
     val structureShapeId =
       if (targetShape.isStructureShape && !isPreludeShape(targetShape.toShapeId)) {

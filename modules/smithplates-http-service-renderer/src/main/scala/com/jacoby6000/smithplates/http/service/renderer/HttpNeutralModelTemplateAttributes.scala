@@ -63,7 +63,7 @@ object HttpNeutralModelTemplateAttributes {
   def unionNeedsDatetimeImport(ctx: UnionView): Boolean =
     internal.needsDatetimeImport(ctx, ctx.subject.members.iterator.map(_.tpe))
 
-  def fieldName(ctx: StructureView, field: Field): String =
+  def fieldName(@scala.annotation.unused ctx: StructureView, field: Field): String =
     field.name
 
   def fieldType(ctx: StructureView, field: Field): String =
@@ -84,7 +84,7 @@ object HttpNeutralModelTemplateAttributes {
   def className[S](ctx: ModelView[S]): String =
     internal.subjectModel(ctx).map(model => ctx.conventions.className(model.id)).getOrElse("")
 
-  def enumValueName(ctx: EnumView, value: EnumValue): String =
+  def enumValueName(@scala.annotation.unused ctx: EnumView, value: EnumValue): String =
     value.name
 
   def unionVariantTypeName(ctx: UnionView, memberName: String): String =
@@ -93,7 +93,7 @@ object HttpNeutralModelTemplateAttributes {
   def unionTypeAlias(ctx: UnionView): String =
     ctx.subject.members.map(member => unionVariantTypeName(ctx, member.name)).mkString(" | ")
 
-  def unionFieldName(ctx: UnionView, memberName: String): String =
+  def unionFieldName(@scala.annotation.unused ctx: UnionView, memberName: String): String =
     memberName
 
   def unionMemberType(ctx: UnionView, member: com.jacoby6000.smithplates.codegen.core.Variant): String =

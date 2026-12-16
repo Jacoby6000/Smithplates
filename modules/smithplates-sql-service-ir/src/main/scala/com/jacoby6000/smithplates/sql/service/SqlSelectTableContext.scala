@@ -80,7 +80,7 @@ private[service] object SqlSelectTableContext {
     }
 
   def resolveJoinModels(
-      model: Model,
+      @scala.annotation.unused model: Model,
       queryShape: ShapeId,
       primaryContext: TableContext,
       joinContexts: List[TableContext],

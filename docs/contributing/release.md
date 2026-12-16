@@ -20,8 +20,8 @@ sbtn print smithplatesPlugin/version
 
 Build and publish require **JDK 17**.
 
-Published Javadoc JARs contain a README linking to the hosted guides. Run
-`sbtn doc` to generate full Scaladoc locally without shipping its web assets in every JAR.
+`sbt-salad-days` omits bundled fonts and Inkuire scripts from Javadoc JARs.
+The API pages remain available. Run `sbtn doc` for local docs with type-signature search.
 
 ## Maven Central
 
