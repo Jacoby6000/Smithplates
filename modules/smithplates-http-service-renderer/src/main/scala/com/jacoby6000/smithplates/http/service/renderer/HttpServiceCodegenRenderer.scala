@@ -37,10 +37,7 @@ object HttpServiceCodegenRenderer {
         internal.emittableModelSet(modelSet, filteredServices)
       val validation       =
         if (settings.defaultFrameworkKey == "fastapi")
-          HttpRequestValidation(
-            model,
-            services.flatMap(_.operations.flatMap(_.input.map(_.id))).toSet,
-            settings.validation)
+          HttpRequestValidation(model, modelSet, services.flatMap(_.operations), settings.validation)
         else HttpRequestValidation.empty
       val templateRenderer = internal.HttpPlannerTemplateRenderer(settings, validation)
       (

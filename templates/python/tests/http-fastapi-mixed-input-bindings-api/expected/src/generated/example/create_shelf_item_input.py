@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from generated.example.item_details import ItemDetails
-from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
 from pydantic import BaseModel, Field
 
 
@@ -14,10 +11,3 @@ class CreateShelfItemInput(BaseModel):
     warehouseId: str = Field(...)
     shelfId: str = Field(...)
     details: ItemDetails = Field(...)
-
-
-class _SmithplatesRequest(CreateShelfItemInput, extra="ignore"):
-    idempotencyKey: Annotated[str, Field(strict=True)] | None = Field(default=None)
-    warehouseId: Annotated[str, Field(strict=True)] = Field(...)
-    shelfId: Annotated[str, Field(strict=True)] = Field(...)
-    details: _InputItemDetails = Field(...)

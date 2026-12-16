@@ -2,16 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class GetItemInput(BaseModel):
     itemId: str = Field(...)
-
-
-class _SmithplatesRequest(GetItemInput, extra="ignore"):
-    itemId: Annotated[
-        str, Field(pattern="^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", strict=True)
-    ] = Field(...)

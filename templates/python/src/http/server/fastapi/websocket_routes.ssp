@@ -6,15 +6,11 @@
 <% val memberMessageOps = wsOps.filter(S.websocketUsesMemberMessage) %>
 <%
 val inputs = validation.requestModels.map(ctx.conventions.className)
-val structures = ctx.resolutionModels.flatMap(_.asStructure).map(s => s.id -> s).toMap
 val memberTypes = memberMessageOps.flatMap { op =>
   S.websocketBodyMembers(op).map { member =>
-    val input = for {
-      ref <- op.input
-      structure <- structures.get(ref.id)
-      field <- structure.fields.find(_.name == member.name)
-      rules <- validation.rules(ref.id, member.name)
-    } yield requestType(ctx, validation, valueType(field), rules, true)
+    val input = validation.inputField(op, member.name).map { case (field, rules) =>
+      requestType(ctx, validation, valueType(field), rules, true)
+    }
     (op.id, member.name) -> input.getOrElse(S.websocketMemberTypeAnnotation(ctx, member))
   }
 }.toMap

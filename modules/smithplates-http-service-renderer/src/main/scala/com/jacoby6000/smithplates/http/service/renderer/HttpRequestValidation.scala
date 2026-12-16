@@ -1,7 +1,14 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.ModelId
+import com.jacoby6000.smithplates.codegen.core.ModelSet
+import com.jacoby6000.smithplates.codegen.core.OperationModel
 import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue
+import com.jacoby6000.smithplates.codegen.core.TypeResolver
+import com.jacoby6000.smithplates.http.codegen.HttpMeta
+import com.jacoby6000.smithplates.http.codegen.HttpOperationBodyBindingMeta
+import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.smithy.neutral.ModelIds
 import com.jacoby6000.smithplates.smithy.neutral.SmithyAppliedTraits
 import software.amazon.smithy.model.Model
@@ -17,22 +24,37 @@ final case class InputRules(
     traits: Map[String, SmithyNodeValue],
     children: List[InputRules]
 ) {
-  def constrained: Boolean                   = traits.nonEmpty || children.exists(_.constrained)
-  def references(ids: Set[ModelId]): Boolean = ids(target) || children.exists(_.references(ids))
+  def constrained: Boolean        = traits.nonEmpty || children.exists(_.constrained)
+  lazy val targets: List[ModelId] = if (children.isEmpty) List(target) else children.flatMap(_.targets)
 }
 
 final case class HttpRequestValidation(
     settings: RequestValidationSettings,
+    models: ModelSet[HttpMeta],
     fields: Map[ModelId, Map[String, InputRules]],
     requestModels: Set[ModelId]
 ) {
   def rules(id: ModelId, name: String): Option[InputRules] = fields.get(id).flatMap(_.get(name))
+  val resolver: TypeResolver[HttpMeta]                     = TypeResolver.fromModelSet(models)
+
+  def inputField(op: OperationModel[HttpOperationMeta], name: String): Option[(Field, InputRules)] =
+    for {
+      ref         <- op.input
+      constraints <- rules(ref.id, name)
+      structure   <- models.resolve(ref).flatMap(_.asStructure)
+      field       <- structure.fields.find(_.name == name)
+    } yield (field, constraints)
 }
 
 object HttpRequestValidation {
-  val empty: HttpRequestValidation = HttpRequestValidation(RequestValidationSettings(), Map.empty, Set.empty)
+  val empty: HttpRequestValidation =
+    HttpRequestValidation(RequestValidationSettings(), ModelSet(Nil), Map.empty, Set.empty)
 
-  def apply(model: Model, inputs: Set[ModelId], settings: RequestValidationSettings): HttpRequestValidation = {
+  def apply(
+      model: Model,
+      models: ModelSet[HttpMeta],
+      operations: List[OperationModel[HttpOperationMeta]],
+      settings: RequestValidationSettings): HttpRequestValidation = {
     def rules(member: MemberShape): InputRules = {
       val target   = model.expectShape(member.getTarget)
       val traits   = (SmithyAppliedTraits.fromShape(target) ++ SmithyAppliedTraits.fromShape(member)).collect {
@@ -47,32 +69,37 @@ object HttpRequestValidation {
       InputRules(ModelIds.fromShapeId(target.getId), traits, children)
     }
 
-    // Only follow request edges. A shape shared with an output keeps its unconstrained base class.
-    val fields                                   = scala.collection.mutable.Map.empty[ModelId, Map[String, InputRules]]
-    def visit(id: ModelId): Unit                 = {
+    // Flattened inputs need binding rules, but only documents and nested objects need Python subclasses.
+    val fields = scala.collection.mutable.Map.empty[ModelId, Map[String, InputRules]]
+
+    def visit(id: ModelId): Unit = {
       val shape = model.expectShape(ModelIds.toShapeId(id))
       if (!fields.contains(id) && (shape.isStructureShape || shape.isUnionShape)) {
         val members = shape.getAllMembers.asScala.toMap.view.mapValues(rules).toMap
         fields.update(id, members)
-        members.values.foreach(visitMember)
+        members.valuesIterator.flatMap(_.targets).foreach(visit)
       }
     }
-    def visitMember(member: InputRules): Unit    = {
-      visit(member.target)
-      member.children.foreach(visitMember)
-    }
-    inputs.foreach(visit)
-    val direct                                   = fields.iterator.collect {
-      case (id, members) if settings.strict || settings.extra != "ignore" || members.values.exists(_.constrained) => id
-    }.toSet
+
+    operations.flatMap(_.input).distinct.foreach(ref => visit(ref.id))
+    val documents = operations
+      .filter(_.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.Document])
+      .flatMap(_.input.map(_.id))
+      .toSet
+    val nested    = fields.valuesIterator.flatMap(_.valuesIterator).flatMap(_.targets).toSet
+
     @scala.annotation.tailrec
     def parents(ids: Set[ModelId]): Set[ModelId] = {
       val next = ids ++ fields.iterator.collect {
-        case (id, members) if members.values.exists(_.references(ids)) => id
+        case (id, members) if members.valuesIterator.flatMap(_.targets).exists(ids) => id
       }
       if (next == ids) ids else parents(next)
     }
-    HttpRequestValidation(settings, fields.toMap, parents(direct))
+
+    val required =
+      if (settings.strict || settings.extra != "ignore") fields.keySet.toSet
+      else parents(fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id }.toSet)
+    HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested))
   }
 
   object internal {

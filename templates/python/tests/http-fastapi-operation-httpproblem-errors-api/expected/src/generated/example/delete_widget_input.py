@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class DeleteWidgetInput(BaseModel):
     id: str = Field(...)
-
-
-class _SmithplatesRequest(DeleteWidgetInput, extra="ignore"):
-    id: Annotated[str, Field(strict=True)] = Field(...)

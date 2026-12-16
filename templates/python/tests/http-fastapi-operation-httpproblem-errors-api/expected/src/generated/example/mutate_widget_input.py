@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from generated.example.widget_patch import WidgetPatch
-from generated.example.widget_patch import _SmithplatesRequest as _InputWidgetPatch
 from pydantic import BaseModel, Field
 
 
 class MutateWidgetInput(BaseModel):
     id: str = Field(...)
     body: WidgetPatch = Field(...)
-
-
-class _SmithplatesRequest(MutateWidgetInput, extra="ignore"):
-    id: Annotated[str, Field(strict=True)] = Field(...)
-    body: _InputWidgetPatch = Field(...)

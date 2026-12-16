@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class StreamEventsInput(BaseModel):
     streamId: str = Field(...)
-
-
-class _SmithplatesRequest(StreamEventsInput, extra="ignore"):
-    streamId: Annotated[str, Field(strict=True)] = Field(...)

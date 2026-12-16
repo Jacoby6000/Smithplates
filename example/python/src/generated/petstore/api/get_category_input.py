@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class GetCategoryInput(BaseModel):
     categoryId: str = Field(...)
-
-
-class _SmithplatesRequest(GetCategoryInput, extra="ignore"):
-    categoryId: Annotated[str, Field(strict=True)] = Field(...)

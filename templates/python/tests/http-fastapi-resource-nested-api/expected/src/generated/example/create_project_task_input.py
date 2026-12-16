@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class CreateProjectTaskInput(BaseModel):
     projectId: str = Field(...)
     title: str = Field(...)
-
-
-class _SmithplatesRequest(CreateProjectTaskInput, extra="ignore"):
-    projectId: Annotated[str, Field(strict=True)] = Field(...)
-    title: Annotated[str, Field(strict=True)] = Field(...)

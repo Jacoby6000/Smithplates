@@ -27,8 +27,8 @@ Start here when changing how Smithy HTTP models are interpreted.
 
 `HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
 It retains traits on inline collections and gives member traits precedence over target traits.
-The Python templates generate request subclasses for constrained models and their
-parents. Keep defaults on shared models and constraints on request types and route
+The Python templates generate request subclasses for document bodies and nested
+objects. Flattened inputs use route parameters directly. Keep defaults on shared models and constraints on request types and route
 bindings. Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:

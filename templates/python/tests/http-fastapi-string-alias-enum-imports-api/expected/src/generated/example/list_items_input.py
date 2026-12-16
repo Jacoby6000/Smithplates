@@ -10,7 +10,3 @@ from pydantic import BaseModel, Field
 class ListItemsInput(BaseModel):
     kind: ItemKind | None = Field(default=None)
     priority: ItemPriority | None = Field(default=None)
-
-
-class _SmithplatesRequest(ListItemsInput, extra="ignore"):
-    pass

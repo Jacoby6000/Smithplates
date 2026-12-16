@@ -50,23 +50,22 @@ final case class HttpServerTarget(
           )
           .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http", "server")))
           .map { artifacts =>
-            HttpLanguageTarget
-              .buildCodegenSettings(
-                languageId = languageId,
-                frameworkKey = frameworkKey,
-                openTelemetry = openTelemetry,
-                templateDirectory = serverTemplateDirectory,
-                rootNamespace = rootNamespace,
-                packageNameOverride = packageName,
-                modelsPackageNameOverride = modelsPackageNameOverride,
-                emitModels = emitModels,
-                sourceOutputDir = sourceOutputDir,
-                testOutputDir = testOutputDir,
-                artifacts = artifacts,
-                modelTemplateDirectory = Some(modelsTemplateDirectory),
-                serviceFilter = serviceFilter
-              )
-              .copy(validation = validation)
+            HttpLanguageTarget.buildCodegenSettings(
+              languageId = languageId,
+              validation = validation,
+              frameworkKey = frameworkKey,
+              openTelemetry = openTelemetry,
+              templateDirectory = serverTemplateDirectory,
+              rootNamespace = rootNamespace,
+              packageNameOverride = packageName,
+              modelsPackageNameOverride = modelsPackageNameOverride,
+              emitModels = emitModels,
+              sourceOutputDir = sourceOutputDir,
+              testOutputDir = testOutputDir,
+              artifacts = artifacts,
+              modelTemplateDirectory = Some(modelsTemplateDirectory),
+              serviceFilter = serviceFilter
+            )
           }
       }
   }
@@ -180,11 +179,13 @@ object HttpLanguageTarget {
       testOutputDir: String,
       artifacts: List[CodegenOutput],
       modelTemplateDirectory: Option[String],
-      serviceFilter: Option[Set[String]] = None
+      serviceFilter: Option[Set[String]] = None,
+      validation: RequestValidationSettings = RequestValidationSettings()
   ): HttpServiceCodegenSettings =
     HttpServiceCodegenSettings(
       templateDirectory = templateDirectory,
       defaultFrameworkKey = frameworkKey,
+      validation = validation,
       openTelemetry = openTelemetry,
       enabledFrameworkKeys = List(frameworkKey),
       sourceOutputDirectory = Some(sourceOutputDir),

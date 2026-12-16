@@ -2,27 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from generated.example.item_details import ItemDetails
-from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
-from pydantic import AfterValidator, BaseModel, Field
-
-
-def _item_key(value: object) -> object:
-    if isinstance(value, BaseModel):
-        return type(value), _item_key(value.model_dump())
-    if isinstance(value, dict):
-        return frozenset((k, _item_key(v)) for k, v in value.items())
-    if isinstance(value, list):
-        return tuple(_item_key(v) for v in value)
-    return value
-
-
-def _unique_items(items: list[object]) -> list[object]:
-    if len({_item_key(item) for item in items}) != len(items):
-        raise ValueError("List items must be unique")
-    return items
+from pydantic import BaseModel, Field
 
 
 class CreateShelfItemInput(BaseModel):
@@ -32,19 +13,3 @@ class CreateShelfItemInput(BaseModel):
     warehouseId: str = Field(...)
     shelfId: str = Field(...)
     details: ItemDetails = Field(...)
-
-
-class _SmithplatesRequest(CreateShelfItemInput, extra="forbid"):
-    idempotencyKey: Annotated[str, Field(min_length=2, strict=True)] | None = Field(default=None)
-    limit: Annotated[int, Field(ge=1, le=10, strict=True)] = Field(default=5, validate_default=True)
-    tags: (
-        Annotated[
-            list[Annotated[str, Field(pattern="^[a-z]+$", strict=True)]],
-            Field(min_length=1, max_length=3),
-            AfterValidator(_unique_items),
-        ]
-        | None
-    ) = Field(default=None)
-    warehouseId: Annotated[str, Field(pattern="^w-[0-9]+$", strict=True)] = Field(...)
-    shelfId: Annotated[str, Field(strict=True)] = Field(...)
-    details: _InputItemDetails = Field(...)

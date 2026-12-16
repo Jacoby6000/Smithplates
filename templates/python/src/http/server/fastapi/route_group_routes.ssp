@@ -3,28 +3,24 @@
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
 <% val operations = R.restOperations(ctx) %>
 <% val hasBodyBinding = R.routeGroupHasBody(ctx) %>
-<% val castResponse = R.serviceConfiguresAuth(ctx) || validation.requestModels.nonEmpty %>
+<% val castResponse = R.serviceConfiguresAuth(ctx) || operations.exists(_.input.exists(ref => validation.fields.get(ref.id).exists(_.values.exists(_.constrained)))) %>
 <% val typingSymbols = List("Annotated") ++ Option.when(castResponse)("cast") %>
 <% import com.jacoby6000.smithplates.http.codegen.HttpInputMemberBindingMeta %>
 <%
 import com.jacoby6000.smithplates.http.codegen.{HttpOperationInputMemberMeta, HttpOperationMeta}
 import com.jacoby6000.smithplates.codegen.core.OperationModel
-val structures = ctx.resolutionModels.flatMap(_.asStructure).map(s => s.id -> s).toMap
+val resolver = validation.resolver
 val inputNames = validation.requestModels.map(ctx.conventions.className)
 def inputName(name: String): String = if (inputNames(name)) "_Input" + name else name
 
 def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputMemberMeta): String = {
-  val field = op.input.flatMap(ref => structures.get(ref.id)).flatMap(_.fields.find(_.name == member.name))
+  val input = validation.inputField(op, member.name)
   val body = member.binding == HttpInputMemberBindingMeta.Payload
-  val default = field.flatMap(f => memberDefault(f, Models.internal.resolver(ctx).underlying(valueType(f))))
+  val default = input.flatMap { case (f, _) => memberDefault(f, resolver.underlying(valueType(f))) }
   val required = member.required || default.isDefined
-  val validated = for {
-    f <- field
-    ref <- op.input
-    rules <- validation.rules(ref.id, f.name)
-  } yield {
+  val validated = input.map { case (f, rules) =>
     val name = requestType(ctx, validation, valueType(f), rules, body, bound = true)
-    val constraints = validationArgs(validation, Models.internal.resolver(ctx).underlying(valueType(f)), rules, body)
+    val constraints = validationArgs(validation, resolver.underlying(valueType(f)), rules, body)
     (name + (if (required) "" else " | None"), constraints)
   }
   val (tpe, constraints) = validated.getOrElse((R.httpMemberTypeAnnotation(ctx, member, required), Nil))

@@ -36,7 +36,7 @@ def modelDefault(field: Field, default: Option[String]): String = default match 
 
 def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
                    rules: InputRules, jsonBody: Boolean, bound: Boolean = false): String = {
-  val base = Models.internal.resolver(view).underlying(tpe)
+  val base = validation.resolver.underlying(tpe)
   def child(inner: NeutralType, index: Int) = requestType(view, validation, inner, rules.children(index), jsonBody)
   val name = base match {
     case OptionalT(inner) => return requestType(view, validation, inner, rules, jsonBody) + " | None"
@@ -46,7 +46,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
       val value = child(v, 1)
       if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
     case ModelRef(id) if validation.requestModels(id) => "_Input" + view.conventions.className(id)
-    case _ => Models.renderType(tpe, view)
+    case _ => Models.renderType(base, view)
   }
   val args = if (bound) Nil else validationArgs(validation, base, rules, jsonBody)
   val annotations = Option.when(args.nonEmpty)(s"Field(${args.mkString(", ")})").toList ++

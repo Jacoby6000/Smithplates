@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
@@ -11,9 +9,3 @@ class SearchWidgetsInput(BaseModel):
     traceId: str | None = Field(default=None)
     sort: str | None = Field(default=None)
     limit: int | None = Field(default=None)
-
-
-class _SmithplatesRequest(SearchWidgetsInput, extra="ignore"):
-    traceId: Annotated[str, Field(strict=True)] | None = Field(default=None)
-    sort: Annotated[str, Field(strict=True)] | None = Field(default=None)
-    limit: Annotated[int, Field(strict=True)] | None = Field(default=None)

@@ -181,17 +181,19 @@ object PluginConfigDecoders {
         additionalTemplatesDirectory: Option[String] = None,
         packageName: Option[String] = None
     ) {
-      def toDomain: HttpServerTarget =
+      def toDomain: HttpServerTarget = {
+        val defaults = RequestValidationSettings()
         HttpServerTarget(
           validation = RequestValidationSettings(
-            strict = validation.flatMap(_.strict).getOrElse(RequestValidationSettings().strict),
-            extra = validation.flatMap(_.extra_fields).getOrElse(RequestValidationSettings().extra)
+            strict = validation.flatMap(_.strict).getOrElse(defaults.strict),
+            extra = validation.flatMap(_.extra_fields).getOrElse(defaults.extra)
           ),
           webFramework = webFramework,
           templateDirectory = templateDirectory,
           additionalTemplatesDirectory = additionalTemplatesDirectory,
           packageName = packageName
         )
+      }
     }
 
     final case class HttpClientTargetJson(
