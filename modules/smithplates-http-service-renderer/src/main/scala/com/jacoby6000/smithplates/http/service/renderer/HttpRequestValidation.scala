@@ -109,7 +109,7 @@ object HttpRequestValidation {
     // JSON strings already reject non-strings. Only these primitives need coercion disabled.
     val coercible: Set[ShapeType] = {
       import ShapeType.*
-      Set(BOOLEAN, BYTE, SHORT, INTEGER, LONG, BIG_INTEGER, FLOAT, DOUBLE)
+      Set(BOOLEAN, BYTE, SHORT, INTEGER, INT_ENUM, LONG, BIG_INTEGER, FLOAT, DOUBLE)
     }
     val constraints: Set[String]  = Set("length", "range", "pattern", "uniqueItems")
   }

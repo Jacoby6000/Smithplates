@@ -99,9 +99,9 @@ object HttpSmithyTypeResolver {
           typeName = shape.getId.getName,
           timestampFormat = None
         ).validNel
-      } else if (shape.isStringShape) {
+      } else if (shape.isStringShape || shape.isIntegerShape) {
         HttpMemberType(
-          typeName = "String",
+          typeName = if (shape.isIntegerShape) "Integer" else "String",
           timestampFormat = None
         ).validNel
       } else {

@@ -70,9 +70,12 @@ rejects duplicates without reordering lists. Nested list elements, map keys and
 map values retain their constraints. Required fields and enum values follow the
 generated types. Shared models and HTTP clients skip request constraints on responses.
 
-Boolean, string and numeric defaults are validated on construction. Empty list
-and map defaults create fresh collections per instance. Optional members without
-a non-null default still accept `None`.
+Boolean, string, numeric and enum defaults are validated on construction.
+Omitting an all-optional document supplies a model with its defaults. Empty list
+and map defaults create fresh collections per instance or WebSocket frame.
+Explicit `null` is accepted only for optional members without a non-null default.
+With path, header or query bindings, multiple body members form one JSON object;
+a single body member stays unwrapped.
 
 To reject unknown object fields as well as incorrectly typed JSON primitives, set
 `python.http.server.validation` in the Smithplates plugin:
@@ -81,7 +84,7 @@ To reject unknown object fields as well as incorrectly typed JSON primitives, se
 {"strict": true, "extra_fields": "forbid"}
 ```
 
-`strict` defaults to `true`. It applies to JSON strings, booleans, integers and
+`strict` defaults to `true`. It applies to JSON strings, booleans, integers, `intEnum` and
 floating-point fields. For example, an integer field accepts `2` but rejects `"2"`.
 Set `strict` to `false` to permit coercion. HTTP path, query and header values still decode from text.
 `extra_fields` defaults to `"ignore"`; use `"allow"` to retain unknown fields or

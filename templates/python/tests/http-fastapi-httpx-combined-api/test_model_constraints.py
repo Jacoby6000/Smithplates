@@ -4,8 +4,12 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from generated.example.choose_item_input import ChooseItemInput
+from generated.example.condition import Condition
 from generated.example.item_details import ItemDetails, _SmithplatesRequest
+from generated.example.priority import Priority
 from generated.example.shelf_item_output import ShelfItemOutput
+from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.app_factory import configure_services
 from generated.example.warehouse_api.app_services import ApiServices
 from generated.example.warehouse_api.model_validation import validate_api_model
@@ -88,6 +92,48 @@ def test_order_and_independent_collection_defaults() -> None:
 def test_returning_request_uses_shared_response_binding() -> None:
     variant = ResponseVariantBinding("ItemDetails", 200, "application/json")
     assert responses(variant).variant_for(item()) is variant
+
+
+def test_mixed_bindings_validate_the_payload_as_one_object() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    output = ShelfSkuOutput(shelfId="1", sku="sku")
+    service.update_shelf.return_value = output
+    service.assign_shelf_sku.return_value = output
+    configure_services(app, ApiServices(warehouse_api=service))
+    client = TestClient(app)
+    for invalid in ({"unknown": 1}, {"shelfId": "2"}, {"itemCount": None}, {"itemCount": "2"}, {"itemCount": 0}):
+        assert client.post("/shelves/1", json={"text": "hi", **invalid}).status_code == 422
+    service.update_shelf.assert_not_awaited()
+    assert client.post("/shelves/1", json={"text": "hi"}).status_code == 200
+    service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=5)
+    assert client.post("/shelves/1", json={"text": "hi", "itemCount": 2}).status_code == 200
+    assert service.update_shelf.await_args.kwargs["item_count"] == 2
+    assert client.post("/shelves/1/skus", json="sku").status_code == 201
+
+
+def test_defaultable_documents_and_strict_int_enums() -> None:
+    app = FastAPI()
+    service = AsyncMock()
+    service.choose_item.return_value = ShelfSkuOutput(shelfId="1", sku="sku")
+    configure_services(app, ApiServices(warehouse_api=service))
+    client = TestClient(app)
+    for invalid in (True, "1", 1.0, 3, None):
+        assert client.post("/choose", json={"priority": invalid}).status_code == 422
+        assert client.post("/choose", json={"priorities": [invalid]}).status_code == 422
+    assert client.post("/choose", json={"condition": None}).status_code == 422
+    service.choose_item.assert_not_awaited()
+    for response in (client.post("/choose"), client.post("/choose", json={})):
+        assert response.status_code == 200
+    for call in service.choose_item.await_args_list:
+        model = call.kwargs["choose_item_input"]
+        assert isinstance(model, ChooseItemInput)
+        assert model.count == 5
+        assert model.priority is Priority.LOW
+        assert model.condition is Condition.NEW
+    assert client.post("/choose", json={"priority": 2, "priorities": [1]}).status_code == 200
+    assert service.choose_item.await_args.kwargs["choose_item_input"].priority is Priority.HIGH
+    assert ChooseItemInput.model_validate({"priority": "1"}).priority is Priority.LOW
 
 
 def test_http_validation_is_request_only() -> None:

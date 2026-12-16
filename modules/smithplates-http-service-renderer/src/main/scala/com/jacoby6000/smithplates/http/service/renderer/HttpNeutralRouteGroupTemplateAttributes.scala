@@ -255,9 +255,10 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def operationServiceCallExpression(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      payload: Option[String] = None
   ): String = {
-    val args   = internal.operationCallArgumentList(ctx, operation)
+    val args   = internal.operationCallArgumentList(ctx, operation, payload)
     val target =
       s"services.${HttpNeutralServiceTemplateAttributes.apiModuleName(tag(ctx))}.${operationMethodName(ctx, operation.id.name)}"
     if (args.length <= 2) {
@@ -509,7 +510,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
     def operationCallArgumentList(
         ctx: RouteGroupView,
-        operation: OperationModel[HttpOperationMeta]
+        operation: OperationModel[HttpOperationMeta],
+        payload: Option[String] = None
     ): List[String] = {
       val feature   = operation.meta.feature
       val routeArgs =
@@ -522,8 +524,10 @@ object HttpNeutralRouteGroupTemplateAttributes {
           val paramName = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, inputShapeName)
           List(s"$paramName=$paramName")
         case HttpOperationBodyBindingMeta.Members(members)         =>
-          members.map(member =>
-            s"${HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, member.name)}=${HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, member.name)}")
+          members.map { member =>
+            val name = routeParameterName(ctx, member.name)
+            s"$name=${payload.fold(name)(body => s"$body.${member.name}")}"
+          }
         case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
           val inputParamName  = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.inputShapeName)
           val memberParamName =

@@ -8,7 +8,7 @@ val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
 val declarations = fields.map { field =>
-  val default = memberDefault(field, resolver.underlying(valueType(field)))
+  val default = memberDefault(ctx, field, resolver)
   val tpe = if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, ctx)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
@@ -40,8 +40,8 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${ctx.conventions.className(model.id)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._2.contains("AfterValidator("))) { %>
-${uniqueItemsValidator}
+<% if (overrides.exists(_._2.contains("_validation."))) { %>
+from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
 

@@ -12,7 +12,7 @@ use smithy.api#readonly
 @httpService
 service ChatApi {
     version: "1"
-    operations: [ListRooms, ChatStream, SendRoomMessage]
+    operations: [ListRooms, ChatStream, SendRoomMessage, WatchChannel]
 }
 
 @tags(["rooms"])
@@ -48,11 +48,26 @@ structure SendRoomMessageInput {
     @length(min: 1)
     text: String
 
-    tags: StringList
+    count: Integer = 5
+    tags: StringList = []
 
     metadata: Room
 }
 
+@tags(["rooms"])
+@http(method: "GET", uri: "/channels/{channel}", code: 200)
+@websocket
+operation WatchChannel {
+    input := {
+        @required
+        @httpLabel
+        @range(min: 1)
+        channel: Integer
+    }
+    output: ServerMessage
+}
+
+@uniqueItems
 list StringList {
     member: String
 }

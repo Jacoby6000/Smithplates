@@ -8,23 +8,8 @@ from typing import Annotated
 from generated.example.condition import Condition
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
-from pydantic import AfterValidator, BaseModel, Field
-
-
-def _item_key(value: object) -> object:
-    if isinstance(value, BaseModel):
-        return type(value), _item_key(value.model_dump())
-    if isinstance(value, dict):
-        return frozenset((k, _item_key(v)) for k, v in value.items())
-    if isinstance(value, list):
-        return tuple(_item_key(v) for v in value)
-    return value
-
-
-def _unique_items(items: list[object]) -> list[object]:
-    if len({_item_key(item) for item in items}) != len(items):
-        raise ValueError("List items must be unique")
-    return items
+from generated.smithplates.codegen.http import request_validation as _validation
+from pydantic import BaseModel, Field
 
 
 class ItemDetails(BaseModel):
@@ -46,9 +31,7 @@ class _SmithplatesRequest(ItemDetails, extra="forbid"):
     package: _InputPackageDetails = Field(...)
     labels: (
         Annotated[
-            list[Annotated[str, Field(pattern="^[a-z]+$")]],
-            Field(min_length=1, max_length=3),
-            AfterValidator(_unique_items),
+            list[Annotated[str, Field(pattern="^[a-z]+$")]], Field(min_length=1, max_length=3), _validation.unique_items
         ]
         | None
     ) = Field(default=None)
@@ -61,6 +44,6 @@ class _SmithplatesRequest(ItemDetails, extra="forbid"):
     ] = Field(default_factory=dict)
     sets: Annotated[
         list[dict[Annotated[str, Field(pattern="^[a-z]+$")], Annotated[int, Field(ge=1, le=100, strict=True)]]],
-        AfterValidator(_unique_items),
+        _validation.unique_items,
     ] = Field(default_factory=list)
     price: Annotated[Decimal, Field(ge=Decimal("0.01"))] = Field(default=Decimal("0.01"), validate_default=True)

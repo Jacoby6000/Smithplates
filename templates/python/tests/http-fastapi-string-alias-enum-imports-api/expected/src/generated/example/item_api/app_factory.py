@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from generated.example.item_api.api_exception_handler import FallbackApiExceptionHandler
 from generated.example.item_api.api_exceptions import NotImplementedApiError
 from generated.example.item_api.apis.items_api import router as ItemsApiRouter
+from generated.example.item_api.apis.search_api import router as SearchApiRouter
 from generated.example.item_api.app_services import ApiServices
 
 
@@ -37,6 +38,7 @@ def configure_fallback_exception_handlers(
 def configure_services(app: FastAPI, services: ApiServices) -> None:
     app.state.api_services = services
     app.include_router(ItemsApiRouter)
+    app.include_router(SearchApiRouter)
 
 
 def create_app(

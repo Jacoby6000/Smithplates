@@ -7,6 +7,7 @@ from email.utils import format_datetime
 from urllib.parse import quote, urlencode
 
 import httpx
+from generated.example.choose_item_input import ChooseItemInput
 from generated.example.conflict import Conflict
 from generated.example.item_details import ItemDetails
 from generated.example.service_unavailable import ServiceUnavailable
@@ -63,6 +64,24 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["assign_shelf_sku"],
         )
 
+    async def choose_item(
+        self,
+        choose_item_input: ChooseItemInput,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/choose"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=choose_item_input.model_dump(mode="json", exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["choose_item"],
+        )
+
     async def create_shelf_item(
         self,
         idempotency_key: str | None,
@@ -97,4 +116,24 @@ class WarehouseApiClient:
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["create_shelf_item"],
+        )
+
+    async def update_shelf(
+        self,
+        shelf_id: str,
+        text: str,
+        item_count: int | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_shelf_id = _encode_path_label(shelf_id)
+        request_url = f"{self._base_url}/shelves/{_encoded_shelf_id}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json={"text": text, "itemCount": item_count},
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["update_shelf"],
         )

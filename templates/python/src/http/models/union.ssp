@@ -40,8 +40,8 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)} a
 from ${H.modulePath(ctx, model)} import _SmithplatesRequest as _Input${ctx.conventions.className(model.id)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._4.contains("AfterValidator("))) { %>
-${uniqueItemsValidator}
+<% if (overrides.exists(_._4.contains("_validation."))) { %>
+from ${ctx.runtimeModule}.http import request_validation as _validation
 <% } %>
 
 

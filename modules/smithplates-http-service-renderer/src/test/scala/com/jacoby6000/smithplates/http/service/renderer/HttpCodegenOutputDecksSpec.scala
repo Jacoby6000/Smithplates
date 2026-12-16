@@ -26,6 +26,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
       outputs.map(_.id.value),
       List(
         "python.http.server.auth",
+        "python.http.server.request_validation",
         "python.http.server.app_factory",
         "python.http.server.app_services",
         "python.http.server.model_validation",

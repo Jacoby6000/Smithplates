@@ -51,7 +51,7 @@ async def get_item(
 async def list_items(
     services: Annotated[ApiServices, Depends(get_api_services)],
     kind: ItemKind | None = Query(None, alias="kind"),
-    priority: ItemPriority | None = Query(None, alias="priority"),
+    priority: ItemPriority = Query(ItemPriority.HIGH, alias="priority"),
 ) -> ItemListOutput:
     return cast(
         ItemListOutput,

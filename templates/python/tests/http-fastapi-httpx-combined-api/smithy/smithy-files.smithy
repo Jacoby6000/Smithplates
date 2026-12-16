@@ -12,8 +12,43 @@ use smithy.api#tags
 @httpService
 service WarehouseApi {
     version: "1"
-    operations: [CreateShelfItem, AssignShelfSku]
+    operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem]
     errors: [ServiceUnavailable]
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/shelves/{shelfId}", code: 200)
+operation UpdateShelf {
+    input := {
+        @required
+        @httpLabel
+        shelfId: String
+        @required
+        text: String
+        itemCount: Quantity = 5
+    }
+    output: ShelfSkuOutput
+}
+
+intEnum Priority {
+    LOW = 1
+    HIGH = 2
+}
+
+list Priorities {
+    member: Priority
+}
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/choose", code: 200)
+operation ChooseItem {
+    input := {
+        count: Integer = 5
+        priority: Priority = 1
+        condition: Condition = "new"
+        priorities: Priorities
+    }
+    output: ShelfSkuOutput
 }
 
 /// POST with @httpHeader, @httpLabel path labels, and a nested structure @httpPayload body.

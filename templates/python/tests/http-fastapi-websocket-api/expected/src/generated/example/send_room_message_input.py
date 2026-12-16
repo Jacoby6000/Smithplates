@@ -9,5 +9,6 @@ from pydantic import BaseModel, Field
 class SendRoomMessageInput(BaseModel):
     roomId: str = Field(...)
     text: str = Field(...)
-    tags: list[str] | None = Field(default=None)
+    count: int = Field(default=5, validate_default=True)
+    tags: list[str] = Field(default_factory=list)
     metadata: Room | None = Field(default=None)

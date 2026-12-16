@@ -2,3 +2,5 @@ expected/src/generated/example/item_details.py
 expected/src/generated/example/package_details.py
 expected/src/generated/example/warehouse_api/apis/warehouse_api.py
 test_model_constraints.py
+expected/src/generated/example/choose_item_input.py
+expected/src/generated/smithplates/codegen/http/request_validation.py

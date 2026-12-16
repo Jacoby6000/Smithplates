@@ -9,34 +9,18 @@ from fastapi import (
     Path,
     Query,
 )
+from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
 from generated.example.item_details import _SmithplatesRequest as _InputItemDetails
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.api_response import dispatch_api_response
 from generated.example.warehouse_api.app_services import ApiServices, get_api_services
 from generated.example.warehouse_api.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import (
-    AfterValidator,
     BaseModel,
     Field,
 )
-
-
-def _item_key(value: object) -> object:
-    if isinstance(value, BaseModel):
-        return type(value), _item_key(value.model_dump())
-    if isinstance(value, dict):
-        return frozenset((k, _item_key(v)) for k, v in value.items())
-    if isinstance(value, list):
-        return tuple(_item_key(v) for v in value)
-    return value
-
-
-def _unique_items(items: list[object]) -> list[object]:
-    if len({_item_key(item) for item in items}) != len(items):
-        raise ValueError("List items must be unique")
-    return items
-
 
 router = APIRouter()
 
@@ -68,6 +52,26 @@ async def assign_shelf_sku(
 
 
 @router.post(
+    "/choose",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def choose_item(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    choose_item_input: _InputChooseItemInput = Body(default_factory=_InputChooseItemInput),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.choose_item(choose_item_input=choose_item_input),
+            OPERATION_HTTP_BINDINGS["choose_item"],
+        ),
+    )
+
+
+@router.post(
     "/warehouses/{warehouseId}/shelves/{shelfId}/items",
     responses={
         201: {"description": "Response"},
@@ -82,7 +86,7 @@ async def create_shelf_item(
     warehouse_id: str = Path(..., alias="warehouseId", pattern="^w-[0-9]+$"),
     shelf_id: str = Path(..., alias="shelfId"),
     limit: int = Query(5, alias="limit", ge=1, le=10),
-    tags: Annotated[list[Annotated[str, Field(pattern="^[a-z]+$")]], AfterValidator(_unique_items)] | None = Query(
+    tags: Annotated[list[Annotated[str, Field(pattern="^[a-z]+$")]], _validation.unique_items] | None = Query(
         None, alias="tag", min_length=1, max_length=3
     ),
     details: _InputItemDetails = Body(...),
@@ -99,5 +103,35 @@ async def create_shelf_item(
                 details=details,
             ),
             OPERATION_HTTP_BINDINGS["create_shelf_item"],
+        ),
+    )
+
+
+class _UpdateShelfBody(BaseModel, extra="forbid"):
+    text: str = Field(...)
+    itemCount: Annotated[int, Field(ge=1, le=100, strict=True)] = Field(default=5, validate_default=True)
+
+
+@router.post(
+    "/shelves/{shelfId}",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def update_shelf(
+    services: Annotated[ApiServices, Depends(get_api_services)],
+    shelf_id: str = Path(..., alias="shelfId"),
+    _body: _UpdateShelfBody = Body(...),
+) -> ShelfSkuOutput:
+    return cast(
+        ShelfSkuOutput,
+        dispatch_api_response(
+            await services.warehouse_api.update_shelf(
+                shelf_id=shelf_id,
+                text=_body.text,
+                item_count=_body.itemCount,
+            ),
+            OPERATION_HTTP_BINDINGS["update_shelf"],
         ),
     )

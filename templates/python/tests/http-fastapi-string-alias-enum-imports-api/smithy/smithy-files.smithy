@@ -13,7 +13,7 @@ use smithy.api#tags
 @httpService
 service ItemApi {
     version: "1"
-    operations: [GetItem, ListItems]
+    operations: [GetItem, ListItems, FindItem]
 }
 
 @pattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -60,7 +60,22 @@ structure ListItemsInput {
     kind: ItemKind
 
     @httpQuery("priority")
-    priority: ItemPriority
+    priority: ItemPriority = 2
+}
+
+@tags(["search"])
+@http(method: "POST", uri: "/search", code: 200)
+operation FindItem {
+    input := {
+        @required
+        criteria: Criteria
+    }
+    output: ItemOutput
+}
+
+structure Criteria {
+    @required
+    count: Integer
 }
 
 structure ListItems200 {

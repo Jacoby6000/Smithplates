@@ -10,13 +10,15 @@ from generated.example.client_message import ClientMessage
 from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
 from generated.example.room import Room
 from generated.example.server_message import ServerMessage
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import Field, TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
     text: Required[Annotated[str, Field(min_length=1)]]
-    tags: NotRequired[list[str] | None]
+    count: NotRequired[Annotated[Annotated[int, Field(strict=True)], Field(default=5, validate_default=True)]]
+    tags: NotRequired[Annotated[Annotated[list[str], _validation.unique_items], Field(default_factory=list)]]
     metadata: NotRequired[Room | None]
 
 
@@ -31,6 +33,11 @@ class WebsocketHandlers(Protocol):
         websocket: WebSocket,
         room_id: str,
         message: SendRoomMessageInputMessage,
+    ) -> None: ...
+    async def handle_watch_channel(
+        self,
+        websocket: WebSocket,
+        channel: str,
     ) -> None: ...
 
 
@@ -86,6 +93,26 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
                     room_id=room_id,
                     message=message,
                 )
+        except WebSocketDisconnect:
+            return
+
+    async def send_watch_channel_message(
+        websocket: WebSocket,
+        message: ServerMessage,
+    ) -> None:
+        await websocket.send_text(message.model_dump_json(exclude_none=True))
+
+    @websocket_router.websocket("/channels/{channel}")
+    async def _watch_channel_websocket(
+        websocket: WebSocket,
+        channel: Annotated[int, Path(ge=1)],
+    ) -> None:
+        await websocket.accept()
+        try:
+            await handlers.handle_watch_channel(
+                websocket,
+                channel=websocket.path_params["channel"],
+            )
         except WebSocketDisconnect:
             return
 

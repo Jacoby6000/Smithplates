@@ -14,7 +14,7 @@ def test_pattern_applies_to_alias_on_input_only() -> None:
     app = FastAPI()
     service = AsyncMock()
     service.get_item.return_value = ItemOutput(itemId="legacy")
-    configure_services(app, ApiServices(items_api=service))
+    configure_services(app, ApiServices(items_api=service, search_api=AsyncMock()))
     client = TestClient(app)
     assert client.get("/items/legacy").status_code == 422
     service.get_item.assert_not_awaited()
@@ -27,11 +27,13 @@ def test_query_enums_are_decoded_before_dispatch() -> None:
     app = FastAPI()
     service = AsyncMock()
     service.list_items.return_value = ItemListOutput(items="ok")
-    configure_services(app, ApiServices(items_api=service))
+    configure_services(app, ApiServices(items_api=service, search_api=AsyncMock()))
     client = TestClient(app)
     assert client.get("/items?kind=unknown").status_code == 422
     assert client.get("/items?priority=99").status_code == 422
     service.list_items.assert_not_awaited()
+    assert client.get("/items").status_code == 200
+    assert service.list_items.await_args_list[0].kwargs["priority"] is ItemPriority.HIGH
     assert client.get("/items?kind=FILE&priority=1").status_code == 200
     assert service.list_items.await_args.kwargs["kind"] is ItemKind.FILE
     assert service.list_items.await_args.kwargs["priority"] is ItemPriority.LOW

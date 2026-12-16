@@ -24,6 +24,17 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
     ),
     **dict.fromkeys(
         (
+            "choose_item",
+            "ChooseItem",
+            "update_shelf",
+            "UpdateShelf",
+        ),
+        responses(
+            ResponseVariantBinding("ShelfSkuOutput", 200, "application/json"),
+        ),
+    ),
+    **dict.fromkeys(
+        (
             "create_shelf_item",
             "CreateShelfItem",
         ),
