@@ -15,6 +15,7 @@ import com.jacoby6000.smithplates.codegen.core.OperationModel
 val resolver = validation.resolver
 val bodyName = freshName("_body", reserved)
 val inputNames = validation.requestModels.map(ctx.conventions.className)
+lazy val requestName = requestExport(ctx, validation)
 def inputName(name: String): String = if (inputNames(name)) fw.request(name) else name
 
 def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputMemberMeta): String = {
@@ -152,7 +153,7 @@ from ${R.servicePackageName(ctx)}.app_services import ApiServices, get_api_servi
 <% for (typeName <- modelNames) { %>
 from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 <% if (inputNames(typeName) && parameterNames(fw.request(typeName))) { %>
-from ${R.modelTypeImportModule(ctx, typeName)} import _SmithplatesRequest as ${fw.request(typeName)}
+from ${R.modelTypeImportModule(ctx, typeName)} import ${requestName} as ${fw.request(typeName)}
 <% } %>
 <% } %>
 <% if (defaultBodies.nonEmpty) { %>

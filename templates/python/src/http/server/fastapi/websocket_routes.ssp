@@ -8,6 +8,7 @@
 <% val memberMessageOps = wsOps.filter(S.websocketUsesMemberMessage) %>
 <%
 val inputs = validation.requestModels.map(ctx.conventions.className)
+lazy val requestName = requestExport(ctx, validation)
 val memberTypes = memberMessageOps.flatMap { op =>
   S.websocketBodyMembers(op).map { member =>
     val input = validation.inputField(op, member.name).map { case (field, rules) =>
@@ -85,7 +86,7 @@ from pydantic import ${fw.binding("TypeAdapter")}
 <% S.websocketInputModule(ctx, operation).foreach { module => %>
 from ${module} import ${S.websocketInputModelTypeName(ctx, operation).get}
 <% if (inputs(S.websocketInputModelTypeName(ctx, operation).get)) { %>
-from ${module} import _SmithplatesRequest as ${fw.request(S.websocketInputModelTypeName(ctx, operation).get)}
+from ${module} import ${requestName} as ${fw.request(S.websocketInputModelTypeName(ctx, operation).get)}
 <% } %>
 <% } %>
 <% } %>
@@ -97,7 +98,7 @@ from ${module} import ${S.websocketOutputTypeName(ctx, operation).get}
 <% for ((typeName, module) <- (pathImports ++ memberMessageOps.flatMap(operation => S.websocketMemberModelImports(ctx, operation))).distinct) { %>
 from ${module} import ${typeName}
 <% if (inputs(typeName)) { %>
-from ${module} import _SmithplatesRequest as ${fw.request(typeName)}
+from ${module} import ${requestName} as ${fw.request(typeName)}
 <% } %>
 <% } %>
 <% if (annotations.exists(_.contains(fw.validationModule + "."))) { %>

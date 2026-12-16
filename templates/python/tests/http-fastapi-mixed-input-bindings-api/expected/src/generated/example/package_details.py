@@ -15,5 +15,6 @@ class PackageDetails(BaseModel):
 
 
 class _SmithplatesRequest(PackageDetails, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "PackageDetails"
     weightKg: Annotated[float, Field(strict=True)] = Field(...)
     dimensions: _InputPackageDimensions = Field(...)

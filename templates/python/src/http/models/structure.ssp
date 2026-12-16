@@ -10,6 +10,7 @@ val types = fw.typed(ctx)
 val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
+lazy val requestName = requestExport(ctx, validation)
 val aliases = fields.flatMap { field =>
   val name = field.name
   val keyword = Set("True", "False", "None")(name) || (name != "id" && ctx.conventions.memberName(name) == name + "_")
@@ -51,7 +52,7 @@ from ${H.httpProblemImportModule(ctx)} import ${H.httpProblemClassName}
 <% for (model <- importModels) { %>
 from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 <% if (input && validation.requestModels(model.id)) { %>
-from ${H.modulePath(ctx, model)} import _SmithplatesRequest as ${fw.request(ctx.conventions.className(model.id))}
+from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(ctx.conventions.className(model.id))}
 <% } %>
 <% } %>
 <% if (overrides.exists(_._2.contains(fw.validationModule + "."))) { %>
@@ -72,10 +73,8 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 <% if (input) { %>
 
 
-class _SmithplatesRequest(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
-<% if (overrides.isEmpty) { %>
-    pass
-<% } %>
+class ${requestName}(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
+    __smithplates_response_type__ = "${H.className(ctx)}"
 <% for ((name, fieldType, args) <- overrides) { %>
     ${fieldDeclaration(name, fieldType, args)}
 <% } %>

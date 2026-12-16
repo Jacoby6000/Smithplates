@@ -11,4 +11,4 @@ class _InputPackageDetails(BaseModel):
 
 
 class _SmithplatesRequest(_InputPackageDetails, extra="forbid", defer_build=True):
-    pass
+    __smithplates_response_type__ = "_InputPackageDetails"

@@ -14,6 +14,7 @@ class PackageDimensions(BaseModel):
 
 
 class _SmithplatesRequest(PackageDimensions, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "PackageDimensions"
     lengthCm: Annotated[int, Field(strict=True)] = Field(...)
     widthCm: Annotated[int, Field(strict=True)] = Field(...)
     heightCm: Annotated[int, Field(strict=True)] = Field(...)

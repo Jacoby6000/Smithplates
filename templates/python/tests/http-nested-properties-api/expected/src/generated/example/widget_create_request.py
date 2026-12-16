@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from generated.example.widget_source import WidgetSource
+from generated.example.widget_source import _SmithplatesRequest_ as _InputWidgetSource
 from pydantic import BaseModel, Field
 
 
 class WidgetCreateRequest(BaseModel):
+    source: WidgetSource | None = Field(default=None)
     name: str = Field(...)
     description: str = Field(...)
+
+
+class _SmithplatesRequest_(WidgetCreateRequest, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "WidgetCreateRequest"
+    source: _InputWidgetSource | None = Field(default=None)

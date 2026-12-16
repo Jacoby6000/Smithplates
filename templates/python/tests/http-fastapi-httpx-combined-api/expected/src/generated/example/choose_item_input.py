@@ -28,6 +28,7 @@ class ChooseItemInput(BaseModel):
 
 
 class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "ChooseItemInput"
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
     condition: Annotated[

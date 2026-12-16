@@ -46,7 +46,9 @@ Keep HTTP shapes in a namespace dedicated to the API contract. Do not reuse SQL 
 
 ### Python request validation
 
-FastAPI servers and HTTPX/HTTPX2 clients share generated Pydantic models. Declare bounds on a structure member or its target shape:
+FastAPI servers and HTTPX/HTTPX2 clients share generated Pydantic models.
+Smithy names such as `_SmithplatesRequest` remain available to clients and responses.
+Declare bounds on a structure member or its target shape:
 
 ```smithy
 @range(min: 1, max: 100)

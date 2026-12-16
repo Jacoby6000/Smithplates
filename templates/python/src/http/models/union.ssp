@@ -6,6 +6,7 @@ val targetView = H.unionTargetView(ctx)
 given fw: FrameworkNames = modelFramework(targetView, ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)).toSet)
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
+lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
@@ -50,7 +51,7 @@ from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)}
 from ${H.modulePath(ctx, model)} import ${ctx.conventions.className(model.id)} as ${importAlias}
 <% } %>
 <% if (input && validation.requestModels(model.id)) { %>
-from ${H.modulePath(ctx, model)} import _SmithplatesRequest as ${fw.request(importAlias)}
+from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>
 <% } %>
 <% if (overrides.exists(_._4.contains(fw.validationModule + "."))) { %>
@@ -69,7 +70,7 @@ class ${H.unionVariantTypeName(ctx, member.name)}(${fw("BaseModel")}):
 class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
     ${member}: ${tpe}
 
-<% } %>_SmithplatesRequest = ${unionAlias(variants.map(_._2))}
+<% } %>${requestName} = ${unionAlias(variants.map(_._2))}
 <% } %>
 
 

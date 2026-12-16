@@ -109,6 +109,17 @@ def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBi
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
 
+// Exporters and importers must agree even when their local aliases differ.
+def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidation): String = {
+  val reserved = validation.models.all.flatMap { model =>
+    val variants = model.asUnion.toList.flatMap { union =>
+      union.members.map(m => Models.unionVariantTypeName(view.copy(subject = union), m.name))
+    }
+    view.conventions.className(model.id) :: variants
+  }
+  freshName("_SmithplatesRequest", reserved.toSet)
+}
+
 def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[HttpOperationMeta]]): Set[String] =
   operations.flatMap { op =>
     Routes.operationMethodName(view, op.id.name) ::
@@ -154,7 +165,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
       val value = child(v, 1)
       if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
     case ModelRef(id) if validation.requestModels(id) =>
-      if (Models.internal.subjectModel(view).exists(_.id == id)) "_SmithplatesRequest"
+      if (Models.internal.subjectModel(view).exists(_.id == id)) requestExport(view, validation)
       else fw.request(view.conventions.className(id))
     case _ => Models.renderType(base, view)
   }

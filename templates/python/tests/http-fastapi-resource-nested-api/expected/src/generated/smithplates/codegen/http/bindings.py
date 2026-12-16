@@ -23,9 +23,11 @@ class OperationHttpBinding:
 
     def variant_for(self, response: object) -> ResponseVariantBinding:
         name = "__empty__" if response is None else type(response).__name__
-        if name == "_SmithplatesRequest":
-            name = type(response).__bases__[0].__name__
         variant = self.variants_by_type_name.get(name)
+        if variant is None:
+            shared = vars(type(response)).get("__smithplates_response_type__")
+            if isinstance(shared, str):
+                variant = self.variants_by_type_name.get(shared)
         if variant is None:
             if response is None:
                 raise TypeError("Service returned None but operation has no empty-response binding")

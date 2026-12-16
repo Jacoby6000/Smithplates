@@ -12,4 +12,5 @@ class Decimal(BaseModel):
 
 
 class _SmithplatesRequest(Decimal, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "Decimal"
     count: Annotated[int, Field(strict=True)] = Field(...)

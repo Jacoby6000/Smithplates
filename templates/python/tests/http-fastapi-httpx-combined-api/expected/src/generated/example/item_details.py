@@ -27,6 +27,7 @@ class ItemDetails(BaseModel):
 
 
 class _SmithplatesRequest(ItemDetails, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "ItemDetails"
     name: Annotated[str, Field(min_length=1, max_length=32)] = Field(...)
     package: _InputPackageDetails = Field(...)
     labels: (

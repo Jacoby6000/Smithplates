@@ -12,4 +12,5 @@ class RejectNullBodyInput(BaseModel):
 
 
 class _SmithplatesRequest(RejectNullBodyInput, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "RejectNullBodyInput"
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)

@@ -12,4 +12,5 @@ class FindItemInput(BaseModel):
 
 
 class _SmithplatesRequest(FindItemInput, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "FindItemInput"
     criteria: _InputCriteria = Field(...)

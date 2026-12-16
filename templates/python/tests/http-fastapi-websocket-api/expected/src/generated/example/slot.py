@@ -12,4 +12,5 @@ class Slot(BaseModel):
 
 
 class _SmithplatesRequest(Slot, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "Slot"
     count: Annotated[int, Field(strict=True)] = Field(...)

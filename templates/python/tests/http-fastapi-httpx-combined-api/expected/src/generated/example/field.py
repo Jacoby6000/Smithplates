@@ -13,4 +13,5 @@ class Field(BaseModel):
 
 
 class _SmithplatesRequest(Field, extra="forbid", defer_build=True):
+    __smithplates_response_type__ = "Field"
     count: Annotated[int, _Field(strict=True)] = _Field(...)

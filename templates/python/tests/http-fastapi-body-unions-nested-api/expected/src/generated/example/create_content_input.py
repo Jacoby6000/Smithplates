@@ -15,4 +15,5 @@ class CreateContentInput(BaseModel):
 
 
 class _SmithplatesRequest(CreateContentInput, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "CreateContentInput"
     attachment: _InputMediaAttachment = Field(...)

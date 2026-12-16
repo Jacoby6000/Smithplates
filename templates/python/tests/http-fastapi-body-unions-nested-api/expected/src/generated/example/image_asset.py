@@ -13,4 +13,5 @@ class ImageAsset(BaseModel):
 
 
 class _SmithplatesRequest(ImageAsset, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "ImageAsset"
     width: Annotated[int, Field(strict=True)] = Field(...)

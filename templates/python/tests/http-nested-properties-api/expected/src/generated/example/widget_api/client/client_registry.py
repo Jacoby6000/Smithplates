@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import httpx
-from generated.widget_client.widget_api.client.widgets_client import WidgetsApiClient
+from generated.example.widget_api.client.widgets_client import WidgetsApiClient
 
 
 @dataclass(frozen=True)
