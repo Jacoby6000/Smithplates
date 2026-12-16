@@ -37,7 +37,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         websocket: WebSocket,
         message: HTTPException,
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
     @websocket_router.websocket(
         "/user's/stream/{stream_id}/{auth}/{apply_operation_auth}/{get_auth_verifier}/{authenticate_required_request}/{_headers}/{_auth}/{map}/{tuple}/{int}/events/ws"

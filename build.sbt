@@ -179,8 +179,8 @@ def scalateTemplatePrecompileSettings(
     val _compiled       = (Compile / compile).value
     val _copiedRes      = (Compile / copyResources).value
 
-    val templateSourceFiles =
-      templateNamespaces.flatMap(namespace => (namespaceDirectory(classDir, namespace) ** "*.ssp").get)
+    // Preambles injected from sibling fragments also affect the compiled templates.
+    val templateSourceFiles = (classDir ** "*.ssp").get
     val moduleClassFiles    = (classDir ** "*.class").get
     val cacheInputs         = (templateSourceFiles ++ moduleClassFiles).toSet
 

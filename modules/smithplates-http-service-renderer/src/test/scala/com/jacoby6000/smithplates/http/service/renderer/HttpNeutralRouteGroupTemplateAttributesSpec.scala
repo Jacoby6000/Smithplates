@@ -326,7 +326,7 @@ class HttpNeutralRouteGroupTemplateAttributesSpec extends FunSuite {
     )
     assertEquals(
       R.clientRequestJsonArgument(view, createWidget),
-      """, json=create_widget_input.model_dump(mode="json", exclude_none=True)"""
+      """, json=create_widget_input.model_dump(mode="json", by_alias=True, exclude_none=True)"""
     )
     assertEquals(
       R.clientRequestQueryParamsBlock(view, createWidget),
@@ -395,14 +395,16 @@ class HttpNeutralRouteGroupTemplateAttributesSpec extends FunSuite {
     )
 
     val expr = R.operationServiceCallExpression(view, createWidget)
-    assert(expr.contains("create_widget_input=CreateWidgetInput(body=body)"))
+    assert(expr.contains("create_widget_input=CreateWidgetInput("))
+    assert(expr.contains("""**{"body": body}"""))
 
     val params = R.clientMethodParameters(view, createWidget)
-    assertEquals(params, List("body: WidgetCreateRequest"))
+    assertEquals(params, List("body: WidgetCreateRequest | None = None"))
 
     assertEquals(
       R.clientRequestJsonArgument(view, createWidget),
-      """, json=body.model_dump(mode="json", exclude_none=True)"""
+      """,
+        |            json=body.model_dump(mode="json", by_alias=True, exclude_none=True) if body is not None else None""".stripMargin
     )
   }
 

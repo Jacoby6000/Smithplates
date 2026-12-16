@@ -6,11 +6,13 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
 from generated.example.item_api.apis.items_api_base import ItemsApiServiceProtocol
+from generated.example.item_api.apis.search_api_base import SearchApiServiceProtocol
 
 
 @dataclass(frozen=True)
 class ApiServices:
     items_api: ItemsApiServiceProtocol
+    search_api: SearchApiServiceProtocol
 
 
 def get_api_services(request: Request) -> ApiServices:

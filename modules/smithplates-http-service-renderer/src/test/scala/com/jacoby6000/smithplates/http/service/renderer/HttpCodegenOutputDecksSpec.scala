@@ -26,6 +26,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
       outputs.map(_.id.value),
       List(
         "python.http.server.auth",
+        "python.http.server.request_validation",
         "python.http.server.app_factory",
         "python.http.server.app_services",
         "python.http.server.model_validation",
@@ -34,6 +35,7 @@ class HttpCodegenOutputDecksSpec extends FunSuite {
         "python.http.server.api_exceptions",
         "python.http.server.api_exception_handler",
         "python.http.server.apis_init",
+        "python.http.server.fastapi.body_validation",
         "python.http.server.fastapi.route_group_protocol",
         "python.http.server.fastapi.route_group_routes",
         "python.http.server.fastapi.websocket_routes"

@@ -5,10 +5,11 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import httpx
+from generated.example._smithplates_request import _SmithplatesRequest
+from generated.example.widget_api.client.client_response import parse_client_response
+from generated.example.widget_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.example.widget_create_request import WidgetCreateRequest
 from generated.example.widget_summary import WidgetSummary
-from generated.widget_client.widget_api.client.client_response import parse_client_response
-from generated.widget_client.widget_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
 
 
@@ -32,11 +33,45 @@ class WidgetsApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=body.model_dump(mode="json", exclude_none=True),
+            json=body.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
             OPERATION_HTTP_BINDINGS["create_widget"],
+        )
+
+    async def echo_result(
+        self,
+        _smithplates_request: _SmithplatesRequest,
+    ) -> _SmithplatesRequest:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/result"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_smithplates_request.model_dump(mode="json", by_alias=True, exclude_none=True),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["echo_result"],
+        )
+
+    async def get_result(
+        self,
+    ) -> _SmithplatesRequest:
+        headers: dict[str, str] | None = None
+
+        request_url = f"{self._base_url}/result"
+        response = await self._client.request(
+            "GET",
+            request_url,
+            headers=headers,
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["get_result"],
         )
 
     async def get_widget(

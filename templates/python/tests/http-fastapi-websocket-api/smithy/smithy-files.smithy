@@ -12,7 +12,7 @@ use smithy.api#readonly
 @httpService
 service ChatApi {
     version: "1"
-    operations: [ListRooms, ChatStream, SendRoomMessage]
+    operations: [ListRooms, ChatStream, SendRoomMessage, WatchChannel]
 }
 
 @tags(["rooms"])
@@ -41,16 +41,66 @@ operation SendRoomMessage {
 structure SendRoomMessageInput {
     @required
     @httpLabel
+    @pattern("^[a-z]+$")
     roomId: String
 
     @required
+    @length(min: 1)
     text: String
 
-    tags: StringList
+    count: Integer = 5
+    tags: StringList = []
+    @required priority: Priority = 1
+    amount: Money = 1.25
 
     metadata: Room
+    slots: Slots
+    source: _InputSlot
+    at: EventTime
+    times: EventTimes
+    @timestampFormat("epoch-seconds")
+    epoch: Timestamp
+    detail: TypeAdapter
 }
 
+timestamp EventTime
+list EventTimes { member: EventTime }
+structure TypeAdapter { @required count: Integer }
+
+@sparse
+list Slots {
+    member: Slot
+}
+
+structure Slot {
+    @required count: Integer
+}
+
+structure _InputSlot {
+    @required from: String
+}
+
+intEnum Priority {
+    LOW = 1
+    HIGH = 2
+}
+
+bigDecimal Money
+
+@tags(["rooms"])
+@http(method: "GET", uri: "/channels/{channel}", code: 200)
+@websocket
+operation WatchChannel {
+    input := {
+        @required
+        @httpLabel
+        @range(min: 1)
+        channel: Integer
+    }
+    output: ServerMessage
+}
+
+@uniqueItems
 list StringList {
     member: String
 }
@@ -90,6 +140,7 @@ structure LeaveRoom {
 
 structure Ping {
     @required
+    @length(min: 1)
     nonce: String
 }
 

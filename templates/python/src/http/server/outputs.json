@@ -8,6 +8,13 @@
       "binding": { "type": "once" }
     },
     {
+      "id": "python.http.server.request_validation",
+      "artifactKind": "src",
+      "template": "request_validation.py",
+      "outputPath": "smithplates/codegen/http/request_validation.py",
+      "binding": { "type": "once" }
+    },
+    {
       "id": "python.http.server.app_factory",
       "artifactKind": "src",
       "template": "app_factory.ssp",
@@ -66,6 +73,13 @@
   ],
   "variants": {
     "fastapi": [
+      {
+        "id": "python.http.server.fastapi.body_validation",
+        "artifactKind": "src",
+        "template": "fastapi/body_validation.py",
+        "outputPath": "smithplates/codegen/http/body_validation.py",
+        "binding": { "type": "once" }
+      },
       {
         "id": "python.http.server.fastapi.route_group_protocol",
         "artifactKind": "src",

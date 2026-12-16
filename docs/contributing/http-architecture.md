@@ -41,6 +41,42 @@ harness exercises required, optional and public operations together.
 
 Start here when changing how Smithy HTTP models are interpreted.
 
+`HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
+It retains traits on inline collections and gives member traits precedence over target traits.
+The Python templates generate request subclasses for document bodies and nested
+objects. Mixed bindings validate multiple body members in one payload-only model
+before passing individual arguments to the service. Reuse the payload field map
+for declarations and dispatch; `Field` aliases carry the original JSON keys.
+Use `structureAttribute` with all structure member names for model declarations
+and server response headers. Lookup and JSON exclusion need the same attribute;
+client bindings need the Smithy member name for validation.
+Reserve route parameter names before choosing local helpers. Use `FrameworkNames`
+for Python imports, primitive annotations and validators. Use its `request` map
+for both imports and references, including union target aliases. Pass `by_alias=True`
+at wire serialization sites for Pydantic 2.10 compatibility. Both HTTP clients share
+the member body adapter in `client_response.py`. WebSocket labels decode for
+validation but handlers receive the original text. Keep defaults on shared models
+and constraints on request types and route bindings. Use `validationArgs` for
+payloads: adding `strict=True` to string bodies blocks decoding `text/plain` bytes.
+The server deck emits
+`request_validation.py` once for list uniqueness, strict integer enums and nested
+request schemas. Keep this module Pydantic-only: combined clients import it
+through shared models. Defer request subclass schemas so client imports
+never compile server patterns. FastAPI routes import the JSON null guard from
+`body_validation.py`. Raise `RequestValidationError` for explicit null so
+fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
+identical to the shared model via `requestOverride`, including flattened parameters
+and WebSocket message members. Use `requestExport` for declarations, imports
+and recursive references, including collections. Response lookup checks the
+registered name before the generated subclass's `__smithplates_response_type__`.
+Put FastAPI bindings
+and validators in `Annotated` so the framework retains both.
+Use `wireBindings` for REST and WebSocket client presence: only defaults rendered by `memberDefault`
+permit omission of required members, excluding path labels. Use `wireType`
+for text bindings across routes, protocols and clients. Serialize member bodies with the same
+JSON adapter for scalar, structure and collection values.
+Test both directions with `http-fastapi-httpx-combined-api`.
+
 Typical changes:
 
 - Add or change an HTTP codegen trait.

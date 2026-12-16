@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class Ping(BaseModel):
     nonce: str = Field(...)
+
+
+class _SmithplatesRequest(Ping, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "Ping"
+    nonce: Annotated[str, Field(min_length=1)] = Field(...)

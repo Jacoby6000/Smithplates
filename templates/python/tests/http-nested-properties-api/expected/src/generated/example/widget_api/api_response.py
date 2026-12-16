@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from generated.widget_api.widget_api.operation_bindings import OperationHttpBinding
+from generated.example.widget_api.operation_bindings import OperationHttpBinding
 from pydantic import BaseModel
 
 
@@ -21,7 +21,7 @@ def _to_http_response(
     *,
     variant: object,
 ) -> Response | RedirectResponse | JSONResponse | BaseModel | None:
-    from generated.widget_api.widget_api.operation_bindings import ResponseVariantBinding
+    from generated.example.widget_api.operation_bindings import ResponseVariantBinding
 
     if not isinstance(variant, ResponseVariantBinding):
         msg = "Expected ResponseVariantBinding"
@@ -41,7 +41,7 @@ def _to_http_response(
         return Response(status_code=variant.status_code)
 
     exclude_fields = {field_name for field_name, _ in variant.header_bindings}
-    body_content = response.model_dump(mode="json", exclude_none=True, exclude=exclude_fields)
+    body_content = response.model_dump(mode="json", by_alias=True, exclude_none=True, exclude=exclude_fields)
 
     if headers:
         return JSONResponse(
@@ -65,7 +65,7 @@ def _response_headers_and_media_type(
     response: BaseModel | None,
     variant: object,
 ) -> tuple[dict[str, str], str | None]:
-    from generated.widget_api.widget_api.operation_bindings import ResponseVariantBinding
+    from generated.example.widget_api.operation_bindings import ResponseVariantBinding
 
     if not isinstance(variant, ResponseVariantBinding):
         msg = "Expected ResponseVariantBinding"

@@ -7,6 +7,7 @@ import com.jacoby6000.smithplates.codegen.core.ModelMeta
 import com.jacoby6000.smithplates.codegen.core.NeutralType
 import com.jacoby6000.smithplates.codegen.core.NeutralType.*
 import com.jacoby6000.smithplates.codegen.core.TimestampFormat
+import com.jacoby6000.smithplates.codegen.core.Variant
 import com.jacoby6000.smithplates.codegen.core.planning.TemplateView
 import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.NamingConvention
@@ -159,6 +160,19 @@ class HttpNeutralModelTemplateAttributesSpec extends FunSuite {
     assert(!H.structureNeedsDatetimeImport(view(withEpoch)))
     assert(H.structureNeedsDatetimeImport(view(withNestedDatetime)))
     assert(!H.structureNeedsDatetimeImport(view(withModelRefOnly)))
+  }
+
+  test("structure and union imports follow nested aliases but exclude epoch seconds") {
+    val nested  = Model.Alias(id("Times"), meta, MapT(StringT, ListT(OptionalT(ModelRef(id("Time"))))))
+    val times   = ModelRef(nested.id)
+    val event   = Model.Structure(id("Event"), meta, List(Field("times", times)))
+    val payload = Model.Union(id("Payload"), meta, List(Variant("times", times)))
+    for (format <- List(TimestampFormat.DateTime, TimestampFormat.EpochSeconds)) {
+      val aliases  = List(nested, Model.Alias(id("Time"), meta, TimestampT(format)))
+      val expected = format == TimestampFormat.DateTime
+      assertEquals(H.structureNeedsDatetimeImport(view(event).copy(usedTypes = aliases)), expected)
+      assertEquals(H.unionNeedsDatetimeImport(view(payload).copy(usedTypes = aliases)), expected)
+    }
   }
 
   test("problemDefaultFields emits detail default from HttpErrorMeta") {

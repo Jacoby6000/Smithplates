@@ -71,7 +71,8 @@ final case class HttpServiceCodegenSettings(
     emitModels: Boolean = true,
     modelTemplateDirectory: Option[String] = None,
     serviceFilter: Option[Set[String]] = None,
-    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
+    validation: RequestValidationSettings = RequestValidationSettings()
 ) {
   def resolvedModelTemplateDirectory: String =
     modelTemplateDirectory.getOrElse(templateDirectory)

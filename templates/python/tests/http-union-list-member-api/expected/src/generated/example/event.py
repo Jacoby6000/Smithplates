@@ -18,7 +18,7 @@ class EventDeleted(BaseModel):
 Event = EventCreated | EventDeleted
 
 
-_Event_ADAPTER = TypeAdapter(Event)
+_Event_ADAPTER: TypeAdapter[Event] = TypeAdapter(Event)
 
 
 def validate_event(value: object) -> Event:

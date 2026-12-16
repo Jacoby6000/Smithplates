@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
-from generated.widget_api.widget_api.apis.widgets_api_base import WidgetsApiServiceProtocol
+from generated.example.widget_api.apis.widgets_api_base import WidgetsApiServiceProtocol
 
 
 @dataclass(frozen=True)

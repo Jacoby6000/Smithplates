@@ -6,6 +6,24 @@ import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArt
 import munit.FunSuite
 
 class SmithplatesHttpSettingsSpec extends FunSuite {
+  test("Python requests default to strict validation and reject invalid options") {
+    def parse(validation: String) = SmithplatesSettings.parseJson(s"""{
+      "python": {"http": {"server": {"validation": $validation},
+        "outputs": [{"sourceOutputDir": "src", "testOutputDir": "test"}]}}
+    }""")
+    def settings(json: String)    =
+      parse(json).toOption.flatMap(_.http).flatMap(_.languageTargets("python").target.server).get.validation
+    assert(settings("{}").strict)
+    assertEquals(settings("{}").extra, "ignore")
+    assert(!settings("""{"strict":false}""").strict)
+    assertEquals(settings("""{"extra_fields":"forbid"}""").extra, "forbid")
+    assertEquals(settings("""{"extra_fields":"allow"}""").extra, "allow")
+    assert(parse("""{"extra_fields":"reject"}""").isInvalid)
+    assert(parse("""{"extra":"forbid"}""").isInvalid)
+    assert(parse("""{"strict":"true"}""").isInvalid)
+    assert(parse("""{"unknown":true}""").isInvalid)
+  }
+
   test("bundled Rust defaults to async reqwest without consumer template configuration") {
     val parsed = SmithplatesSettings.parseJson("""{
       "rust": { "http": { "client": {}, "outputs": [{"sourceOutputDir":"src/generated","testOutputDir":"test"}] } }

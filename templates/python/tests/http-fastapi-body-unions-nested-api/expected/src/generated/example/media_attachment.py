@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from generated.example.image_asset import ImageAsset
+from generated.example.image_asset import _SmithplatesRequest as _InputImageAsset
 from pydantic import BaseModel, TypeAdapter
 
 
@@ -23,7 +24,14 @@ class MediaAttachmentArchivedAt(BaseModel):
 MediaAttachment = MediaAttachmentCaption | MediaAttachmentImage | MediaAttachmentArchivedAt
 
 
-_MediaAttachment_ADAPTER = TypeAdapter(MediaAttachment)
+class _InputMediaAttachmentImage(MediaAttachmentImage, extra="ignore", defer_build=True):
+    image: _InputImageAsset
+
+
+_SmithplatesRequest = MediaAttachmentCaption | _InputMediaAttachmentImage | MediaAttachmentArchivedAt
+
+
+_MediaAttachment_ADAPTER: TypeAdapter[MediaAttachment] = TypeAdapter(MediaAttachment)
 
 
 def validate_media_attachment(value: object) -> MediaAttachment:

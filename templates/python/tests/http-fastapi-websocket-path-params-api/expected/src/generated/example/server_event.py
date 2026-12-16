@@ -23,7 +23,7 @@ class ServerEventCompleted(BaseModel):
 ServerEvent = ServerEventStarted | ServerEventProgress | ServerEventCompleted
 
 
-_ServerEvent_ADAPTER = TypeAdapter(ServerEvent)
+_ServerEvent_ADAPTER: TypeAdapter[ServerEvent] = TypeAdapter(ServerEvent)
 
 
 def validate_server_event(value: object) -> ServerEvent:

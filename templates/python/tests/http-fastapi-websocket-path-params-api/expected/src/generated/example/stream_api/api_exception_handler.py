@@ -37,7 +37,7 @@ class FallbackApiExceptionHandler(Protocol):
 
 
 def problem_json_response(status_code: int, problem: HttpProblem) -> JSONResponse:
-    content = problem.model_dump(mode="json", exclude_none=True)
+    content = problem.model_dump(mode="json", by_alias=True, exclude_none=True)
     content.setdefault("status", status_code)
     return JSONResponse(
         status_code=status_code,
@@ -50,7 +50,7 @@ def service_error_json_response(
     status_code: int,
     payload: BaseModel | None,
 ) -> JSONResponse:
-    content = payload.model_dump(mode="json", exclude_none=True) if payload is not None else {}
+    content = payload.model_dump(mode="json", by_alias=True, exclude_none=True) if payload is not None else {}
     return JSONResponse(status_code=status_code, content=content)
 
 

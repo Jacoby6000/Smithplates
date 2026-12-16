@@ -22,7 +22,7 @@ class FulfillmentStateDelivered(BaseModel):
 FulfillmentState = FulfillmentStatePending | FulfillmentStateShipped | FulfillmentStateDelivered
 
 
-_FulfillmentState_ADAPTER = TypeAdapter(FulfillmentState)
+_FulfillmentState_ADAPTER: TypeAdapter[FulfillmentState] = TypeAdapter(FulfillmentState)
 
 
 def validate_fulfillment_state(value: object) -> FulfillmentState:

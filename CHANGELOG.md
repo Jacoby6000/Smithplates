@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
 
+### Changed
+
+- FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on HTTP and WebSocket inputs, including nested collections. Responses skip request constraints. JSON primitives and `intEnum` inputs are strict by default; set `python.http.server.validation.strict` to `false` to allow coercion.
+- Python models apply scalar, enum and empty collection defaults on omission. Explicit `null` does not trigger defaults.
+- Python clients and servers preserve Smithy wire names, aliased response headers and sparse collection elements.
+- For combined output, package `smithplates/codegen/http/request_validation.py` with models and `body_validation.py` with servers. See [Python request validation](docs/usage/http-plugin.md#python-request-validation).
+
 ## [0.11.1] - 2026-12-15
 
 ### Changed

@@ -17,6 +17,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
         (
             "get_item",
             "GetItem",
+            "find_item",
+            "FindItem",
         ),
         responses(
             ResponseVariantBinding("ItemOutput", 200, "application/json"),
