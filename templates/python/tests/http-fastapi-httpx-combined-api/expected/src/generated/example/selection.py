@@ -8,7 +8,9 @@ from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from generated.example.selection_details import SelectionDetails as SelectionDetailsShape
 from generated.example.selection_details import _SmithplatesRequest as _InputSelectionDetailsShape
-from generated.example.selection_level import SelectionLevel as SelectionLevelShape
+from generated.example.selection_level import SelectionLevel as SelectionLevelShapeShapeShape
+from generated.example.selection_level_shape import SelectionLevelShape
+from generated.example.selection_level_shape import _SmithplatesRequest as _InputSelectionLevelShape
 from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field, TypeAdapter
 
@@ -26,10 +28,20 @@ class SelectionDetails(BaseModel):
 
 
 class SelectionLevel(BaseModel):
-    level: SelectionLevelShape
+    level: SelectionLevelShapeShapeShape
 
 
-Selection = SelectionOrdered | SelectionNamed | SelectionDetails | SelectionLevel
+class SelectionOther(BaseModel):
+    other: SelectionLevelShape
+
+
+class SelectionLevelShapeShape(BaseModel):
+    levelShapeShape: str
+
+
+Selection = (
+    SelectionOrdered | SelectionNamed | SelectionDetails | SelectionLevel | SelectionOther | SelectionLevelShapeShape
+)
 
 
 class _InputSelectionOrdered(SelectionOrdered, extra="forbid"):
@@ -48,10 +60,25 @@ class _InputSelectionDetails(SelectionDetails, extra="forbid"):
 
 
 class _InputSelectionLevel(SelectionLevel, extra="forbid"):
-    level: Annotated[SelectionLevelShape, _validation.strict_integer]
+    level: Annotated[SelectionLevelShapeShapeShape, _validation.strict_integer]
 
 
-_SmithplatesRequest = _InputSelectionOrdered | _InputSelectionNamed | _InputSelectionDetails | _InputSelectionLevel
+class _InputSelectionOther(SelectionOther, extra="forbid"):
+    other: _InputSelectionLevelShape
+
+
+class _InputSelectionLevelShapeShape(SelectionLevelShapeShape, extra="forbid"):
+    levelShapeShape: str
+
+
+_SmithplatesRequest = (
+    _InputSelectionOrdered
+    | _InputSelectionNamed
+    | _InputSelectionDetails
+    | _InputSelectionLevel
+    | _InputSelectionOther
+    | _InputSelectionLevelShapeShape
+)
 
 
 _Selection_ADAPTER: TypeAdapter[Selection] = TypeAdapter(Selection)

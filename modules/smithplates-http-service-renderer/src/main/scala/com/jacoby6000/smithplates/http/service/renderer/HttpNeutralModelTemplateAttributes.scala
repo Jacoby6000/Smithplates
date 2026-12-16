@@ -99,14 +99,25 @@ object HttpNeutralModelTemplateAttributes {
   def unionMemberType(ctx: UnionView, member: com.jacoby6000.smithplates.codegen.core.Variant): String =
     renderType(member.tpe, unionTargetView(ctx))
 
-  def unionTargetView(ctx: UnionView): UnionView =
+  def unionTargetView(ctx: UnionView): UnionView = {
+    val imports  = importModels(ctx, ctx.subject).map(m => m.id -> ctx.conventions.className(m.id))
+    val wrappers = ctx.subject.members.map(m => unionVariantTypeName(ctx, m.name)).toSet + className(ctx)
+    val reserved = wrappers ++ imports.map(_._2)
+    val aliases  = imports.foldLeft(Map.empty[ModelId, String]) { case (names, (id, name)) =>
+      val used   = names.values.toSet
+      val target =
+        if (!wrappers(name) && !used(name)) name
+        else Iterator.iterate(name + "Shape")(_ + "Shape").find(n => !reserved(n) && !used(n)).get
+      names.updated(id, target)
+    }
     ctx.copy(conventions = new Conventions {
       export ctx.conventions.{className as _, *}
-      def className(id: ModelId): String = internal.unionTargetName(ctx, id)
+      def className(id: ModelId): String = aliases.getOrElse(id, ctx.conventions.className(id))
     })
+  }
 
   def unionImportedTypeAlias(ctx: UnionView, model: Model[HttpMeta]): String =
-    internal.unionTargetName(ctx, model.id)
+    unionTargetView(ctx).conventions.className(model.id)
 
   def validateFunctionName(ctx: UnionView): String =
     s"validate_${ctx.conventions.memberName(ctx.subject.id.name).stripSuffix("_")}"
@@ -158,12 +169,6 @@ object HttpNeutralModelTemplateAttributes {
           }
         case _                                    => false
       }
-
-    def unionTargetName(ctx: UnionView, id: ModelId): String = {
-      val name = ctx.conventions.className(id)
-      if (ctx.subject.members.exists(m => unionVariantTypeName(ctx, m.name) == name)) s"${name}Shape"
-      else name
-    }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =
       TypeResolver.fromModelSet(ModelSet(subjectModel(ctx).toList ++ ctx.usedTypes))

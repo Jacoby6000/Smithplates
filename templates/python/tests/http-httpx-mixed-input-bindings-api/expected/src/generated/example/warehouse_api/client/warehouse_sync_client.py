@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from email.utils import format_datetime
 from urllib.parse import quote, urlencode
 
@@ -14,7 +15,12 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.warehouse_api_client.warehouse_api.client.client_response import parse_client_response
 from generated.warehouse_api_client.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
-from pydantic import Field  # noqa: F401
+from pydantic import (
+    Field,  # noqa: F401
+    TypeAdapter,
+)
+
+_body_adapter = TypeAdapter(object)
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
@@ -47,6 +53,7 @@ class WarehouseApiClient:
         tenant: str,
         preview: bool | None,
         tags: list[str] | None,
+        prices: list[Decimal] | None,
         modified_since: datetime | None,
         windows: list[datetime] | None,
         sku: str,
@@ -63,6 +70,9 @@ class WarehouseApiClient:
         if tags is not None:
             for value in tags:
                 query_params.append(("tag", _serialize_query_value(value)))
+        if prices is not None:
+            for value in prices:
+                query_params.append(("price", _serialize_query_value(value)))
         if modified_since is not None:
             query_params.append(
                 ("if-modified-since", _serialize_query_value(modified_since, timestamp_format="http-date"))
@@ -78,7 +88,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=sku,
+            json=_body_adapter.dump_python(sku, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -106,7 +116,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=details.model_dump(mode="json", exclude_none=True),
+            json=_body_adapter.dump_python(details, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,

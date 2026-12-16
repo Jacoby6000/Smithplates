@@ -73,7 +73,8 @@ generated types. Shared models and HTTP clients skip request constraints on resp
 Boolean, string, numeric and enum defaults are validated on construction.
 Pattern checks preserve enum members. Sparse list bodies accept `null` elements
 and validate each non-null element before service dispatch.
-Omitting an all-optional document supplies a model with its defaults. Empty list
+Omitting a document whose members are optional or have supported defaults supplies
+a model with its defaults. This includes `@required` members with a non-null default. Empty list
 and map defaults create fresh collections per instance or WebSocket frame.
 Explicit `null` is accepted only for optional members without a non-null default.
 With path, header or query bindings, multiple body members form one JSON object;

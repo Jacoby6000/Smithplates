@@ -6,6 +6,8 @@ import com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.*
 import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes as Models, HttpRequestValidation, InputRules}
 
 import Models.valueType
+import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes as Routes
+import com.jacoby6000.smithplates.http.codegen.{HttpOperationBodyBindingMeta as BodyBinding, HttpOperationInputMemberMeta as InputMember}
 
 def numericLiteral(base: NeutralType, n: String): String =
   if (base == BigDecimalT) s"Decimal(${pythonStringLiteral(n)})" else n
@@ -32,6 +34,24 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
       case (MapT(_, _), ObjectValue(Nil)) => Some("{}")
       case _ => None
     }
+  }
+}
+
+// Wire presence differs from nullability: a supported default permits omission even on @required.
+def restBindings(view: Routes.RouteGroupView) = {
+  val resolver = Routes.internal.typeResolver(view)
+  Routes.restOperations(view).map { op =>
+    val defaults = Routes.internal.inputFields(view, op).flatMap { field =>
+      memberDefault(view, field, resolver).map(field.name -> _)
+    }.toMap
+    def effective(m: InputMember) = m.copy(required = m.required && !defaults.contains(m.name))
+    val feature = op.meta.feature
+    val body = feature.bodyBinding match {
+      case BodyBinding.Members(members) => BodyBinding.Members(members.map(effective))
+      case other => other
+    }
+    val bindings = feature.copy(inputMembers = feature.inputMembers.map(effective), bodyBinding = body)
+    op.copy(meta = op.meta.copy(feature = bindings)) -> defaults
   }
 }
 

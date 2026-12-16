@@ -1,7 +1,7 @@
 import subprocess
 import sys
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import httpx
 import pytest
@@ -13,6 +13,7 @@ from generated.example.item_details import ItemDetails, _SmithplatesRequest
 from generated.example.priority import Priority
 from generated.example.selection_details import SelectionDetails
 from generated.example.selection_level import SelectionLevel
+from generated.example.selection_level_shape import SelectionLevelShape
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.warehouse_api.app_factory import configure_services
@@ -127,6 +128,7 @@ async def test_generated_client_body_defaults_and_typed_parameters() -> None:
     service.set_count.return_value = output
     service.set_priority.return_value = output
     service.slot_packages.return_value = output
+    service.record_package.return_value = output
     configure_services(app, ApiServices(warehouse_api=service))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as transport:
         client = WarehouseApiClient(transport, "http://testserver")
@@ -140,6 +142,14 @@ async def test_generated_client_body_defaults_and_typed_parameters() -> None:
         default, explicit = service.set_priority.await_args_list
         assert default.kwargs["priority"] is Priority.LOW
         assert explicit.kwargs["priority"] is Priority.HIGH
+        details = SelectionDetails(rating=1)
+        assert await client.record_package(7, None, details, None, None) == output
+        service.record_package.assert_awaited_once_with(
+            room=7, price=Decimal("1.25"), details=ANY, count=5, active=True
+        )
+        assert service.record_package.await_args.kwargs["details"].rating == 1
+        assert await client.record_package(7, Decimal("2.5"), None, 0, False) == output
+        service.record_package.assert_awaited_with(room=7, price=Decimal("2.5"), details=None, count=0, active=False)
         package = item().package
         assert await client.slot_packages(7, [None, package]) == output
         empty, filled = service.slot_packages.await_args.kwargs["slots"]
@@ -153,6 +163,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
     service = AsyncMock()
     for method in (
         "choose_item",
+        "record_package",
         "set_count",
         "set_priority",
         "store_packages",
@@ -169,7 +180,7 @@ def warehouse() -> tuple[TestClient, AsyncMock]:
 
 def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, AsyncMock]) -> None:
     client, service = warehouse
-    for url in ("/counts/7", "/choose", "/sort/7", "/name/7"):
+    for url in ("/counts/7", "/choose", "/sort/7", "/name/7", "/record/7", "/priority/7"):
         for content in (b"null", b"\xef\xbb\xbfnull", "null".encode("utf-16")):
             assert client.post(url, content=content, headers={"content-type": "application/json"}).status_code == 422
     assert client.post("/counts/7?size=0").status_code == 422
@@ -186,6 +197,19 @@ def test_empty_body_and_json_null_are_distinct(warehouse: tuple[TestClient, Asyn
     assert client.post("/counts/7", content=b"").status_code == 200
     service.set_count.assert_awaited_once_with(room=7, size=2, condition=Condition.NEW, count=5)
     assert service.set_count.await_args.kwargs["condition"] is Condition.NEW
+
+
+def test_required_with_default_allows_omission_only(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    client, service = warehouse
+    for url in ("/choose", "/record/7"):
+        assert client.post(url, json={"count": None}).status_code == 422
+    assert client.post("/record/7?price=0").status_code == 422
+    service.record_package.assert_not_awaited()
+    for response in (client.post("/record/7"), client.post("/record/7", json={})):
+        assert response.status_code == 200
+    assert service.record_package.await_count == 2
+    for call in service.record_package.await_args_list:
+        assert call.kwargs == dict(room=7, price=Decimal("1.25"), details=None, count=5, active=True)
 
 
 def test_bound_priority(warehouse: tuple[TestClient, AsyncMock]) -> None:
@@ -269,6 +293,11 @@ def test_union_variants_preserve_colliding_target_types(warehouse: tuple[TestCli
     details, level = service.choose_item.await_args_list
     assert isinstance(details.kwargs["choose_item_input"].selection.details, SelectionDetails)
     assert level.kwargs["choose_item_input"].selection.level is SelectionLevel.OK
+    assert client.post("/choose", json={"selection": {"level": {"x": 1}}}).status_code == 422
+    assert client.post("/choose", json={"selection": {"other": {"x": 1}}}).status_code == 200
+    assert isinstance(service.choose_item.await_args.kwargs["choose_item_input"].selection.other, SelectionLevelShape)
+    with pytest.raises(ValidationError):
+        ChooseItemInput.model_validate({"selection": {"level": {"x": 1}}})
     assert ChooseItemInput.model_validate({"selection": {"level": "1"}}).selection is not None
 
 

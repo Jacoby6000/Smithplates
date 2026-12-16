@@ -148,10 +148,24 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def routeGroupHasBody(ctx: RouteGroupView): Boolean =
     operations(ctx).exists(operation => internal.operationHasBody(operation.meta.feature))
 
-  def routeGroupNeedsDatetimeImport(ctx: RouteGroupView): Boolean =
+  def routeGroupNeedsDecimalImport(ctx: RouteGroupView): Boolean = {
+    val resolver = internal.typeResolver(ctx)
+    restOperations(ctx).exists { op =>
+      val feature = op.meta.feature
+      val bound   = (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(op)).map(_.name).toSet
+      internal.inputFields(ctx, op).exists(f => bound(f.name) && internal.containsType(f.tpe, BigDecimalT, resolver))
+    }
+  }
+
+  def routeGroupNeedsDatetimeImport(ctx: RouteGroupView): Boolean = {
+    val resolver = internal.typeResolver(ctx)
     operations(ctx).exists(operation =>
       operation.meta.feature.inputMembers.exists(member =>
-        internal.typeContainsDatetime(internal.toNeutralType(member.typeName, member.timestampFormat))))
+        internal.containsType(
+          internal.toNeutralType(member.typeName, member.timestampFormat),
+          TimestampT(TimestampFormat.DateTime),
+          resolver)))
+  }
 
   def operationImportedModelNames(
       ctx: RouteGroupView,
@@ -436,7 +450,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def clientRequestJsonArgument(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      defaults: Set[String] = Set.empty
   ): String =
     operation.meta.feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.None                     =>
@@ -445,47 +460,20 @@ object HttpNeutralRouteGroupTemplateAttributes {
         val paramName = routeParameterName(ctx, inputShapeName)
         s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
       case HttpOperationBodyBindingMeta.Members(members)         =>
-        val fields                      = internal.inputFields(ctx, operation)
-        val resolver                    = internal.typeResolver(ctx)
-        val bodyTypes                   = fields
-          .filter(f => members.exists(_.name == f.name))
-          .map { f =>
-            f.name -> resolver.underlying(HttpNeutralModelTemplateAttributes.valueType(f))
-          }
-          .toMap
-        val collection                  = bodyTypes.values.exists {
-          case ListT(_) | MapT(_, _) => true
-          case _                     => false
-        }
-        def json(value: String): String =
-          if (collection) s""", json=_body_adapter.dump_python(
-            |                $value, mode="json", exclude_none=True
-            |            )""".stripMargin
-          else s", json=$value"
-        if (members.size == 1) {
-          val member = members.head
-          val param  = routeParameterName(ctx, member.name)
-          bodyTypes.get(member.name) match {
-            case Some(ref: ModelRef) if resolver.resolve(ref).exists(_.asEnum.isDefined) =>
-              json(if (member.required) s"$param.value" else s"$param.value if $param is not None else None")
-            case _ if HttpSmithyTypeResolver.isStructureTypeName(member.typeName)        =>
-              s", json=$param.model_dump(mode=\"json\", exclude_none=True)"
-            case _                                                                       => json(param)
-          }
+        val value = if (members.size == 1) {
+          routeParameterName(ctx, members.head.name)
         } else {
-          val defaults = fields
-            .filter(_.traits.exists(_.id == ModelId("smithy.api", "default")))
-            .map(_.name)
-            .toSet
-          val entries  = members
+          members
             .map { member =>
               val param = routeParameterName(ctx, member.name)
               val entry = s"\"${member.name}\": $param"
               if (defaults(member.name)) s"**({$entry} if $param is not None else {})" else entry
             }
-            .mkString(", ")
-          json(s"{$entries}")
+            .mkString("{\n                    ", ",\n                    ", "\n                }")
         }
+        s""", json=_body_adapter.dump_python(
+            |                $value, mode="json", exclude_none=True
+            |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
         s", json=$paramName.model_dump(mode=\"json\", exclude_none=True)"
@@ -630,13 +618,12 @@ object HttpNeutralRouteGroupTemplateAttributes {
         }
       }
 
-    def typeContainsDatetime(tpe: NeutralType): Boolean =
-      tpe match {
-        case TimestampT(TimestampFormat.DateTime) => true
-        case OptionalT(inner)                     => typeContainsDatetime(inner)
-        case ListT(element)                       => typeContainsDatetime(element)
-        case MapT(key, value)                     => typeContainsDatetime(key) || typeContainsDatetime(value)
-        case _                                    => false
+    def containsType(tpe: NeutralType, target: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
+      resolver.underlying(tpe) match {
+        case OptionalT(inner) => containsType(inner, target, resolver)
+        case ListT(element)   => containsType(element, target, resolver)
+        case MapT(key, value) => containsType(key, target, resolver) || containsType(value, target, resolver)
+        case other            => other == target
       }
   }
 }

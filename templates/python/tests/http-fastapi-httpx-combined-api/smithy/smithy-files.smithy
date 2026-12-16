@@ -13,7 +13,8 @@ use smithy.api#tags
 service WarehouseApi {
     version: "1"
     operations: [CreateShelfItem, AssignShelfSku, UpdateShelf, ChooseItem, SetCount,
-                 SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage]
+                 SetPriority, StorePackages, SlotPackages, NamePackages, SortPackages, InspectPackage, RequirePackage,
+                 RecordPackage]
     errors: [ServiceUnavailable]
 }
 
@@ -65,7 +66,23 @@ list Priorities {
 operation SetPriority {
     input := {
         @required @httpLabel room: Integer
-        priority: Priority = 1
+        @required priority: Priority = 1
+    }
+    output: ShelfSkuOutput
+}
+
+@range(min: 0.1)
+bigDecimal Money
+
+@tags(["warehouse"])
+@http(method: "POST", uri: "/record/{room}", code: 200)
+operation RecordPackage {
+    input := {
+        @required @httpLabel room: Integer
+        @httpQuery("price") price: Money = 1.25
+        details: SelectionDetails
+        @required count: Integer = 5
+        active: Boolean = true
     }
     output: ShelfSkuOutput
 }
@@ -151,6 +168,12 @@ union Selection {
     named: PackageMap
     details: SelectionDetails
     level: SelectionLevel
+    other: SelectionLevelShape
+    levelShapeShape: String
+}
+
+structure SelectionLevelShape {
+    @required x: Integer
 }
 
 structure SelectionDetails {
@@ -166,7 +189,7 @@ intEnum SelectionLevel {
 @http(method: "POST", uri: "/choose", code: 200)
 operation ChooseItem {
     input := {
-        count: Integer = 5
+        @required count: Integer = 5
         priority: Priority = 1
         @pattern("^new$")
         condition: Condition = "new"

@@ -44,6 +44,9 @@ through shared models. FastAPI routes import the JSON null guard from
 `body_validation.py`. Keep invariant list and dict annotations
 identical to the shared model, including flattened parameters. Put FastAPI bindings
 and validators in `Annotated` so the framework retains both.
+Use `restBindings` for wire presence: only defaults rendered by `memberDefault`
+permit omission of required members. Serialize member bodies with the same
+JSON adapter for scalar, structure and collection values.
 Test both directions with `http-fastapi-httpx-combined-api`.
 
 Typical changes:

@@ -6,6 +6,9 @@
 from typing import ${typingSymbols.mkString(", ")}, Protocol  # noqa: F401
 
 from pydantic import Field  # noqa: F401
+<% if (R.routeGroupNeedsDecimalImport(ctx)) { %>
+from decimal import Decimal
+<% } %>
 <% if (R.routeGroupUsesAuth(ctx)) { %>
 from ${R.servicePackageName(ctx)}.app_services import AuthContext
 <% } %>

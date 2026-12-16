@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from email.utils import format_datetime
 from urllib.parse import quote, urlencode
 
@@ -13,6 +14,7 @@ from generated.example.conflict import Conflict
 from generated.example.item_details import ItemDetails
 from generated.example.package_details import PackageDetails
 from generated.example.priority import Priority
+from generated.example.selection_details import SelectionDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
@@ -65,7 +67,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=sku,
+            json=_body_adapter.dump_python(sku, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -119,7 +121,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=details.model_dump(mode="json", exclude_none=True),
+            json=_body_adapter.dump_python(details, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -163,6 +165,42 @@ class WarehouseApiClient:
             OPERATION_HTTP_BINDINGS["name_packages"],
         )
 
+    async def record_package(
+        self,
+        room: int,
+        price: Decimal | None,
+        details: SelectionDetails | None,
+        count: int | None,
+        active: bool | None,
+    ) -> ShelfSkuOutput | ServiceUnavailable:
+        headers: dict[str, str] | None = None
+        _encoded_room = _encode_path_label(room)
+        query_params: list[tuple[str, str]] = []
+        if price is not None:
+            query_params.append(("price", _serialize_query_value(price)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/record/{_encoded_room}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=headers,
+            json=_body_adapter.dump_python(
+                {
+                    "details": details,
+                    **({"count": count} if count is not None else {}),
+                    **({"active": active} if active is not None else {}),
+                },
+                mode="json",
+                exclude_none=True,
+            ),
+        )
+        return parse_client_response(
+            response,
+            OPERATION_HTTP_BINDINGS["record_package"],
+        )
+
     async def require_package(
         self,
         item: PackageDetails,
@@ -203,7 +241,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=count,
+            json=_body_adapter.dump_python(count, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -222,7 +260,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=priority.value if priority is not None else None,
+            json=_body_adapter.dump_python(priority, mode="json", exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -303,7 +341,11 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json={"text": text, **({"itemCount": item_count} if item_count is not None else {})},
+            json=_body_adapter.dump_python(
+                {"text": text, **({"itemCount": item_count} if item_count is not None else {})},
+                mode="json",
+                exclude_none=True,
+            ),
         )
         return parse_client_response(
             response,
