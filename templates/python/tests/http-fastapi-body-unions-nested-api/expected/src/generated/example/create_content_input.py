@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from generated.example.media_attachment import MediaAttachment
 from generated.example.media_attachment import _SmithplatesRequest as _InputMediaAttachment
 from generated.example.postal_address import PostalAddress
-from generated.example.postal_address import _SmithplatesRequest as _InputPostalAddress
 from pydantic import BaseModel, Field
 
 
@@ -18,6 +15,4 @@ class CreateContentInput(BaseModel):
 
 
 class _SmithplatesRequest(CreateContentInput, extra="ignore"):
-    title: Annotated[str, Field(strict=True)] = Field(...)
-    authorAddress: _InputPostalAddress = Field(...)
     attachment: _InputMediaAttachment = Field(...)

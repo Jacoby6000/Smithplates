@@ -42,11 +42,11 @@ class ItemDetails(BaseModel):
 
 
 class _SmithplatesRequest(ItemDetails, extra="forbid"):
-    name: Annotated[str, Field(min_length=1, max_length=32, strict=True)] = Field(...)
+    name: Annotated[str, Field(min_length=1, max_length=32)] = Field(...)
     package: _InputPackageDetails = Field(...)
     labels: (
         Annotated[
-            list[Annotated[str, Field(pattern="^[a-z]+$", strict=True)]],
+            list[Annotated[str, Field(pattern="^[a-z]+$")]],
             Field(min_length=1, max_length=3),
             AfterValidator(_unique_items),
         ]
@@ -54,18 +54,13 @@ class _SmithplatesRequest(ItemDetails, extra="forbid"):
     ) = Field(default=None)
     quantity: Annotated[int, Field(ge=1, le=100, strict=True)] = Field(default=1, validate_default=True)
     fragile: Annotated[bool, Field(strict=True)] = Field(default=False, validate_default=True)
-    note: Annotated[str, Field(strict=True)] = Field(default='Store "upright"\r\nKeep dry', validate_default=True)
     rating: Annotated[int, Field(le=5, strict=True)] | None = Field(default=None)
     attributes: Annotated[
-        dict[Annotated[str, Field(pattern="^[a-z]+$", strict=True)], Annotated[int, Field(ge=1, le=100, strict=True)]],
+        dict[Annotated[str, Field(pattern="^[a-z]+$")], Annotated[int, Field(ge=1, le=100, strict=True)]],
         Field(max_length=1),
     ] = Field(default_factory=dict)
     sets: Annotated[
-        list[
-            dict[
-                Annotated[str, Field(pattern="^[a-z]+$", strict=True)], Annotated[int, Field(ge=1, le=100, strict=True)]
-            ]
-        ],
+        list[dict[Annotated[str, Field(pattern="^[a-z]+$")], Annotated[int, Field(ge=1, le=100, strict=True)]]],
         AfterValidator(_unique_items),
     ] = Field(default_factory=list)
     price: Annotated[Decimal, Field(ge=Decimal("0.01"))] = Field(default=Decimal("0.01"), validate_default=True)

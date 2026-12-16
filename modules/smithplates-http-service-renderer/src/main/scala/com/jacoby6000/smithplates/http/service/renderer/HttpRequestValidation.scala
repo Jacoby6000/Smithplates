@@ -13,6 +13,7 @@ import com.jacoby6000.smithplates.smithy.neutral.ModelIds
 import com.jacoby6000.smithplates.smithy.neutral.SmithyAppliedTraits
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.MemberShape
+import software.amazon.smithy.model.shapes.ShapeType
 
 import scala.jdk.CollectionConverters.*
 
@@ -22,9 +23,10 @@ final case class RequestValidationSettings(strict: Boolean = true, extra: String
 final case class InputRules(
     target: ModelId,
     traits: Map[String, SmithyNodeValue],
+    strict: Boolean,
     children: List[InputRules]
 ) {
-  def constrained: Boolean        = traits.nonEmpty || children.exists(_.constrained)
+  def constrained: Boolean        = strict || traits.nonEmpty || children.exists(_.constrained)
   lazy val targets: List[ModelId] = if (children.isEmpty) List(target) else children.flatMap(_.targets)
 }
 
@@ -66,7 +68,8 @@ object HttpRequestValidation {
           val map = target.asMapShape.get()
           List(rules(map.getKey), rules(map.getValue))
         } else Nil
-      InputRules(ModelIds.fromShapeId(target.getId), traits, children)
+      val strict   = settings.strict && internal.coercible(target.getType)
+      InputRules(ModelIds.fromShapeId(target.getId), traits, strict, children)
     }
 
     // Flattened inputs need binding rules, but only documents and nested objects need Python subclasses.
@@ -97,12 +100,17 @@ object HttpRequestValidation {
     }
 
     val required =
-      if (settings.strict || settings.extra != "ignore") fields.keySet.toSet
+      if (settings.extra != "ignore") fields.keySet.toSet
       else parents(fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id }.toSet)
     HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested))
   }
 
   object internal {
-    val constraints: Set[String] = Set("length", "range", "pattern", "uniqueItems")
+    // JSON strings already reject non-strings. Only these primitives need coercion disabled.
+    val coercible: Set[ShapeType] = {
+      import ShapeType.*
+      Set(BOOLEAN, BYTE, SHORT, INTEGER, LONG, BIG_INTEGER, FLOAT, DOUBLE)
+    }
+    val constraints: Set[String]  = Set("length", "range", "pattern", "uniqueItems")
   }
 }

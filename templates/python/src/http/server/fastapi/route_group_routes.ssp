@@ -20,7 +20,9 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val required = member.required || default.isDefined
   val validated = input.map { case (f, rules) =>
     val name = requestType(ctx, validation, valueType(f), rules, body, bound = true)
-    val constraints = validationArgs(validation, resolver.underlying(valueType(f)), rules, body)
+    val base = resolver.underlying(valueType(f))
+    val constraints = validationArgs(base, rules, body) ++
+      Option.when(body && base == StringT && validation.settings.strict)("strict=True")
     (name + (if (required) "" else " | None"), constraints)
   }
   val (tpe, constraints) = validated.getOrElse((R.httpMemberTypeAnnotation(ctx, member, required), Nil))

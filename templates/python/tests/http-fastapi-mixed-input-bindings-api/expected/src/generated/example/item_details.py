@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails
 from pydantic import BaseModel, Field
@@ -15,5 +13,4 @@ class ItemDetails(BaseModel):
 
 
 class _SmithplatesRequest(ItemDetails, extra="ignore"):
-    name: Annotated[str, Field(strict=True)] = Field(...)
     package: _InputPackageDetails = Field(...)

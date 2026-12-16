@@ -11,7 +11,7 @@ from generated.asset_api.asset_api.api_response import dispatch_api_response
 from generated.asset_api.asset_api.app_services import ApiServices, get_api_services
 from generated.asset_api.asset_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.example.asset_output import AssetOutput
-from generated.example.asset_state_patch import _SmithplatesRequest as _InputAssetStatePatch
+from generated.example.asset_state_patch import AssetStatePatch
 from generated.example.redirect import Redirect
 from pydantic import Field  # noqa: F401
 
@@ -64,7 +64,7 @@ async def get_asset_content(
 async def update_asset_state(
     services: Annotated[ApiServices, Depends(get_api_services)],
     id_: str = Path(..., alias="id"),
-    body: _InputAssetStatePatch = Body(...),
+    body: AssetStatePatch = Body(...),
 ) -> AssetOutput:
     return dispatch_api_response(
         await services.assets_api.update_asset_state(id_=id_, body=body),

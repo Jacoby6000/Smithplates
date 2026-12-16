@@ -8,7 +8,7 @@ from fastapi import (
     Path,
 )
 from generated.example.create_widget_input import CreateWidgetInput
-from generated.example.widget_create_request import _SmithplatesRequest as _InputWidgetCreateRequest
+from generated.example.widget_create_request import WidgetCreateRequest
 from generated.example.widget_summary import WidgetSummary
 from generated.widget_api.widget_api.api_response import dispatch_api_response
 from generated.widget_api.widget_api.app_services import ApiServices, get_api_services
@@ -27,7 +27,7 @@ router = APIRouter()
 )
 async def create_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    body: _InputWidgetCreateRequest = Body(...),
+    body: WidgetCreateRequest = Body(...),
 ) -> WidgetSummary:
     return dispatch_api_response(
         await services.widgets_api.create_widget(create_widget_input=CreateWidgetInput(body=body)),

@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class WidgetPatch(BaseModel):
     status: str = Field(...)
-
-
-class _SmithplatesRequest(WidgetPatch, extra="ignore"):
-    status: Annotated[str, Field(strict=True)] = Field(...)

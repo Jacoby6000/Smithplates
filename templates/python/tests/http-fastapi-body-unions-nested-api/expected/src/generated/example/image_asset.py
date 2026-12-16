@@ -13,5 +13,4 @@ class ImageAsset(BaseModel):
 
 
 class _SmithplatesRequest(ImageAsset, extra="ignore"):
-    url: Annotated[str, Field(strict=True)] = Field(...)
     width: Annotated[int, Field(strict=True)] = Field(...)

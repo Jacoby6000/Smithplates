@@ -11,7 +11,7 @@ from generated.example.widget_api.api_response import dispatch_api_response
 from generated.example.widget_api.app_services import ApiServices, get_api_services
 from generated.example.widget_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.example.widget_output import WidgetOutput
-from generated.example.widget_patch import _SmithplatesRequest as _InputWidgetPatch
+from generated.example.widget_patch import WidgetPatch
 from pydantic import Field  # noqa: F401
 
 router = APIRouter()
@@ -47,7 +47,7 @@ async def delete_widget(
 async def mutate_widget(
     services: Annotated[ApiServices, Depends(get_api_services)],
     id_: str = Path(..., alias="id"),
-    body: _InputWidgetPatch = Body(...),
+    body: WidgetPatch = Body(...),
 ) -> WidgetOutput:
     return dispatch_api_response(
         await services.v1_widgets_api.mutate_widget(id_=id_, body=body),

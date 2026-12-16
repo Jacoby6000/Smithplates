@@ -8,16 +8,16 @@ from typing import Annotated, NotRequired, Protocol, Required
 from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
 from generated.example.client_message import ClientMessage
 from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
-from generated.example.room import _SmithplatesRequest as _InputRoom
+from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from pydantic import Field, TypeAdapter
 from typing_extensions import TypedDict
 
 
 class SendRoomMessageInputMessage(TypedDict):
-    text: Required[Annotated[str, Field(min_length=1, strict=True)]]
-    tags: NotRequired[list[Annotated[str, Field(strict=True)]] | None]
-    metadata: NotRequired[_InputRoom | None]
+    text: Required[Annotated[str, Field(min_length=1)]]
+    tags: NotRequired[list[str] | None]
+    metadata: NotRequired[Room | None]
 
 
 class WebsocketHandlers(Protocol):

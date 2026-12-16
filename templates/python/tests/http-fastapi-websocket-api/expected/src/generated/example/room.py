@@ -2,16 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 
 class Room(BaseModel):
     roomId: str = Field(...)
     name: str = Field(...)
-
-
-class _SmithplatesRequest(Room, extra="ignore"):
-    roomId: Annotated[str, Field(strict=True)] = Field(...)
-    name: Annotated[str, Field(strict=True)] = Field(...)

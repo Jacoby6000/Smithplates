@@ -17,7 +17,7 @@ val memberTypes = memberMessageOps.flatMap { op =>
 val pathArgs = wsOps.flatMap { op =>
   S.websocketPathLabels(op).map { label =>
     val args = op.input.flatMap(ref => validation.rules(ref.id, label.name)).toList
-      .flatMap(validationArgs(validation, StringT, _, false))
+      .flatMap(validationArgs(StringT, _, false))
     (op.id, label.name) -> (if (args.isEmpty) "str" else s"Annotated[str, Path(${args.mkString(", ")})]")
   }
 }.toMap

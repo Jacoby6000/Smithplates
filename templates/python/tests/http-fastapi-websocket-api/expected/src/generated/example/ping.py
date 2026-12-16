@@ -12,4 +12,4 @@ class Ping(BaseModel):
 
 
 class _SmithplatesRequest(Ping, extra="ignore"):
-    nonce: Annotated[str, Field(min_length=1, strict=True)] = Field(...)
+    nonce: Annotated[str, Field(min_length=1)] = Field(...)

@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
 
 from generated.example.image_asset import ImageAsset
 from generated.example.image_asset import _SmithplatesRequest as _InputImageAsset
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 
 class MediaAttachmentCaption(BaseModel):
@@ -25,19 +24,11 @@ class MediaAttachmentArchivedAt(BaseModel):
 MediaAttachment = MediaAttachmentCaption | MediaAttachmentImage | MediaAttachmentArchivedAt
 
 
-class _InputMediaAttachmentCaption(MediaAttachmentCaption, extra="ignore"):
-    caption: Annotated[str, Field(strict=True)]
-
-
 class _InputMediaAttachmentImage(MediaAttachmentImage, extra="ignore"):
     image: _InputImageAsset
 
 
-class _InputMediaAttachmentArchivedAt(MediaAttachmentArchivedAt, extra="ignore"):
-    archivedAt: datetime
-
-
-_SmithplatesRequest = _InputMediaAttachmentCaption | _InputMediaAttachmentImage | _InputMediaAttachmentArchivedAt
+_SmithplatesRequest = MediaAttachmentCaption | _InputMediaAttachmentImage | MediaAttachmentArchivedAt
 
 
 _MediaAttachment_ADAPTER: TypeAdapter[MediaAttachment] = TypeAdapter(MediaAttachment)

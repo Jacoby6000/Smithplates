@@ -48,7 +48,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
     case ModelRef(id) if validation.requestModels(id) => "_Input" + view.conventions.className(id)
     case _ => Models.renderType(base, view)
   }
-  val args = if (bound) Nil else validationArgs(validation, base, rules, jsonBody)
+  val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
   val annotations = Option.when(args.nonEmpty)(s"Field(${args.mkString(", ")})").toList ++
     Option.when(rules.traits.contains("uniqueItems"))("AfterValidator(_unique_items)")
   if (annotations.isEmpty) name
@@ -57,7 +57,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   else s"Annotated[$name, ${annotations.mkString(", ")}]"
 }
 
-def validationArgs(validation: HttpRequestValidation, base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
+def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean): List[String] = {
   def bounds(kind: String, lower: String, upper: String): List[String] =
     rules.traits.get(kind).toList.flatMap {
       case ObjectValue(members) =>
@@ -70,8 +70,7 @@ def validationArgs(validation: HttpRequestValidation, base: NeutralType, rules: 
   val pattern = rules.traits.get("pattern").collect {
     case StringValue(s) => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
   }
-  val strict = Option.when(jsonBody && validation.settings.strict &&
-    Set[NeutralType](StringT, BooleanT, IntegerT, LongT, BigIntegerT, FloatT, DoubleT)(base))("strict=True")
+  val strict = Option.when(jsonBody && rules.strict)("strict=True")
   bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict
 }
 
