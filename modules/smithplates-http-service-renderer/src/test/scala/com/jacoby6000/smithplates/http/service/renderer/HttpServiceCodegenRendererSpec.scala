@@ -5,18 +5,24 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
-  test("standalone tag misses reject duplicate output IDs and emit nothing for valid decks") {
+  test("standalone renders validate the full deck for matching and missing tags") {
     import HttpServiceCodegenRendererSpec.internal.*
     val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
     val renderer = new HttpServiceCodegenRenderer(model)
-    val settings = clientSettings("python", "httpx").copy(tagFilter = Set("missing"))
-    val invalid  = settings.copy(artifacts = settings.artifacts ++ settings.artifacts)
-    List(renderer.render(invalid), HttpServiceCodegenRenderer.render(model, invalid)).foreach {
-      case Validated.Invalid(errors) => assert(errors.head.message.contains("Duplicate codegen output id"))
-      case Validated.Valid(files)    => fail(s"accepted duplicate output IDs: $files")
-    }
-    List(renderer.render(settings), HttpServiceCodegenRenderer.render(model, settings)).foreach { result =>
-      assertEquals(result.fold(errors => fail(errors.toString), identity), List.empty[HttpCodegenArtifact])
+    val client   = clientSettings("python", "httpx")
+    for {
+      tag      <- List("auth", "missing")
+      selected <- List(None, Some(client.artifacts))
+    } {
+      val settings = client.copy(tagFilter = Set(tag), selectedArtifacts = selected)
+      val invalid  = settings.copy(artifacts = client.artifacts ++ client.artifacts)
+      List(renderer.render(invalid), HttpServiceCodegenRenderer.render(model, invalid)).foreach {
+        case Validated.Invalid(errors) => assert(errors.head.message.contains("Duplicate codegen output id"))
+        case Validated.Valid(_)        => fail(s"accepted duplicate output IDs for $tag, selected=${selected.isDefined}")
+      }
+      List(renderer.render(settings), HttpServiceCodegenRenderer.render(model, settings)).foreach { result =>
+        assertEquals(result.fold(errors => fail(errors.toString), _.nonEmpty), tag == "auth")
+      }
     }
   }
 

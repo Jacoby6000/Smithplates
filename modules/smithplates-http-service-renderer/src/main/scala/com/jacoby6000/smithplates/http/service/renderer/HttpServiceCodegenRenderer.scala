@@ -55,19 +55,19 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
         extracted,
         internal.toHttpValidated(HttpCodegenLanguageConventions.codegenSettings(settings, config))
       ).mapN((_, _)).andThen { case ((modelSet, services), codegenSettings) =>
-        val selected             = internal.filterServices(services, settings.serviceFilter)
-        val filteredServices     =
+        val selected                       = internal.filterServices(services, settings.serviceFilter)
+        val filteredServices               =
           if (settings.tagFilter.isEmpty) selected
           else
             selected.flatMap { service =>
               val operations = service.operations.filter(_.meta.tags.exists(settings.tagFilter))
               Option.when(operations.nonEmpty)(service.copy(operations = operations))
             }
-        val needsModels          = RustHttpCapabilities.internal.isBundledClient(settings) || settings.planningArtifacts.exists {
+        val needsModels                    = RustHttpCapabilities.internal.isBundledClient(settings) || settings.planningArtifacts.exists {
           case t: CodegenTemplateBindingOutput => t.binding.isInstanceOf[SmithyBinding.Model]
           case _                               => false
         }
-        lazy val emittableModels =
+        lazy val emittableModels           =
           if (needsModels)
             internal.emittableModelSet(
               modelSet,
@@ -75,42 +75,47 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
               settings.tagFilter.nonEmpty,
               settings.modelNamespaces)
           else modelSet
-        val scopedServices       =
+        val scopedServices                 =
           filteredServices.filter(s => settings.modelNamespaces.isEmpty || settings.modelNamespaces(s.id.namespace))
-        if (settings.tagFilter.nonEmpty && filteredServices.isEmpty) {
-          if (deckValidated) List.empty[HttpCodegenArtifact].validNel
-          else internal.toHttpValidated(settings.indexedArtifacts).map(_ => List.empty[HttpCodegenArtifact])
-        } else
-          (
-            internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
-            RustHttpCapabilities.validate(
-              model,
-              emittableModels,
-              modelSet,
-              filteredServices,
-              settings,
-              codegenSettings.conventions)
-          ).mapN((_, _) => ()).andThen { _ =>
-            // Request exports must agree across roots, regardless of the current service or tag filter.
-            val validation =
-              if (settings.defaultFrameworkKey == "fastapi")
-                validations.computeIfAbsent(
-                  settings.validation,
-                  key => HttpRequestValidation(model, modelSet, services.flatMap(_.operations), key))
-              else HttpRequestValidation.empty
-            internal
-              .toHttpValidated(
-                CodegenPlanner.plan(
-                  settings.planningArtifacts,
-                  emittableModels,
-                  scopedServices,
-                  codegenSettings,
-                  internal.HttpPlannerTemplateRenderer(settings, validation),
-                  resolutionModels = Some(modelSet)
+        val tagMiss                        = settings.tagFilter.nonEmpty && filteredServices.isEmpty
+        val plannerChecksFullDeck          = !tagMiss && settings.selectedArtifacts.isEmpty
+        val deckCheck: HttpValidated[Unit] =
+          if (deckValidated || plannerChecksFullDeck) ().validNel
+          else internal.toHttpValidated(settings.indexedArtifacts).void
+        deckCheck.andThen { _ =>
+          if (tagMiss) List.empty[HttpCodegenArtifact].validNel
+          else
+            (
+              internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
+              RustHttpCapabilities.validate(
+                model,
+                emittableModels,
+                modelSet,
+                filteredServices,
+                settings,
+                codegenSettings.conventions)
+            ).mapN((_, _) => ()).andThen { _ =>
+              // Request exports must agree across roots, regardless of the current service or tag filter.
+              val validation =
+                if (settings.defaultFrameworkKey == "fastapi")
+                  validations.computeIfAbsent(
+                    settings.validation,
+                    key => HttpRequestValidation(model, modelSet, services.flatMap(_.operations), key))
+                else HttpRequestValidation.empty
+              internal
+                .toHttpValidated(
+                  CodegenPlanner.plan(
+                    settings.planningArtifacts,
+                    emittableModels,
+                    scopedServices,
+                    codegenSettings,
+                    internal.HttpPlannerTemplateRenderer(settings, validation),
+                    resolutionModels = Some(modelSet)
+                  )
                 )
-              )
-              .map(_.map(internal.httpArtifact))
-          }
+                .map(_.map(internal.httpArtifact))
+            }
+        }
       }
     }
 
