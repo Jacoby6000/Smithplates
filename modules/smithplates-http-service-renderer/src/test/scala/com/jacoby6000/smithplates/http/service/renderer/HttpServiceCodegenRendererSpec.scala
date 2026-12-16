@@ -5,6 +5,118 @@ import com.jacoby6000.smithplates.http.HttpTestModelLoader
 import munit.FunSuite
 
 class HttpServiceCodegenRendererSpec extends FunSuite {
+  test("standalone renders validate the full deck for matching and missing tags") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    val client   = clientSettings("python", "httpx")
+    for {
+      tag      <- List("auth", "missing")
+      selected <- List(None, Some(client.artifacts.map(_.id).toSet))
+    } {
+      val settings = client.copy(tagFilter = Set(tag), selectedArtifactIds = selected)
+      val invalid  = settings.copy(artifacts = client.artifacts ++ client.artifacts)
+      List(renderer.render(invalid), HttpServiceCodegenRenderer.render(model, invalid)).foreach {
+        case Validated.Invalid(errors) => assert(errors.head.message.contains("Duplicate codegen output id"))
+        case Validated.Valid(_)        => fail(s"accepted duplicate output IDs for $tag, selected=${selected.isDefined}")
+      }
+      List(renderer.render(settings), HttpServiceCodegenRenderer.render(model, settings)).foreach { result =>
+        assertEquals(result.fold(errors => fail(errors.toString), _.nonEmpty), tag == "auth")
+      }
+    }
+  }
+
+  test("standalone selection only plans auth bindings from the checked deck") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput.CodegenTemplateBindingOutput
+    import com.jacoby6000.smithplates.codegen.core.planning.OutputId
+    val model       = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer    = new HttpServiceCodegenRenderer(model)
+    val client      = clientSettings("python", "httpx")
+    val auth        = client.artifacts.collectFirst {
+      case t: CodegenTemplateBindingOutput if t.id == OutputId("python.http.client.auth") => t
+    }.get
+    val replacement = auth.copy(id = OutputId("custom.auth"), overrides = Some(auth.id))
+    val selected    = client.copy(selectedArtifactIds = Some(Set(auth.id, replacement.id)))
+    List(renderer.render(selected), HttpServiceCodegenRenderer.render(model, selected)).foreach { result =>
+      val files = result.fold(errors => fail(errors.toString), identity)
+      assertEquals(files.map(_.relativePath.split('/').last), List("client_auth.py"))
+    }
+    val overridden  = client.copy(artifacts = client.artifacts :+ replacement, selectedArtifactIds = Some(Set(auth.id)))
+    List(renderer.render(overridden), HttpServiceCodegenRenderer.render(model, overridden)).foreach {
+      case Validated.Invalid(errors) =>
+        assert(errors.exists(_.message.contains("authenticated REST operation 'Required'")))
+      case Validated.Valid(_)        => fail("selection hid an auth override in the full deck")
+    }
+  }
+
+  test("one renderer preserves standalone conventions across language roots") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model    = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    List(clientSettings("python", "httpx"), clientSettings("typescript", "fetch")).foreach { settings =>
+      val expected = HttpServiceCodegenRenderer.render(model, settings).fold(errors => fail(errors.toString), identity)
+      assertEquals(renderer.render(settings).fold(errors => fail(errors.toString), identity), expected)
+    }
+  }
+
+  test("standalone Python decks render model validation without shared models or an explicit models root") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val model  = HttpTestModelLoader.assemble("auth.smithy" -> authModel)
+    val client = HttpServiceCodegenSettings(
+      templateDirectory = PythonClientTemplateDirectory,
+      defaultFrameworkKey = "httpx",
+      enabledFrameworkKeys = List("httpx"),
+      artifacts = HttpClientCodegenApiArtifacts.forEnabledLibraries(PythonClientTemplateDirectory, List("httpx")),
+      rootNamespace = RootNamespace,
+      emitModels = false
+    )
+    val server = client.copy(
+      templateDirectory = PythonServerTemplateDirectory,
+      defaultFrameworkKey = "fastapi",
+      enabledFrameworkKeys = List("fastapi"),
+      artifacts = HttpServiceCodegenApiArtifacts.forEnabledFrameworks(
+        PythonServerTemplateDirectory,
+        PythonModelsTemplateDirectory,
+        List("fastapi"),
+        emitModels = false)
+    )
+    List(client, server).foreach { settings =>
+      val files = HttpServiceCodegenRenderer.render(model, settings).fold(errors => fail(errors.toString), identity)
+      assert(files.exists(_.relativePath.endsWith("/model_validation.py")))
+    }
+    assertEquals(client.copy(modelTemplateDirectory = Some("explicit")).resolvedModelTemplateDirectory, "explicit")
+    assertEquals(client.copy(templateDirectory = "custom").resolvedModelTemplateDirectory, "custom")
+  }
+
+  test("FastAPI validation spans route filters and isolates settings on one renderer") {
+    val model                                      = HttpTestModelLoader.assemble(
+      "validation.smithy" ->
+        """$version: "2"
+          |namespace example
+          |use smithplates.codegen.http#httpService
+          |@httpService service Catalog { version: "1", operations: [Read, Write] }
+          |@readonly @tags(["read"]) @http(method: "GET", uri: "/items")
+          |operation Read { output: Result }
+          |structure Result { item: Item }
+          |@tags(["write"]) @http(method: "POST", uri: "/items")
+          |operation Write { input: Put }
+          |structure Put { item: Item }
+          |structure Item { count: Integer }
+          |""".stripMargin)
+    val renderer                                   = new HttpServiceCodegenRenderer(model)
+    val settings                                   = HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings()
+    def item(tag: String, strict: Boolean): String =
+      renderer
+        .render(settings.copy(tagFilter = Set(tag), validation = RequestValidationSettings(strict = strict)))
+        .fold(errors => fail(errors.toString), _.find(_.relativePath.endsWith("/item.py")).get.content)
+
+    val read = item("read", strict = true)
+    assert(read.contains("_SmithplatesRequest"))
+    assert(!item("write", strict = false).contains("_SmithplatesRequest"))
+    assertEquals(item("write", strict = true), read)
+  }
+
   test("HttpServiceCodegenRenderer emits configured HTTP server artifacts") {
     val model = HttpTestModelLoader.assemble(
       "example.smithy" ->

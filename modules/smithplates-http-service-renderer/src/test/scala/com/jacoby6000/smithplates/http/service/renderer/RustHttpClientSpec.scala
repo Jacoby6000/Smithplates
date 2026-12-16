@@ -1,6 +1,7 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
 import cats.data.Validated
+import com.jacoby6000.smithplates.http.HttpIrExtractor
 import munit.FunSuite
 import software.amazon.smithy.model.Model
 
@@ -8,7 +9,11 @@ class RustHttpClientSpec extends FunSuite {
   import RustHttpClientSpec.internal.*
 
   test("bundled Rust emits one flat module with grouped models and exact service metadata") {
-    val result = HttpServiceCodegenRenderer.render(model(base), settings)
+    val source = model(base)
+    val result = HttpServiceCodegenRenderer.render(source, settings)
+    assertEquals(
+      new HttpServiceCodegenRenderer(source, Some(HttpIrExtractor.extractOrThrow(source))).render(settings),
+      result)
     result match {
       case Validated.Valid(artifacts) =>
         assertEquals(
@@ -24,6 +29,17 @@ class RustHttpClientSpec extends FunSuite {
         assert(artifacts.find(_.relativePath.endsWith("client.rs")).exists(_.content.contains("example#Catalog")))
       case Validated.Invalid(errors)  => fail(errors.map(_.message).toList.mkString("; "))
     }
+  }
+
+  test("pre-extracted services retain HTTP system validation") {
+    val source = model(
+      base.replace("operations: [Get]", "operations: [Get], errors: [BadError]") +
+        "\n@error(\"client\") @httpError(99) structure BadError { message: String }\n")
+    val result = HttpServiceCodegenRenderer.render(source, settings)
+    assert(result.swap.toOption.exists(_.exists(_.message.contains("HTTP status code 99"))))
+    assertEquals(
+      new HttpServiceCodegenRenderer(source, Some(HttpIrExtractor.extractOrThrow(source))).render(settings),
+      result)
   }
 
   for ((declaration, message) <- List(

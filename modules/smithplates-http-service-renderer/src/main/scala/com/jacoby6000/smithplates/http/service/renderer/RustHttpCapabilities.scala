@@ -18,7 +18,7 @@ import scala.jdk.CollectionConverters.*
 /** Fail-closed capability gate for the bundled, deliberately bounded Rust JSON client. */
 object RustHttpCapabilities {
   def prevalidate(original: Model, settings: HttpServiceCodegenSettings): HttpValidated[Unit] =
-    if (settings.templateDirectory.stripPrefix("classpath:") != "rust/src/http/client") {
+    if (!internal.isBundledClient(settings)) {
       ().validNel
     } else {
       val selected  = original.getServiceShapes.asScala.toList.filter { service =>
@@ -47,7 +47,7 @@ object RustHttpCapabilities {
       settings: HttpServiceCodegenSettings,
       conventions: Conventions
   ): HttpValidated[Unit] =
-    if (settings.templateDirectory.stripPrefix("classpath:") != "rust/src/http/client") {
+    if (!internal.isBundledClient(settings)) {
       ().validNel
     } else {
       val errors = internal.errors(original, models, resolutionModels, services, conventions)
@@ -59,6 +59,9 @@ object RustHttpCapabilities {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def isBundledClient(settings: HttpServiceCodegenSettings): Boolean =
+      settings.templateDirectory.stripPrefix("classpath:") == "rust/src/http/client"
+
     def operationErrorName(id: com.jacoby6000.smithplates.codegen.core.ModelId, conventions: Conventions): String = {
       val name = conventions.className(id) + "Error"
       if (Set("TransportError", "AuthProvider", "Client", "Duration").contains(name)) {

@@ -3,8 +3,11 @@ package com.jacoby6000.smithplates.plugin
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.codegen.core.planning.OutputId
+import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArtifacts
+import com.jacoby6000.smithplates.http.service.renderer.HttpCodegenTemplatePaths
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
 import com.jacoby6000.smithplates.http.service.renderer.RequestValidationSettings
@@ -126,19 +129,72 @@ final case class HttpClientTarget(
   }
 }
 
+enum HttpOutputTarget {
+  case Client, Server, Models, Runtime
+}
+
 final case class HttpServiceOutputEntry(
     services: Option[List[String]],
     sourceOutputDir: String,
     testOutputDir: String,
-    packageName: Option[String]
-)
+    packageName: Option[String],
+    targets: Set[HttpOutputTarget] = Set.empty,
+    namespaces: Set[String] = Set.empty,
+    tags: Set[String] = Set.empty
+) {
+  import HttpOutputTarget.*
+
+  def select(
+      settings: HttpServiceCodegenSettings,
+      side: HttpOutputTarget,
+      namespacePackages: Boolean,
+      additionalTemplatesDirectory: Option[String] = None): SqlValidated[HttpServiceCodegenSettings] = {
+    val prefix = additionalTemplatesDirectory.map(dir => ConsumerTemplateDirectories.normalize(dir) + "/")
+
+    def include(original: CodegenOutput): Boolean = original match {
+      case t: CodegenOutput.CodegenTemplateBindingOutput =>
+        val path  = prefix.fold(t.templatePath)(t.templatePath.stripPrefix)
+        val owner = t.binding match {
+          case SmithyBinding.Once                                          => Runtime
+          case _: SmithyBinding.Model                                      => Models
+          case _ if path.startsWith(HttpCodegenTemplatePaths.ModelsPrefix) => Models
+          case _                                                           => side
+        }
+        !(namespacePackages && t.id == OutputId("python.http.models.init")) && (targets.isEmpty || targets(owner))
+      case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
+    }
+    settings.indexedArtifacts.leftMap(_.map(error => InvalidPluginConfig(error.message))).map { index =>
+      val artifactIds = Option.when(targets.nonEmpty || namespacePackages) {
+        // Keep the full chain for planner validation and override resolution.
+        @scala.annotation.tailrec
+        def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
+          output.overrides.flatMap(index.byId.get) match {
+            case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
+            case Some(parent)                    => selectedChain(parent, seen + output.id)
+            case None                            => include(output)
+          }
+        settings.artifacts.iterator.filter(output => selectedChain(output, Set.empty)).map(_.id).toSet
+      }
+      settings.copy(
+        sourceOutputDirectory = Some(sourceOutputDir),
+        testOutputDirectory = Some(testOutputDir),
+        packageNameOverride = packageName.orElse(settings.packageNameOverride),
+        serviceFilter = services.map(_.toSet),
+        selectedArtifactIds = artifactIds,
+        tagFilter = tags,
+        modelNamespaces = namespaces
+      )
+    }
+  }
+}
 
 final case class HttpLanguageTarget(
     server: Option[HttpServerTarget],
     client: Option[HttpClientTarget],
     rootNamespace: Option[String],
     modelsPackageName: Option[String],
-    outputs: List[HttpServiceOutputEntry]
+    outputs: List[HttpServiceOutputEntry],
+    namespacePackages: Boolean = false
 )
 
 object HttpLanguageTarget {

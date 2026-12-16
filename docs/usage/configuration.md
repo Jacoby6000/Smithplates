@@ -229,11 +229,11 @@ Each `sql` and `http` target requires an `outputs` array with at least one entry
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `sourceOutputDir` | Yes | Base output directory for generated source artifacts in this output tree. |
-| `testOutputDir` | Yes | Base output directory for generated test artifacts in this output tree. |
+| `testOutputDir` | Unless HTTP `targets` is set | Base output directory for generated tests. Defaults to `tests` with explicit HTTP `targets`. |
 | `services` | No; omit to generate all services | Filters this output tree to the listed service shape IDs. Accepts either the full shape ID (`com.example#MyService`) or just the shape name (`MyService`). An empty list is treated as omitted (generate all services). |
 | `packageName` | No | Override the derived import package for this output tree exactly (overrides `http.server.packageName` / `http.client.packageName` / `sql.packageName`). When omitted, packages include the Smithy service namespace. |
 
-When a model has multiple services and you want independent output trees (separate source roots, package names, or service filters), add multiple `outputs` entries each with its own `services` filter. A single entry without `services` generates all services into one tree.
+When a model has multiple services and you want independent output trees, add multiple `outputs` entries with `services` filters. HTTP entries also accept `targets`, `tags` and model `namespaces`. See [Split HTTP output](http-plugin.md#split-http-output).
 
 ### Service filter behavior
 
@@ -322,6 +322,7 @@ HTTP configuration lives beside SQL under the language entry and contains `serve
 | `packageName` | No | Default derived import package for server or client output. Overridden per output tree by `outputs[].packageName`. When both are omitted, packages include the Smithy service namespace. |
 | `rootNamespace` | No; default `generated` for bundled Python | Prefix for HTTP model and service import packages. |
 | `modelsPackageName` | No | Override the derived models import package exactly. When omitted, per-shape model packages include each shape's Smithy namespace. |
+| `namespacePackages` | No; default `false` | Python HTTP only. Omit the bundled namespace initializer when multiple distributions share a namespace. |
 | `templateDirectory` | Required for non-bundled languages | Classpath template root for custom HTTP templates. A custom root must also contain an [`outputs.json` output deck](custom-templates.md#output-deck-outputsjson) beside the templates. |
 | `additionalTemplatesDirectory` | No | Root containing an `outputs.json` deck appended to the bundled server/client deck. See [Custom outputs](configuration.md#custom-codegen-outputs). |
 

@@ -14,29 +14,19 @@ final case class SmithplatesHttpSettings(
       sourceOutputDir: String,
       testOutputDir: String,
       serviceFilter: Option[Set[String]] = None
-  ): SqlValidated[Option[HttpServiceCodegenSettings]] =
+  ): SqlValidated[Option[HttpServiceCodegenSettings]] = {
+    val _ = serviceIr // Retained for caller compatibility.
     languageTargets.get(languageId) match {
-      case None                 => Option.empty[HttpServiceCodegenSettings].validNel
-      case Some(languageTarget) =>
-        languageTarget.target.server match {
-          case None         => Option.empty[HttpServiceCodegenSettings].validNel
-          case Some(server) =>
-            val context =
-              SmithplatesHttpSettings.sharedHttpCodegenContext(languageId, languageTarget, serviceIr, emitModels = true)
-            server
-              .toCodegenSettings(
-                languageId = languageId,
-                routeGroupTags = context.routeGroupTags,
-                rootNamespace = context.rootNamespace,
-                modelsPackageNameOverride = context.modelsPackageNameOverride,
-                emitModels = context.emitModels,
-                sourceOutputDir = sourceOutputDir,
-                testOutputDir = testOutputDir,
-                serviceFilter = serviceFilter
-              )
-              .map(Some(_))
-        }
+      case None           => Option.empty[HttpServiceCodegenSettings].validNel
+      case Some(language) =>
+        SmithplatesHttpSettings.internal.toServerCodegenSettings(
+          languageId,
+          language.target,
+          sourceOutputDir,
+          testOutputDir,
+          serviceFilter)
     }
+  }
 
   def toClientCodegenSettings(
       languageId: String,
@@ -44,43 +34,22 @@ final case class SmithplatesHttpSettings(
       sourceOutputDir: String,
       testOutputDir: String,
       serviceFilter: Option[Set[String]] = None
-  ): SqlValidated[Option[HttpServiceCodegenSettings]] =
+  ): SqlValidated[Option[HttpServiceCodegenSettings]] = {
+    val _ = serviceIr // Retained for caller compatibility.
     languageTargets.get(languageId) match {
-      case None                 => Option.empty[HttpServiceCodegenSettings].validNel
-      case Some(languageTarget) =>
-        languageTarget.target.client match {
-          case None         => Option.empty[HttpServiceCodegenSettings].validNel
-          case Some(client) =>
-            val context = SmithplatesHttpSettings.sharedHttpCodegenContext(
-              languageId,
-              languageTarget,
-              serviceIr,
-              emitModels = languageTarget.target.server.isEmpty
-            )
-            client
-              .toCodegenSettings(
-                languageId = languageId,
-                routeGroupTags = context.routeGroupTags,
-                rootNamespace = context.rootNamespace,
-                modelsPackageNameOverride = context.modelsPackageNameOverride,
-                emitModels = context.emitModels,
-                sourceOutputDir = sourceOutputDir,
-                testOutputDir = testOutputDir,
-                serviceFilter = serviceFilter
-              )
-              .map(Some(_))
-        }
+      case None           => Option.empty[HttpServiceCodegenSettings].validNel
+      case Some(language) =>
+        SmithplatesHttpSettings.internal.toClientCodegenSettings(
+          languageId,
+          language.target,
+          sourceOutputDir,
+          testOutputDir,
+          serviceFilter)
     }
+  }
 }
 
 object SmithplatesHttpSettings {
-  final private[plugin] case class SharedHttpCodegenContext(
-      routeGroupTags: List[String],
-      rootNamespace: Option[String],
-      modelsPackageNameOverride: Option[String],
-      emitModels: Boolean
-  )
-
   def validate(settings: SmithplatesHttpSettings): SqlValidated[SmithplatesHttpSettings] =
     settings.languageTargets.toList
       .traverse { case (languageId, languageTarget) =>
@@ -88,21 +57,48 @@ object SmithplatesHttpSettings {
       }
       .map(_ => settings)
 
-  private[plugin] def sharedHttpCodegenContext(
-      languageId: String,
-      languageTarget: SmithplatesHttpLanguageTarget,
-      serviceIr: HttpServiceIr,
-      emitModels: Boolean
-  ): SharedHttpCodegenContext =
-    SharedHttpCodegenContext(
-      routeGroupTags = serviceIr.services.flatMap(_.routeGroups.map(_.tag)).distinct.sorted,
-      rootNamespace = PluginConstants.resolvedRootNamespace(languageId, languageTarget.target.rootNamespace),
-      modelsPackageNameOverride = languageTarget.target.modelsPackageName,
-      emitModels = emitModels
-    )
-
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def toServerCodegenSettings(
+        languageId: String,
+        target: HttpLanguageTarget,
+        sourceOutputDir: String,
+        testOutputDir: String,
+        serviceFilter: Option[Set[String]]
+    ): SqlValidated[Option[HttpServiceCodegenSettings]] =
+      target.server.traverse { side =>
+        side.toCodegenSettings(
+          languageId = languageId,
+          routeGroupTags = Nil,
+          rootNamespace = PluginConstants.resolvedRootNamespace(languageId, target.rootNamespace),
+          modelsPackageNameOverride = target.modelsPackageName,
+          emitModels = true,
+          sourceOutputDir = sourceOutputDir,
+          testOutputDir = testOutputDir,
+          serviceFilter = serviceFilter
+        )
+      }
+
+    def toClientCodegenSettings(
+        languageId: String,
+        target: HttpLanguageTarget,
+        sourceOutputDir: String,
+        testOutputDir: String,
+        serviceFilter: Option[Set[String]]
+    ): SqlValidated[Option[HttpServiceCodegenSettings]] =
+      target.client.traverse { side =>
+        side.toCodegenSettings(
+          languageId = languageId,
+          routeGroupTags = Nil,
+          rootNamespace = PluginConstants.resolvedRootNamespace(languageId, target.rootNamespace),
+          modelsPackageNameOverride = target.modelsPackageName,
+          emitModels = target.server.isEmpty,
+          sourceOutputDir = sourceOutputDir,
+          testOutputDir = testOutputDir,
+          serviceFilter = serviceFilter
+        )
+      }
+
     def validateTarget(
         languageId: String,
         languageTarget: SmithplatesHttpLanguageTarget

@@ -3,7 +3,9 @@ package com.jacoby6000.smithplates.http.service.renderer
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.CodegenValidated
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
+import com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 
 /** Composes bundled `@httpService` server artifacts from `outputs.json` deck resources located beside each language's
@@ -72,8 +74,22 @@ final case class HttpServiceCodegenSettings(
     modelTemplateDirectory: Option[String] = None,
     serviceFilter: Option[Set[String]] = None,
     openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
-    validation: RequestValidationSettings = RequestValidationSettings()
+    validation: RequestValidationSettings = RequestValidationSettings(),
+    tagFilter: Set[String] = Set.empty,
+    modelNamespaces: Set[String] = Set.empty,
+    selectedArtifactIds: Option[Set[OutputId]] = None
 ) {
+  lazy val indexedArtifacts = CodegenPlanner.internal.indexOutputs(artifacts)
+
+  // Capability checks need the full composed deck, including overrides emitted in other roots.
+  lazy val planningArtifacts: List[CodegenOutput] =
+    selectedArtifactIds.fold(artifacts)(ids => artifacts.filter(output => ids(output.id)))
+
   def resolvedModelTemplateDirectory: String =
-    modelTemplateDirectory.getOrElse(templateDirectory)
+    modelTemplateDirectory.getOrElse {
+      templateDirectory.stripPrefix("classpath:").stripPrefix("/").stripSuffix("/") match {
+        case "python/src/http/client" | "python/src/http/server" => "classpath:python/src/http/models"
+        case _                                                   => templateDirectory
+      }
+    }
 }

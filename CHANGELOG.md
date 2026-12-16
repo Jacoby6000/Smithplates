@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Split HTTP output by `targets`, model `namespaces` and route `tags`. Python HTTP `namespacePackages` lets separate distributions share an import namespace.
 - Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
 
 ### Changed

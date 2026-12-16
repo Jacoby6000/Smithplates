@@ -10,23 +10,27 @@ import com.jacoby6000.smithplates.codegen.core.strategy.config.LanguageBaseConfi
 import com.jacoby6000.smithplates.codegen.core.strategy.config.LanguageBaseConfigLoader
 
 object HttpCodegenLanguageConventions {
-  def loadBaseConfig(settings: HttpServiceCodegenSettings): CodegenValidated[LanguageBaseConfig] = {
+  private[renderer] def baseConfigResource(settings: HttpServiceCodegenSettings): String = {
     val languageId = settings.templateDirectory.stripPrefix("classpath:").split('/').headOption.getOrElse("")
-    Option(getClass.getClassLoader.getResourceAsStream(s"$languageId/base_config.json")) match {
-      case Some(stream) =>
-        try {
-          val text = scala.io.Source.fromInputStream(stream, "UTF-8").mkString
-          LanguageBaseConfigLoader.loadJson(text)
-        } finally stream.close()
-      case None         =>
-        InvalidLanguageBaseConfig(
-          s"missing language base config resource: $languageId/base_config.json"
-        ).invalidNel
-    }
+    s"$languageId/${LanguageBaseConfigLoader.BaseConfigFileName}"
   }
 
+  def loadBaseConfig(settings: HttpServiceCodegenSettings): CodegenValidated[LanguageBaseConfig] =
+    loadResource(baseConfigResource(settings))
+
+  private[renderer] def loadResource(path: String): CodegenValidated[LanguageBaseConfig] =
+    ScalateSspTemplateEngine.internal.readClasspathTemplateOptional(getClass.getClassLoader, path) match {
+      case Some(text) => LanguageBaseConfigLoader.loadJson(text)
+      case None       => InvalidLanguageBaseConfig(s"missing language base config resource: $path").invalidNel
+    }
+
   def codegenSettings(settings: HttpServiceCodegenSettings): CodegenValidated[CodegenSettings] =
-    loadBaseConfig(settings).map { baseConfig =>
+    codegenSettings(settings, loadBaseConfig(settings))
+
+  private[renderer] def codegenSettings(
+      settings: HttpServiceCodegenSettings,
+      config: CodegenValidated[LanguageBaseConfig]): CodegenValidated[CodegenSettings] =
+    config.map { baseConfig =>
       CodegenSettings(
         sourceOutputDirectory = settings.sourceOutputDirectory.map(normalizeDirectory).getOrElse(""),
         testOutputDirectory = settings.testOutputDirectory.map(normalizeDirectory).getOrElse(""),

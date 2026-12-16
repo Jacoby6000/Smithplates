@@ -1,0 +1,11 @@
+{
+  "shared": [
+    {
+      "id": "python.telemetry.core",
+      "artifactKind": "src",
+      "template": "helper.py",
+      "outputPath": "helper.py",
+      "binding": { "type": "service" }
+    }
+  ]
+}
