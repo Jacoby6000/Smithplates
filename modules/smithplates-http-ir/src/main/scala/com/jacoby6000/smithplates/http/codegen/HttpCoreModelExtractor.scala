@@ -61,30 +61,25 @@ object HttpCoreModelExtractor extends SmithyModelExtractor[HttpMeta, HttpService
   override def extractValidated(model: SmithyModel)(using
       validator: SystemValidator[HttpMeta, HttpServiceMeta, HttpOperationMeta]
   ): CodegenValidated[(ModelSet[HttpMeta], List[ServiceModel[HttpServiceMeta, HttpOperationMeta]])] =
-    internal
-      .extractFromSmithy(model)
-      .andThen { case (modelSet, services) =>
+    HttpIrExtractor
+      .extract(model)
+      .leftMap(_.map(error => InvalidSmithyShape(ModelId("smithy", "http"), error.message)))
+      .andThen(ir => extractValidated(model, ir)(using validator))
+
+  def extractValidated(model: SmithyModel, ir: HttpServiceIr)(using
+      validator: SystemValidator[HttpMeta, HttpServiceMeta, HttpOperationMeta] = SystemValidator.default
+  ): CodegenValidated[(ModelSet[HttpMeta], List[ServiceModel[HttpServiceMeta, HttpOperationMeta]])] =
+    ir.services
+      .traverse(internal.convertService(model, _))
+      .andThen { results =>
+        val services = results.map(_._1)
+        val models   = results.flatMap(_._2).groupBy(_.id).view.mapValues(_.head).values.toList.sortBy(_.id)
+        val modelSet = ModelSet(models)
         ModelExtractor.validateServices(modelSet, services)(using validator).map(_ => (modelSet, services))
       }
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
-    def extractFromSmithy(
-        model: SmithyModel
-    ): CodegenValidated[(ModelSet[HttpMeta], List[ServiceModel[HttpServiceMeta, HttpOperationMeta]])] =
-      HttpServiceExtractor
-        .extract(model)
-        .leftMap(_.map(error => InvalidSmithyShape(ModelId("smithy", "http"), error.message)))
-        .andThen { case (httpServices, _) =>
-          httpServices
-            .traverse(httpService => convertService(model, httpService))
-            .map { results =>
-              val services = results.map(_._1)
-              val models   = results.flatMap(_._2).groupBy(_.id).view.mapValues(_.head).values.toList.sortBy(_.id)
-              (ModelSet(models), services)
-            }
-        }
-
     def convertService(
         model: SmithyModel,
         httpService: HttpService

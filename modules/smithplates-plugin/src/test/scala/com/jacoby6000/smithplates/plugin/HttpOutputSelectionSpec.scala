@@ -37,11 +37,14 @@ class HttpOutputSelectionSpec extends FunSuite {
     .assemble()
     .unwrap()
 
-  def generate(outputs: String, namespacePackages: Boolean = true): Map[String, String] = {
+  def generate(
+      outputs: String,
+      namespacePackages: Boolean = true,
+      targets: String = """"server":{},"client":{"mode":"both"}"""): Map[String, String] = {
     val dir = Files.createTempDirectory("smithplates-output-")
     try {
       val config  = s"""{"python":{"openTelemetry":{"enabled":true},"http":{
-        "namespacePackages":$namespacePackages,"server":{},"client":{"mode":"both"},"outputs":[$outputs]}}}"""
+        "namespacePackages":$namespacePackages,$targets,"outputs":[$outputs]}}}"""
       val context = PluginContext
         .builder()
         .model(model)
@@ -53,6 +56,26 @@ class HttpOutputSelectionSpec extends FunSuite {
         dir.relativize(path).toString -> Files.readString(path)
       }.toMap
     } finally SmithyBuildTemplateRunner.internal.deleteRecursively(dir)
+  }
+
+  test("split decks inherit root ownership and resolve additional helpers relative to their deck") {
+    val client   = """"client":{"templateDirectory":"classpath:python/selection",
+      "additionalTemplatesDirectory":"classpath:python/selection/extra/"}"""
+    val combined = generate("""{"sourceOutputDir":"all","testOutputDir":"tests"}""", targets = client)
+    val split    = generate(
+      """
+      {"targets":["client"],"sourceOutputDir":"client"},
+      {"targets":["runtime"],"sourceOutputDir":"runtime"},
+      {"targets":["models"],"sourceOutputDir":"models"}""",
+      targets = client
+    )
+    assertEquals(split("runtime/replacement.py").trim, "# client")
+    assertEquals(split("models/model.py").trim, "# model")
+    assertEquals(split("client/client.py").trim, "# client")
+    assert(!combined.keys.exists(Set("all/base.py", "all/variant.py", "all/init.py", "all/initializer.py")))
+    val joined   = split.map { case (path, text) => "all" + path.dropWhile(_ != '/') -> text }
+    assertEquals(joined.size, split.size)
+    assertEquals(joined, combined)
   }
 
   test("split roots reproduce combined output with unique ownership and unchanged imports") {

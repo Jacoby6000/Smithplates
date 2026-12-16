@@ -13,13 +13,15 @@ Smithy model
   -> generated FastAPI / httpx / TypeScript / WebSocket artifacts
 ```
 
+The plugin extracts `HttpServiceIr` once. After target prevalidation, the renderer lazily converts and validates that IR through `HttpCoreModelExtractor`, sharing the result across output entries.
+
 ## Python operation bindings
 
 Group operations by ordered authentication alternatives and anonymous access, and separately by complete response variants. Include service errors in client variants. Emit each group once per service and target, with both Python and Smithy lookup keys. Keep shared values immutable: route code can replace one table entry without changing another.
 
 The models deck emits the response helpers. Client and server decks emit separate authentication helpers so client imports do not require FastAPI.
 
-`HttpServiceOutputEntry.select` routes existing bindings before planning. `once` belongs to `runtime`; model bindings and `models/` templates belong to `models`; other outputs follow the client or server pass. Overrides follow the original output. Keep shared model helpers under `models/`. Tag filters narrow operations before service and route-group expansion. Follow their model references before restricting emitted namespaces. Resolve types and compute request validation against the complete model so shared definitions stay identical across roots.
+`HttpServiceOutputEntry.select` routes existing bindings before planning. `once` belongs to `runtime`; model bindings and deck-relative `models/` templates belong to `models`; other outputs follow the client or server pass. Route each override chain by its root and leave resolution to the planner. Keep qualified paths for rendering. Tag filters narrow operations before service and route-group expansion. Follow their model references before restricting emitted namespaces. Resolve types and compute request validation against the complete model so shared definitions stay identical across roots.
 
 Python WebSocket handshakes use the operation auth tables, including inherited
 and optional bearer auth. `HTTPConnection` lets the verifier share credential

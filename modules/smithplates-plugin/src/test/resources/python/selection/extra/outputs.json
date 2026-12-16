@@ -1,0 +1,8 @@
+{
+  "shared": [
+    {"id":"replacement","overrides":"variant","artifactKind":"src","template":"helper.py","outputPath":"replacement.py","binding":{"type":"service"}},
+    {"id":"initializer","overrides":"init","artifactKind":"src","template":"helper.py","outputPath":"initializer.py","binding":{"type":"service"}},
+    {"id":"modelHelper","artifactKind":"src","template":"models/helper.py","outputPath":"model.py","binding":{"type":"service"}},
+    {"id":"clientHelper","artifactKind":"src","template":"helper.py","outputPath":"client.py","binding":{"type":"service"}}
+  ]
+}

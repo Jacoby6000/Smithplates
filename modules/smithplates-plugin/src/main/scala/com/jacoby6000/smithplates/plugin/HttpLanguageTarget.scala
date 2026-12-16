@@ -3,6 +3,7 @@ package com.jacoby6000.smithplates.plugin
 import cats.syntax.all.*
 import com.jacoby6000.smithplates.codegen.core.planning.CodegenOutput
 import com.jacoby6000.smithplates.codegen.core.planning.OpenTelemetrySettings
+import com.jacoby6000.smithplates.codegen.core.planning.OutputId
 import com.jacoby6000.smithplates.codegen.core.planning.SmithyBinding
 import com.jacoby6000.smithplates.codegen.core.planning.config.CodegenOutputDeckLoader
 import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArtifacts
@@ -146,22 +147,35 @@ final case class HttpServiceOutputEntry(
   def select(
       settings: HttpServiceCodegenSettings,
       side: HttpOutputTarget,
-      namespacePackages: Boolean): HttpServiceCodegenSettings = {
-    def target(output: CodegenOutput): HttpOutputTarget = output match {
+      namespacePackages: Boolean,
+      additionalTemplatesDirectory: Option[String] = None): HttpServiceCodegenSettings = {
+    val prefix    = additionalTemplatesDirectory.map(dir => ConsumerTemplateDirectories.normalize(dir) + "/")
+    lazy val byId = settings.artifacts.map(output => output.id -> output).toMap
+
+    // Keep the full chain for planner validation and override resolution.
+    @scala.annotation.tailrec
+    def selectedChain(output: CodegenOutput, seen: Set[OutputId]): Boolean =
+      output.overrides.flatMap(byId.get) match {
+        case Some(parent) if seen(parent.id) => targets.isEmpty || targets(side)
+        case Some(parent)                    => selectedChain(parent, seen + output.id)
+        case None                            => include(output)
+      }
+
+    def include(original: CodegenOutput): Boolean = original match {
       case t: CodegenOutput.CodegenTemplateBindingOutput =>
-        t.binding match {
-          case SmithyBinding.Once                                                    => Runtime
-          case _: SmithyBinding.Model                                                => Models
-          case _ if t.templatePath.startsWith(HttpCodegenTemplatePaths.ModelsPrefix) => Models
-          case _                                                                     => side
+        val path  = prefix.fold(t.templatePath)(t.templatePath.stripPrefix)
+        val owner = t.binding match {
+          case SmithyBinding.Once                                          => Runtime
+          case _: SmithyBinding.Model                                      => Models
+          case _ if path.startsWith(HttpCodegenTemplatePaths.ModelsPrefix) => Models
+          case _                                                           => side
         }
-      case _: CodegenOutput.CodegenStaticOutput          => side
+        !(namespacePackages && path == "models/__init__.ssp") && (targets.isEmpty || targets(owner))
+      case _: CodegenOutput.CodegenStaticOutput          => targets.isEmpty || targets(side)
     }
-    val selected                                        = settings.artifacts.filter { output =>
-      val original      = output.overrides.flatMap(id => settings.artifacts.find(_.id == id)).getOrElse(output)
-      val namespaceInit = HttpServiceCodegenApiArtifacts.templatePath(original).contains("models/__init__.ssp")
-      !(namespacePackages && namespaceInit) && (targets.isEmpty || targets(target(original)))
-    }
+    val selected                                  =
+      if (targets.isEmpty && !namespacePackages) settings.artifacts
+      else settings.artifacts.filter(output => selectedChain(output, Set.empty))
     settings.copy(artifacts = selected, tagFilter = tags, modelNamespaces = namespaces)
   }
 }

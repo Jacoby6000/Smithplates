@@ -183,7 +183,7 @@ object SmithplatesBuildPlugin {
         pathTracker: PathCollisionTracker
     ): Unit = {
       val serviceIr = HttpIrExtractor.extractOrThrow(model)
-      val renderer  = new HttpServiceCodegenRenderer(model)
+      val renderer  = new HttpServiceCodegenRenderer(model, Some(serviceIr))
       serviceIr.warnings.foreach(warning => logger.warning(warning.message))
 
       httpSettings.languageTargets.keySet.toList.sorted.foreach { languageId =>
@@ -240,13 +240,16 @@ object SmithplatesBuildPlugin {
         entryLabel: String,
         pathTracker: PathCollisionTracker
     ): Unit = {
-      val target                                                                                         = httpSettings.languageTargets(languageId).target
-      val filter                                                                                         = entry.services.map(_.toSet)
-      def render(side: HttpOutputTarget, result: SqlValidated[Option[HttpServiceCodegenSettings]]): Unit =
+      val target = httpSettings.languageTargets(languageId).target
+      val filter = entry.services.map(_.toSet)
+      def render(
+          side: HttpOutputTarget,
+          additionalDir: Option[String],
+          result: SqlValidated[Option[HttpServiceCodegenSettings]]): Unit =
         result match {
           case Validated.Valid(settings) =>
             settings.foreach { all =>
-              val selected = entry.select(all, side, target.namespacePackages)
+              val selected = entry.select(all, side, target.namespacePackages, additionalDir)
               if (selected.artifacts.nonEmpty)
                 renderHttpArtifacts(context, renderer, languageId, s"HTTP $side $entryLabel", selected, pathTracker)
             }
@@ -257,10 +260,14 @@ object SmithplatesBuildPlugin {
         }
       render(
         HttpOutputTarget.Server,
-        httpSettings.toServerCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter))
+        target.server.flatMap(_.additionalTemplatesDirectory),
+        httpSettings.toServerCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter)
+      )
       render(
         HttpOutputTarget.Client,
-        httpSettings.toClientCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter))
+        target.client.flatMap(_.additionalTemplatesDirectory),
+        httpSettings.toClientCodegenSettings(languageId, serviceIr, entry.sourceOutputDir, entry.testOutputDir, filter)
+      )
     }
 
     def renderHttpArtifacts(

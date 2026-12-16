@@ -22,16 +22,18 @@ import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
 import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
+import com.jacoby6000.smithplates.http.model.HttpServiceIr
 import com.jacoby6000.smithplates.http.model.InvalidHttpService
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.ShapeId
 import software.amazon.smithy.model.traits.HttpBearerAuthTrait
 
 /** Share extraction across output entries, after target-specific prevalidation. */
-final class HttpServiceCodegenRenderer(model: Model) {
+final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServiceIr] = None) {
   import HttpServiceCodegenRenderer.internal
 
-  lazy val extracted = internal.toHttpValidated(HttpCoreModelExtractor.extract(model))
+  lazy val extracted = internal.toHttpValidated(
+    serviceIr.fold(HttpCoreModelExtractor.extract(model))(ir => HttpCoreModelExtractor.extractValidated(model, ir)))
 
   def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
     RustHttpCapabilities.prevalidate(model, settings).andThen { _ =>

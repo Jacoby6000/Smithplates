@@ -288,6 +288,8 @@ Put the client or server root, the models root and the runtime root on the Pytho
 
 `targets` selects files, not dependencies. Configure the corresponding `client` or `server` before selecting it. Selectors must be nonempty. Without `namespaces`, model output includes referenced shapes across namespaces. With it, generate each required namespace, including the service namespace for service-scoped helpers. Namespace filtering applies to reachable HTTP shapes, not unrelated shapes in the Smithy model.
 
+In an additional deck, put service-bound model helpers under `models/` relative to `additionalTemplatesDirectory`. Overrides inherit the original output’s target through the entire chain.
+
 For a write-only server, use `{ "services": ["Catalog"], "tags": ["write"], "targets": ["server"], "sourceOutputDir": "writer" }`. The generated factory, service protocol and operation bindings see only matching operations. No match emits no files. Different subsets of the same service still use the same import names; install them in separate environments.
 
 ## Generated server output
