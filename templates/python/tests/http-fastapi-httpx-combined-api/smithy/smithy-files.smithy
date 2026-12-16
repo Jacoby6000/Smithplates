@@ -198,7 +198,7 @@ operation SortPackages {
 @http(method: "POST", uri: "/inspect", code: 200)
 operation InspectPackage {
     input := {
-        @nestedProperties @httpPayload item: PackageDetails
+        @nestedProperties @httpPayload from: PackageDetails
     }
     output: ShelfSkuOutput
 }
@@ -207,7 +207,7 @@ operation InspectPackage {
 @http(method: "POST", uri: "/require", code: 200)
 operation RequirePackage {
     input := {
-        @required @nestedProperties @httpPayload item: PackageDetails
+        @required @nestedProperties @httpPayload class: PackageDetails
     }
     output: ShelfSkuOutput
 }

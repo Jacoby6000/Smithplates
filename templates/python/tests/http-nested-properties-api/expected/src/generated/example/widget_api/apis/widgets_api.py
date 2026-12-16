@@ -36,7 +36,7 @@ async def create_widget(
     return cast(
         WidgetSummary,
         dispatch_api_response(
-            await services.widgets_api.create_widget(create_widget_input=CreateWidgetInput(body=body)),
+            await services.widgets_api.create_widget(create_widget_input=CreateWidgetInput(**{"body": body})),
             OPERATION_HTTP_BINDINGS["create_widget"],
         ),
     )

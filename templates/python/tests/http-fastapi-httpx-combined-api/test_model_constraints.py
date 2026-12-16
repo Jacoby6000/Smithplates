@@ -421,11 +421,22 @@ def test_nested_payload_presence(warehouse: tuple[TestClient, AsyncMock]) -> Non
         headers = {"content-type": "application/json"}
         assert client.post("/require", content=content, headers=headers).status_code == 422
         assert client.post("/inspect", content=content, headers=headers).status_code == 200
-        assert service.inspect_package.await_args.kwargs["inspect_package_input"].item is None
+        assert service.inspect_package.await_args.kwargs["inspect_package_input"].field_from is None
     service.require_package.assert_not_awaited()
-    for url in ("/inspect", "/require"):
-        assert client.post(url, json=item().package.model_dump(mode="json")).status_code == 200
-    assert service.inspect_package.await_args.kwargs["inspect_package_input"].item.weightKg == 0.1
+
+
+@pytest.mark.asyncio
+async def test_nested_payload_aliases(warehouse: tuple[TestClient, AsyncMock]) -> None:
+    server, service = warehouse
+    package = item().package
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app)) as transport:
+        client = WarehouseApiClient(transport, "http://testserver")
+        await client.inspect_package(from_=package)
+        assert service.inspect_package.await_args.kwargs["inspect_package_input"].field_from.weightKg == 0.1
+        await client.inspect_package()
+        assert service.inspect_package.await_args.kwargs["inspect_package_input"].field_from is None
+        await client.require_package(class_=package)
+        assert service.require_package.await_args.kwargs["require_package_input"].field_class.weightKg == 0.1
 
 
 def test_combined_client_import_without_fastapi() -> None:

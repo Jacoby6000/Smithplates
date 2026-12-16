@@ -138,12 +138,12 @@ async def create_shelf_item(
 async def inspect_package(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
-    item: _InputPackageDetails_ | None = Body(None),
+    from_: _InputPackageDetails_ | None = Body(None),
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api.inspect_package(inspect_package_input=InspectPackageInput(item=item)),
+            await services.warehouse_api.inspect_package(inspect_package_input=InspectPackageInput(**{"from": from_})),
             OPERATION_HTTP_BINDINGS["inspect_package"],
         ),
     )
@@ -285,12 +285,14 @@ async def reject_null_body(
 async def require_package(
     services: _Annotated[ApiServices, Depends(get_api_services)],
     *,
-    item: _InputPackageDetails_ = Body(...),
+    class_: _InputPackageDetails_ = Body(...),
 ) -> ShelfSkuOutput:
     return _cast_(
         ShelfSkuOutput,
         dispatch_api_response(
-            await services.warehouse_api.require_package(require_package_input=RequirePackageInput(item=item)),
+            await services.warehouse_api.require_package(
+                require_package_input=RequirePackageInput(**{"class": class_})
+            ),
             OPERATION_HTTP_BINDINGS["require_package"],
         ),
     )

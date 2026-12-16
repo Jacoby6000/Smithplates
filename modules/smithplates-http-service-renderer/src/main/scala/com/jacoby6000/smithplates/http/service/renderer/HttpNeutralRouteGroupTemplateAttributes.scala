@@ -312,7 +312,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
           s"${routeParameterName(ctx, member.name)}: ${bodyMemberTypeAnnotation(ctx, operation, member)}"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
-        List(s"${routeParameterName(ctx, nested.payloadMemberName)}: ${nested.payloadTargetShapeName}")
+        val suffix = if (documentBodyRequired(operation)) "" else " | None = None"
+        List(s"${routeParameterName(ctx, nested.payloadMemberName)}: ${nested.payloadTargetShapeName}$suffix")
       case HttpOperationBodyBindingMeta.None                     =>
         Nil
     }
@@ -475,7 +476,9 @@ object HttpNeutralRouteGroupTemplateAttributes {
             |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
-        s", json=$paramName.model_dump(mode=\"json\", by_alias=True, exclude_none=True)"
+        val value     = s"""$paramName.model_dump(mode="json", by_alias=True, exclude_none=True)"""
+        if (documentBodyRequired(operation)) s", json=$value"
+        else s",\n            json=$value if $paramName is not None else None"
     }
 
   def routeParameterName(ctx: RouteGroupView, name: String): String =
@@ -574,7 +577,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
           val inputParamName  = HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.inputShapeName)
           val memberParamName =
             HttpNeutralRouteGroupTemplateAttributes.routeParameterName(ctx, nested.payloadMemberName)
-          List(s"$inputParamName=${nested.inputShapeName}($memberParamName=$memberParamName)")
+          val fields          = s"""**{"${nested.payloadMemberName}": $memberParamName}"""
+          List(s"$inputParamName=${nested.inputShapeName}(\n                $fields\n            )")
         case HttpOperationBodyBindingMeta.None                     =>
           Nil
       }

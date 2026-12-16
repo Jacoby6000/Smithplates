@@ -7,4 +7,4 @@ from pydantic import BaseModel, Field
 
 
 class RequirePackageInput(BaseModel):
-    item: PackageDetails = Field(...)
+    field_class: PackageDetails = Field(..., alias="class")

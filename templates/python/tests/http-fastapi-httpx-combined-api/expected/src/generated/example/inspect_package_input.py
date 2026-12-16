@@ -7,4 +7,4 @@ from pydantic import BaseModel, Field
 
 
 class InspectPackageInput(BaseModel):
-    item: PackageDetails | None = Field(default=None)
+    field_from: PackageDetails | None = Field(default=None, alias="from")

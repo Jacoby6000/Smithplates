@@ -395,14 +395,16 @@ class HttpNeutralRouteGroupTemplateAttributesSpec extends FunSuite {
     )
 
     val expr = R.operationServiceCallExpression(view, createWidget)
-    assert(expr.contains("create_widget_input=CreateWidgetInput(body=body)"))
+    assert(expr.contains("create_widget_input=CreateWidgetInput("))
+    assert(expr.contains("""**{"body": body}"""))
 
     val params = R.clientMethodParameters(view, createWidget)
-    assertEquals(params, List("body: WidgetCreateRequest"))
+    assertEquals(params, List("body: WidgetCreateRequest | None = None"))
 
     assertEquals(
       R.clientRequestJsonArgument(view, createWidget),
-      """, json=body.model_dump(mode="json", by_alias=True, exclude_none=True)"""
+      """,
+        |            json=body.model_dump(mode="json", by_alias=True, exclude_none=True) if body is not None else None""".stripMargin
     )
   }
 

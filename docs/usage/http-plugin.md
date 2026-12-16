@@ -115,6 +115,8 @@ in the named header. Generated clients restore the member using `_token`.
 Omitting a defaultable body applies its defaults. Explicit JSON `null` returns
 422 through `handle_validation_error`. An optional `@nestedProperties` payload accepts omission or `null` as
 `None`; supplied objects must satisfy the payload target's constraints.
+Python clients accept the payload target directly. Omit an optional payload
+or pass `None` to send an empty body.
 WebSocket clients may omit defaulted message keys, including `@required`
 keys. Handlers receive the validated defaults.
 

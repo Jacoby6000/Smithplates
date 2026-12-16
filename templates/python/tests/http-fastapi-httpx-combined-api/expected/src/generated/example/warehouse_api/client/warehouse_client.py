@@ -133,7 +133,7 @@ class WarehouseApiClient:
 
     async def inspect_package(
         self,
-        item: PackageDetails,
+        from_: PackageDetails | None = None,
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
 
@@ -142,7 +142,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=item.model_dump(mode="json", by_alias=True, exclude_none=True),
+            json=from_.model_dump(mode="json", by_alias=True, exclude_none=True) if from_ is not None else None,
         )
         return parse_client_response(
             response,
@@ -261,7 +261,7 @@ class WarehouseApiClient:
 
     async def require_package(
         self,
-        item: PackageDetails,
+        class_: PackageDetails,
     ) -> ShelfSkuOutput | ServiceUnavailable:
         headers: dict[str, str] | None = None
 
@@ -270,7 +270,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=item.model_dump(mode="json", by_alias=True, exclude_none=True),
+            json=class_.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
