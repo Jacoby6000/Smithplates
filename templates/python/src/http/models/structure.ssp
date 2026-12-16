@@ -18,7 +18,7 @@ val declarations = fields.map { field =>
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
     .map(requestOverride(types, validation, tpe, _, base)).filterNot(_ == base)
   val name = structureAttribute(ctx, wireNames, field.name)
-  (name, base, fieldArgs(field, default, name), request)
+  (name, base, fieldArgs(field, default, name, jsonMemberName(field.name, field.traits)), request)
 }
 val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name, tpe, args) }
 %>

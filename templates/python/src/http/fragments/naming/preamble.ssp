@@ -134,8 +134,8 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
   else name
 }
 
-def fieldArgs(field: Field, default: Option[String], name: String): String =
-  modelDefault(field, default) + (if (name == field.name) "" else s", alias=${pythonStringLiteral(field.name)}")
+def fieldArgs(field: Field, default: Option[String], name: String, wire: String): String =
+  modelDefault(field, default) + (if (name == wire) "" else s", alias=${pythonStringLiteral(wire)}")
 
 def jsonMemberName(name: String, traits: List[AppliedTrait]): String =
   traits.collectFirst {

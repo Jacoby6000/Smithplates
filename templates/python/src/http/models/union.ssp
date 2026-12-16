@@ -9,6 +9,16 @@ val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
+val memberNames = ctx.subject.members.map(_.name).toSet
+val attributes = ctx.subject.members.map { m =>
+  val name = structureAttribute(targetView, memberNames, H.unionFieldName(ctx, m.name))
+  val wire = jsonMemberName(m.name, m.traits)
+  m.name -> (name, Option.when(name != wire)(s"alias=${pythonStringLiteral(wire)}"))
+}.toMap
+def declaration(member: String, tpe: String): String = {
+  val (name, alias) = attributes(member)
+  alias.fold(s"$name: $tpe")(args => fieldDeclaration(name, tpe, args))
+}
 val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val rules = validation.fields(ctx.subject.id)(m.name)
   val shared = H.renderType(m.tpe, targets)
@@ -16,7 +26,7 @@ val variants = if (!input) Nil else ctx.subject.members.map { m =>
   val name = H.unionVariantTypeName(ctx, m.name)
   val unchanged = tpe == shared
   val request = if (unchanged && validation.settings.extra == "ignore") name else fw.request(name)
-  (name, request, H.unionFieldName(ctx, m.name), tpe)
+  (name, request, m.name, tpe)
 }
 val overrides = variants.filter(v => v._1 != v._2)
 def unionAlias(types: List[String]): String =
@@ -36,9 +46,9 @@ from decimal import ${fw.binding("Decimal")}
 <% } %>
 <% if (overrides.exists(_._4.contains(fw("Annotated") + "["))) { %>
 from typing import ${fw.binding("Annotated")}
-<% if (overrides.exists(_._4.contains(fw("Field") + "("))) { %>
-from pydantic import ${fw.binding("Field")}
 <% } %>
+<% if (attributes.values.exists(_._2.isDefined) || overrides.exists(_._4.contains(fw("Field") + "("))) { %>
+from pydantic import ${fw.binding("Field")}
 <% } %>
 <% if (H.unionNeedsDatetimeImport(ctx)) { %>
 from datetime import ${fw.binding("datetime")}
@@ -61,14 +71,14 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 
 <% for (member <- ctx.subject.members) { %>
 class ${H.unionVariantTypeName(ctx, member.name)}(${fw("BaseModel")}):
-    ${H.unionFieldName(ctx, member.name)}: ${H.renderType(member.tpe, targets)}
+    ${declaration(member.name, H.renderType(member.tpe, targets))}
 
 <% } %>${H.className(ctx)} = ${unionAlias(ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)))}
 <% if (input) { %>
 
 <% for ((name, request, member, tpe) <- overrides) { %>
 class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
-    ${member}: ${tpe}
+    ${declaration(member, tpe)}
 
 <% } %>${requestName} = ${unionAlias(variants.map(_._2))}
 <% } %>

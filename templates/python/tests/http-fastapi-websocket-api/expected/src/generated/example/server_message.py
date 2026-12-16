@@ -6,7 +6,7 @@ from generated.example.pong import Pong
 from generated.example.room_joined import RoomJoined
 from generated.example.server_error import ServerError
 from generated.example.welcome import Welcome
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class ServerMessageWelcome(BaseModel):
@@ -18,7 +18,7 @@ class ServerMessageRoomJoined(BaseModel):
 
 
 class ServerMessagePong(BaseModel):
-    pong: Pong
+    pong: Pong = Field(alias="ping-response")
 
 
 class ServerMessageError(BaseModel):

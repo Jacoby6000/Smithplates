@@ -434,6 +434,8 @@ Handlers receive the FastAPI `WebSocket`, any path-label arguments, and (when th
 
 For member messages, use the generated `TypedDict` keys in Python. For example, `id_` and `sent_by` serialize as `id` and `sentBy` for Smithy members `id` and `sentBy`. An explicit `@jsonName("sent-by")` overrides `sentBy` on the wire. The router maps these JSON keys back to Python keys before dispatch. Path labels stay out of the frame.
 
+Python HTTP structure and union models also honor `@jsonName`, including nested frames. For example, `@jsonName("ping-request") ping: Ping` uses `"ping-request"` in JSON and `.ping` in Python. Pass wire keys to `model_validate` and use `model_dump(by_alias=True)` when serializing manually.
+
 Reference implementation: [`example/python/src/server/`](../../example/python/src/server/) (`PetEventsHandlers` + `build_websocket_router` in `app.py`) against [`PetEvents`](../../example/petstore-smithy-spec/petstore/api/api.smithy) in the petstore Smithy model.
 
 ### 3. Use a generated client
