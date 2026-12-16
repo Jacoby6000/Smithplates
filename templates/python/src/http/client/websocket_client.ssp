@@ -27,7 +27,7 @@ from typing_extensions import NotRequired, Required, TypedDict
 
 import websockets
 <% if (hasAuth) { %>
-from ${S.servicePackageName(ctx)}.client.operation_bindings import AuthProvider, OPERATION_AUTH_BINDINGS, apply_operation_auth as _APPLY_OPERATION_AUTH
+from ${S.servicePackageName(ctx)}.client.operation_bindings import AuthProvider as _AuthProvider, OPERATION_AUTH_BINDINGS, apply_operation_auth as _APPLY_OPERATION_AUTH
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
 from ${ctx.openTelemetryModule} import _otel_websocket
@@ -48,6 +48,17 @@ from ${module} import ${S.websocketOutputTypeName(ctx, operation).get}
 <% for ((typeName, module) <- memberMessageOps.flatMap(operation => S.websocketMemberModelImports(ctx, operation)).distinct) { %>
 from ${module} import ${typeName}
 <% } %>
+<% if (hasAuth) { %>
+
+
+def _HANDSHAKE_HEADERS(operation: str, provider: _AuthProvider | None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    _APPLY_OPERATION_AUTH(OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
+    # Older clients forward Authorization across origins on redirects.
+    if headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
+        raise RuntimeError("Bearer authentication requires websockets>=17.4")
+    return headers
+<% } %>
 <% for (operation <- memberMessageOps) { %>
 
 
@@ -63,13 +74,13 @@ class ${S.serviceName(ctx)}WebsocketClient:
     def __init__(
         self, base_url: str, *,
 <% if (hasAuth) { %>
-        auth_provider: AuthProvider | None = None,
+        auth_provider: _AuthProvider | None = None,
 <% } %>
         carrier: _otel_websocket.Carrier | None = None,
     ) -> None:
         self._carrier = carrier
 <% } else { %>
-    def __init__(self, base_url: str<% if (hasAuth) { %>, *, auth_provider: AuthProvider | None = None<% } %>) -> None:
+    def __init__(self, base_url: str<% if (hasAuth) { %>, *, auth_provider: _AuthProvider | None = None<% } %>) -> None:
 <% } %>
 <% if (hasAuth) { %>
         self._auth_provider = auth_provider
@@ -86,29 +97,20 @@ class ${S.serviceName(ctx)}WebsocketClient:
         self<% for (label <- pathLabels) { %>,
         ${S.websocketPathLabelName(ctx, label)}: str<% } %>
     ) -> ${connection}:
-<% if (authenticated) { %>
-        _headers: dict[str, str] = {}
-        _APPLY_OPERATION_AUTH(
-            OPERATION_AUTH_BINDINGS[${pythonStringLiteral(operation.id.name)}], self._auth_provider, _headers, [],
-        )
-        # Older clients forward Authorization across origins on redirects.
-        if _headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
-            raise RuntimeError("Bearer authentication requires websockets>=17.4")
-<% } %>
 <% if (ctx.openTelemetry.enabled) { %>
         websocket = await _otel_websocket.connect(
             f'{self._base_url}${connectPath}',
             ${pythonStringLiteral(S.serviceName(ctx))}, ${pythonStringLiteral(operation.id.name)}, ${pythonStringLiteral(S.websocketPythonPath(ctx, operation))},
             traces=${if (ctx.openTelemetry.traces) "True" else "False"}, metrics=${if (ctx.openTelemetry.metrics) "True" else "False"}, carrier=self._carrier,
 <% if (authenticated) { %>
-            headers=_headers,
+            headers=_HANDSHAKE_HEADERS(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
 <% } %>
         )
 <% } else { %>
 <% if (authenticated) { %>
         websocket = await websockets.connect(
             f'{self._base_url}${connectPath}',
-            additional_headers=_headers,
+            additional_headers=_HANDSHAKE_HEADERS(${pythonStringLiteral(operation.id.name)}, self._auth_provider),
         )
 <% } else { %>
         websocket = await websockets.connect(f"{self._base_url}${path}")

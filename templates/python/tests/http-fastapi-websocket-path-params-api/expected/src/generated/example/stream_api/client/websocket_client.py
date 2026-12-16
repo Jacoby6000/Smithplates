@@ -7,14 +7,24 @@ from typing import Any, Self
 from urllib.parse import quote
 
 import websockets
-from generated.example.server_event import ServerEvent
-from generated.example.stream_api.client.operation_bindings import OPERATION_AUTH_BINDINGS, AuthProvider
+from generated.example.http_exception import HTTPException
+from generated.example.stream_api.client.operation_bindings import OPERATION_AUTH_BINDINGS
+from generated.example.stream_api.client.operation_bindings import AuthProvider as _AuthProvider
 from generated.example.stream_api.client.operation_bindings import apply_operation_auth as _APPLY_OPERATION_AUTH
 from pydantic import TypeAdapter
 
 
+def _HANDSHAKE_HEADERS(operation: str, provider: _AuthProvider | None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    _APPLY_OPERATION_AUTH(OPERATION_AUTH_BINDINGS[operation], provider, headers, [])
+    # Older clients forward Authorization across origins on redirects.
+    if headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
+        raise RuntimeError("Bearer authentication requires websockets>=17.4")
+    return headers
+
+
 class StreamApiWebsocketClient:
-    def __init__(self, base_url: str, *, auth_provider: AuthProvider | None = None) -> None:
+    def __init__(self, base_url: str, *, auth_provider: _AuthProvider | None = None) -> None:
         self._auth_provider = auth_provider
         self._base_url = base_url.rstrip("/")
 
@@ -25,25 +35,25 @@ class StreamApiWebsocketClient:
         apply_operation_auth: str,
         get_auth_verifier: str,
         authenticate_required_request: str,
+        _headers: str,
+        _auth: str,
+        map: str,
+        tuple: str,
+        int: str,
     ) -> StreamEventsConnection:
-        _headers: dict[str, str] = {}
-        _APPLY_OPERATION_AUTH(
-            OPERATION_AUTH_BINDINGS["StreamEvents"],
-            self._auth_provider,
-            _headers,
-            [],
-        )
-        # Older clients forward Authorization across origins on redirects.
-        if _headers and tuple(map(int, websockets.__version__.split(".")[:2])) < (17, 4):
-            raise RuntimeError("Bearer authentication requires websockets>=17.4")
         websocket = await websockets.connect(
             f"{self._base_url}/streams/"
             f"{quote(str(stream_id), safe='')}/"
             f"{quote(str(auth), safe='')}/"
             f"{quote(str(apply_operation_auth), safe='')}/"
             f"{quote(str(get_auth_verifier), safe='')}/"
-            f"{quote(str(authenticate_required_request), safe='')}/events/ws",
-            additional_headers=_headers,
+            f"{quote(str(authenticate_required_request), safe='')}/"
+            f"{quote(str(_headers), safe='')}/"
+            f"{quote(str(_auth), safe='')}/"
+            f"{quote(str(map), safe='')}/"
+            f"{quote(str(tuple), safe='')}/"
+            f"{quote(str(int), safe='')}/events/ws",
+            additional_headers=_HANDSHAKE_HEADERS("StreamEvents", self._auth_provider),
         )
         return StreamEventsConnection(websocket)
 
@@ -51,9 +61,9 @@ class StreamApiWebsocketClient:
 class StreamEventsConnection:
     def __init__(self, websocket: Any) -> None:
         self._websocket = websocket
-        self._output_adapter: TypeAdapter[ServerEvent] = TypeAdapter(ServerEvent)
+        self._output_adapter: TypeAdapter[HTTPException] = TypeAdapter(HTTPException)
 
-    async def receive(self) -> ServerEvent:
+    async def receive(self) -> HTTPException:
         raw = await self._websocket.recv()
         return self._output_adapter.validate_python(json.loads(raw))
 
@@ -69,7 +79,7 @@ class StreamEventsConnection:
     def __aiter__(self) -> Self:
         return self
 
-    async def __anext__(self) -> ServerEvent:
+    async def __anext__(self) -> HTTPException:
         try:
             return await self.receive()
         except websockets.ConnectionClosed:

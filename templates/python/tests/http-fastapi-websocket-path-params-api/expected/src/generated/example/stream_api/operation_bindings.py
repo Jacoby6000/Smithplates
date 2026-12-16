@@ -93,7 +93,7 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "StreamEvents",
         ),
         responses(
-            ResponseVariantBinding("ServerEvent", 200, "application/json"),
+            ResponseVariantBinding("HTTPException", 200, "application/json"),
         ),
     ),
 }

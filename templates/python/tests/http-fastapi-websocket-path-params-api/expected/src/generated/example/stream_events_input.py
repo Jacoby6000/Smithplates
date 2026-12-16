@@ -11,3 +11,8 @@ class StreamEventsInput(BaseModel):
     applyOperationAuth: str = Field(...)
     getAuthVerifier: str = Field(...)
     authenticateRequiredRequest: str = Field(...)
+    _headers: str = Field(...)
+    _auth: str = Field(...)
+    map: str = Field(...)
+    tuple: str = Field(...)
+    int: str = Field(...)

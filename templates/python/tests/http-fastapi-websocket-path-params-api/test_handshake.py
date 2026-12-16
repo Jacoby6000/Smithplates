@@ -13,13 +13,18 @@ from generated.example.stream_api.websocket_routes import build_websocket_router
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
-PATH = "/streams/news/channel/apply/verify/check/events/ws"
+PATH = "/streams/news/channel/apply/verify/check/metadata/role/a/b/c/events/ws"
 LABELS = {
     "stream_id": "news",
     "auth": "channel",
     "apply_operation_auth": "apply",
     "get_auth_verifier": "verify",
     "authenticate_required_request": "check",
+    "_headers": "metadata",
+    "_auth": "role",
+    "map": "a",
+    "tuple": "b",
+    "int": "c",
 }
 
 
@@ -39,8 +44,14 @@ class Streams:
         apply_operation_auth: str,
         get_auth_verifier: str,
         authenticate_required_request: str,
+        _headers: str,
+        _auth: str,
+        map: str,
+        tuple: str,
+        int: str,
     ) -> None:
         assert (apply_operation_auth, get_auth_verifier, authenticate_required_request) == ("apply", "verify", "check")
+        assert (_headers, _auth, map, tuple, int) == ("metadata", "role", "a", "b", "c")
         self.calls.append((stream_id, auth_label, auth))
         await websocket.close()
 

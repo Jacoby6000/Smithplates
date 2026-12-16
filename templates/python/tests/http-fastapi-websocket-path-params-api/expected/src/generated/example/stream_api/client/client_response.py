@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import httpx
-from generated.example.server_event import ServerEvent
+from generated.example.http_exception import HTTPException
 from generated.example.stream_api.client.operation_bindings import ClientOperationHttpBinding
 from generated.example.stream_api.model_validation import validate_api_model
 from generated.example.stream_list_output import StreamListOutput
@@ -15,7 +15,7 @@ class ClientResponseError(Exception):
 
 
 _MODEL_TYPES: dict[str, type[object]] = {
-    "ServerEvent": ServerEvent,
+    "HTTPException": HTTPException,
     "StreamListOutput": StreamListOutput,
 }
 
