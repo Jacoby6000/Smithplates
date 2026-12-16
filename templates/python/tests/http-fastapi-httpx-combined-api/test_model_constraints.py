@@ -436,6 +436,18 @@ def test_recursive_request_schema(warehouse: Warehouse) -> None:
     service.choose_item.assert_awaited_once()
 
 
+def test_union_alias_preserves_builtin_type(warehouse: Warehouse) -> None:
+    client, service = warehouse
+    body = {"selection": {"text": "ok"}}
+    shared = ChooseItemInput.model_validate(body)
+    assert shared.model_dump(by_alias=True)["selection"] == body["selection"]
+    assert client.post("/choose", json=body).status_code == 200
+    selection = service.choose_item.await_args.kwargs["choose_item_input"].selection
+    assert selection.str == "ok"
+    assert selection.model_dump(by_alias=True) == body["selection"]
+    assert client.post("/choose", json={"selection": {"text": "x"}}).status_code == 422
+
+
 def test_union_variants_preserve_colliding_target_types(warehouse: Warehouse) -> None:
     client, service = warehouse
     for value, status in (("1", 422), (1, 200)):

@@ -3,33 +3,27 @@
 <%
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
 val memberNames = ctx.subject.members.map(_.name).toSet
-val locals = memberNames ++ memberNames.map(H.unionVariantTypeName(ctx, _))
-val targetView = H.targetView(ctx, locals)
-given fw: FrameworkNames = modelFramework(targetView, locals)
+val targetView = H.unionTargetView(ctx)
+given fw: FrameworkNames = modelFramework(targetView, memberNames.map(H.unionVariantTypeName(ctx, _)))
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
-val attributes = ctx.subject.members.map { m =>
-  val name = structureAttribute(targetView, memberNames, H.unionFieldName(ctx, m.name))
-  val wire = jsonMemberName(m.name, m.traits)
-  m.name -> (name, fieldAlias(name, wire))
-}.toMap
-def declaration(member: String, tpe: String): String = {
-  val (name, alias) = attributes(member)
-  alias.fold(s"$name: $tpe")(args => fieldDeclaration(name, tpe, args))
+case class Variant(name: String, request: String, field: String, shared: String, tpe: String, alias: List[String]) {
+  def declaration(valueType: String): String = s"$field: ${annotatedMemberType(valueType, alias)}"
 }
-val variants = if (!input) Nil else ctx.subject.members.map { m =>
-  val rules = validation.fields(ctx.subject.id)(m.name)
-  val shared = H.renderType(m.tpe, targets)
-  val tpe = requestOverride(targets, validation, m.tpe, rules, shared)
+val variants = ctx.subject.members.map { m =>
   val name = H.unionVariantTypeName(ctx, m.name)
-  val unchanged = tpe == shared
-  val request = if (unchanged && validation.settings.extra == "ignore") name else fw.request(name)
-  (name, request, m.name, tpe)
+  val field = structureAttribute(targetView, memberNames, H.unionFieldName(ctx, m.name))
+  val alias = fieldAlias(field, jsonMemberName(m.name, m.traits)).toList
+  val shared = H.renderType(m.tpe, targets)
+  val tpe = if (!input) shared else requestOverride(targets, validation, m.tpe, validation.fields(ctx.subject.id)(m.name), shared)
+  val request = if (!input || (tpe == shared && validation.settings.extra == "ignore")) name else fw.request(name)
+  Variant(name, request, field, shared, tpe, alias)
 }
-val overrides = variants.filter(v => v._1 != v._2)
+val overrides = variants.filter(v => v.name != v.request)
+val hasAliases = variants.exists(_.alias.nonEmpty)
 def unionAlias(types: List[String]): String =
   if (types.mkString(" | ").length <= 95) types.mkString(" | ")
   else types.mkString("(\n    ", "\n    | ", "\n)")
@@ -39,16 +33,16 @@ def unionAlias(types: List[String]): String =
 from __future__ import annotations
 
 from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("TypeAdapter")}
-<% if (overrides.exists(_._4.contains(fw("AfterValidator") + "("))) { %>
+<% if (overrides.exists(_.tpe.contains(fw("AfterValidator") + "("))) { %>
 from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
 <% if (ctx.subject.members.exists(m => H.internal.containsType(m.tpe, BigDecimalT, resolver))) { %>
 from decimal import ${fw.binding("Decimal")}
 <% } %>
-<% if (overrides.exists(_._4.contains(fw("Annotated") + "["))) { %>
+<% if (hasAliases || overrides.exists(_.tpe.contains(fw("Annotated") + "["))) { %>
 from typing import ${fw.binding("Annotated")}
 <% } %>
-<% if (attributes.values.exists(_._2.isDefined) || overrides.exists(_._4.contains(fw("Field") + "("))) { %>
+<% if (hasAliases || overrides.exists(_.tpe.contains(fw("Field") + "("))) { %>
 from pydantic import ${fw.binding("Field")}
 <% } %>
 <% if (H.unionNeedsDatetimeImport(ctx)) { %>
@@ -61,23 +55,23 @@ from ${H.modulePath(ctx, model)} import ${modelImport(ctx, model.id, importAlias
 from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._4.contains(fw.validationModule + "."))) { %>
+<% if (overrides.exists(_.tpe.contains(fw.validationModule + "."))) { %>
 from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
 
-<% for (member <- ctx.subject.members) { %>
-class ${H.unionVariantTypeName(ctx, member.name)}(${fw("BaseModel")}):
-    ${declaration(member.name, H.renderType(member.tpe, targets))}
+<% for (v <- variants) { %>
+class ${v.name}(${fw("BaseModel")}):
+    ${v.declaration(v.shared)}
 
-<% } %>${H.className(ctx)} = ${unionAlias(ctx.subject.members.map(m => H.unionVariantTypeName(ctx, m.name)))}
+<% } %>${H.className(ctx)} = ${unionAlias(variants.map(_.name))}
 <% if (input) { %>
 
-<% for ((name, request, member, tpe) <- overrides) { %>
-class ${request}(${name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
-    ${declaration(member, tpe)}
+<% for (v <- overrides) { %>
+class ${v.request}(${v.name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
+    ${v.declaration(v.tpe)}
 
-<% } %>${requestName} = ${unionAlias(variants.map(_._2))}
+<% } %>${requestName} = ${unionAlias(variants.map(_.request))}
 <% } %>
 
 

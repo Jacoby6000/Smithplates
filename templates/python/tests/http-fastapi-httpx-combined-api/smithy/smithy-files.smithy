@@ -211,6 +211,9 @@ map PackageMap {
 }
 
 union Selection {
+    @jsonName("text")
+    @length(min: 2)
+    str: String
     receipt: _InputPackageDetails
     ordered: Packages
     named: PackageMap

@@ -17,6 +17,10 @@ from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field, TypeAdapter
 
 
+class SelectionStr(BaseModel):
+    str: Annotated[str, Field(alias="text")]
+
+
 class SelectionReceipt(BaseModel):
     receipt: _InputPackageDetails
 
@@ -46,7 +50,8 @@ class SelectionLevelShapeShape(BaseModel):
 
 
 Selection = (
-    SelectionReceipt
+    SelectionStr
+    | SelectionReceipt
     | SelectionOrdered
     | SelectionNamed
     | SelectionDetails
@@ -54,6 +59,10 @@ Selection = (
     | SelectionOther
     | SelectionLevelShapeShape
 )
+
+
+class _InputSelectionStr(SelectionStr, extra="forbid", defer_build=True):
+    str: Annotated[Annotated[str, Field(min_length=2)], Field(alias="text")]
 
 
 class _InputSelectionReceipt(SelectionReceipt, extra="forbid", defer_build=True):
@@ -88,7 +97,8 @@ class _InputSelectionLevelShapeShape(SelectionLevelShapeShape, extra="forbid", d
 
 
 _SmithplatesRequest = (
-    _InputSelectionReceipt
+    _InputSelectionStr
+    | _InputSelectionReceipt
     | _InputSelectionOrdered
     | _InputSelectionNamed
     | _InputSelectionDetails

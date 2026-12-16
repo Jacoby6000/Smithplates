@@ -150,6 +150,10 @@ def fieldArgs(field: Field, default: Option[String], name: String): String =
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
   val wire = jsonMemberName(field.name, field.traits)
   val args = default.map(_ => modelDefault(field, default)).toList ++ fieldAlias(name, wire)
+  annotatedMemberType(tpe, args)
+}
+
+def annotatedMemberType(tpe: String, args: List[String])(using fw: FrameworkNames): String = {
   if (args.isEmpty) tpe
   else s"${fw("Annotated")}[\n        $tpe,\n        ${fw("Field")}(${args.mkString(", ")})\n    ]"
 }
