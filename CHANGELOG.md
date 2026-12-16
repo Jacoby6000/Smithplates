@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
 ### Changed
 
 - FastAPI validates Smithy `@length`, `@range`, `@pattern` and `@uniqueItems` on HTTP and WebSocket inputs, including nested collections. Responses skip request constraints. JSON primitives and `intEnum` inputs are strict by default; set `python.http.server.validation.strict` to `false` to allow coercion.
@@ -351,7 +353,8 @@ WebSockets, and related generated-output fixes.
 Previous stable release before the language-neutral codegen epic.
 See git history `v0.2.5` for the full 0.2.x line.
 
-[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.9.0...v0.10.0
