@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Defaulted signed JSON payloads support omission with a zero-byte signature input. Tracing clients reject signature headers reserved for trace propagation.
 - Python FastAPI and HTTPX/HTTPX2 support raw blob and streaming HTTP payloads. Optional blobs distinguish omitted bodies from explicitly empty bytes, even with client defaults. `@signedBy` binds a signature to a sibling header, query or label member and verifies bytes before decoding JSON or UTF-8 text. Signed requests' query values override client defaults. Label proofs reject dot segments; only greedy labels allow slashes.
+- Signed and raw blob operations reject URI query literals. Signed and raw blob inputs reject modeled `Content-Type`, `Content-Length` and `Transfer-Encoding` headers.
 - Split HTTP output by `targets`, model `namespaces` and route `tags`. Python HTTP `namespacePackages` lets separate distributions share an import namespace.
 - Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
 
