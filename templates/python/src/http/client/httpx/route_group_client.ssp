@@ -17,6 +17,7 @@ val manager = if (asynchronous) "asynccontextmanager" else "contextmanager"
 val clientType = if (asynchronous) "AsyncClient" else "Client"
 val asyncPrefix = if (asynchronous) "async " else ""
 val waitPrefix = if (asynchronous) "await " else ""
+val downloadError = freshName("_download_error", reserved)
 val content = freshName("_payload_bytes", reserved)
 val headers = fw("headers")
 val url = fw("request_url")
@@ -80,6 +81,25 @@ from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 <% } %>
 <% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && (R.bodyBindingMembers(op).nonEmpty || op.meta.feature.signatureMember.isDefined))) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import body_adapter as ${adapter}
+<% } %>
+<% if (downloads) { %>
+
+
+${asyncPrefix}def ${downloadError}(response: ${httpLibrary}.Response) -> None:
+    remaining = 1024 * 1024
+    body = bytearray()
+    ${asyncPrefix}for chunk in response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}():
+        body.extend(chunk[:remaining])
+        remaining -= len(chunk)
+        if remaining <= 0:
+            break
+    # Attach the original headers after construction: the stream is already decoded.
+    error = ${httpLibrary}.Response(
+        response.status_code, content=${fw.builtin("bytes")}(body), request=response.request, extensions=response.extensions
+    )
+    error.headers = response.headers
+    error.raise_for_status()
+    raise ValueError("Unexpected download status")
 <% } %>
 <% if (R.routeGroupUsesPathBinding(ctx)) { %>
 
@@ -252,8 +272,7 @@ ${indent}    ${request}.headers.pop("Content-Type", None)
 <% } %>
 ${pad}            binding = OPERATION_HTTP_BINDINGS["${method}"]
 ${pad}            if response.status_code not in binding.variants_by_status:
-${pad}                response.raise_for_status()
-${pad}                raise ValueError("Unexpected download status")
+${pad}                ${waitPrefix}${downloadError}(response)
 ${pad}            ${waitPrefix}response.${if (asynchronous) "aread" else "read"}()
 <% if (ctx.openTelemetry.enabled) { %>
                     result = ${fw("cast")}(${resultType}, _parse_response(_observation, response, binding))

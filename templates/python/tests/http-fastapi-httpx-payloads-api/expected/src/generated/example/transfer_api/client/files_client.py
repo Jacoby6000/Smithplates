@@ -24,6 +24,23 @@ from generated.example.transfer_api.client.operation_bindings import OPERATION_H
 from pydantic import Field  # noqa: F401
 
 
+async def _download_error(response: httpx.Response) -> None:
+    remaining = 1024 * 1024
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body.extend(chunk[:remaining])
+        remaining -= len(chunk)
+        if remaining <= 0:
+            break
+    # Attach the original headers after construction: the stream is already decoded.
+    error = httpx.Response(
+        response.status_code, content=_bytes(body), request=response.request, extensions=response.extensions
+    )
+    error.headers = response.headers
+    error.raise_for_status()
+    raise ValueError("Unexpected download status")
+
+
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
     return quote(str(value), safe="/" if greedy else "")
 
@@ -187,8 +204,7 @@ class FilesApiClient:
                 return
             binding = OPERATION_HTTP_BINDINGS["download"]
             if response.status_code not in binding.variants_by_status:
-                response.raise_for_status()
-                raise ValueError("Unexpected download status")
+                await _download_error(response)
             await response.aread()
             yield cast(AsyncIterator[_bytes], parse_client_response(response, binding))
 
