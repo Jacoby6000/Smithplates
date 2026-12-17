@@ -768,6 +768,28 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  test("signed payloads reject non-null defaults without a shared Python representation") {
+    for ((target, value, definition) <- List(
+                                          ("Timestamp", "0", ""),
+                                          ("Instant", "0", "@default(0) timestamp Instant"),
+                                          ("Document", "{}", ""),
+                                          ("Document", "[]", ""),
+                                          ("Bytes", "\"\"", "blob Bytes")
+                                        )) {
+      val source = signedUpload.replace("data: Blob", s"@default($value) data: $target") + definition
+      assertPayloadRejected(source, "Unsupported @default on @signedBy payload 'data'")
+    }
+  }
+
+  test("a null override clears the signed timestamp alias default") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source       = signedUpload.replace("data: Blob", "@default(null) data: Instant") + "@default(0) timestamp Instant"
+    val model        = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val files        = HttpServiceCodegenRenderer.render(model, defaultFastApiSettings()).fold(e => fail(e.toString), identity)
+    val requiredBody = """"requestBody":\s*\{\s*"required": True""".r
+    assert(files.exists(file => requiredBody.findFirstIn(file.content).isDefined))
+  }
+
   test("signed and binary operations reject URI query literals before rendering routes or clients") {
     val plain    = signedUpload.replace("""@signedBy("signature")""", "")
     val download = plain

@@ -162,6 +162,23 @@ def test_signed_openapi(prefix: str) -> None:
     assert content["text/plain"]["schema"]["minLength"] == 2
 
 
+async def test_signed_document(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    service.signed_document.return_value = Receipt(accepted=True)
+    raw = b" \nnull "
+    assert (await http.post("/document", content=raw, headers={"X-Proof": "bad"})).status_code == 401
+    for body in (raw, b""):
+        response = await http.post("/document", content=body, headers={"X-Proof": signatures.sign(body)})
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body"]
+    service.signed_document.assert_not_awaited()
+    nested = {"items": [None]}
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await client.signed_document(body=nested) == Receipt(accepted=True)
+    wire = b'{"items":[null]}'
+    service.signed_document.assert_awaited_once_with(body=nested, proof=signatures.sign(wire))
+    assert signatures.verified == [raw, raw, b"", wire]
+
+
 async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
     service.signed_text.return_value = Receipt(accepted=True)
     for media, raw, expected in (
