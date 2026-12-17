@@ -95,7 +95,9 @@ request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
 never compile server patterns. Signed request subclasses with allowed extras
 use the `Document` validator on each extra value. Build deferred serializers
-when forwarding these models through signed clients. FastAPI routes import the JSON null guard from
+when forwarding these models through signed clients. Use `exclude_unset` in
+`signed_json_bytes` so required `Document` nulls and retained null extras survive
+without adding absent fields. FastAPI routes import the JSON null guard from
 `body_validation.py`. Raise `RequestValidationError` for explicit null so
 fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
 identical to the shared model via `requestOverride`, including flattened parameters

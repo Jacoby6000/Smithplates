@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from generated.example.entry import Entry
+from generated.example.entry import _SmithplatesRequest as _InputEntry
 from generated.example.inner import Inner
 from generated.example.inner import _SmithplatesRequest as _InputInner
 from generated.smithplates.codegen.http import request_validation as _validation
@@ -14,6 +16,7 @@ class Notice(BaseModel):
     name: str = Field(..., alias="event-name")
     details: object | None = Field(default=None)
     groups: dict[str, list[object]] | None = Field(default=None)
+    entry: Entry | None = Field(default=None)
     child: Inner | None = Field(default=None)
     next: Notice | None = Field(default=None)
 
@@ -24,5 +27,6 @@ class _SmithplatesRequest(Notice, extra="allow", defer_build=True):
     name: Annotated[str, Field(min_length=2)] = Field(..., alias="event-name")
     details: Annotated[object, _validation.document_numbers] | None = Field(default=None)
     groups: dict[str, list[Annotated[object, _validation.document_numbers]]] | None = Field(default=None)
+    entry: _InputEntry | None = Field(default=None)
     child: _InputInner | None = Field(default=None)
     next: _SmithplatesRequest | None = Field(default=None)

@@ -39,7 +39,7 @@ def _check_finite(value: object) -> None:
 
 def signed_json_bytes(value: object) -> bytes:
     _check_finite(value)
-    return body_adapter.dump_json(value, by_alias=True, exclude_none=True)
+    return body_adapter.dump_json(value, by_alias=True, exclude_unset=True)
 
 
 class ClientResponseError(Exception):
