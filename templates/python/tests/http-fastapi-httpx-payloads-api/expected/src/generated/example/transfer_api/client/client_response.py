@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 from generated.example.failure import Failure
+from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.client.operation_bindings import ClientOperationHttpBinding
 from generated.example.transfer_api.model_validation import validate_api_model
@@ -18,6 +19,7 @@ class ClientResponseError(Exception):
 
 _MODEL_TYPES: dict[str, type[object]] = {
     "Failure": Failure,
+    "Notice": Notice,
     "Receipt": Receipt,
 }
 

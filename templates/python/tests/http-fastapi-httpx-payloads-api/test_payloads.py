@@ -82,7 +82,7 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
         (client.by_query, service.by_query),
         (client.by_label, service.by_label),
     ):
-        handler.return_value = Receipt(accepted=True)
+        handler.return_value = notice if handler is service.by_label else Receipt(accepted=True)
         assert await send(body=notice) == handler.return_value
         payload = signatures.verified[-1]
         assert json.loads(payload) == {"event-name": "café"}
@@ -90,6 +90,24 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
         assert args["signature"] == signatures.sign(payload)
         assert isinstance(args["body"], Notice) and args["body"].name == "café"
     assert len(signatures.verified) == 3
+
+
+async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    service.by_label.side_effect = lambda body, signature: body
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    raw = b'{"event-name":"ok","details":{"n":[null,1,1.25]},"groups":{"a":[{"x":2.5}]}}'
+    notice = Notice.model_validate_json(raw)
+    assert await client.by_label(body=notice) == notice
+    assert signatures.verified == [raw]
+    body = service.by_label.await_args.kwargs["body"]
+    items = body.details["n"]
+    assert items[0] is None and isinstance(items[1], int) and isinstance(items[2], float)
+    assert isinstance(body.groups["a"][0]["x"], float)
+
+    raw = b'{"event-name":"ok","details":1.25,"child":{"value":"x","amounts":[0.99999999999999999]}}'
+    response = await http.post("/label/" + signatures.sign(raw), content=raw)
+    assert response.status_code == 200 and response.json()["details"] == 1.25
+    assert service.by_label.await_args.kwargs["body"].child.amounts == [Decimal("0.99999999999999999")]
 
 
 async def test_query_defaults(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

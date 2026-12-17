@@ -22,7 +22,7 @@ class FilesApiServiceProtocol(Protocol):
         self,
         signature: str,
         body: Notice,
-    ) -> Receipt: ...
+    ) -> Notice: ...
     async def by_query(
         self,
         signature: str,
