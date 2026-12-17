@@ -108,7 +108,8 @@ def routeImports(view: Routes.RouteGroupView, client: Boolean) = {
   val names = ops.flatMap { op =>
     if (client) Routes.clientOperationImportedModelNames(view, op) else Routes.operationImportedModelNames(view, op)
   }.distinct.sorted
-  (names, names.toSet ++ routeNames(view, ops))
+  val views = ops.map(op => op.id -> methodView(view, op)).toMap
+  (names, names.toSet ++ ops.flatMap(op => routeNames(views(op.id), op)), views)
 }
 
 def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBindings(view, Routes.restOperations(view))
@@ -116,15 +117,32 @@ def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBi
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
 
-// Reserve the method receiver only for route parameters, never for model fields.
-def methodView(view: Routes.RouteGroupView): Routes.RouteGroupView = {
-  val names = routeNames(view, Routes.restOperations(view))
-  if (!names("self")) view
+def builtinTypes = Set("bytes", "str", "int", "float", "bool", "list", "dict", "tuple", "object")
+
+// Rename flattened parameters only. Model fields and HTTP bindings keep their wire names.
+def methodView(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): Routes.RouteGroupView = {
+  val names = routeNames(view, op)
+  val feature = op.meta.feature
+  def used(condition: Boolean, symbols: String*) = if (condition) symbols else Nil
+  val runtime = Set("self") ++
+    used(feature.inputMembers.exists(Routes.internal.isHeaderBinding), "str") ++
+    used(feature.responseBlob.isDefined, "bytes") ++
+    used(feature.inputMembers.exists(Routes.internal.isPathLabelBinding), "_encode_path_label") ++
+    used(feature.inputMembers.exists(Routes.internal.isQueryBinding), "_serialize_query_value") ++
+    used(Routes.clientPassesQueryPairs(op), "tuple") ++
+    // Preserve existing keyword aliases for operations that previously encoded their own query.
+    used(Routes.clientBuildsQuery(op) && !Routes.hasQuerySignature(op), "quote", "urlencode") ++
+    used(Routes.operationUsesAuth(op), "apply_operation_auth", "get_auth_verifier", Routes.operationAuthenticateFunction(op)) ++
+    used(feature.responseBlob.isEmpty, "dispatch_api_response") ++
+    (if (view.openTelemetry.enabled) Set("_client_call", "_prepare_request", "_parse_response", "_client_failure", "_otel_server")
+     else Set("parse_client_response"))
+  val aliases = names.intersect(runtime).map(n => n -> freshName(n, names)).toMap
+  if (aliases.isEmpty) view
   else view.copy(conventions = new com.jacoby6000.smithplates.codegen.core.strategy.Conventions {
     export view.conventions.{memberName as _, *}
-    def memberName(name: String): String = view.conventions.memberName(name) match {
-      case "self" => freshName("self", names)
-      case other => other
+    def memberName(name: String): String = {
+      val parameter = view.conventions.memberName(name)
+      aliases.getOrElse(parameter, parameter)
     }
   })
 }
@@ -146,12 +164,9 @@ def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidatio
   freshName("_SmithplatesRequest", reserved.toSet)
 }
 
-def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[HttpOperationMeta]]): Set[String] =
-  operations.flatMap { op =>
-    Routes.operationMethodName(view, op.id.name) ::
-      (op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)) ++
-        Routes.documentBodyParameter(view, op).map(_._1))
-  }.toSet
+def routeNames(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): Set[String] =
+  op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)).toSet ++
+    Routes.documentBodyParameter(view, op).map(_._1) + Routes.operationMethodName(view, op.id.name)
 
 def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], name: String): String = {
   val keyword = Set("True", "False", "None")(name) || (name != "id" && view.conventions.memberName(name) == name + "_")

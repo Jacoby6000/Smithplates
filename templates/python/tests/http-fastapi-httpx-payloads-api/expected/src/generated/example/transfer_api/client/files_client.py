@@ -7,9 +7,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from typing import cast
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import httpx
+from generated.example.failure import Failure
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.client import SignatureSigner
@@ -87,6 +88,8 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
+        if "/" in signature or signature in (".", ".."):
+            raise ValueError("Payload signature must be a single path segment; use Base64url")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/json"}
         _encoded_signature = _encode_path_label(signature)
@@ -120,14 +123,12 @@ class FilesApiClient:
 
         query_params: list[tuple[str, str]] = []
         query_params.append(("sig", _serialize_query_value(signature)))
-        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/query"
-        if query_string:
-            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,
             headers=_headers,
+            params=tuple(query_params),
             content=_payload_bytes,
         )
         return cast(
@@ -193,6 +194,8 @@ class FilesApiClient:
             services = self._signature_signer.sign(_payload_bytes)
         if not services or not services.strip():
             raise ValueError("Missing payload signature: provide services or a signature_signer")
+        if {".", ".."}.intersection(services.split("/")):
+            raise ValueError("Payload signature must not contain a dot segment")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_services = _encode_path_label(services, greedy=True)
@@ -208,6 +211,27 @@ class FilesApiClient:
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["greedy"],
+            ),
+        )
+
+    async def legacy(
+        self,
+        quote: str,
+    ) -> Receipt:
+        _headers: dict[str, str] = {}
+        _headers["X-Quote"] = str(quote)
+
+        request_url = f"{self._base_url}/legacy"
+        response = await self._client.request(
+            "GET",
+            request_url,
+            headers=_headers,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["legacy"],
             ),
         )
 
@@ -295,14 +319,50 @@ class FilesApiClient:
             ),
         )
 
+    async def store(
+        self,
+        quote_: str,
+        urlencode_: str,
+        bytes_: bytes,
+        str_: str | None = None,
+    ) -> bytes | Failure:
+        _payload_bytes = bytes_
+        if self._signature_signer is not None:
+            str_ = self._signature_signer.sign(_payload_bytes)
+        if not str_ or not str_.strip():
+            raise ValueError("Missing payload signature: provide str_ or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(str_)
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+        _encoded_quote_ = _encode_path_label(quote_, greedy=True)
+        query_params: list[tuple[str, str]] = []
+        query_params.append(("mode", _serialize_query_value(urlencode_)))
+        request_url = f"{self._base_url}/store/{_encoded_quote_}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            params=tuple(query_params),
+            content=_payload_bytes,
+        )
+        return cast(
+            bytes | Failure,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["store"],
+                blob_status=200,
+            ),
+        )
+
     async def upload(
         self,
+        key: str,
         body: AsyncIterable[bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
-
-        request_url = f"{self._base_url}/upload"
+        _encoded_key = _encode_path_label(key, greedy=True)
+        request_url = f"{self._base_url}/upload/{_encoded_key}"
         response = await self._client.request(
             "POST",
             request_url,

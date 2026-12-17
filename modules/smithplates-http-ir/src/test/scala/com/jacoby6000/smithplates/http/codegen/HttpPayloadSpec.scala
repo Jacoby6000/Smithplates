@@ -81,6 +81,8 @@ class HttpPayloadSpec extends FunSuite {
       (signed.replace("proofValue", "data"), "", "itself"),
       (signed + ", " + header.replace("@required", ""), "", "must be required"),
       (signed + ", " + header.replace("Signature", "Integer"), "", "string"),
+      (signed + ", " + header.replace("X-Proof", "Content-Type"), "", "Content-Type"),
+      (signed.replace("Message", "Blob") + ", " + header.replace("X-Proof", "cOnTeNt-TyPe"), "", "Content-Type"),
       (signed + ", @required proofValue: String", "", "@httpHeader"),
       (signed.replace("@required", "") + ", " + header, "", "required @httpPayload"),
       (signed.replace("@httpPayload", "") + ", " + header, "", "required @httpPayload"),

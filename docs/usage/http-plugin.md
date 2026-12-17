@@ -110,7 +110,8 @@ Only the server needs `body_validation.py` and FastAPI.
 The bundled Python FastAPI server and HTTPX/HTTPX2 clients support
 `smithplates.codegen.http#signedBy`. Reference the **Smithy member name**,
 not the HTTP wire name. Bind that required string member with `@httpHeader`,
-`@httpQuery` or `@httpLabel`. The signature must be available before reading
+`@httpQuery` or `@httpLabel`. `Content-Type` is reserved for the payload media
+type and cannot carry the signature. The signature must be available before reading
 the payload.
 
 ```smithy
@@ -142,6 +143,13 @@ Implement `def sign(self, payload: bytes) -> str`. The client signs the same
 bytes it sends. Without a signer, supply the signature member explicitly;
 an injected signer takes precedence. Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
+
+For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
+Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
+`%2F` before routing. Clients reject `.` and `..` anywhere they form a whole
+path segment. Pass the original proof without percent-encoding.
+On signed requests, explicit query values override same-name client defaults
+and preserve other query parameters, regardless of proof location.
 
 ### Binary and streaming payloads
 

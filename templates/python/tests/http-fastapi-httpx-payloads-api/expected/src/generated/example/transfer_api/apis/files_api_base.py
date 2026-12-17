@@ -2,6 +2,7 @@
 from collections.abc import AsyncIterable
 from typing import Annotated, Protocol  # noqa: F401
 
+from generated.example.failure import Failure
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from pydantic import Field  # noqa: F401
@@ -35,6 +36,10 @@ class FilesApiServiceProtocol(Protocol):
         services: str,
         body: bytes,
     ) -> Receipt: ...
+    async def legacy(
+        self,
+        quote: str,
+    ) -> Receipt: ...
     async def optional_upload(
         self,
         body: AsyncIterable[bytes] | None,
@@ -49,7 +54,15 @@ class FilesApiServiceProtocol(Protocol):
         proof: str,
         body: str,
     ) -> Receipt: ...
+    async def store(
+        self,
+        str_: str,
+        quote_: str,
+        urlencode_: str,
+        bytes_: bytes,
+    ) -> bytes | Failure: ...
     async def upload(
         self,
+        key: str,
         body: AsyncIterable[bytes],
     ) -> Receipt: ...

@@ -10,7 +10,7 @@ use smithplates.codegen.http#websocket
 @auth([httpBearerAuth])
 service Transfers {
     version: "1"
-    operations: [Receive, Store, Fetch, Export]
+    operations: [Receive, ReceiveQuery, Store, Fetch, Export]
 }
 
 @mediaType("application/json")
@@ -24,6 +24,16 @@ blob Contents
 operation Receive {
     input := {
         @required @httpHeader("X-Signature") auth: String
+        @required @httpPayload @signedBy("auth") body: RawEvent
+    }
+    output := { @required @httpPayload body: RawEvent }
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/query-events")
+operation ReceiveQuery {
+    input := {
+        @required @httpQuery("sig") auth: String
         @required @httpPayload @signedBy("auth") body: RawEvent
     }
     output := { @required @httpPayload body: RawEvent }

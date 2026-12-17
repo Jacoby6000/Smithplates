@@ -371,6 +371,20 @@ object HttpNeutralRouteGroupTemplateAttributes {
       }
       .mkString("\n")
 
+  def hasQuerySignature(operation: OperationModel[HttpOperationMeta]): Boolean = {
+    val feature = operation.meta.feature
+    feature.inputMembers.exists(m => feature.signatureMember.contains(m.name) && internal.isQueryBinding(m))
+  }
+
+  def clientBuildsQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding)
+
+  def clientPassesQueryPairs(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operation.meta.feature.signatureMember.isDefined && clientBuildsQuery(operation)
+
+  def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operation.meta.feature.signatureMember.isEmpty && clientBuildsQuery(operation)
+
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
@@ -382,7 +396,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     val query        = local("query_string")
     val item         = local("value")
     val queryMembers = operation.meta.feature.inputMembers.filter(member => internal.isQueryBinding(member))
-    if (queryMembers.isEmpty && !operationUsesAuth(operation)) {
+    if (!clientBuildsQuery(operation)) {
       return urlLine
     }
     val lines        = queryMembers.flatMap { member =>
@@ -429,12 +443,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
       List(s"        $params: list[tuple[str, str]] = []") ++
         lines ++
         authLines ++
-        List(
-          s"        $query = urlencode($params, quote_via=quote)",
-          urlLine,
-          s"        if $query:",
-          s"            $url = f\"{$url}?{$query}\""
-        )
+        (if (clientPassesQueryPairs(operation)) List(urlLine)
+         else
+           List(
+             s"        $query = urlencode($params, quote_via=quote)",
+             urlLine,
+             s"        if $query:",
+             s"            $url = f\"{$url}?{$query}\""
+           ))
     ).mkString("\n")
   }
 
