@@ -50,7 +50,9 @@ traits independently of the rendered type name. It validates `@signedBy`
 against sibling bindings before lowering. Keep signatures out of automatic
 body parsing: authenticate, read bounded bytes, verify, then validate with the
 same request types used by ordinary routes. For omitted signed JSON, validate
-the default from `wireBindings` only after verifying zero bytes. Decode
+the default from `wireBindings` only after verifying zero bytes. `memberDefault`
+rejects unsupported non-null signed defaults after resolving aliases. Reject
+a decoded `None` before dispatch without reparsing the JSON. Decode
 `text/plain` strings literally, even when empty. Signed OpenAPI request schemas
 keep their recursive definitions under the operation's JSON body schema.
 An operation-specific JSON Schema `$id` scopes `$defs` references independently

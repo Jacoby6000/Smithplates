@@ -62,6 +62,11 @@ class FilesApiServiceProtocol(Protocol):
         proof: str,
         body: int,
     ) -> Receipt: ...
+    async def signed_document(
+        self,
+        proof: str,
+        body: object,
+    ) -> Receipt: ...
     async def signed_flag(
         self,
         proof: str,

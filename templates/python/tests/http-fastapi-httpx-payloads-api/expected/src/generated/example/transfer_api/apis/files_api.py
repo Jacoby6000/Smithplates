@@ -118,6 +118,8 @@ async def by_header(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -172,6 +174,8 @@ async def by_label(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -226,6 +230,8 @@ async def by_query(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -491,6 +497,8 @@ async def signed_code(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -549,11 +557,69 @@ async def signed_count(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
             await _services.files_api.signed_count(proof=proof, body=body),
             OPERATION_HTTP_BINDINGS["signed_count"],
+        ),
+    )
+
+
+_signed_document_body_adapter: TypeAdapter[object] = TypeAdapter(object)
+
+
+@router.post(
+    "/document",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedDocument:request",
+                        **_signed_document_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_document(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = _signed_document_body_adapter.validate_json(_raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_document(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_document"],
         ),
     )
 
@@ -607,6 +673,8 @@ async def signed_flag(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -665,6 +733,8 @@ async def signed_greeting(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -723,6 +793,8 @@ async def signed_names(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -781,6 +853,8 @@ async def signed_pairs(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -839,6 +913,8 @@ async def signed_ratio(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(
@@ -900,6 +976,8 @@ async def signed_text(
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
+    if body is None:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
         Receipt,
         dispatch_api_response(

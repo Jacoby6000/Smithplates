@@ -356,6 +356,35 @@ class FilesApiClient:
             ),
         )
 
+    async def signed_document(
+        self,
+        body: object,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/document"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_document"],
+            ),
+        )
+
     async def signed_flag(
         self,
         body: bool | None,

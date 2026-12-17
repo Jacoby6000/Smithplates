@@ -428,6 +428,12 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
         raise ${fw("RequestValidationError")}([
             {**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)
         ]) from exc
+<% if (feature.signatureMember.isDefined && feature.requestBlob.isEmpty) { %>
+    if ${target} is None:
+        raise ${fw("RequestValidationError")}([
+            {"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}
+        ])
+<% } %>
 <% } %>
 <% } %>
 <% val payload = Option.when(payloads.contains(operation.id))((name: String) => s"$bodyName.${payloadField(name)}") %>

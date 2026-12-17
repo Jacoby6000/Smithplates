@@ -64,7 +64,7 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
   field.traits.collectFirst {
     case AppliedTrait(ModelId("smithy.api", "default"), value, _) => value
   }.flatMap { value =>
-    (base, value) match {
+    val rendered = (base, value) match {
       case (ref: ModelRef, _) =>
         resolver.resolve(ref).flatMap(_.asEnum).flatMap(_.values.find { v =>
           (v.value, value) match {
@@ -81,6 +81,9 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
       case (MapT(_, _), ObjectValue(Nil)) => Some("{}")
       case _ => None
     }
+    if (rendered.isEmpty && value != NullValue && field.traits.exists(_.id == ModelId("smithplates.codegen.http", "signedBy")))
+      throw new IllegalArgumentException(s"Unsupported @default on @signedBy payload '${field.name}' of type $base")
+    rendered
   }
 }
 

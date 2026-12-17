@@ -33,6 +33,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "SignedCode",
             "signed_count",
             "SignedCount",
+            "signed_document",
+            "SignedDocument",
             "signed_flag",
             "SignedFlag",
             "signed_greeting",

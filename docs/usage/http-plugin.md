@@ -140,8 +140,11 @@ the JSON and calls the handler with `proof` and a typed `Notification`.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
 `application/json` string. Generated clients send JSON. For a defaulted
 JSON payload (including strings and enums), `None` signs and sends zero bytes. FastAPI verifies those bytes
-before validating the default. JSON `null` remains invalid; an empty
-`text/plain` body is an empty string. Invalid UTF-8,
+before validating the default. Generation rejects non-null signed defaults
+that the generator cannot render, including timestamp, document and blob defaults.
+`@default(null)` clears a target default; the signed body remains required.
+Top-level JSON `null` returns 422, even for `Document`. Nested document
+values can be null. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON and constraint violations return 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
 

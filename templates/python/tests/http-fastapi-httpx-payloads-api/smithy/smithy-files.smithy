@@ -10,7 +10,7 @@ service TransferApi {
     version: "1"
     operations: [
         Legacy, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
-        SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs,
+        SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs, SignedDocument,
         SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
     ]
 }
@@ -136,6 +136,16 @@ operation SignedRatio {
 
 list Names { member: String }
 map Pairs { key: String, value: String }
+
+@tags(["files"])
+@http(method: "POST", uri: "/document", code: 200)
+operation SignedDocument {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") body: Document
+    }
+    output: Receipt
+}
 
 @tags(["files"])
 @http(method: "POST", uri: "/names", code: 200)
