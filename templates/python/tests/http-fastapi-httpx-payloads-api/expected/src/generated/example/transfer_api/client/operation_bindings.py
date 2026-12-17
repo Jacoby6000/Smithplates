@@ -29,6 +29,8 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
             "OptionalUpload",
             "query_pairs",
             "QueryPairs",
+            "signed_amount",
+            "SignedAmount",
             "signed_bytes",
             "SignedBytes",
             "signed_code",

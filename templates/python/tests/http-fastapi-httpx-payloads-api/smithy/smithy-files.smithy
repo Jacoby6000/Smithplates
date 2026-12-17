@@ -10,7 +10,7 @@ service TransferApi {
     version: "1"
     operations: [
         Legacy, QueryPairs, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
-        SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs, SignedDocument,
+        SignedFlag, SignedCount, SignedRatio, SignedAmount, SignedNames, SignedPairs, SignedDocument,
         Bytes, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
     ]
 }
@@ -53,6 +53,7 @@ structure Notice {
 structure Inner {
     @required value: String
     child: Inner
+    amounts: Amounts
 }
 
 structure Receipt {
@@ -148,6 +149,20 @@ operation SignedRatio {
     input := {
         @required @httpHeader("X-Proof") proof: String
         @required @httpPayload @signedBy("proof") @default(0) body: Double
+    }
+    output: Receipt
+}
+
+@range(max: 1)
+bigDecimal Amount
+list Amounts { member: Amount }
+
+@tags(["files"])
+@http(method: "POST", uri: "/amount", code: 200)
+operation SignedAmount {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") body: Amount
     }
     output: Receipt
 }

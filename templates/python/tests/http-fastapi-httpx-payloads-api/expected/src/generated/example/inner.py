@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
 class Inner(BaseModel):
     value: str = Field(...)
     child: Inner | None = Field(default=None)
+    amounts: list[Decimal] | None = Field(default=None)
 
 
 class _SmithplatesRequest(Inner, extra="forbid", defer_build=True):
     __smithplates_response_type__ = "Inner"
     child: _SmithplatesRequest | None = Field(default=None)
+    amounts: list[Annotated[Decimal, Field(le=Decimal("1"))]] | None = Field(default=None)

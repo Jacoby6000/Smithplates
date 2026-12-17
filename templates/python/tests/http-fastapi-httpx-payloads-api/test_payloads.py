@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncIterable, AsyncIterator, Iterator
+from decimal import Decimal
 from typing import Any, get_type_hints
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
@@ -26,6 +27,7 @@ BASE = "http://test"
 RAW = b'\n{ "event-name" : "ready" }\n'
 BINARY = b"\x00\xff\x80"
 PROOF_KEY = 's"ig'
+BODY_LIMIT = 128
 
 
 class Signatures:
@@ -55,7 +57,7 @@ def signatures() -> Signatures:
 async def http(service: AsyncMock, signatures: Signatures) -> AsyncIterator[httpx.AsyncClient]:
     app = FastAPI()
     configure_services(
-        app, ApiServices(files_api=service, raw_api=service), signature_verifier=signatures, max_body_bytes=64
+        app, ApiServices(files_api=service, raw_api=service), signature_verifier=signatures, max_body_bytes=BODY_LIMIT
     )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as transport:
         yield transport
@@ -195,12 +197,48 @@ async def test_signed_document(http: httpx.AsyncClient, service: AsyncMock, sign
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["body"]
     service.signed_document.assert_not_awaited()
-    nested = {"items": [None]}
+    nested = {"items": [None, 1, 1.25]}
     client = FilesApiClient(http, BASE, signature_signer=signatures)
     assert await client.signed_document(body=nested) == Receipt(accepted=True)
-    wire = b'{"items":[null]}'
+    wire = b'{"items":[null,1,1.25]}'
     service.signed_document.assert_awaited_once_with(body=nested, proof=signatures.sign(wire))
+    items = service.signed_document.await_args.kwargs["body"]["items"]
+    assert isinstance(items[1], int) and isinstance(items[2], float)
     assert signatures.verified == [raw, raw, b"", wire]
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize(
+    "token",
+    [
+        b"1.00000000000000001",
+        b"NaN",
+        b"Infinity",
+        b"-Infinity",
+        b"1e999999999999999999999",
+        b"\xff",
+        b"0.99999999999999999",
+    ],
+)
+async def test_signed_decimal(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, nested: bool, token: bytes
+) -> None:
+    path, header, handler = (
+        ("/header", "X-Signature", service.by_header) if nested else ("/amount", "X-Proof", service.signed_amount)
+    )
+    handler.return_value = Receipt(accepted=True)
+    raw = b'{"event-name":"ok","child":{"value":"x","amounts":[' + token + b"]}}" if nested else token
+    assert (await http.post(path, content=raw, headers={header: "wrong"})).status_code == 401
+    response = await http.post(path, content=raw, headers={header: signatures.sign(raw)})
+    assert signatures.verified == [raw, raw]
+    if token == b"0.99999999999999999":
+        assert response.status_code == 200
+        body = handler.await_args.kwargs["body"]
+        assert (body.child.amounts[0] if nested else body) == Decimal("0.99999999999999999")
+    else:
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"][0] == "body"
+        handler.assert_not_awaited()
 
 
 @pytest.mark.parametrize("token", [b"NaN", b"Infinity", b"-Infinity"])
@@ -352,7 +390,7 @@ async def test_ambiguous_or_oversize(http: httpx.AsyncClient, service: AsyncMock
     assert (await http.post("/header", content=RAW)).status_code == 401
 
     async def oversized() -> AsyncIterator[bytes]:
-        yield b"a" * 64
+        yield b"a" * BODY_LIMIT
         yield b"b"
         pytest.fail("read past the body limit")
 

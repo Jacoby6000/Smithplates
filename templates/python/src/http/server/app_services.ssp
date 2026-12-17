@@ -18,6 +18,9 @@ from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException, Request
 <% if (signedJson) { %>
+import json
+from decimal import Decimal, InvalidOperation
+
 from fastapi.exceptions import RequestValidationError
 from pydantic_core import from_json
 <% } %>
@@ -87,10 +90,16 @@ async def read_signed_body(request: Request, signatures: list[str]) -> tuple[str
 <% if (signedJson) { %>
 
 
-def decode_signed_json(payload: bytes) -> object:
+def _reject_constant(token: str) -> None:
+    raise ValueError(token)
+
+
+def decode_signed_json(payload: bytes, *, decimal: bool = False) -> object:
     try:
+        if decimal:
+            return json.loads(payload.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
         return from_json(payload, allow_inf_nan=False)
-    except ValueError as exc:
+    except (ValueError, InvalidOperation, RecursionError) as exc:
         raise RequestValidationError([
             {"type": "json_invalid", "loc": ("body",), "msg": "Invalid JSON"}
         ]) from exc

@@ -137,6 +137,8 @@ Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
 authentication runs first. Missing, blank, duplicate or rejected signatures
 and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
+Signed `BigDecimal` values, including nested fields, retain decimal precision
+through range validation and dispatch.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
 `application/json` string. Generated clients send JSON. For a defaulted
 JSON payload (including strings and enums), `None` signs and sends zero bytes. FastAPI verifies those bytes
