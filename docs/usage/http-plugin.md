@@ -150,6 +150,7 @@ Top-level JSON `null` returns 422, even for `Document` and named document shapes
 The OpenAPI request schema excludes only the root null. Nested document
 values can be null. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth),
+unpaired Unicode surrogates in `Document` strings or keys,
 floating-point overflow in `Float`, `Double` or `Document`, and constraint
 violations return 422. Finite `BigDecimal` values retain their precision
 even outside the float range. Applications own the algorithm, keys and
@@ -158,8 +159,10 @@ replay policy. Only the body bytes are signed.
 Pass `signature_signer=` to a client registry factory or a route-group client
 with signed operations. The registry forwards it only to those groups.
 Implement `def sign(self, payload: bytes) -> str`. The client signs the same
-bytes it sends. Without a signer, supply the signature member explicitly;
-an injected signer takes precedence. Signed requests require a non-streaming
+bytes it sends. Non-finite JSON numbers raise `ValueError` before signing or
+sending, including in nested models and documents. Without a signer, supply
+the signature member explicitly. An injected signer takes precedence.
+Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
 Clients with OpenTelemetry tracing reserve `traceparent` and `tracestate`
 for propagation. Signed and binary operations reject these request headers

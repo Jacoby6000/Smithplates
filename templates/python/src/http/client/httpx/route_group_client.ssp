@@ -7,6 +7,7 @@
 <% val bindings = restBindings(ctx) %>
 <% val operations = bindings.map(_._1) %>
 <% val adapter = freshName("_body_adapter", reserved) %>
+<% val signedBytes = freshName("_signed_json_bytes", reserved) %>
 <%
 import com.jacoby6000.smithplates.http.service.renderer.PythonClientBindings as Client
 val resolver = R.internal.typeResolver(ctx)
@@ -83,11 +84,14 @@ from ${R.servicePackageName(ctx)}.client.operation_bindings import OPERATION_AUT
 <% for (typeName <- modelNames) { %>
 from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 <% } %>
-<% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && (R.bodyBindingMembers(op).nonEmpty || op.meta.feature.signatureMember.isDefined))) { %>
+<% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isEmpty && R.bodyBindingMembers(op).nonEmpty)) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import body_adapter as ${adapter}
 <% } %>
 <% if (masked.nonEmpty) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import body_exclusions as ${mask}
+<% } %>
+<% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isDefined)) { %>
+from ${R.servicePackageName(ctx)}.client.client_response import signed_json_bytes as ${signedBytes}
 <% } %>
 <% if (downloads) { %>
 
@@ -200,10 +204,9 @@ class ${R.clientClassName(R.tag(ctx))}:
 <% for (name <- signature) { %>
 <% if (feature.requestBlob.isDefined) { %>
         ${content} = ${body.get}
-<% } else if (defaults.contains(R.bodyBindingMembers(operation).head.name)) { %>
-        ${content} = b"" if ${body.get} is None else ${adapter}.dump_json(${body.get}, by_alias=True, exclude_none=True)
 <% } else { %>
-        ${content} = ${adapter}.dump_json(${body.get}, ${R.clientDumpOptions(operation, body.get, exclusions)})
+<% val omitted = if (defaults.contains(R.bodyBindingMembers(operation).head.name)) s"""b"" if ${body.get} is None else """ else "" %>
+        ${content} = ${omitted}${signedBytes}(${body.get}, ${R.clientDumpOptions(operation, body.get, exclusions)})
 <% } %>
         if self._signature_signer is not None:
             ${name} = self._signature_signer.sign(${content})

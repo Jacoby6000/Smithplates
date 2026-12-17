@@ -42,10 +42,12 @@ def _document_numbers(value: object) -> object:
         value = float(value)
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("Expected a finite JSON number")
+    if isinstance(value, str):
+        value.encode("utf-8")
     if isinstance(value, list):
         return [_document_numbers(item) for item in value]
     if isinstance(value, dict):
-        return {key: _document_numbers(item) for key, item in value.items()}
+        return {_document_numbers(key): _document_numbers(item) for key, item in value.items()}
     return value
 
 

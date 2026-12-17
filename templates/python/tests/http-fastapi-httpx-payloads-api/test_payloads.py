@@ -2,7 +2,7 @@ import json
 from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from decimal import Decimal
 from typing import Any, get_type_hints
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import unquote
 
 import httpx
@@ -108,6 +108,55 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
     response = await http.post("/label/" + signatures.sign(raw), content=raw)
     assert response.status_code == 200 and response.json()["details"] == 1.25
     assert service.by_label.await_args.kwargs["body"].child.amounts == [Decimal("0.99999999999999999")]
+    amount = Decimal("-1e400")
+    notice = Notice.model_validate({"event-name": "ok", "child": {"value": "x", "amounts": [amount]}})
+    assert await client.by_label(body=notice) == notice
+    assert json.loads(signatures.verified[-1])["child"]["amounts"] == [str(amount)]
+
+
+@pytest.mark.parametrize("number", [float("inf"), float("-inf"), float("nan")])
+async def test_nonfinite_before_signing(number: float) -> None:
+    signer = Mock(spec=Signatures)
+    transport = httpx.MockTransport(lambda _: pytest.fail("sent non-finite JSON"))
+    notice = Notice.model_validate({"event-name": "ok", "child": {"value": "x", "ratio": number}})
+    groups = Notice.model_validate({"event-name": "ok", "groups": {"a": [{"x": number}]}})
+    async with httpx.AsyncClient(transport=transport) as http:
+        client = FilesApiClient(http, BASE, signature_signer=signer)
+        for body in (notice, groups):
+            with pytest.raises(ValueError, match="finite"):
+                await client.by_label(body=body)
+        with pytest.raises(ValueError, match="finite"):
+            await client.signed_document(body={"x": [None, number]})
+        with pytest.raises(ValueError, match="finite"):
+            await client.signed_amount(body=Decimal(str(number)))
+    with httpx.Client(transport=transport) as sync_http:
+        sync_client = SyncFilesApiClient(sync_http, BASE, signature_signer=signer)
+        for body in (notice, groups):
+            with pytest.raises(ValueError, match="finite"):
+                sync_client.by_label(body=body)
+        with pytest.raises(ValueError, match="finite"):
+            sync_client.signed_document(body={"x": [None, number]})
+    signer.sign.assert_not_called()
+
+
+@pytest.mark.parametrize("field", [rb'"details":"\ud800"', rb'"details":{"\udfff":1}', rb'"groups":{"a":[["\ud800"]]}'])
+async def test_invalid_document_unicode(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, field: bytes
+) -> None:
+    raw = b'{"event-name":"ok",' + field + b"}"
+    assert (await http.post("/label/wrong", content=raw)).status_code == 401
+    response = await http.post("/label/" + signatures.sign(raw), content=raw)
+    assert signatures.verified == [raw, raw]
+    service.by_label.assert_not_awaited()
+    assert response.status_code == 422
+
+
+async def test_document_unicode_pair(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    service.by_label.side_effect = lambda body, signature: body
+    raw = rb'{"event-name":"ok","details":{"\ud83d\ude00":["\ud83d\ude00"]}}'
+    response = await http.post("/label/" + signatures.sign(raw), content=raw)
+    assert signatures.verified == [raw]
+    assert response.status_code == 200 and response.json()["details"] == {"😀": ["😀"]}
 
 
 async def test_query_defaults(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
