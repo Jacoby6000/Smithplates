@@ -188,7 +188,7 @@ class FilesApiClient:
     @contextmanager
     def download(
         self,
-        formats: list[str] | None,
+        formats: list[str] | None = None,
     ) -> Iterator[Iterator[_bytes]]:
         _headers: dict[str, str] | None = None
 

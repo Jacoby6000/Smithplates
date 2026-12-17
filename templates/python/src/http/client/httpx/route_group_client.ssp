@@ -9,6 +9,10 @@
 <% val adapter = freshName("_body_adapter", reserved) %>
 <% val signedBytes = freshName("_signed_json_bytes", reserved) %>
 <%
+import com.jacoby6000.smithplates.http.service.renderer.PythonClientBindings as Client
+val resolver = R.internal.typeResolver(ctx)
+val masked = operations.filter(Client.needsNullMask(resolver, _)).map(_.id).toSet
+val mask = freshName("_body_exclusions", reserved)
 val signed = operations.exists(_.meta.feature.signatureMember.isDefined)
 val uploads = operations.exists(_.meta.feature.requestBlob.exists(_.streaming))
 val downloads = operations.exists(_.meta.feature.responseBlob.exists(_.streaming))
@@ -82,6 +86,9 @@ from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 <% } %>
 <% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isEmpty && R.bodyBindingMembers(op).nonEmpty)) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import body_adapter as ${adapter}
+<% } %>
+<% if (masked.nonEmpty) { %>
+from ${R.servicePackageName(ctx)}.client.client_response import body_exclusions as ${mask}
 <% } %>
 <% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isDefined)) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import signed_json_bytes as ${signedBytes}
@@ -159,6 +166,8 @@ class ${R.clientClassName(R.tag(ctx))}:
   val view = views(operation.id)
   val types = fw.typed(view)
   val feature = operation.meta.feature
+  val file = Client.multipart(view, operation)
+  val exclusions = Option.when(masked(operation.id))(mask)
   val signature = feature.signatureMember.map(R.routeParameterName(view, _))
   val upload = feature.requestBlob.exists(_.streaming)
   val download = feature.responseBlob.exists(_.streaming)
@@ -167,16 +176,19 @@ class ${R.clientClassName(R.tag(ctx))}:
   val optionalBlob = feature.requestBlob.isDefined && !R.bodyBindingMembers(operation).head.required
   val request = fw("request")
   val params = R.clientMethodParameters(types, operation, Option.when(upload)(s"${fw(iterable)}[bytes]"))
-  val media = feature.requestBlob.map(_.mediaType).orElse(signature.map(_ => "application/json"))
+  val media = feature.requestBlob.filter(_ => file.isEmpty).map(_.mediaType).orElse(signature.map(_ => "application/json"))
   val query = if (R.clientPassesQueryMapping(operation)) s", params=${fw("query_params")}" else ""
-  val argument = query + (if (signature.isDefined) s", content=$content"
-    else if (feature.requestBlob.isDefined) s", content=${body.get}"
-    else R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter))
+  val argument = query + (file match {
+    case Some(part) =>
+      val filename = R.routeParameterName(view, part.filenameMember)
+      s", files={${pythonStringLiteral(part.name)}: ($filename, ${body.get}, ${pythonStringLiteral(part.mediaType)})}"
+    case None if signature.isDefined => s", content=$content"
+    case None if feature.requestBlob.isDefined => s", content=${body.get}"
+    case None => R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter, exclusions)
+  })
   val blobArg = if (feature.responseBlob.isDefined && !download) s", blob_status=${feature.successStatus}" else ""
   val method = R.operationMethodName(ctx, operation.id.name)
-  val resultType = fw.annotation(
-    if (download) R.internal.returnType(feature, R.clientResponseVariants(ctx, operation), s"${fw(iterator)}[bytes]")
-    else R.clientMethodReturnType(ctx, operation))
+  val resultType = fw.annotation(R.clientMethodReturnType(ctx, operation, s"${fw(iterator)}[bytes]"))
   val annotation = if (download) s"${fw(iterator)}[$resultType]" else resultType
 %>
 <% if (download) { %>
@@ -195,10 +207,9 @@ class ${R.clientClassName(R.tag(ctx))}:
 <% for (name <- signature) { %>
 <% if (feature.requestBlob.isDefined) { %>
         ${content} = ${body.get}
-<% } else if (defaults.contains(R.bodyBindingMembers(operation).head.name)) { %>
-        ${content} = b"" if ${body.get} is None else ${signedBytes}(${body.get})
 <% } else { %>
-        ${content} = ${signedBytes}(${body.get})
+<% val omitted = if (defaults.contains(R.bodyBindingMembers(operation).head.name)) s"""b"" if ${body.get} is None else """ else "" %>
+        ${content} = ${omitted}${signedBytes}(${body.get})
 <% } %>
         if self._signature_signer is not None:
             ${name} = self._signature_signer.sign(${content})
@@ -236,7 +247,7 @@ ${indent}if ${body.get} is None:
 ${indent}    ${request}.headers.pop("Content-Type", None)
 <% } %>
 <% if (ctx.openTelemetry.enabled) { %>
-            _prepare_request(_observation, ${request}<% if (upload) { %>, streaming=True<% } %>)
+            _prepare_request(_observation, ${request}<% if (upload) { %>, streaming=True<% } else if (file.isDefined) { %>, multipart=True<% } %>)
 <% } %>
 <% } %>
 <% if (download) {

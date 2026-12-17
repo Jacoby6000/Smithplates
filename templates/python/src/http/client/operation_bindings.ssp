@@ -80,7 +80,8 @@ def websocket_headers(operation: str, provider: AuthProvider | None) -> dict[str
 
 
 OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
-<% for ((variants, keys) <- H.operationBindingGroups(ctx, H.operations(ctx))(op => H.clientResponseVariants(ctx, op))) { %>
+<% import com.jacoby6000.smithplates.http.service.renderer.PythonClientBindings %>
+<% for ((variants, keys) <- H.operationBindingGroups(ctx, H.operations(ctx))(op => PythonClientBindings.variants(op, H.clientResponseVariants(ctx, op)))) { %>
     **dict.fromkeys(
         (
 <% for (pair <- keys) { %>

@@ -76,6 +76,13 @@ Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload
 golden and `language-test-harnesses/python-otel/run-tests.sh`.
 
+Python templates read effective service and field traits for
+[route registration](../usage/python-fastapi-routing.md) and
+[model validation](../usage/python-model-policies.md). `PythonClientBindings`
+resolves [wire options](../usage/python-client-bindings.md) shared by both
+client modes. Register new trait resources in the HTTP IR manifest and
+`HttpTestModelLoader`. Strip codegen-only traits in the HTTP transformer.
+
 `HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
 It retains traits on inline collections and gives member traits precedence over target traits.
 The Python templates generate request subclasses for document bodies and nested
@@ -97,7 +104,8 @@ The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
-never compile server patterns. Signed request subclasses with allowed extras
+never compile server patterns. Resolve `@modelPolicy.unknownFields` before
+the server default at each depth. Signed request subclasses with allowed extras
 use the `Document` validator on each extra value. When an extra matches a
 Python field name, check the original mapping for the wire alias before
 counting the field as set. Check extras separately from collection defaults.

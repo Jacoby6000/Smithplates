@@ -43,6 +43,7 @@ HTTP golden cases use `@httpService` services and `smithplates.python.http.{serv
 | `http-fastapi-string-alias-enum-imports-api` | String aliases, enum query defaults and nested-only route typing |
 | `http-fastapi-httpx-combined-api` | Mixed payloads, defaultable documents, strict enums, nested constraints and shared HTTPX response models |
 | `http-fastapi-httpx-payloads-api` | Signed JSON with header/query/label signatures, raw bytes and streaming uploads/downloads |
+| `http-fastapi-routing-api` | Independent REST groups and native model, file range and stream responses |
 | `http-httpx-mixed-input-bindings-api` | Sync httpx client with mixed input bindings |
 | `http-httpx2-client-api` | Async and sync HTTPX2 clients |
 | `http-fastapi-websocket-api` | `@websocket` server routes, numeric label decoding, message defaults and client |

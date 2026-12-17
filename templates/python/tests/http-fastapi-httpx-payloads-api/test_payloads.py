@@ -796,6 +796,13 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
         assert response.is_closed
 
 
+def test_required_receipt_rejects_unmodeled_no_content() -> None:
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(204))) as http:
+        client = SyncFilesApiClient(http, BASE)
+        with pytest.raises(KeyError, match="status 204"):
+            client.by_query(body=Notice.model_validate_json(RAW), signature="proof")
+
+
 def test_sync_quoted_query_pairs() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         assert request.url.params.get_list('a"b') == ["first"]

@@ -300,13 +300,10 @@ object HttpNeutralRouteGroupTemplateAttributes {
       operation: OperationModel[HttpOperationMeta],
       streamType: Option[String] = None
   ): List[String] = {
-    val feature     = operation.meta.feature
-    val routeParams =
-      feature.inputMembers.filter(isRouteParameter).filterNot(m => feature.signatureMember.contains(m.name)).map {
-        member =>
-          s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}"
-      }
-    val bodyParams  = feature.bodyBinding match {
+    val feature      = operation.meta.feature
+    val routeMembers =
+      feature.inputMembers.filter(isRouteParameter).filterNot(m => feature.signatureMember.contains(m.name))
+    val bodyParams   = feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.Document(inputShapeName) =>
         List(s"${routeParameterName(ctx, inputShapeName)}: $inputShapeName")
       case HttpOperationBodyBindingMeta.Members(members)         =>
@@ -320,12 +317,26 @@ object HttpNeutralRouteGroupTemplateAttributes {
       case HttpOperationBodyBindingMeta.None                     =>
         Nil
     }
+    // Preserve positional calls. A default cannot precede a non-default body, header or query argument.
+    val lastRequired =
+      if (bodyParams.nonEmpty) routeMembers.size
+      else routeMembers.lastIndexWhere(m => m.required || !internal.isQueryBinding(m))
+    val routeParams  = routeMembers.zipWithIndex.map { case (member, index) =>
+      val default = if (index > lastRequired) " = None" else ""
+      s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}$default"
+    }
     routeParams ++ bodyParams ++ feature.signatureMember.map(name =>
       s"${routeParameterName(ctx, name)}: str | None = None")
   }
 
-  def clientMethodReturnType(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): String =
-    internal.returnType(operation.meta.feature, clientResponseVariants(ctx, operation), "bytes")
+  def clientMethodReturnType(
+      ctx: RouteGroupView,
+      operation: OperationModel[HttpOperationMeta],
+      streamType: String = "bytes"
+  ): String = {
+    val variants = PythonClientBindings.variants(operation, clientResponseVariants(ctx, operation))
+    internal.returnType(operation.meta.feature, variants, streamType)
+  }
 
   def clientRequestUrlExpression(
       ctx: RouteGroupView,
@@ -491,14 +502,16 @@ object HttpNeutralRouteGroupTemplateAttributes {
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
       defaults: Set[String] = Set.empty,
-      adapter: String = "_body_adapter"
-  ): String =
+      adapter: String = "_body_adapter",
+      exclusions: Option[String] = None
+  ): String = {
+    def options(value: String): String = clientDumpOptions(operation, value, exclusions)
     operation.meta.feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.None                     =>
         ""
       case HttpOperationBodyBindingMeta.Document(inputShapeName) =>
         val paramName = routeParameterName(ctx, inputShapeName)
-        s", json=$paramName.model_dump(mode=\"json\", by_alias=True, exclude_none=True)"
+        s", json=$paramName.model_dump(mode=\"json\", ${options(paramName)})"
       case HttpOperationBodyBindingMeta.Members(members)         =>
         val value = if (members.size == 1) {
           routeParameterName(ctx, members.head.name)
@@ -513,14 +526,26 @@ object HttpNeutralRouteGroupTemplateAttributes {
             .mkString("{\n                    ", ",\n                    ", "\n                }")
         }
         s""", json=$adapter.dump_python(
-            |                $value, mode="json", by_alias=True, exclude_none=True
+            |                $value, mode="json", ${options(value)}
             |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)
-        val value     = s"""$paramName.model_dump(mode="json", by_alias=True, exclude_none=True)"""
+        val value     = s"""$paramName.model_dump(mode="json", ${options(paramName)})"""
         if (documentBodyRequired(operation)) s", json=$value"
         else s",\n            json=$value if $paramName is not None else None"
     }
+  }
+
+  def clientDumpOptions(
+      operation: OperationModel[HttpOperationMeta],
+      value: String,
+      exclusions: Option[String]
+  ): String = {
+    val omitUnset = operation.meta.traits.exists(_.id == ModelId("smithplates.codegen.http", "omitUnset"))
+    val exclude   = exclusions.fold("exclude_none=True")(fn => s"exclude=$fn($value)")
+    val unset     = if (omitUnset) ", exclude_unset=True" else ""
+    s"by_alias=True, $exclude$unset"
+  }
 
   def routeParameterName(ctx: RouteGroupView, name: String): String =
     ctx.conventions.memberName(name)
@@ -538,7 +563,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
           else feature.responseBlob.fold(variant.variantTypeName)(blob => if (blob.streaming) streamType else "bytes")
         }
         .distinct
-      val empty = variants.exists(v => v.statusCode == feature.successStatus && v.variantTypeName == "__empty__")
+      val empty = variants.exists(v =>
+        (v.statusCode == feature.successStatus || v.statusCode == 204) && v.variantTypeName == "__empty__")
       (types ++ Option.when(empty || types.isEmpty)("None")).mkString(" | ")
     }
 

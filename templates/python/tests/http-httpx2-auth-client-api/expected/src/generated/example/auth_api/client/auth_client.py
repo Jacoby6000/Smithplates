@@ -177,7 +177,7 @@ class AuthApiClient:
     async def required(
         self,
         trace: str | None,
-        filter: str | None,
+        filter: str | None = None,
     ) -> AuthOutput:
         headers: dict[str, str] = {}
         if trace is not None:

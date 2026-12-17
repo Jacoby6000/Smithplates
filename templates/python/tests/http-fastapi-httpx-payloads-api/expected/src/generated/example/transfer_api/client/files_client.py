@@ -188,7 +188,7 @@ class FilesApiClient:
     @asynccontextmanager
     async def download(
         self,
-        formats: list[str] | None,
+        formats: list[str] | None = None,
     ) -> AsyncIterator[AsyncIterator[_bytes]]:
         _headers: dict[str, str] | None = None
 

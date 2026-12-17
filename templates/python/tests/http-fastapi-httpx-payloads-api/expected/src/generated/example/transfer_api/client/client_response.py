@@ -83,7 +83,7 @@ def parse_client_response(
         response.raise_for_status()
         if blob_status is not None:
             raise ValueError("Unexpected binary response status")
-    if response.status_code == 204 or binding.variants_by_status.get(response.status_code) == "__empty__":
+    if binding.variants_by_status.get(response.status_code) == "__empty__":
         if response.status_code >= 400:
             response.raise_for_status()
         return None

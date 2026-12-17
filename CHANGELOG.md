@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Python clients reject undeclared HTTP 204 responses. Declare `@emptySuccess` to allow an alternate empty result.
+- Python HTTP models support per-structure validation and required nullable keys. FastAPI services can mount selected route groups and return native responses. HTTPX and HTTPX2 clients support root JSON values, multipart files, omitted fields and alternate HTTP 204 responses.
 - FastAPI routes preserve modeled `request` keywords when injecting a request for authentication.
 - Bundled Python REST targets reject ambiguous flattened parameter names before generating invalid Python.
 - Python signed JSON clients preserve explicit nulls, extras, explicit defaults and in-place edits to default lists and maps. Untouched defaults stay omitted even when an extra matches the Python field name.
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Trailing optional query arguments default to `None` in Python HTTP clients.
 - Generated HTTPX/HTTPX2 clients raise `HTTPStatusError` with the response attached for unmodeled HTTP errors.
 - Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.
 - Published Scaladoc loads shared styles, images and scripts from jsDelivr. Run `sbtn doc` for local assets.

@@ -7,11 +7,15 @@ import java.io.InputStream
 import java.nio.charset.StandardCharsets
 
 object HttpTestModelLoader {
-  val HttpTraitsModelId: String = "META-INF/smithy/smithplates.codegen.http.smithy"
+  val HttpTraitsModelId: String     = "META-INF/smithy/smithplates.codegen.http.smithy"
+  val ModelPolicyModelId: String    = "META-INF/smithy/smithplates.codegen.http.model-policies.smithy"
+  val ClientBindingsModelId: String = "META-INF/smithy/smithplates.codegen.http.client-bindings.smithy"
 
   def assemblerWithHttpTraits: ModelAssembler = {
     val assembler = Model.assembler().disableValidation()
     assembler.addUnparsedModel(HttpTraitsModelId, internal.readClasspathResource(HttpTraitsModelId))
+    assembler.addUnparsedModel(ModelPolicyModelId, internal.readClasspathResource(ModelPolicyModelId))
+    assembler.addUnparsedModel(ClientBindingsModelId, internal.readClasspathResource(ClientBindingsModelId))
     assembler
   }
 

@@ -1,5 +1,6 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
 <% val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes %>
+<% val optionalGroups = ctx.subject.meta.traits.exists(_.id == ModelId("smithplates.codegen.http", "optionalRouteGroups")) %>
 <% val signed = H.operations(ctx).exists(_.meta.feature.signatureMember.isDefined) %>
 <% val signedJson = H.operations(ctx).exists(op => op.meta.feature.signatureMember.isDefined && op.meta.feature.requestBlob.isEmpty) %>
 <% val buffered = signed || H.operations(ctx).exists(_.meta.feature.requestBlob.exists(b => !b.streaming)) %>
@@ -46,7 +47,7 @@ from ${H.servicePackageName(ctx)}.apis.${H.apiModuleName(tag)}_base import ${H.p
 @dataclass(frozen=True)
 class ApiServices:
 <% for (tag <- H.routeGroupTags(ctx)) { %>
-    ${H.apiModuleName(tag)}: ${H.protocolClassName(tag)}
+    ${H.apiModuleName(tag)}: ${H.protocolClassName(tag)}${if (optionalGroups) " | None = None" else ""}
 <% } %>
 
 

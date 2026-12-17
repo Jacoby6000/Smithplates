@@ -1,1 +1,3 @@
 smithplates.codegen.http.smithy
+smithplates.codegen.http.model-policies.smithy
+smithplates.codegen.http.client-bindings.smithy
