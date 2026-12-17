@@ -40,8 +40,10 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
   lazy val extracted = internal.toHttpValidated(
     serviceIr.fold(HttpCoreModelExtractor.extract(model))(ir => HttpCoreModelExtractor.extractValidated(model, ir)))
 
-  private val validations = new java.util.concurrent.ConcurrentHashMap[RequestValidationSettings, HttpRequestValidation]
-  private val baseConfigs = new java.util.concurrent.ConcurrentHashMap[String, CodegenValidated[LanguageBaseConfig]]
+  lazy val requestValidation = extracted.map { case (models, services) =>
+    HttpRequestValidation(model, models, services.flatMap(_.operations))
+  }
+  private val baseConfigs    = new java.util.concurrent.ConcurrentHashMap[String, CodegenValidated[LanguageBaseConfig]]
 
   def render(settings: HttpServiceCodegenSettings): HttpValidated[List[HttpCodegenArtifact]] =
     render(settings, deckValidated = false)
@@ -100,9 +102,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
               // Request exports must agree across roots, regardless of the current service or tag filter.
               val validation =
                 if (settings.defaultFrameworkKey == "fastapi")
-                  validations.computeIfAbsent(
-                    settings.validation,
-                    key => HttpRequestValidation(model, modelSet, services.flatMap(_.operations), key))
+                  requestValidation.getOrElse(HttpRequestValidation.empty)
                 else HttpRequestValidation.empty
               internal
                 .toHttpValidated(

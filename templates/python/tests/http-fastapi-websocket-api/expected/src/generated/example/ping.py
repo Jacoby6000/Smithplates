@@ -11,6 +11,6 @@ class Ping(BaseModel):
     nonce: str = Field(..., alias="request-id")
 
 
-class _SmithplatesRequest(Ping, extra="allow", defer_build=True):
+class _SmithplatesRequest(Ping, defer_build=True):
     __smithplates_response_type__ = "Ping"
     nonce: Annotated[str, Field(min_length=1)] = Field(..., alias="request-id")

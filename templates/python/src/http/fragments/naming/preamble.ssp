@@ -1,5 +1,5 @@
 <%
-import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, TypeResolver}
+import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, SmithyNodeValue, TypeResolver}
 import com.jacoby6000.smithplates.http.codegen.{HttpMeta, HttpOperationMeta}
 import com.jacoby6000.smithplates.codegen.core.OperationModel
 import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes as Services
@@ -16,6 +16,16 @@ import com.jacoby6000.smithplates.codegen.core.TimestampFormat
 import com.jacoby6000.smithplates.codegen.core.strategy.config.ConfigurableTypeRenderer
 
 val dateTimeType = TimestampT(TimestampFormat.DateTime)
+
+def extraArg(extra: Option[String]): String =
+  extra.fold("")(value => ", extra=" + pythonStringLiteral(value))
+
+def modelPolicyArgs(policy: Map[String, SmithyNodeValue]): String = {
+  List(
+    policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
+    policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" }
+  ).flatten.map(", " + _).mkString + extraArg(HttpRequestValidation.unknownFields(policy))
+}
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
 class FrameworkNames(reserved: Set[String], route: Boolean = false) {

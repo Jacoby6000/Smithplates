@@ -11,6 +11,6 @@ class Annotated(BaseModel):
     count: int = Field(...)
 
 
-class _SmithplatesRequest(Annotated, extra="forbid", defer_build=True):
+class _SmithplatesRequest(Annotated, defer_build=True):
     __smithplates_response_type__ = "Annotated"
     count: _Annotated[int, Field(strict=True)] = Field(...)

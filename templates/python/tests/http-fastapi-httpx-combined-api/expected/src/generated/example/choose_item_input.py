@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Annotated
 
 from generated.example._input_package_details import _InputPackageDetails
-from generated.example._input_package_details import _SmithplatesRequest as _Input_InputPackageDetails
 from generated.example.condition import Condition
 from generated.example.package_details import PackageDetails
 from generated.example.package_details import _SmithplatesRequest as _InputPackageDetails_
@@ -27,7 +26,7 @@ class ChooseItemInput(BaseModel):
     receipt: _InputPackageDetails | None = Field(default=None)
 
 
-class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
+class _SmithplatesRequest(ChooseItemInput, defer_build=True):
     __smithplates_response_type__ = "ChooseItemInput"
     count: Annotated[int, Field(strict=True)] = Field(default=5, validate_default=True)
     priority: Annotated[Priority, _validation.strict_integer] = Field(default=Priority.LOW, validate_default=True)
@@ -45,4 +44,3 @@ class _SmithplatesRequest(ChooseItemInput, extra="forbid", defer_build=True):
         dict[str, PackageDetails] | None, _validation.as_request(dict[str, _InputPackageDetails_] | None)
     ] = Field(default=None)
     selection: _InputSelection | None = Field(default=None)
-    receipt: _Input_InputPackageDetails | None = Field(default=None)

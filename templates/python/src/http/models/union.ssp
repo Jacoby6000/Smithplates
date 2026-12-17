@@ -8,6 +8,7 @@ given fw: FrameworkNames = modelFramework(targetView, memberNames.map(H.unionVar
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
 val signedExtras = input && validation.signedExtras(ctx.subject.id)
+val modelArgs = modelPolicyArgs(HttpRequestValidation.modelPolicy(ctx.subject.meta.traits))
 lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
@@ -20,7 +21,7 @@ val variants = ctx.subject.members.map { m =>
   val alias = fieldAlias(field, jsonMemberName(m.name, m.traits)).toList
   val shared = H.renderType(m.tpe, targets)
   val tpe = if (!input) shared else requestOverride(targets, validation, m.tpe, validation.fields(ctx.subject.id)(m.name), shared)
-  val request = if (!input || (tpe == shared && validation.settings.extra == "ignore")) name else fw.request(name)
+  val request = if (!input || (tpe == shared && !signedExtras)) name else fw.request(name)
   Variant(name, request, field, shared, tpe, alias)
 }
 val overrides = variants.filter(v => v.name != v.request)
@@ -62,14 +63,14 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 
 
 <% for (v <- variants) { %>
-class ${v.name}(${fw("BaseModel")}):
+class ${v.name}(${fw("BaseModel")}${modelArgs}):
     ${v.declaration(v.shared)}
 
 <% } %>${H.className(ctx)} = ${unionAlias(variants.map(_.name))}
 <% if (input) { %>
 
 <% for (v <- overrides) { %>
-class ${v.request}(${v.name}, <% if (signedExtras) { %>${fw.validationModule}.SignedExtras, <% } %>extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
+class ${v.request}(${v.name}, <% if (signedExtras) { %>${fw.validationModule}.SignedExtras, <% } %>defer_build=True):
     ${v.declaration(v.tpe)}
 
 <% } %>${requestName} = ${unionAlias(variants.map(_.request))}

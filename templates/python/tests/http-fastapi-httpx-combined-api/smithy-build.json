@@ -8,8 +8,7 @@
       "python": {
         "http": {
           "server": {
-            "webFramework": "fastapi",
-            "validation": {"extra_fields": "forbid"}
+            "webFramework": "fastapi"
           },
           "client": {
             "httpLibrary": "httpx"

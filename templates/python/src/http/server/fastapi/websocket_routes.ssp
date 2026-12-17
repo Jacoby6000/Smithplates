@@ -20,7 +20,7 @@
 <%
 val inputs = validation.requestModels.map(ctx.conventions.className)
 lazy val requestName = requestExport(ctx, validation)
-val reservedKeys = memberMessageOps.filter(_ => validation.settings.extra == "allow").flatMap { op =>
+val reservedKeys = memberMessageOps.filter(op => validation.inputExtra(op) == "allow").flatMap { op =>
   val members = S.websocketBodyMembers(op)
   val wire = members.map { member =>
     validation.inputField(op, member.name).map { case (field, _) =>
@@ -92,7 +92,7 @@ from pydantic import ${fw.binding("Field")}
 <% if (annotations.exists(_.contains(fw("AfterValidator") + "("))) { %>
 from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
-<% if (memberMessageOps.nonEmpty && validation.settings.extra != "ignore") { %>
+<% if (memberMessageOps.exists(op => validation.inputExtra(op) != "ignore")) { %>
 from pydantic import ${fw.binding("ConfigDict")}, ${fw.binding("with_config")}
 <% } %>
 <% if (wsOps.nonEmpty) { %>
@@ -136,8 +136,8 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 <% for (operation <- memberMessageOps) { %>
 
 
-<% if (validation.settings.extra != "ignore") { %>
-@${fw("with_config")}(${fw("ConfigDict")}(extra=${pythonStringLiteral(validation.settings.extra)}))
+<% if (validation.inputExtra(operation) != "ignore") { %>
+@${fw("with_config")}(${fw("ConfigDict")}(extra=${pythonStringLiteral(validation.inputExtra(operation))}))
 <% } %>
 class ${S.websocketMemberMessageTypeName(ctx, operation)}(TypedDict):
 <% for (member <- S.websocketBodyMembers(operation)) { %>

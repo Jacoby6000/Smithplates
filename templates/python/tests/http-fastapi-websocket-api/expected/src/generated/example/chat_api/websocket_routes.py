@@ -8,11 +8,11 @@ from decimal import Decimal
 from typing import Annotated, NotRequired, Protocol, Required
 
 from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
-from generated.example._input_slot import _SmithplatesRequest as _Input_InputSlot
+from generated.example._input_slot import _InputSlot
 from generated.example.client_message import ClientMessage
 from generated.example.client_message import _SmithplatesRequest as _InputClientMessage
 from generated.example.priority import Priority
-from generated.example.room import _SmithplatesRequest as _InputRoom
+from generated.example.room import Room
 from generated.example.server_message import ServerMessage
 from generated.example.slot import Slot
 from generated.example.slot import _SmithplatesRequest as _InputSlot_
@@ -36,9 +36,9 @@ class SendRoomMessageInputMessage(TypedDict):
         Annotated[Annotated[Priority, _validation.strict_integer], Field(default=Priority.LOW, validate_default=True)]
     ]
     amount: NotRequired[Annotated[Decimal, Field(default=Decimal("1.25"), validate_default=True)]]
-    metadata: NotRequired[_InputRoom | None]
+    metadata: NotRequired[Room | None]
     slots: NotRequired[Annotated[list[Slot | None], _validation.as_request(list[_InputSlot_ | None])] | None]
-    source: NotRequired[_Input_InputSlot | None]
+    source: NotRequired[_InputSlot | None]
     at: NotRequired[datetime | None]
     times: NotRequired[list[datetime] | None]
     epoch: NotRequired[float | None]

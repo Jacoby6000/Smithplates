@@ -48,6 +48,16 @@ def item(**changes: object) -> ItemDetails:
     )
 
 
+def test_nested_model_policy_does_not_change_its_parent() -> None:
+    dimensions = {"lengthCm": "4", "widthCm": 3, "heightCm": 2, "unknown": 1}
+    package = item(package={"weightKg": 0.1, "dimensions": dimensions}).package
+    assert package.dimensions.model_dump() == {"lengthCm": 4, "widthCm": 3, "heightCm": 2}
+    with pytest.raises(ValidationError):
+        item(package={"weightKg": "0.1", "dimensions": dimensions})
+    with pytest.raises(ValidationError):
+        item(package={"weightKg": 0.1, "dimensions": dimensions, "unknown": 1})
+
+
 def test_defaults_apply_only_to_missing_fields() -> None:
     details = item()
     assert details.quantity == 1
@@ -156,6 +166,8 @@ def test_mixed_bindings_validate_the_payload_as_one_object(warehouse: Warehouse)
     service.update_shelf.assert_not_awaited()
     assert client.post("/shelves/1", json={"item-text": "hi", "itemCount": 2}).status_code == 200
     service.update_shelf.assert_awaited_once_with(shelf_id="1", text="hi", item_count=2)
+    assert client.post("/record/7", json={"room": 9, "unknown": 1}).status_code == 200
+    service.record_package.assert_awaited_once_with(room=7, price=Decimal("1.25"), details=None, count=5, active=True)
 
 
 @pytest.mark.asyncio

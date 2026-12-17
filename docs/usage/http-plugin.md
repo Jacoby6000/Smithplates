@@ -72,15 +72,15 @@ without reordering lists. Validation recurses through structures, unions, list
 elements, map keys and values. Sparse HTTP and WebSocket lists preserve `null`
 elements; repeated query parameters require non-null elements.
 
-Defaults under `python.http.server.validation`:
+Configure validation on each Smithy structure or union with
+[`@modelPolicy`](python-model-policies.md). Remove `python.http.server.validation`
+from `smithy-build.json`; the plugin rejects that block.
 
-```json
-{"strict": true, "extra_fields": "ignore"}
-```
-
-- `strict` checks JSON primitive and `intEnum` types. An integer accepts `2` but rejects `"2"`.
-  Set it to `false` to permit coercion. Path, query and header values still decode from text.
-- `extra_fields` drops unknown fields by default. Use `"allow"` to retain them or `"forbid"` to reject them.
+- JSON primitive and `intEnum` inputs are strict by default. An integer accepts `2`
+  but rejects `"2"`. Use `@modelPolicy(strictTypes: false)` to permit coercion.
+  Path, query and header values still decode from text.
+- Unknown fields are ignored by default. Use `@modelPolicy(unknownFields: "allow")`
+  to retain them or `@modelPolicy(unknownFields: "forbid")` to reject them.
 
 **Omission and null.** Omitted members receive scalar, enum or empty collection
 defaults, even on `@required` members and WebSocket messages. Collections are fresh
@@ -90,7 +90,10 @@ if every member is optional or defaulted. Explicit `null` on a defaulted body re
 both omission and `null` as `None`.
 
 **Wire format.** With path, header or query bindings, multiple body members form
-one JSON object; a single member stays unwrapped. String payloads accept UTF-8
+one JSON object governed by the input structure's unknown-field policy.
+`"allow"` accepts extra keys, but the service receives only modeled arguments.
+A single body member stays unwrapped and uses its target model's unknown-field
+policy. String payloads accept UTF-8
 `text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted
 body argument. Generated transports use Smithy wire names and keep response headers
 out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias=True)`.
@@ -145,7 +148,7 @@ and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
 Signed `BigDecimal` values, including nested fields, retain decimal precision
 through range validation and dispatch. Numbers in `Document` values and
-retained extra fields (`extra_fields: "allow"`) remain Python `int` or finite
+retained extra fields (`@modelPolicy(unknownFields: "allow")`) remain Python `int` or finite
 `float` values and serialize as JSON numbers when forwarded.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
 `application/json` string. Generated clients send JSON. For a defaulted
@@ -645,7 +648,7 @@ Wire it like this:
 Handlers receive the FastAPI `WebSocket`, any path-label arguments, and (when the operation has input messages) a validated inbound message. The generated router accepts the connection, loops over inbound frames, and dispatches each one to your handler.
 
 For member messages, use the generated `TypedDict` keys in Python. For example, `id_` and `sent_by` serialize as `id` and `sentBy` for Smithy members `id` and `sentBy`. An explicit `@jsonName("sent-by")` overrides `sentBy` on the wire. The router maps these JSON keys back to Python keys before dispatch. Path labels stay out of the frame.
-With `extra_fields: "allow"`, the router rejects extra keys that would overwrite Python members, even when the corresponding wire key is absent.
+With `@modelPolicy(unknownFields: "allow")` on the message input, the router rejects extra keys that would overwrite Python members, even when the corresponding wire key is absent.
 
 Python HTTP structure and union models also honor `@jsonName`, including nested frames. For example, `@jsonName("ping-request") Ping: Ping` uses `"ping-request"` in JSON and `.Ping` in Python. Pass wire keys to `model_validate` and use `model_dump(by_alias=True)` when serializing manually.
 REST bodies with multiple payload members use these JSON keys. Single payloads stay unwrapped. `@httpHeader` sets the HTTP header name independently of the model alias.

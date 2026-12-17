@@ -11,6 +11,6 @@ class TypeAdapter(BaseModel):
     count: int = Field(...)
 
 
-class _SmithplatesRequest(TypeAdapter, extra="forbid", defer_build=True):
+class _SmithplatesRequest(TypeAdapter, defer_build=True):
     __smithplates_response_type__ = "TypeAdapter"
     count: Annotated[int, Field(strict=True)] = Field(...)

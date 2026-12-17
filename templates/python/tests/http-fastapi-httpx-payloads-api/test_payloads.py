@@ -116,8 +116,9 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
 
 @pytest.mark.parametrize("defaults", ["implicit", "explicit", "edited"])
 @pytest.mark.parametrize("collision", [False, True])
-async def test_forward_signed_nulls_and_defaults(
-    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, defaults: str, collision: bool
+@pytest.mark.parametrize("forward", [False, True])
+async def test_signed_nulls_and_defaults(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, defaults: str, collision: bool, forward: bool
 ) -> None:
     extras = {"names": ["old"], "memo": None} if collision else {"extra": None}
     entry: dict[str, object] = {"entry-data": None, **extras}
@@ -126,10 +127,14 @@ async def test_forward_signed_nulls_and_defaults(
     data: dict[str, object] = {"event-name": "ok", "entries": {"a": [entry]}}
     if not collision:
         data["details"] = None
-    raw = json.dumps(data, separators=(",", ":")).encode()
     service.by_header.return_value = Receipt(accepted=True)
-    assert (await http.post("/header", content=raw, headers={"X-Signature": signatures.sign(raw)})).status_code == 200
-    body = service.by_header.await_args.kwargs["body"]
+    if forward:
+        raw = json.dumps(data, separators=(",", ":")).encode()
+        response = await http.post("/header", content=raw, headers={"X-Signature": signatures.sign(raw)})
+        assert response.status_code == 200
+        body = service.by_header.await_args.kwargs["body"]
+    else:
+        body = Notice.model_validate(data)
     item = body.entries["a"][0]
     assert item.version == 1
     fields = item.model_fields_set.copy()

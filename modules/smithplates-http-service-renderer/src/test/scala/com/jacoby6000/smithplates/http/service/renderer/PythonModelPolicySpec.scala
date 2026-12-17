@@ -24,7 +24,7 @@ class PythonModelPolicySpec extends FunSuite {
         |}
         |structure Envelope { amount: BigDecimal, details: Details, note: Note }
         |@modelPolicy(unknownFields: "allow")
-        |structure Details { text: String }
+        |structure Details { @jsonName("detail-text") text: String }
         |@tags(["write"]) @http(method: "POST", uri: "/items")
         |operation Write { input: Put }
         |structure Put { item: Item, price: Price, units: Units, note: Note }
@@ -39,8 +39,8 @@ class PythonModelPolicySpec extends FunSuite {
         |structure Price { amount: Double }
         |@modelPolicy(strictTypes: true)
         |structure Units { quantity: Integer }
-        |structure Note { text: String }
-        |apply Note @modelPolicy(unknownFields: "ignore")
+        |structure Note { text: String, count: Integer }
+        |apply Note @modelPolicy(strictTypes: false, unknownFields: "ignore")
         |""".stripMargin)
 
   def sources(settings: HttpServiceCodegenSettings): Map[String, String] =
@@ -66,21 +66,21 @@ class PythonModelPolicySpec extends FunSuite {
     assert(item.contains("""count: Annotated[int, Field(strict=True)] | None = Field(..., alias="item-count")"""))
   }
 
-  test("explicit unknown-field policies override server settings only on the annotated structure") {
-    val settings = defaultFastApiSettings().copy(validation = RequestValidationSettings(extra = "allow"))
-    val files    = sources(settings)
+  test("request coercion and unknown-field policies apply only to the annotated model") {
+    val files = sources(defaultFastApiSettings())
     assert(files("note.py").contains("""class Note(BaseModel, extra="ignore"):"""))
-    assert(files("note.py").contains("class _SmithplatesRequest(Note, defer_build=True):"))
-    assert(files("units.py").contains("""class _SmithplatesRequest(Units, extra="allow", defer_build=True):"""))
+    assert(!files("note.py").contains("strict=True"))
+    assert(files("units.py").contains("class _SmithplatesRequest(Units, defer_build=True):"))
   }
 
   test("signed request extras follow the effective policy at each depth") {
-    List("ignore", "allow", "forbid").foreach { extra =>
-      val files =
-        sources(defaultFastApiSettings().copy(validation = RequestValidationSettings(strict = false, extra = extra)))
-      assert(files("details.py").contains(".SignedExtras, defer_build=True"))
-      assert(!files("note.py").contains(".SignedExtras"))
-      assertEquals(files("envelope.py").contains(".SignedExtras"), extra == "allow")
-    }
+    val client = sources(clientSettings("python", "httpx"))
+    assert(client("details.py").contains("""class Details(AliasPresence, extra="allow"):"""))
+    assert(client("bindings.py").contains("class AliasPresence"))
+    assert(!client("details.py").contains("request_validation"))
+    val files  = sources(defaultFastApiSettings())
+    assert(files("details.py").contains(".SignedExtras, defer_build=True"))
+    assert(!files("note.py").contains(".SignedExtras"))
+    assert(!files("envelope.py").contains(".SignedExtras"))
   }
 }

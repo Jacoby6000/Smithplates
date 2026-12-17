@@ -3,6 +3,7 @@ $version: "2.0"
 namespace example
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#modelPolicy
 use smithplates.codegen.http#websocket
 use smithy.api#http
 use smithy.api#httpLabel
@@ -38,6 +39,7 @@ operation SendRoomMessage {
     output: ServerMessage
 }
 
+@modelPolicy(unknownFields: "allow")
 structure SendRoomMessageInput {
     @required
     @httpLabel

@@ -12,7 +12,7 @@ from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
-class ItemDetails(BaseModel):
+class ItemDetails(BaseModel, extra="forbid"):
     name: str = Field(...)
     package: PackageDetails = Field(...)
     labels: list[str] | None = Field(default=None)
@@ -26,7 +26,7 @@ class ItemDetails(BaseModel):
     price: Decimal = Field(default=Decimal("0.01"), validate_default=True)
 
 
-class _SmithplatesRequest(ItemDetails, extra="forbid", defer_build=True):
+class _SmithplatesRequest(ItemDetails, defer_build=True):
     __smithplates_response_type__ = "ItemDetails"
     name: Annotated[str, Field(min_length=1, max_length=32)] = Field(...)
     package: _InputPackageDetails = Field(...)

@@ -5,6 +5,24 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Self
+
+from pydantic import BaseModel, ModelWrapValidatorHandler, model_validator
+
+
+class AliasPresence(BaseModel):
+    @model_validator(mode="wrap")
+    @classmethod
+    def _alias_presence(cls, value: object, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        model = handler(value)
+        # Pydantic counts extras as set even when the corresponding wire alias was omitted.
+        if isinstance(value, Mapping) and model.model_extra:
+            fields = cls.model_fields
+            for name in model.model_extra.keys() & fields.keys():
+                alias = fields[name].alias
+                if alias is not None and alias not in value:
+                    model.model_fields_set.discard(name)
+        return model
 
 
 @dataclass(frozen=True)

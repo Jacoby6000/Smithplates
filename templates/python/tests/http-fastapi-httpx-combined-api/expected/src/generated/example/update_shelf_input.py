@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
-class UpdateShelfInput(BaseModel):
+class UpdateShelfInput(BaseModel, extra="forbid"):
     shelfId: str = Field(...)
     text: str = Field(..., alias="item-text")
     itemCount: int = Field(default=5, validate_default=True)

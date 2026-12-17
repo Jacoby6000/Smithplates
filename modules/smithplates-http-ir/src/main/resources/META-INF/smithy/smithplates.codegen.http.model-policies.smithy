@@ -2,16 +2,16 @@ $version: "2.0"
 
 namespace smithplates.codegen.http
 
-/// Validation settings for one generated HTTP structure.
-@trait(selector: "structure")
+/// Validation settings for one generated HTTP structure or union.
+@trait(selector: ":is(structure, union)")
 structure modelPolicy {
-    /// Use strict type validation instead of coercing input values.
+    /// Enable strict models, or set false to allow JSON scalar coercion on requests.
     strictTypes: Boolean
 
     /// Reject non-finite numbers.
     finiteNumbers: Boolean
 
-    /// Override unknown-field handling on the structure and its request subclasses.
+    /// Handle unknown fields on the model and its request subclasses.
     unknownFields: UnknownFieldPolicy
 }
 

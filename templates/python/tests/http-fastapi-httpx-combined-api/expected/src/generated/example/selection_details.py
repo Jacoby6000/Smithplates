@@ -14,7 +14,7 @@ class SelectionDetails(BaseModel):
     children: list[SelectionDetails] | None = Field(default=None)
 
 
-class _SmithplatesRequest(SelectionDetails, extra="forbid", defer_build=True):
+class _SmithplatesRequest(SelectionDetails, defer_build=True):
     __smithplates_response_type__ = "SelectionDetails"
     rating: Annotated[int, Field(strict=True)] = Field(...)
     child: _SmithplatesRequest | None = Field(default=None)

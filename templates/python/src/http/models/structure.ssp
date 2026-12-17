@@ -13,14 +13,14 @@ val resolver = H.internal.resolver(ctx)
 val input = validation.requestModels(ctx.subject.id)
 val signedExtras = input && validation.signedExtras(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
-val policy = com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation.modelPolicy(ctx.subject.meta.traits)
-val extra = policy.get("unknownFields").collect { case StringValue(value) => pythonStringLiteral(value) }
-val modelArgs = List(
-  policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
-  policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" },
-  extra.map("extra=" + _)
-).flatten.map(", " + _).mkString
-lazy val requestArgs = if (extra.isDefined) "" else ", extra=" + pythonStringLiteral(validation.settings.extra)
+val policy = HttpRequestValidation.modelPolicy(ctx.subject.meta.traits)
+val aliasPresence = HttpRequestValidation.unknownFields(policy).contains("allow") && fields.exists { field =>
+  structureAttribute(ctx, wireNames, field.name) != jsonMemberName(field.name, field.traits)
+}
+val baseModel = if (H.extendsProblem(ctx)) H.httpProblemClassName else fw("BaseModel")
+val bases = if (!aliasPresence) baseModel
+  else if (H.extendsProblem(ctx)) s"$baseModel, ${fw("AliasPresence")}"
+  else fw("AliasPresence")
 val declarations = fields.map { field =>
   val explicitNull = field.traits.exists(_.id == ModelId("smithplates.codegen.http", "explicitNull"))
   val default = memberDefault(types, field, resolver)
@@ -47,7 +47,12 @@ def declaration(name: String, tpe: String, args: String): String =
 
 from __future__ import annotations
 
-from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("Field")}
+from pydantic import ${fw.binding("Field")}
+<% if (aliasPresence) { %>
+from ${ctx.runtimeModule}.http.bindings import ${fw.binding("AliasPresence")}
+<% } else if (!H.extendsProblem(ctx)) { %>
+from pydantic import ${fw.binding("BaseModel")}
+<% } %>
 <% if (overrides.exists(_._2.contains(fw("AfterValidator") + "("))) { %>
 from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
@@ -75,7 +80,7 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %>${modelArgs}):
+class ${H.className(ctx)}(${bases}${modelPolicyArgs(policy)}):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>
@@ -88,7 +93,7 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 <% if (input) { %>
 
 
-class ${requestName}(${H.className(ctx)}<% if (signedExtras) { %>, ${fw.validationModule}.SignedExtras<% } %>${requestArgs}, defer_build=True):
+class ${requestName}(${H.className(ctx)}<% if (signedExtras) { %>, ${fw.validationModule}.SignedExtras<% } %>, defer_build=True):
     __smithplates_response_type__ = "${H.className(ctx)}"
 <% for ((name, fieldType, args) <- overrides) { %>
     ${declaration(name, fieldType, args)}

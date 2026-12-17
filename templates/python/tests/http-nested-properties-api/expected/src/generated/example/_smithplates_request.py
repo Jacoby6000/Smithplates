@@ -12,7 +12,7 @@ class _SmithplatesRequest(BaseModel):
     child: _SmithplatesRequest | None = Field(default=None)
 
 
-class _SmithplatesRequest_(_SmithplatesRequest, extra="ignore", defer_build=True):
+class _SmithplatesRequest_(_SmithplatesRequest, defer_build=True):
     __smithplates_response_type__ = "_SmithplatesRequest"
     result: Annotated[int, Field(ge=1, strict=True)] | None = Field(default=None)
     child: _SmithplatesRequest_ | None = Field(default=None)
