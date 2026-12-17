@@ -49,7 +49,10 @@ Start here when changing how Smithy HTTP models are interpreted.
 traits independently of the rendered type name. It validates `@signedBy`
 against sibling bindings before lowering. Keep signatures out of automatic
 body parsing: authenticate, read bounded bytes, verify, then validate with the
-same request types used by ordinary routes. The client signs one serialization
+same request types used by ordinary routes. Signed OpenAPI request schemas
+keep their recursive definitions under the operation's JSON body schema.
+Generate references from the document root rather than expanding definitions.
+The client signs one serialization
 and sends it as content. Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload
 golden and `language-test-harnesses/python-otel/run-tests.sh`.

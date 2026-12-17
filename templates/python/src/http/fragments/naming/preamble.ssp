@@ -116,6 +116,19 @@ def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBi
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
 
+// Reserve the method receiver only for route parameters, never for model fields.
+def methodView(view: Routes.RouteGroupView): Routes.RouteGroupView = {
+  val names = routeNames(view, Routes.restOperations(view))
+  if (!names("self")) view
+  else view.copy(conventions = new com.jacoby6000.smithplates.codegen.core.strategy.Conventions {
+    export view.conventions.{memberName as _, *}
+    def memberName(name: String): String = view.conventions.memberName(name) match {
+      case "self" => freshName("self", names)
+      case other => other
+    }
+  })
+}
+
 def authArgument(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): String = {
   val members = op.meta.feature.inputMembers.filter(Routes.isRouteParameter) ++ Routes.bodyBindingMembers(op)
   val names = members.map(_.name) ++ Routes.documentBodyInputShape(op)

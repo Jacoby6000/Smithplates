@@ -78,7 +78,7 @@ def assert_private(telemetry):
             if "http.route" in labels:
                 assert labels["http.route"] in {
                     "/items/{id}", "/v1/items/{id}", "/records/{id}", "/events/{id}", "/events/{id_}",
-                    "/private/{id_}", "/optional/{id_}", "/events", "/contents",
+                    "/private/{id_}", "/optional/{id_}", "/events", "/contents", "/export",
                 }
             assert not {"url.full", "url.path", "db.query.text", "db.statement", "exception.message"} & labels.keys()
     text = "\n".join(exported)
@@ -126,6 +126,10 @@ async def test_signed_and_streaming_transfers(telemetry):
         async def fetch(self, auth):
             return chunks()
 
+        async def export(self, auth, request):
+            assert request is None
+            return chunks()
+
     async def chunks():
         yield raw[:5]
         yield raw[5:]
@@ -149,6 +153,10 @@ async def test_signed_and_streaming_transfers(telemetry):
         assert await client.store(auth=chunks()) == Item(value="stored")
         async with client.fetch() as data:
             assert b"".join([chunk async for chunk in data]) == raw
+        connection.headers["Content-Type"] = "text/plain"
+        async with client.export(request=None) as data:
+            assert b"".join([chunk async for chunk in data]) == raw
+        assert connection.headers["Content-Type"] == "text/plain"
     if METRICS:
         delta = counters(telemetry) - before
         assert delta[FAILURES + "auth", "server"] == 1

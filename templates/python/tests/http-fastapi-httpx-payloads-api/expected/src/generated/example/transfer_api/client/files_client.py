@@ -162,7 +162,7 @@ class FilesApiClient:
 
     async def echo_bytes(
         self,
-        body: bytes,
+        self_: bytes,
     ) -> bytes:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
@@ -172,7 +172,7 @@ class FilesApiClient:
             "POST",
             request_url,
             headers=_headers,
-            content=body,
+            content=self_,
         )
         return cast(
             bytes,
@@ -211,6 +211,32 @@ class FilesApiClient:
             ),
         )
 
+    async def optional_upload(
+        self,
+        body: AsyncIterable[bytes] | None,
+    ) -> Receipt:
+        _headers: dict[str, str] | None = None
+        if body is not None:
+            _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+
+        request_url = f"{self._base_url}/optional-upload"
+        request = self._client.build_request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=body,
+        )
+        if body is None:
+            request.headers.pop("Content-Type", None)
+        response = await self._client.send(request)
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["optional_upload"],
+            ),
+        )
+
     async def signed_bytes(
         self,
         services: bytes,
@@ -240,13 +266,41 @@ class FilesApiClient:
             ),
         )
 
+    async def signed_text(
+        self,
+        body: str,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/text"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_text"],
+            ),
+        )
+
     async def upload(
         self,
-        body: AsyncIterable[bytes] | None,
+        body: AsyncIterable[bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
-        if body is not None:
-            _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
         request_url = f"{self._base_url}/upload"
         response = await self._client.request(

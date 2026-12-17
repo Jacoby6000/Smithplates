@@ -28,19 +28,28 @@ class FilesApiServiceProtocol(Protocol):
     ) -> AsyncIterable[bytes]: ...
     async def echo_bytes(
         self,
-        body: bytes,
+        self_: bytes,
     ) -> bytes: ...
     async def greedy(
         self,
         services: str,
         body: bytes,
     ) -> Receipt: ...
+    async def optional_upload(
+        self,
+        body: AsyncIterable[bytes] | None,
+    ) -> Receipt: ...
     async def signed_bytes(
         self,
         headers: str,
         services: bytes,
     ) -> Receipt: ...
+    async def signed_text(
+        self,
+        proof: str,
+        body: str,
+    ) -> Receipt: ...
     async def upload(
         self,
-        body: AsyncIterable[bytes] | None,
+        body: AsyncIterable[bytes],
     ) -> Receipt: ...

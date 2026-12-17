@@ -10,7 +10,7 @@ use smithplates.codegen.http#websocket
 @auth([httpBearerAuth])
 service Transfers {
     version: "1"
-    operations: [Receive, Store, Fetch]
+    operations: [Receive, Store, Fetch, Export]
 }
 
 @mediaType("application/json")
@@ -40,6 +40,13 @@ operation Store {
 @tags(["files"])
 @http(method: "GET", uri: "/contents")
 operation Fetch {
+    output := { @required @httpPayload body: Contents }
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/export")
+operation Export {
+    input := { @httpPayload request: RawEvent }
     output := { @required @httpPayload body: Contents }
 }
 

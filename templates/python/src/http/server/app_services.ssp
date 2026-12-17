@@ -14,6 +14,9 @@ from typing import Protocol
 <% } %>
 <% if (signedJson) { %>
 from typing import Any
+from urllib.parse import quote
+
+from pydantic import TypeAdapter
 <% } %>
 <% if (H.serviceConfiguresAuth(ctx)) { %>
 from typing import TYPE_CHECKING, cast
@@ -55,23 +58,11 @@ def get_api_services(request: Request) -> ApiServices:
 <% if (signedJson) { %>
 
 
-def inline_body_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    # OpenAPI resolves fragment references from the document root, not the request schema.
-    definitions = schema.pop("$defs", {})
-
-    def expand(value: Any) -> Any:
-        if isinstance(value, list):
-            return [expand(item) for item in value]
-        if not isinstance(value, dict):
-            return value
-        fields = {key: expand(item) for key, item in value.items()}
-        ref = fields.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/$defs/"):
-            del fields["$ref"]
-            return {**expand(definitions[ref.removeprefix("#/$defs/")]), **fields}
-        return fields
-
-    return {key: expand(value) for key, value in schema.items()}
+def body_schema(adapter: TypeAdapter[Any], path: str, method: str) -> dict[str, Any]:
+    # Keep recursive definitions local to this operation, referenced from the OpenAPI root.
+    key = quote(path.replace("~", "~0").replace("/", "~1"), safe="")
+    root = f"#/paths/{key}/{method}/requestBody/content/application~1json/schema"
+    return adapter.json_schema(ref_template=root + "/$defs/{model}")
 <% } %>
 <% if (buffered) { %>
 

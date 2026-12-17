@@ -34,7 +34,6 @@ async def download(
         await services.files_api.download(),
         OPERATION_HTTP_BINDINGS["download"],
         200,
-        "application/octet-stream",
     )
 
 
@@ -58,5 +57,4 @@ async def read_stream(
         await services.files_api.read_stream(),
         OPERATION_HTTP_BINDINGS["read_stream"],
         200,
-        "application/octet-stream",
     )

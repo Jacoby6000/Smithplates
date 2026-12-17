@@ -60,5 +60,4 @@ async def echo_json(
         await services.raw_api.echo_json(request_url=request_url),
         OPERATION_HTTP_BINDINGS["echo_json"],
         200,
-        "application/json",
     )

@@ -24,12 +24,15 @@ class RawApiClient:
             headers = {**(headers or {}), "Content-Type": "application/json"}
 
         _request_url = f"{self._base_url}/json"
-        response = await self._client.request(
+        request = self._client.build_request(
             "POST",
             _request_url,
             headers=headers,
             content=request_url,
         )
+        if request_url is None:
+            request.headers.pop("Content-Type", None)
+        response = await self._client.send(request)
         return cast(
             bytes,
             parse_client_response(

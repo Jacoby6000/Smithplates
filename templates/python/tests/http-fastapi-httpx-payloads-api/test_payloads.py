@@ -1,6 +1,8 @@
 import json
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 from unittest.mock import AsyncMock
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -71,7 +73,16 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
 
 
 async def test_signed_openapi(http: httpx.AsyncClient) -> None:
-    paths = (await http.get("/openapi.json")).json()["paths"]
+    document = (await http.get("/openapi.json")).json()
+    paths = document["paths"]
+
+    def resolve(schema: dict[str, Any]) -> dict[str, Any]:
+        target = document
+        for key in unquote(schema["$ref"]).removeprefix("#/").split("/"):
+            target = target[key.replace("~1", "/").replace("~0", "~")]
+        assert isinstance(target, dict)
+        return target
+
     assert "application/custom" in paths["/download"]["get"]["responses"]["200"]["content"]
     for path, location, name in (
         ("/header", "header", "X-Signature"),
@@ -90,14 +101,39 @@ async def test_signed_openapi(http: httpx.AsyncClient) -> None:
         if path.startswith("/greedy"):
             assert body["content"]["application/octet-stream"]["schema"]["format"] == "binary"
         else:
-            schema = body["content"]["application/json"]["schema"]
+            schema = resolve(body["content"]["application/json"]["schema"])
+            assert resolve(schema["properties"]["next"]["anyOf"][0]) is schema
             assert schema["required"] == ["event-name"]
             assert schema["properties"]["event-name"]["minLength"] == 2
-            child = schema["properties"]["child"]["anyOf"][0]
+            child = resolve(schema["properties"]["child"]["anyOf"][0])
+            assert resolve(child["properties"]["child"]["anyOf"][0]) is child
             assert child["properties"]["value"]["type"] == "string"
             assert child["required"] == ["value"]
-    for path in ("/json", "/upload"):
+    assert paths["/upload"]["post"]["requestBody"]["required"]
+    for path in ("/json", "/optional-upload"):
         assert paths[path]["post"]["requestBody"]["required"] is False
+    content = paths["/text"]["post"]["requestBody"]["content"]
+    assert set(content) == {"application/json", "text/plain"}
+    assert content["text/plain"]["schema"]["minLength"] == 2
+
+
+async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    service.signed_text.return_value = Receipt(accepted=True)
+    for media, raw, expected in (
+        ("text/plain; charset=utf-8", "café".encode(), "café"),
+        ("TEXT/PLAIN", b'"sku"', '"sku"'),
+        ("application/json", b'"sku"', "sku"),
+    ):
+        proof = signatures.sign(raw)
+        response = await http.post("/text", content=raw, headers={"Content-Type": media, "X-Proof": proof})
+        assert response.status_code == 200
+        assert signatures.verified[-1] == raw
+        service.signed_text.assert_awaited_with(body=expected, proof=proof)
+    for raw in (b"x", b"\xff\xff"):
+        headers = {"Content-Type": "text/plain", "X-Proof": signatures.sign(raw)}
+        assert (await http.post("/text", content=raw, headers=headers)).status_code == 422
+        assert signatures.verified[-1] == raw
+    assert service.signed_text.await_count == 3
 
 
 async def test_signature_constraint(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
@@ -173,23 +209,34 @@ async def test_raw_blobs(http: httpx.AsyncClient, service: AsyncMock, signatures
     assert await clients.raw_client.echo_json(request_url=RAW) == RAW
     service.echo_json.assert_awaited_once_with(request_url=RAW)
     service.echo_bytes.return_value = BINARY
-    assert await clients.files_client.echo_bytes(body=BINARY) == BINARY
-    service.echo_bytes.assert_awaited_once_with(body=BINARY)
+    assert await clients.files_client.echo_bytes(self_=BINARY) == BINARY
+    service.echo_bytes.assert_awaited_once_with(self_=BINARY)
     result = await http.post("/bytes", content=BINARY, headers={"Content-Type": "application/json"})
     assert result.content == BINARY
     assert result.headers["X-Version"] == "1"
-    service.echo_bytes.assert_awaited_with(body=BINARY)
+    assert result.headers.get_list("Content-Type") == ["application/octet-stream"]
+    service.echo_bytes.assert_awaited_with(self_=BINARY)
     assert not signatures.verified
 
 
 async def test_optional_blobs(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    http.headers["Content-Type"] = "application/json"
     clients = create_api_clients(http, base_url=BASE)
     service.echo_json.return_value = RAW
-    service.upload.return_value = Receipt(accepted=True)
+    service.optional_upload.return_value = Receipt(accepted=True)
     assert await clients.raw_client.echo_json(request_url=None) == RAW
     service.echo_json.assert_awaited_once_with(request_url=None)
-    assert await clients.files_client.upload(body=None) == Receipt(accepted=True)
-    service.upload.assert_awaited_once_with(body=None)
+    assert await clients.files_client.optional_upload(body=None) == Receipt(accepted=True)
+    service.optional_upload.assert_awaited_once_with(body=None)
+    assert http.headers["Content-Type"] == "application/json"
+
+    async def consume_empty(body: AsyncIterator[bytes]) -> Receipt:
+        assert [chunk async for chunk in body] == []
+        return Receipt(accepted=True)
+
+    service.optional_upload.side_effect = consume_empty
+    assert (await http.post("/optional-upload", content=b"")).status_code == 200
+    assert (await http.post("/optional-upload", content=b"x" * 65)).status_code == 413
     with pytest.raises(httpx.HTTPStatusError) as error:
         await clients.raw_client.echo_json(request_url=b"")
     assert error.value.response.status_code == 422
@@ -245,6 +292,9 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
 
 def test_sync_payloads(signatures: Signatures) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/bytes":
+            assert request.content == BINARY
+            return httpx.Response(200, content=BINARY)
         if request.url.path == "/signed":
             assert request.headers["X-Proof"] == signatures.sign(BINARY)
             assert request.content == BINARY
@@ -261,6 +311,7 @@ def test_sync_payloads(signatures: Signatures) -> None:
         clients = create_sync_api_clients(http, base_url=BASE, signature_signer=signatures)
         assert clients.files_client.by_header(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
         assert clients.raw_client.echo_json(request_url=RAW) == RAW
+        assert clients.files_client.echo_bytes(self_=BINARY) == BINARY
         assert clients.files_client.signed_bytes(services=BINARY) == Receipt(accepted=True)
 
 
@@ -268,14 +319,15 @@ def test_sync_optional_blobs() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         assert "content-type" not in request.headers
         assert not request.content
-        if request.url.path == "/upload":
+        if request.url.path == "/optional-upload":
             return httpx.Response(200, json={"accepted": True})
         return httpx.Response(200, content=RAW)
 
-    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+    with httpx.Client(transport=httpx.MockTransport(handle), headers={"Content-Type": "text/plain"}) as http:
         clients = create_sync_api_clients(http, base_url=BASE)
         assert clients.raw_client.echo_json(request_url=None) == RAW
-        assert clients.files_client.upload(body=None) == Receipt(accepted=True)
+        assert clients.files_client.optional_upload(body=None) == Receipt(accepted=True)
+        assert http.headers["Content-Type"] == "text/plain"
 
 
 def test_sync_streams(signatures: Signatures) -> None:
