@@ -248,6 +248,9 @@ async def test_nonfinite_before_signing(number: float) -> None:
     "field",
     [
         rb'"details":"\ud800"',
+        rb'"event-name":"\ud800","event-name":"valid"',
+        rb'"details":{"x":[["\udfff"]],"x":1}',
+        rb'"details":{"\ud800":1},"details":{}',
         rb'"details":{"\udfff":1}',
         rb'"groups":{"a":[["\ud800"]]}',
         rb'"extra":{"\ud800":1}',
@@ -261,6 +264,7 @@ async def test_invalid_signed_unicode(
     http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, field: bytes
 ) -> None:
     raw = b'{"event-name":"ok",' + field + b"}"
+    service.by_label.side_effect = lambda body, signature: body
     assert (await http.post("/label/wrong", content=raw)).status_code == 401
     response = await http.post("/label/" + signatures.sign(raw), content=raw)
     assert signatures.verified == [raw, raw]
@@ -271,7 +275,7 @@ async def test_invalid_signed_unicode(
 async def test_signed_unicode_pair(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
     service.by_label.side_effect = lambda body, signature: body
     raw = (
-        rb'{"event-name":"ok","child":{"value":"\ud83d\ude00"},'
+        rb'{"event-name":"ok","child":{"value":"old","value":"\ud83d\ude00"},'
         rb'"groups":{"\ud83d\ude00":[{"\ud83d\ude00":"\ud83d\ude00"}]}}'
     )
     response = await http.post("/label/" + signatures.sign(raw), content=raw)

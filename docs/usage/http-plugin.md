@@ -161,7 +161,7 @@ wire alias. Clients omit untouched defaults and send explicitly supplied
 defaults, including empty collections. Populating a default list or map in
 place also sends it. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth),
-unpaired Unicode surrogates in JSON strings or keys,
+unpaired Unicode surrogates in JSON strings or keys (including overwritten values),
 floating-point overflow in `Float`, `Double` or `Document`, and constraint
 violations return 422. Finite `BigDecimal` values retain their precision
 even outside the float range. Applications own the algorithm, keys and
