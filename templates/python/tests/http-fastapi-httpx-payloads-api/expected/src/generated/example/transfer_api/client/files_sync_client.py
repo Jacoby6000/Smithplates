@@ -42,7 +42,10 @@ def _download_error(response: httpx.Response) -> None:
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
-    return quote(str(value), safe="/" if greedy else "")
+    encoded = quote(str(value), safe="/" if greedy else "")
+    if {".", ".."}.intersection(encoded.split("/")):
+        raise ValueError("Path label must not contain a dot segment")
+    return encoded
 
 
 def _serialize_query_value(value: object, *, timestamp_format: str = "date-time") -> str:
@@ -109,7 +112,7 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
-        if "/" in signature or signature in (".", ".."):
+        if "/" in signature:
             raise ValueError("Payload signature must be a single path segment; use Base64url")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/json"}
@@ -241,8 +244,6 @@ class FilesApiClient:
             services = self._signature_signer.sign(_payload_bytes)
         if not services or not services.strip():
             raise ValueError("Missing payload signature: provide services or a signature_signer")
-        if {".", ".."}.intersection(services.split("/")):
-            raise ValueError("Payload signature must not contain a dot segment")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_services = _encode_path_label(services, greedy=True)

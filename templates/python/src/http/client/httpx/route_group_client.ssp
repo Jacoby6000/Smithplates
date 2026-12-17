@@ -116,7 +116,10 @@ ${asyncPrefix}def ${downloadError}(response: ${httpLibrary}.Response) -> None:
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
-    return quote(str(value), safe="/" if greedy else "")
+    encoded = quote(str(value), safe="/" if greedy else "")
+    if {".", ".."}.intersection(encoded.split("/")):
+        raise ValueError("Path label must not contain a dot segment")
+    return encoded
 <% } %>
 <% if (R.routeGroupUsesQueryBinding(ctx)) { %>
 
@@ -213,11 +216,8 @@ class ${R.clientClassName(R.tag(ctx))}:
         if not ${name} or not ${name}.strip():
             raise ValueError("Missing payload signature: provide ${name} or a signature_signer")
 <% if (feature.signatureMember.exists(n => feature.uriPattern.contains("{" + n + "}"))) { %>
-        if "/" in ${name} or ${name} in (".", ".."):
+        if "/" in ${name}:
             raise ValueError("Payload signature must be a single path segment; use Base64url")
-<% } else if (feature.signatureMember.exists(n => feature.uriPattern.contains("{" + n + "+}"))) { %>
-        if {".", ".."}.intersection(${name}.split("/")):
-            raise ValueError("Payload signature must not contain a dot segment")
 <% } %>
 <% } %>
 ${R.clientRequestHeadersBlock(view, operation, headers)}

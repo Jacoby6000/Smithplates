@@ -17,7 +17,10 @@ from generated.petstore.api.validation_error import ValidationError
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
-    return quote(str(value), safe="/" if greedy else "")
+    encoded = quote(str(value), safe="/" if greedy else "")
+    if {".", ".."}.intersection(encoded.split("/")):
+        raise ValueError("Path label must not contain a dot segment")
+    return encoded
 
 
 class OrdersApiClient:

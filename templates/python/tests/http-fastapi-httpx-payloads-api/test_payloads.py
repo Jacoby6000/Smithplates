@@ -179,6 +179,46 @@ async def test_forward_signed_extras(http: httpx.AsyncClient, service: AsyncMock
     assert data["child"]["amounts"] == ["0.99999999999999999"]
 
 
+async def test_unicode_before_signing(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    data = {"event-name": "ok", "groups": {"😀": [{"😀": "😀"}]}, "extra": {"😀": "😀"}}
+    raw = json.dumps(data, ensure_ascii=False).encode()
+    service.by_header.return_value = Receipt(accepted=True)
+    headers = {"X-Signature": signatures.sign(raw)}
+    assert (await http.post("/header", content=raw, headers=headers)).status_code == 200
+    forwarded = service.by_header.await_args.kwargs["body"]
+    async_client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await async_client.by_header(body=forwarded) == Receipt(accepted=True)
+    assert json.loads(signatures.verified[-1]) == data
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == data
+        assert request.headers["X-Signature"] == signatures.sign(request.content)
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as sync_http:
+        client = SyncFilesApiClient(sync_http, BASE, signature_signer=signatures)
+        assert client.by_header(body=forwarded) == Receipt(accepted=True)
+
+    signer = Mock(spec=Signatures)
+    transport = httpx.MockTransport(lambda _: pytest.fail("sent invalid Unicode"))
+    bad = chr(0xD800)
+    bodies = [
+        Notice.model_validate({"event-name": "ok", "groups": {bad: [1]}}),
+        Notice.model_validate({"event-name": "ok", "groups": {"a": [bad]}}),
+        forwarded.model_copy(update={bad: 1}),
+        forwarded.model_copy(update={"extra": [bad]}),
+    ]
+    async with httpx.AsyncClient(transport=transport) as async_http:
+        for body in bodies:
+            with pytest.raises(UnicodeEncodeError):
+                await FilesApiClient(async_http, BASE, signature_signer=signer).by_header(body=body)
+    with httpx.Client(transport=transport) as sync_http:
+        for body in bodies:
+            with pytest.raises(UnicodeEncodeError):
+                SyncFilesApiClient(sync_http, BASE, signature_signer=signer).by_header(body=body)
+    signer.sign.assert_not_called()
+
+
 @pytest.mark.parametrize("number", [float("inf"), float("-inf"), float("nan")])
 async def test_nonfinite_before_signing(number: float) -> None:
     signer = Mock(spec=Signatures)
@@ -264,6 +304,31 @@ async def test_single_segment_proof(signatures: Signatures) -> None:
         client = FilesApiClient(http, BASE, signature_signer=signatures)
         with pytest.raises(ValueError, match="single path segment"):
             await client.by_label(body=Notice.model_validate_json(RAW))
+
+
+async def test_upload_segments(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    async def chunks() -> AsyncIterator[bytes]:
+        yield BINARY
+
+    service.upload.return_value = Receipt(accepted=True)
+    client = FilesApiClient(http, BASE)
+    assert await client.upload(key="a/.../b", mode="explicit", body=chunks()) == Receipt(accepted=True)
+    assert service.upload.await_args.kwargs["key"] == "a/.../b"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/upload/a/.../b"
+        return httpx.Response(200, json={"accepted": True})
+
+    transport = httpx.MockTransport(handle)
+    async with httpx.AsyncClient(transport=transport) as async_http:
+        with httpx.Client(transport=transport) as sync_http:
+            sync_client = SyncFilesApiClient(sync_http, BASE)
+            assert sync_client.upload(key="a/.../b", mode="explicit", body=[BINARY]) == Receipt(accepted=True)
+            for key in ("a/./b", "a/../b"):
+                with pytest.raises(ValueError, match="dot segment"):
+                    sync_client.upload(key=key, mode="explicit", body=[BINARY])
+                with pytest.raises(ValueError, match="dot segment"):
+                    await FilesApiClient(async_http, BASE).upload(key=key, mode="explicit", body=chunks())
 
 
 @pytest.mark.parametrize("proof", ["a/./b", "a/../b", "../b", "a/."])
@@ -757,8 +822,10 @@ def test_sync_query_defaults_and_labels() -> None:
         client = SyncFilesApiClient(http, BASE)
         body = Notice.model_validate_json(RAW)
         assert client.by_query(body=body, signature="a+b%2F=") == Receipt(accepted=True)
-        for proof in ("a/b=", ".", ".."):
-            with pytest.raises(ValueError, match="single path segment"):
+        with pytest.raises(ValueError, match="single path segment"):
+            client.by_label(body=body, signature="a/b=")
+        for proof in (".", ".."):
+            with pytest.raises(ValueError, match="dot segment"):
                 client.by_label(body=body, signature=proof)
 
 

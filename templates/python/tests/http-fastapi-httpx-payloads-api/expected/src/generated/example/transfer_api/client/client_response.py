@@ -17,6 +17,9 @@ body_adapter = TypeAdapter(object)
 
 
 def _prepare_signed_json(value: object) -> object:
+    # Serialization can silently replace lone surrogates in map keys.
+    if isinstance(value, str):
+        value.encode("utf-8")
     # JSON serialization would silently replace non-finite floats with null.
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("Expected a finite JSON number")
