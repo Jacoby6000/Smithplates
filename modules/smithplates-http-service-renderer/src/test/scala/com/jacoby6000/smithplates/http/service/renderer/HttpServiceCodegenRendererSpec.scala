@@ -757,6 +757,47 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
       |    }
       |}
       |""".stripMargin
+
+  def assertPayloadRejected(source: String, reason: String): Unit = {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val renderer = new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
+    val clients  = List("httpx", "httpx2").map(lib => clientSettings("python", lib, s"$lib.sync"))
+    (defaultFastApiSettings() :: clients).foreach { settings =>
+      val errors = renderer.render(settings).fold(_.toList, _ => fail(s"${settings.defaultFrameworkKey}: $source"))
+      assert(errors.exists(_.message.contains(reason)), errors.toString)
+    }
+  }
+
+  test("signed and binary operations reject URI query literals before rendering routes or clients") {
+    val plain    = signedUpload.replace("""@signedBy("signature")""", "")
+    val download = plain
+      .replace("input := {", "input := {}\n    output := {")
+      .replace("""@required @httpQuery("sig") signature: String""", "")
+    List(
+      signedUpload.replace("Blob", "String") -> "?version=1",
+      signedUpload                           -> "?flag",
+      plain                                  -> "?a=1&b=2",
+      download                               -> "?version=1"
+    ).foreach { case (source, query) =>
+      assertPayloadRejected(source.replace("/files", s"/files$query"), "URI query literals")
+    }
+  }
+
+  test("signed and binary requests reserve media and framing headers even for optional bodies") {
+    val signed   = signedUpload.replace("""@httpQuery("sig")""", """@httpHeader("X-Signature")""")
+    val optional = signed.replace("""@required @httpPayload @signedBy("signature")""", "@httpPayload")
+    List(
+      signed.replace("Blob", "String") -> "Content-Type",
+      signed                           -> "cOnTeNt-TyPe",
+      optional                         -> "content-type",
+      optional                         -> "Content-Length",
+      signed                           -> "Transfer-Encoding"
+    ).foreach { case (source, header) =>
+      val input = source.replace("input := {", s"""input := { @required @httpHeader("$header") media: String""")
+      assertPayloadRejected(input, "transport-controlled")
+    }
+  }
+
   test("only tracing clients reserve trace context headers for propagation") {
     import HttpServiceCodegenRendererSpec.internal.*
     for (library <- List("httpx", "httpx2")) {
@@ -970,7 +1011,7 @@ object HttpServiceCodegenRendererSpec {
         |}
         |""".stripMargin
 
-    def clientSettings(language: String, library: String): HttpServiceCodegenSettings = {
+    def clientSettings(language: String, library: String, extraVariants: String*): HttpServiceCodegenSettings = {
       val (clientDirectory, modelsDirectory) = language match {
         case "python"     => PythonClientTemplateDirectory     -> PythonModelsTemplateDirectory
         case "typescript" => TypeScriptClientTemplateDirectory -> TypeScriptModelsTemplateDirectory
@@ -982,8 +1023,9 @@ object HttpServiceCodegenRendererSpec {
         enabledFrameworkKeys = List(library),
         sourceOutputDirectory = Some("src/generated"),
         testOutputDirectory = Some("tests"),
-        artifacts = HttpClientCodegenApiArtifacts.forEnabledLibraries(clientDirectory, List(library)) ++
-          HttpServiceCodegenApiArtifacts.sharedModels(modelsDirectory),
+        artifacts =
+          HttpClientCodegenApiArtifacts.forEnabledLibraries(clientDirectory, library :: extraVariants.toList) ++
+            HttpServiceCodegenApiArtifacts.sharedModels(modelsDirectory),
         rootNamespace = RootNamespace,
         packageNameOverride = None,
         modelsPackageNameOverride = None,

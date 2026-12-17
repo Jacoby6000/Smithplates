@@ -245,12 +245,12 @@ object HttpServiceCodegenRenderer {
               }
           } else Nil
         val payloadErrors   = service.operations.collect {
-          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth    =>
+          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth                   =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
             )
-          case op if injectTrace && usesTraceHeaderForSignature(op.meta.feature) =>
+          case op if injectTrace && usesTraceHeaderForSignature(op.meta.feature)                =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"@signedBy on '${op.id.name}' cannot use TraceParent or TraceState headers with client tracing"
@@ -260,6 +260,18 @@ object HttpServiceCodegenRenderer {
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"blob HTTP payload on '${op.id.name}' is unsupported by '${settings.defaultFrameworkKey}'"
+            )
+          case op
+              if op.meta.feature.uriPattern.contains('?') &&
+                (controlsRequestBody(op.meta.feature) || op.meta.feature.responseBlob.isDefined) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"signed or binary operation '${op.id.name}' cannot use URI query literals; use @httpQuery"
+            )
+          case op if controlsRequestBody(op.meta.feature) && usesPayloadHeader(op.meta.feature) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"input to '${op.id.name}' cannot bind transport-controlled Content-Type, Content-Length or Transfer-Encoding headers"
             )
           case op
               if op.meta.feature.responseBlob.isDefined && op.meta.feature.responseVariants.exists(v =>
@@ -276,6 +288,17 @@ object HttpServiceCodegenRenderer {
         case head :: tail => cats.data.Validated.Invalid(cats.data.NonEmptyList(head, tail))
       }
     }
+
+    def controlsRequestBody(feature: HttpOperationMeta): Boolean =
+      feature.signatureMember.isDefined || feature.requestBlob.isDefined
+
+    def usesPayloadHeader(feature: HttpOperationMeta): Boolean =
+      feature.inputMembers.exists(_.binding match {
+        case HttpInputMemberBindingMeta.Header(key) =>
+          key.equalsIgnoreCase("Content-Type") || key.equalsIgnoreCase("Content-Length") ||
+          key.equalsIgnoreCase("Transfer-Encoding")
+        case _                                      => false
+      })
 
     def usesTraceHeaderForSignature(feature: HttpOperationMeta): Boolean =
       feature.inputMembers.exists { member =>

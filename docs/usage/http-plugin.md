@@ -110,9 +110,13 @@ Only the server needs `body_validation.py` and FastAPI.
 The bundled Python FastAPI server and HTTPX/HTTPX2 clients support
 `smithplates.codegen.http#signedBy`. Reference the **Smithy member name**,
 not the HTTP wire name. Bind that required string member with `@httpHeader`,
-`@httpQuery` or `@httpLabel`. `Content-Type` is reserved for the payload media
-type and cannot carry the signature. The signature must be available before reading
+`@httpQuery` or `@httpLabel`. The signature must be available before reading
 the payload.
+
+Signed operations and operations with blob inputs or outputs reject query
+literals in `@http(uri: ...)`. Use `@httpQuery` members instead. Signed and
+raw blob inputs reserve `Content-Type`, `Content-Length` and `Transfer-Encoding`
+for the transport. No input member can bind these headers, even for optional blobs.
 
 ```smithy
 use smithplates.codegen.http#signedBy
