@@ -278,10 +278,11 @@ async def ${fw("_checked_stream")}(
 <% val request = if (manualBody(operation)) fw("request") else "request" %>
 <% val auth = authArgument(ctx, operation) %>
 <% val signatureAdapter = signatures.get(operation.id).flatMap(_._3) %>
-<% val textBody = feature.signatureMember.isDefined && feature.requestBlob.isEmpty &&
-  validation.inputField(operation, R.bodyBindingMembers(operation).head.name).exists {
-    case (field, _) => resolver.underlying(valueType(field)) == StringT
-  } %>
+<% val signedJsonType = if (feature.signatureMember.isDefined && feature.requestBlob.isEmpty)
+  validation.inputField(operation, R.bodyBindingMembers(operation).head.name).map {
+    case (field, _) => resolver.underlying(valueType(field))
+  } else None %>
+<% val textBody = signedJsonType.contains(StringT) %>
 <% (adapters.get(operation.id).toList ++ signatureAdapter).foreach { case (adapter, shared, schema) => %>
 ${adapter}: ${fw("TypeAdapter")}[${shared}] = ${fw("TypeAdapter")}(
     ${schema}
@@ -317,6 +318,9 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
                     "schema": {
                         "$id": "urn:smithplates:${operation.id.namespace}:${operation.id.name}:request",
                         **${adapters(operation.id)._1}.json_schema(),
+<% if (signedJsonType.contains(DocumentT)) { %>
+                        "not": {"type": "null"},
+<% } %>
                     },
                 },
 <% if (textBody) { %>

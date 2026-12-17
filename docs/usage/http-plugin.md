@@ -143,7 +143,8 @@ JSON payload (including strings and enums), `None` signs and sends zero bytes. F
 before validating the default. Generation rejects non-null signed defaults
 that the generator cannot render, including timestamp, document and blob defaults.
 `@default(null)` clears a target default; the signed body remains required.
-Top-level JSON `null` returns 422, even for `Document`. Nested document
+Top-level JSON `null` returns 422, even for `Document` and named document shapes.
+The OpenAPI request schema excludes only the root null. Nested document
 values can be null. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON and constraint violations return 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
@@ -155,7 +156,9 @@ bytes it sends. Without a signer, supply the signature member explicitly;
 an injected signer takes precedence. Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
 Clients with OpenTelemetry tracing reserve `traceparent` and `tracestate`
-for propagation. Use another header for the signature.
+for propagation. Signed and binary operations reject these request headers
+for signatures, other input members and active API keys. Query parameters
+and metrics-only clients are unaffected.
 
 For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
 Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes

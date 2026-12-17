@@ -589,6 +589,7 @@ _signed_document_body_adapter: TypeAdapter[object] = TypeAdapter(object)
                     "schema": {
                         "$id": "urn:smithplates:example:SignedDocument:request",
                         **_signed_document_body_adapter.json_schema(),
+                        "not": {"type": "null"},
                     },
                 },
             },
