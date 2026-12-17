@@ -4,6 +4,7 @@ import cats.syntax.all.*
 import com.jacoby6000.smithplates.http.model.*
 import com.jacoby6000.smithplates.http.traits.HttpCookieAuthTrait
 import software.amazon.smithy.model.Model
+import software.amazon.smithy.model.shapes.MemberShape
 import software.amazon.smithy.model.shapes.OperationShape
 import software.amazon.smithy.model.shapes.ServiceShape
 import software.amazon.smithy.model.shapes.ShapeId
@@ -77,7 +78,8 @@ private[http] object HttpAuthExtractor {
       operation: OperationShape,
       serviceAuth: ServiceAuth,
       alternatives: List[HttpAuthAlternative],
-      inputMembers: List[HttpOperationInputMember]
+      inputMembers: List[HttpOperationInputMember],
+      controlledPayload: Option[MemberShape]
   ): HttpValidated[Unit] = {
     val activeSchemeIds = alternatives.map(_.schemeId).filterNot(_ == HttpAuthAlternative.NoAuth.schemeId).toSet
     val wireBindings    = serviceAuth.schemes
@@ -96,9 +98,21 @@ private[http] object HttpAuthExtractor {
         s"authentication conflicts with input member bound to query parameter '$name'"
     }
 
-    duplicateAuth.orElse(memberCollision) match {
-      case Some(reason) => InvalidHttpOperation(serviceShape, operation.getId.getName, reason).invalidNel
-      case None         => ().validNel
+    def invalid(reason: String) = InvalidHttpOperation(serviceShape, operation.getId.getName, reason)
+    val payloadCollision        = controlledPayload.flatMap { payload =>
+      List("Content-Type", "Content-Length", "Transfer-Encoding").collectFirst {
+        case key
+            if inputMembers.exists(internal.headerBindingMatches(_, key)) ||
+              wireBindings.exists { case (location, name, _) => location == "header" && key.equalsIgnoreCase(name) } =>
+          val reason = s"cannot bind transport-controlled $key header"
+          if (HttpPayloadExtractor.signatureMember(payload).isDefined) InvalidSignedPayload(payload.getId, reason)
+          else invalid(reason)
+      }
+    }
+
+    duplicateAuth.orElse(memberCollision).map(invalid).orElse(payloadCollision) match {
+      case Some(error) => error.invalidNel
+      case None        => ().validNel
     }
   }
 

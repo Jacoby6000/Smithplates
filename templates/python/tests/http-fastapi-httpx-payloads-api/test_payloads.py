@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from generated.example.code import Code
+from generated.example.failure import Failure
 from generated.example.greeting import Greeting
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
@@ -363,11 +364,50 @@ async def test_runtime_names(http: httpx.AsyncClient, service: AsyncMock, signat
     service.store.assert_awaited_once_with(quote_="a/b", urlencode_="a+b", str_=signatures.sign(BINARY), bytes_=BINARY)
 
 
+async def test_unmodeled_errors(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    client = FilesApiClient(http, BASE)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await client.by_header(body=Notice.model_validate_json(RAW), signature="wrong")
+    assert error.value.response.status_code == 401
+    service.by_header.assert_not_awaited()
+
+    async def consume(key: str, mode: str, body: AsyncIterator[bytes]) -> Receipt:
+        async for _ in body:
+            pytest.fail("invalid chunk reached handler")
+        pytest.fail("invalid stream accepted")
+
+    async def chunks(data: bytes) -> AsyncIterator[bytes]:
+        yield data
+
+    service.upload.side_effect = consume
+    for data, status in ((b"", 422), (b"x" * 65, 413)):
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            await client.upload(key="file", mode="explicit", body=chunks(data))
+        assert error.value.response.status_code == status
+
+
+def test_sync_errors() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/header":
+            return httpx.Response(401)
+        return httpx.Response(409, json={"message": "conflict"})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = SyncFilesApiClient(http, BASE)
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            client.by_header(body=Notice.model_validate_json(RAW), signature="wrong")
+        assert error.value.response.status_code == 401
+        result = client.store(quote_="file", urlencode_="explicit", str_="proof", bytes_=BINARY)
+        assert result == Failure(message="conflict")
+
+
 async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    http.params = httpx.QueryParams({"lang": ["en", "fr"], "format": "default"})
     received: list[bytes] = []
 
-    async def consume(key: str, body: AsyncIterator[bytes]) -> Receipt:
+    async def consume(key: str, mode: str, body: AsyncIterator[bytes]) -> Receipt:
         assert key == "a/b"
+        assert mode == "explicit"
         async for chunk in body:
             received.append(chunk)
         return Receipt(accepted=True)
@@ -384,16 +424,18 @@ async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signat
     service.upload.side_effect = consume
     service.download.return_value = download()
     client = FilesApiClient(http, BASE, signature_signer=signatures)
-    assert await client.upload(key="a/b", body=upload()) == Receipt(accepted=True)
+    assert await client.upload(key="a/b", mode="explicit", body=upload()) == Receipt(accepted=True)
     assert b"".join(received) == BINARY + RAW
     headers = {"Content-Type": "application/octet-stream"}
-    assert (await http.post("/upload/a/b", headers=headers, content=b"")).status_code == 422
-    assert (await http.post("/upload/a/b", content=b"x" * 65)).status_code == 413
+    params = {"mode": "explicit"}
+    assert (await http.post("/upload/a/b", params=params, headers=headers, content=b"")).status_code == 422
+    assert (await http.post("/upload/a/b", params=params, content=b"x" * 65)).status_code == 413
     assert received == [BINARY, RAW]
-    assert (await http.post("/upload/a/b", content=BINARY)).status_code == 200
+    assert (await http.post("/upload/a/b", params=params, content=BINARY)).status_code == 200
     assert received == [BINARY, RAW, BINARY]
-    async with client.download() as chunks:
+    async with client.download(formats=["png", "a+b"]) as chunks:
         assert b"".join([chunk async for chunk in chunks]) == BINARY + RAW
+    service.download.assert_awaited_once_with(formats=["png", "a+b"])
     service.download.return_value = download()
     assert (await http.get("/download")).headers.get_list("Content-Type") == ["application/custom"]
 
@@ -406,7 +448,7 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
     response = httpx.Response(200, content=download())
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as http:
         client = FilesApiClient(http, BASE, signature_signer=signatures)
-        async with client.download() as chunks:
+        async with client.download(formats=None) as chunks:
             assert await anext(chunks) == BINARY
         assert response.is_closed
 
@@ -518,18 +560,22 @@ def test_sync_streams(signatures: Signatures) -> None:
 
     class Transport(httpx.BaseTransport):
         def handle_request(self, request: httpx.Request) -> httpx.Response:
+            assert request.url.params.get_list("lang") == ["en", "fr"]
             if request.url.path == "/upload/a/b":
+                assert request.url.params.get_list("mode") == ["explicit"]
                 assert isinstance(request.stream, httpx.SyncByteStream)
                 received.extend(request.stream)
                 return httpx.Response(200, json={"accepted": True})
             assert request.url.path == "/download"
+            assert request.url.params.get_list("format") == ["png", "a+b"]
             return response
 
-    with httpx.Client(transport=Transport()) as http:
+    defaults = httpx.QueryParams({"lang": ["en", "fr"], "mode": "old", "format": "old"})
+    with httpx.Client(transport=Transport(), params=defaults) as http:
         client = SyncFilesApiClient(http, BASE, signature_signer=signatures)
-        assert client.upload(key="a/b", body=upload()) == Receipt(accepted=True)
+        assert client.upload(key="a/b", mode="explicit", body=upload()) == Receipt(accepted=True)
         assert received == [BINARY, RAW]
-        with client.download() as chunks:
+        with client.download(formats=["png", "a+b"]) as chunks:
             assert next(chunks) == BINARY
         assert response.is_closed
 
@@ -538,5 +584,5 @@ def test_download_error(signatures: Signatures) -> None:
     response = httpx.Response(503, content=b"unavailable")
     with httpx.Client(transport=httpx.MockTransport(lambda _: response)) as http:
         client = SyncFilesApiClient(http, BASE, signature_signer=signatures)
-        with pytest.raises(httpx.HTTPStatusError), client.download():
+        with pytest.raises(httpx.HTTPStatusError), client.download(formats=None):
             pytest.fail("exposed error response as a download")

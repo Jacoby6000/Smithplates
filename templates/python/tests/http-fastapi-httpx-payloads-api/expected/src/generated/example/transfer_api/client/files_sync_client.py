@@ -144,14 +144,20 @@ class FilesApiClient:
     @contextmanager
     def download(
         self,
+        formats: list[str] | None = None,
     ) -> Iterator[Iterator[bytes]]:
         _headers: dict[str, str] | None = None
 
+        query_params: list[tuple[str, str]] = []
+        if formats is not None:
+            for value in formats:
+                query_params.append(("format", _serialize_query_value(value)))
         request_url = f"{self._base_url}/download"
         with self._client.stream(
             "GET",
             request_url,
             headers=_headers,
+            params=tuple(query_params),
         ) as response:
             if response.status_code == 200:
                 yield response.iter_bytes()
@@ -562,16 +568,20 @@ class FilesApiClient:
     def upload(
         self,
         key: str,
+        mode: str,
         body: Iterable[bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_key = _encode_path_label(key, greedy=True)
+        query_params: list[tuple[str, str]] = []
+        query_params.append(("mode", _serialize_query_value(mode)))
         request_url = f"{self._base_url}/upload/{_encoded_key}"
         response = self._client.request(
             "POST",
             request_url,
             headers=_headers,
+            params=tuple(query_params),
             content=body,
         )
         return cast(

@@ -379,11 +379,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def clientBuildsQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
     operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding)
 
-  def clientPassesQueryPairs(operation: OperationModel[HttpOperationMeta]): Boolean =
-    operation.meta.feature.signatureMember.isDefined && clientBuildsQuery(operation)
+  def clientPassesQueryPairs(operation: OperationModel[HttpOperationMeta]): Boolean = {
+    val feature = operation.meta.feature
+    clientBuildsQuery(operation) &&
+    (feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined)
+  }
 
   def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
-    operation.meta.feature.signatureMember.isEmpty && clientBuildsQuery(operation)
+    clientBuildsQuery(operation) && !clientPassesQueryPairs(operation)
 
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,

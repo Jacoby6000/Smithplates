@@ -230,6 +230,7 @@ operation Store {
 operation Upload {
     input := {
         @required @httpLabel key: String
+        @required @httpQuery("mode") mode: String
         @required @httpPayload @length(min: 1, max: 64) body: ByteStream
     }
     output: Receipt
@@ -246,6 +247,7 @@ operation OptionalUpload {
 @readonly
 @http(method: "GET", uri: "/download", code: 200)
 operation Download {
+    input := { @httpQuery("format") formats: Names }
     output := @httpStaticHeader(name: "cOnTeNt-TyPe", value: "application/custom") {
         @required @httpPayload body: ByteStream
     }

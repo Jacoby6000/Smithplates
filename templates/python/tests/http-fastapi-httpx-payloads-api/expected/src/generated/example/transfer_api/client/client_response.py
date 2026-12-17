@@ -31,9 +31,10 @@ def parse_client_response(
     """Map an HTTP response to a generated API model using Smithy-derived bindings."""
     if response.status_code == blob_status:
         return response.content
-    if blob_status is not None and response.status_code not in binding.variants_by_status:
+    if response.status_code not in binding.variants_by_status:
         response.raise_for_status()
-        raise ValueError("Unexpected binary response status")
+        if blob_status is not None:
+            raise ValueError("Unexpected binary response status")
     if binding.variants_by_status.get(response.status_code) == "__empty__":
         if response.status_code >= 400:
             response.raise_for_status()
