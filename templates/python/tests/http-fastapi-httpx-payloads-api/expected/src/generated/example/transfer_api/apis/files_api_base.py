@@ -42,5 +42,5 @@ class FilesApiServiceProtocol(Protocol):
     ) -> Receipt: ...
     async def upload(
         self,
-        body: AsyncIterable[bytes],
+        body: AsyncIterable[bytes] | None,
     ) -> Receipt: ...

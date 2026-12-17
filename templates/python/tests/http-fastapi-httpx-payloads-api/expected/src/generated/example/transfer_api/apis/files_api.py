@@ -21,12 +21,13 @@ from generated.example.transfer_api.api_response import dispatch_api_response, d
 from generated.example.transfer_api.app_services import (
     ApiServices,
     get_api_services,
+    inline_body_schema,
     read_bounded_body,
     read_signed_body,
 )
 from generated.example.transfer_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import (
-    Field,  # noqa: F401
+    Field,
     TypeAdapter,
     ValidationError,
 )
@@ -34,11 +35,27 @@ from pydantic import (
 router = APIRouter()
 
 
+async def _optional_stream(request: Request) -> AsyncIterator[bytes] | None:
+    stream = request.stream()
+    if "content-type" in request.headers:
+        return stream
+    first = await anext(stream, b"")
+    if not first:
+        return None
+
+    async def replay() -> AsyncIterator[bytes]:
+        yield first
+        async for chunk in stream:
+            yield chunk
+
+    return replay()
+
+
 async def _checked_stream(
-    request: Request, *, min_length: int = 0, max_length: int | None = None
+    stream: AsyncIterator[bytes], *, min_length: int = 0, max_length: int | None = None
 ) -> AsyncIterator[bytes]:
     size = 0
-    async for chunk in request.stream():
+    async for chunk in stream:
         size += len(chunk)
         if max_length is not None and size > max_length:
             raise HTTPException(status_code=413, detail="Request body too large")
@@ -50,6 +67,8 @@ async def _checked_stream(
 
 _by_header_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
 
+_by_header_signature_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(min_length=5)])
+
 
 @router.post(
     "/header",
@@ -59,12 +78,16 @@ _by_header_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
                 "name": "X-Signature",
                 "in": "header",
                 "required": True,
-                "schema": {"type": "string"},
+                "schema": _by_header_signature_adapter.json_schema(),
             }
         ],
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": _by_header_body_adapter.json_schema()}},
+            "content": {
+                "application/json": {
+                    "schema": inline_body_schema(_by_header_body_adapter.json_schema()),
+                }
+            },
         },
     },
     responses={
@@ -80,6 +103,10 @@ async def by_header(
         request,
         request.headers.getlist("X-Signature"),
     )
+    try:
+        _by_header_signature_adapter.validate_python(signature)
+    except ValidationError as exc:
+        raise HTTPException(status_code=401, detail="Unauthorized") from exc
     try:
         body = _by_header_body_adapter.validate_json(_raw_body)
     except ValidationError as exc:
@@ -111,7 +138,11 @@ _by_label_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
         ],
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": _by_label_body_adapter.json_schema()}},
+            "content": {
+                "application/json": {
+                    "schema": inline_body_schema(_by_label_body_adapter.json_schema()),
+                }
+            },
         },
     },
     responses={
@@ -158,7 +189,11 @@ _by_query_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
         ],
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": _by_query_body_adapter.json_schema()}},
+            "content": {
+                "application/json": {
+                    "schema": inline_body_schema(_by_query_body_adapter.json_schema()),
+                }
+            },
         },
     },
     responses={
@@ -350,7 +385,7 @@ async def signed_bytes(
     "/upload",
     openapi_extra={
         "requestBody": {
-            "required": True,
+            "required": False,
             "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
         },
     },
@@ -363,7 +398,9 @@ async def upload(
     _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
-    body = _checked_stream(request, min_length=1, max_length=64)
+    body = await _optional_stream(request)
+    if body is not None:
+        body = _checked_stream(body, min_length=1, max_length=64)
     return cast(
         Receipt,
         dispatch_api_response(

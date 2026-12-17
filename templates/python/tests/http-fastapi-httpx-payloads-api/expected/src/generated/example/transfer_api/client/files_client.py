@@ -242,10 +242,11 @@ class FilesApiClient:
 
     async def upload(
         self,
-        body: AsyncIterable[bytes],
+        body: AsyncIterable[bytes] | None,
     ) -> Receipt:
         _headers: dict[str, str] | None = None
-        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+        if body is not None:
+            _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
         request_url = f"{self._base_url}/upload"
         response = await self._client.request(

@@ -13,21 +13,21 @@ from generated.example.transfer_api.api_response import dispatch_blob_response
 from generated.example.transfer_api.app_services import ApiServices, get_api_services, read_bounded_body
 from generated.example.transfer_api.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import (
-    Field,  # noqa: F401
+    Field,
     TypeAdapter,
     ValidationError,
 )
 
 router = APIRouter()
 
-_echo_json_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
+_echo_json_body_adapter: TypeAdapter[bytes] = TypeAdapter(Annotated[bytes, Field(min_length=1)])
 
 
 @router.post(
     "/json",
     openapi_extra={
         "requestBody": {
-            "required": True,
+            "required": False,
             "content": {"application/json": {"schema": {"type": "string", "format": "binary"}}},
         },
     },
@@ -47,7 +47,11 @@ async def echo_json(
 ) -> Response:
     _raw_body = await read_bounded_body(request)
     try:
-        request_url = _echo_json_body_adapter.validate_python(_raw_body)
+        request_url = (
+            None
+            if not _raw_body and "content-type" not in request.headers
+            else _echo_json_body_adapter.validate_python(_raw_body)
+        )
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]

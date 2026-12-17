@@ -83,6 +83,8 @@ async def test_signed_openapi(http: httpx.AsyncClient) -> None:
         (parameter,) = operation["parameters"]
         assert parameter["in"] == location and parameter["name"] == name
         assert parameter["required"] and parameter["schema"]["type"] == "string"
+        if path == "/header":
+            assert parameter["schema"]["minLength"] == 5
         body = operation["requestBody"]
         assert body["required"]
         if path.startswith("/greedy"):
@@ -91,6 +93,19 @@ async def test_signed_openapi(http: httpx.AsyncClient) -> None:
             schema = body["content"]["application/json"]["schema"]
             assert schema["required"] == ["event-name"]
             assert schema["properties"]["event-name"]["minLength"] == 2
+            child = schema["properties"]["child"]["anyOf"][0]
+            assert child["properties"]["value"]["type"] == "string"
+            assert child["required"] == ["value"]
+    for path in ("/json", "/upload"):
+        assert paths[path]["post"]["requestBody"]["required"] is False
+
+
+async def test_signature_constraint(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    proof = signatures.sign(b"")
+    assert len(proof) == 4
+    assert (await http.post("/header", headers={"X-Signature": proof}, content=b"")).status_code == 401
+    assert signatures.verified == [b""]
+    service.by_header.assert_not_awaited()
 
 
 async def test_wire_names(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
@@ -167,6 +182,20 @@ async def test_raw_blobs(http: httpx.AsyncClient, service: AsyncMock, signatures
     assert not signatures.verified
 
 
+async def test_optional_blobs(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    clients = create_api_clients(http, base_url=BASE)
+    service.echo_json.return_value = RAW
+    service.upload.return_value = Receipt(accepted=True)
+    assert await clients.raw_client.echo_json(request_url=None) == RAW
+    service.echo_json.assert_awaited_once_with(request_url=None)
+    assert await clients.files_client.upload(body=None) == Receipt(accepted=True)
+    service.upload.assert_awaited_once_with(body=None)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await clients.raw_client.echo_json(request_url=b"")
+    assert error.value.response.status_code == 422
+    service.echo_json.assert_awaited_once()
+
+
 async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
     received: list[bytes] = []
 
@@ -189,9 +218,12 @@ async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signat
     client = FilesApiClient(http, BASE, signature_signer=signatures)
     assert await client.upload(body=upload()) == Receipt(accepted=True)
     assert b"".join(received) == BINARY + RAW
-    assert (await http.post("/upload", content=b"")).status_code == 422
+    headers = {"Content-Type": "application/octet-stream"}
+    assert (await http.post("/upload", headers=headers, content=b"")).status_code == 422
     assert (await http.post("/upload", content=b"x" * 65)).status_code == 413
     assert received == [BINARY, RAW]
+    assert (await http.post("/upload", content=BINARY)).status_code == 200
+    assert received == [BINARY, RAW, BINARY]
     async with client.download() as chunks:
         assert b"".join([chunk async for chunk in chunks]) == BINARY + RAW
     service.download.return_value = download()
@@ -230,6 +262,20 @@ def test_sync_payloads(signatures: Signatures) -> None:
         assert clients.files_client.by_header(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
         assert clients.raw_client.echo_json(request_url=RAW) == RAW
         assert clients.files_client.signed_bytes(services=BINARY) == Receipt(accepted=True)
+
+
+def test_sync_optional_blobs() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert "content-type" not in request.headers
+        assert not request.content
+        if request.url.path == "/upload":
+            return httpx.Response(200, json={"accepted": True})
+        return httpx.Response(200, content=RAW)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        clients = create_sync_api_clients(http, base_url=BASE)
+        assert clients.raw_client.echo_json(request_url=None) == RAW
+        assert clients.files_client.upload(body=None) == Receipt(accepted=True)
 
 
 def test_sync_streams(signatures: Signatures) -> None:

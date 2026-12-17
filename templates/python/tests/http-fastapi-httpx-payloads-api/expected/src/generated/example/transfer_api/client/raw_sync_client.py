@@ -17,10 +17,11 @@ class RawApiClient:
 
     def echo_json(
         self,
-        request_url: bytes,
+        request_url: bytes | None,
     ) -> bytes:
         headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/json"}
+        if request_url is not None:
+            headers = {**(headers or {}), "Content-Type": "application/json"}
 
         _request_url = f"{self._base_url}/json"
         response = self._client.request(

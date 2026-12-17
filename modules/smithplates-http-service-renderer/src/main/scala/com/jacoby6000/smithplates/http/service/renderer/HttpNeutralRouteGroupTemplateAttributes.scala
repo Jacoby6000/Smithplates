@@ -249,10 +249,12 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def bodyMemberTypeAnnotation(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
-      member: HttpOperationInputMemberMeta
+      member: HttpOperationInputMemberMeta,
+      streamType: Option[String] = None
   ): String =
     if (operation.meta.feature.requestBlob.isDefined) {
-      if (member.required) "bytes" else "bytes | None"
+      val tpe = streamType.getOrElse("bytes")
+      if (member.required) tpe else s"$tpe | None"
     } else
       internal
         .inputFields(ctx, operation)
@@ -281,9 +283,10 @@ object HttpNeutralRouteGroupTemplateAttributes {
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
       payload: Option[String => String] = None,
-      services: String = "services"
+      services: String = "services",
+      auth: String = "auth"
   ): String = {
-    val args   = internal.operationCallArgumentList(ctx, operation, payload)
+    val args   = internal.operationCallArgumentList(ctx, operation, payload, auth)
     val target =
       s"$services.${HttpNeutralServiceTemplateAttributes.apiModuleName(tag(ctx))}.${operationMethodName(ctx, operation.id.name)}"
     if (args.length <= 2) {
@@ -309,9 +312,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         List(s"${routeParameterName(ctx, inputShapeName)}: $inputShapeName")
       case HttpOperationBodyBindingMeta.Members(members)         =>
         members.map { member =>
-          val annotation = streamType.fold(bodyMemberTypeAnnotation(ctx, operation, member)) { tpe =>
-            if (member.required) tpe else s"$tpe | None"
-          }
+          val annotation = bodyMemberTypeAnnotation(ctx, operation, member, streamType)
           s"${routeParameterName(ctx, member.name)}: $annotation"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
@@ -575,7 +576,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
     def operationCallArgumentList(
         ctx: RouteGroupView,
         operation: OperationModel[HttpOperationMeta],
-        payload: Option[String => String] = None
+        payload: Option[String => String] = None,
+        auth: String = "auth"
     ): List[String] = {
       val feature   = operation.meta.feature
       val routeArgs =
@@ -603,7 +605,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case HttpOperationBodyBindingMeta.None                     =>
           Nil
       }
-      val authArgs  = if (operationUsesAuth(operation)) List("auth=auth") else Nil
+      val authArgs  = if (operationUsesAuth(operation)) List(s"$auth=$auth") else Nil
       authArgs ++ routeArgs ++ bodyArgs
     }
 

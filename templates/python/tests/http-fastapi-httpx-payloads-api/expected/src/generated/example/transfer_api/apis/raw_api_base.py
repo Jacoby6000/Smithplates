@@ -7,5 +7,5 @@ from pydantic import Field  # noqa: F401
 class RawApiServiceProtocol(Protocol):
     async def echo_json(
         self,
-        request_url: bytes,
+        request_url: bytes | None,
     ) -> bytes: ...

@@ -23,8 +23,8 @@ blob Contents
 @http(method: "POST", uri: "/events")
 operation Receive {
     input := {
-        @required @httpHeader("X-Signature") signature: String
-        @required @httpPayload @signedBy("signature") body: RawEvent
+        @required @httpHeader("X-Signature") auth: String
+        @required @httpPayload @signedBy("auth") body: RawEvent
     }
     output := { @required @httpPayload body: RawEvent }
 }
@@ -32,7 +32,7 @@ operation Receive {
 @tags(["files"])
 @http(method: "POST", uri: "/contents")
 operation Store {
-    input := { @required @httpPayload @length(max: 64) body: Contents }
+    input := { @required @httpPayload @length(max: 64) auth: Contents }
     output: Item
 }
 

@@ -116,6 +116,12 @@ def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBi
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
 
+def authArgument(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): String = {
+  val members = op.meta.feature.inputMembers.filter(Routes.isRouteParameter) ++ Routes.bodyBindingMembers(op)
+  val names = members.map(_.name) ++ Routes.documentBodyInputShape(op)
+  freshName("auth", names.map(Routes.memberName(view, _)).toSet ++ Routes.documentBodyParameter(view, op).map(_._1))
+}
+
 // Exporters and importers must agree even when their local aliases differ.
 def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidation): String = {
   val reserved = validation.models.all.flatMap { model =>

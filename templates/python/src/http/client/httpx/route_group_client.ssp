@@ -57,6 +57,9 @@ from pydantic import ${fw.binding("Field")}  # noqa: F401
 
 <% if (ctx.openTelemetry.enabled) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import _client_call, _parse_response, _prepare_request
+<% if (downloads) { %>
+from ${R.servicePackageName(ctx)}.client.client_response import _client_failure
+<% } %>
 <% } else { %>
 from ${R.servicePackageName(ctx)}.client.client_response import parse_client_response
 <% } %>
@@ -166,7 +169,12 @@ class ${R.clientClassName(R.tag(ctx))}:
 <% } %>
 ${R.clientRequestHeadersBlock(ctx, operation, headers)}
 <% for (mime <- media) { %>
+<% if (feature.requestBlob.isDefined && !R.bodyBindingMembers(operation).head.required) { %>
+        if ${body.get} is not None:
+            ${headers} = {**(${headers} or {}), "Content-Type": ${pythonStringLiteral(mime)}}
+<% } else { %>
         ${headers} = {**(${headers} or {}), "Content-Type": ${pythonStringLiteral(mime)}}
+<% } %>
 <% } %>
 ${R.clientRequestPathLabelsBlock(ctx, operation, fw.apply)}
 ${R.clientRequestQueryParamsBlock(ctx, operation, fw.apply)}
@@ -192,8 +200,8 @@ ${R.clientRequestQueryParamsBlock(ctx, operation, fw.apply)}
                     try:
                         ${asyncPrefix}for chunk in response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}():
                             yield chunk
-                    except Exception:
-                        _observation.cause = "decode"
+                    except Exception as exc:
+                        _observation.cause = _client_failure(exc, _observation.status)
                         raise
 
                 if response.status_code == ${feature.successStatus}:

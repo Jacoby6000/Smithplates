@@ -106,6 +106,14 @@ def _resolve_model_type(type_name: str) -> type[object]:
 <% if (ctx.openTelemetry.enabled) { %>
 
 
+def _client_failure(exc: BaseException, status: int | None) -> str:
+    if isinstance(exc, CancelledError):
+        return "cancelled"
+    if isinstance(exc, (${httpLibrary}.TransportError, TimeoutError, ConnectionError)):
+        return "transport"
+    return "decode" if status is not None and 200 <= status < 300 else "client"
+
+
 @contextmanager
 def _client_call(operation: str, route: str, method: str) -> Iterator[_otel_http.Observation]:
     service = "${H.serviceName(ctx)}"
@@ -127,17 +135,8 @@ def _client_call(operation: str, route: str, method: str) -> Iterator[_otel_http
 <% } %>
         try:
             yield observation
-        except CancelledError:
-            observation.cause = "cancelled"
-            raise
-        except (${httpLibrary}.TransportError, TimeoutError, ConnectionError):
-            observation.cause = "transport"
-            raise
-        except BaseException:
-            if observation.status is not None and 200 <= observation.status < 300:
-                observation.cause = "decode"
-            else:
-                observation.cause = "client"
+        except BaseException as exc:
+            observation.cause = _client_failure(exc, observation.status)
             raise
         finally:
 <% if (ctx.openTelemetry.traces) { %>

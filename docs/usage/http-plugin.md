@@ -147,6 +147,12 @@ FastAPI documents the body and required signature parameter in OpenAPI.
 Use `@httpStaticHeader` on the output structure to set a fixed response
 header, including a `Content-Type` override.
 
+For optional blob inputs, pass `None` to omit the body and its `Content-Type`.
+FastAPI dispatches an empty untyped body as `None`. An explicit empty blob
+includes `Content-Type` and must satisfy `@length` like any other blob.
+When a payload or proof is named `auth`, the handler receives the authentication
+context as `auth_` (with additional underscores if needed).
+
 ```smithy
 @streaming
 @mediaType("application/zip")
@@ -162,7 +168,8 @@ structure DownloadOutput {
 ```
 
 FastAPI handlers consume and return async iterables of bytes. A streaming
-request is read only as the handler iterates. Use `@length` for byte limits:
+request is read as the handler iterates. Optional streams without `Content-Type`
+read one chunk to detect omission. Use `@length` for byte limits:
 the maximum is checked before each chunk is yielded and the minimum at EOF.
 The buffered request limit does not apply to streams.
 

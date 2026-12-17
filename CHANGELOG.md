@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Python FastAPI and HTTPX/HTTPX2 support raw blob and streaming HTTP payloads. `@signedBy` binds a signature to a sibling header, query or label member and verifies bytes before decoding.
+- Python FastAPI and HTTPX/HTTPX2 support raw blob and streaming HTTP payloads. Optional blobs distinguish omitted bodies from explicitly empty bytes. `@signedBy` binds a signature to a sibling header, query or label member and verifies bytes before decoding.
 - Split HTTP output by `targets`, model `namespaces` and route `tags`. Python HTTP `namespacePackages` lets separate distributions share an import namespace.
 - Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
 

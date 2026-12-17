@@ -6,4 +6,4 @@ from pydantic import BaseModel, Field
 
 
 class EchoJsonInput(BaseModel):
-    requestUrl: bytes = Field(...)
+    requestUrl: bytes | None = Field(default=None)

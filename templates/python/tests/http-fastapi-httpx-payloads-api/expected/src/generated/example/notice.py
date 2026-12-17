@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from generated.example.inner import Inner
+from generated.example.inner import _SmithplatesRequest as _InputInner
 from pydantic import BaseModel, Field
 
 
 class Notice(BaseModel):
     name: str = Field(..., alias="event-name")
+    child: Inner | None = Field(default=None)
 
 
 class _SmithplatesRequest(Notice, extra="forbid", defer_build=True):
     __smithplates_response_type__ = "Notice"
     name: Annotated[str, Field(min_length=2)] = Field(..., alias="event-name")
+    child: _InputInner | None = Field(default=None)

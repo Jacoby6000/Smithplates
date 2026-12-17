@@ -16,6 +16,11 @@ structure Notice {
     @jsonName("event-name")
     @length(min: 2)
     name: String
+    child: Inner
+}
+
+structure Inner {
+    @required value: String
 }
 
 structure Receipt {
@@ -26,7 +31,7 @@ structure Receipt {
 @http(method: "POST", uri: "/header", code: 200)
 operation ByHeader {
     input := {
-        @required @httpHeader("X-Signature") signature: String
+        @required @httpHeader("X-Signature") @length(min: 5) signature: String
         @required @httpPayload @signedBy("signature") body: Notice
     }
     output: Receipt
@@ -78,7 +83,7 @@ operation Greedy {
 @tags(["raw"])
 @http(method: "POST", uri: "/json", code: 200)
 operation EchoJson {
-    input := { @required @httpPayload requestUrl: JsonBytes }
+    input := { @length(min: 1) @httpPayload requestUrl: JsonBytes }
     output := { @required @httpPayload body: JsonBytes }
 }
 
@@ -97,7 +102,7 @@ blob ByteStream
 @tags(["files"])
 @http(method: "POST", uri: "/upload", code: 200)
 operation Upload {
-    input := { @required @httpPayload @length(min: 1, max: 64) body: ByteStream }
+    input := { @httpPayload @length(min: 1, max: 64) body: ByteStream }
     output: Receipt
 }
 
