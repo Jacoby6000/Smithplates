@@ -10,7 +10,9 @@ from typing import cast
 from urllib.parse import quote
 
 import httpx
+from generated.example.code import Code
 from generated.example.failure import Failure
+from generated.example.greeting import Greeting
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.client import SignatureSigner
@@ -287,6 +289,209 @@ class FilesApiClient:
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["signed_bytes"],
+            ),
+        )
+
+    def signed_code(
+        self,
+        body: Code | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/code"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_code"],
+            ),
+        )
+
+    def signed_count(
+        self,
+        body: int | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/count"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_count"],
+            ),
+        )
+
+    def signed_flag(
+        self,
+        body: bool | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/flag"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_flag"],
+            ),
+        )
+
+    def signed_greeting(
+        self,
+        body: Greeting | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/greeting"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_greeting"],
+            ),
+        )
+
+    def signed_names(
+        self,
+        body: list[str] | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/names"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_names"],
+            ),
+        )
+
+    def signed_pairs(
+        self,
+        body: dict[str, str] | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/pairs"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_pairs"],
+            ),
+        )
+
+    def signed_ratio(
+        self,
+        body: float | None,
+        proof: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        if self._signature_signer is not None:
+            proof = self._signature_signer.sign(_payload_bytes)
+        if not proof or not proof.strip():
+            raise ValueError("Missing payload signature: provide proof or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(proof)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
+
+        request_url = f"{self._base_url}/ratio"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_ratio"],
             ),
         )
 
