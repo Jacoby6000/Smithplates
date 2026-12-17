@@ -18,7 +18,7 @@ import com.jacoby6000.smithplates.codegen.core.strategy.config.ConfigurableTypeR
 val dateTimeType = TimestampT(TimestampFormat.DateTime)
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
-class FrameworkNames(reserved: Set[String]) {
+class FrameworkNames(reserved: Set[String], route: Boolean = false) {
   // Allocate once per module: a fallback may itself be another target's preferred alias.
   lazy val request = reserved.toList.sorted.foldLeft((reserved, Map.empty[String, String])) {
     case ((used, names), name) =>
@@ -29,6 +29,12 @@ class FrameworkNames(reserved: Set[String]) {
   val validationModule = alias("_validation")
   def apply(name: String): String = if (reserved(name)) alias("_" + name) else name
   def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
+
+  // Earlier endpoints can hide builtins in both module and class scope.
+  val builtins = if (route) reserved.intersect(builtinTypes ++ Set("anext", "len")) else Set.empty[String]
+  def builtin(name: String): String = if (builtins(name)) apply(name) else name
+  def annotation(tpe: String): String =
+    if (builtins.isEmpty) tpe else """\w+""".r.replaceAllIn(tpe, m => builtin(m.matched))
 
   def typed[S](view: Models.ModelView[S]): Models.ModelView[S] = view.typeRenderer match {
     case ConfigurableTypeRenderer(config) if reserved("Decimal") || reserved("datetime") =>
@@ -181,7 +187,7 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
 def fieldAlias(name: String, wire: String): Option[String] =
   Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
 
-def fieldArgs(field: Field, default: Option[String], name: String): String =
+def fieldArgs(field: Field, default: Option[String], name: String)(using fw: FrameworkNames): String =
   modelDefault(field, default) + fieldAlias(name, jsonMemberName(field.name, field.traits)).fold("")(", " + _)
 
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
@@ -210,12 +216,12 @@ def websocketNeeds(view: Services.ServiceView, target: NeutralType) = {
   }
 }
 
-def collectionFactory(default: Option[String]): Option[String] = default.collect {
-  case "[]" => "default_factory=list"
-  case "{}" => "default_factory=dict"
+def collectionFactory(default: Option[String])(using fw: FrameworkNames): Option[String] = default.collect {
+  case "[]" => "default_factory=" + fw.builtin("list")
+  case "{}" => "default_factory=" + fw.builtin("dict")
 }
 
-def modelDefault(field: Field, default: Option[String]): String =
+def modelDefault(field: Field, default: Option[String])(using fw: FrameworkNames): String =
   collectionFactory(default).getOrElse(default.fold(Models.fieldDefault(field))(v => s"default=$v, validate_default=True"))
 
 def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
@@ -224,15 +230,15 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   def child(inner: NeutralType, index: Int) = requestType(view, validation, inner, rules.children(index), jsonBody)
   val name = base match {
     case OptionalT(inner) => return requestType(view, validation, inner, rules, jsonBody) + " | None"
-    case ListT(inner) => s"list[${child(inner, 0)}]"
+    case ListT(inner) => s"${fw.builtin("list")}[${child(inner, 0)}]"
     case MapT(k, v) =>
       val key = child(k, 0)
       val value = child(v, 1)
-      if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
+      fw.builtin("dict") + (if (key.length + value.length > 60) s"[\n        $key,\n        $value\n    ]" else s"[$key, $value]")
     case ModelRef(id) if validation.requestModels(id) =>
       if (Models.internal.subjectModel(view).exists(_.id == id)) requestExport(view, validation)
       else fw.request(view.conventions.className(id))
-    case _ => Models.renderType(base, view)
+    case _ => fw.annotation(Models.renderType(base, view))
   }
   // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.
   val args = if (bound) Nil else validationArgs(base, rules, jsonBody)

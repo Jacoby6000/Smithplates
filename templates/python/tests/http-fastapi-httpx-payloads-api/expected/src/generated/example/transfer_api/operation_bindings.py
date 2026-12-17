@@ -21,6 +21,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "ByLabel",
             "by_query",
             "ByQuery",
+            "bytes",
+            "Bytes",
             "greedy",
             "Greedy",
             "legacy",

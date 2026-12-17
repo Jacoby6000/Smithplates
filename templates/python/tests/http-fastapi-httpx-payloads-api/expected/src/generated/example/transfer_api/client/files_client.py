@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from builtins import bytes as _bytes
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -141,11 +142,33 @@ class FilesApiClient:
             ),
         )
 
+    async def bytes(
+        self,
+        body: _bytes,
+    ) -> Receipt:
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+
+        request_url = f"{self._base_url}/bounded"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=body,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["bytes"],
+            ),
+        )
+
     @asynccontextmanager
     async def download(
         self,
         formats: list[str] | None,
-    ) -> AsyncIterator[AsyncIterator[bytes]]:
+    ) -> AsyncIterator[AsyncIterator[_bytes]]:
         _headers: dict[str, str] | None = None
 
         query_params: dict[str, list[str]] = {}
@@ -166,12 +189,12 @@ class FilesApiClient:
                 response.raise_for_status()
                 raise ValueError("Unexpected download status")
             await response.aread()
-            yield cast(AsyncIterator[bytes], parse_client_response(response, binding))
+            yield cast(AsyncIterator[_bytes], parse_client_response(response, binding))
 
     async def echo_bytes(
         self,
-        self_: bytes,
-    ) -> bytes:
+        self_: _bytes,
+    ) -> _bytes:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
@@ -183,7 +206,7 @@ class FilesApiClient:
             content=self_,
         )
         return cast(
-            bytes,
+            _bytes,
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["echo_bytes"],
@@ -193,7 +216,7 @@ class FilesApiClient:
 
     async def greedy(
         self,
-        body: bytes,
+        body: _bytes,
         services: str | None = None,
     ) -> Receipt:
         _payload_bytes = body
@@ -244,7 +267,7 @@ class FilesApiClient:
 
     async def optional_upload(
         self,
-        body: AsyncIterable[bytes] | None,
+        body: AsyncIterable[_bytes] | None,
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         if body is not None:
@@ -298,7 +321,7 @@ class FilesApiClient:
 
     async def signed_bytes(
         self,
-        services: bytes,
+        services: _bytes,
         headers: str | None = None,
     ) -> Receipt:
         _payload_bytes = services
@@ -590,9 +613,9 @@ class FilesApiClient:
         self,
         quote_: str,
         urlencode_: str,
-        bytes_: bytes,
+        bytes_: _bytes,
         str_: str | None = None,
-    ) -> bytes | Failure:
+    ) -> _bytes | Failure:
         _payload_bytes = bytes_
         if self._signature_signer is not None:
             str_ = self._signature_signer.sign(_payload_bytes)
@@ -613,7 +636,7 @@ class FilesApiClient:
             content=_payload_bytes,
         )
         return cast(
-            bytes | Failure,
+            _bytes | Failure,
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["store"],
@@ -625,7 +648,7 @@ class FilesApiClient:
         self,
         key: str,
         mode: str,
-        body: AsyncIterable[bytes],
+        body: AsyncIterable[_bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}

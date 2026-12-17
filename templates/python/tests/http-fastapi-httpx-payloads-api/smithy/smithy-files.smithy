@@ -11,8 +11,15 @@ service TransferApi {
     operations: [
         Legacy, QueryPairs, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
         SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs, SignedDocument,
-        SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
+        Bytes, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
     ]
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/bounded", code: 200)
+operation Bytes {
+    input := { @required @httpPayload @length(min: 2) body: Blob }
+    output: Receipt
 }
 
 @tags(["files"])
