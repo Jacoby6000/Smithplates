@@ -58,8 +58,8 @@ keep their recursive definitions under the operation's JSON body schema.
 Exclude null only at the root for `Document` and its aliases.
 An operation-specific JSON Schema `$id` scopes `$defs` references independently
 of router prefixes.
-Check UTF-8 strings and keys while normalizing `Document` numbers. The
-decimal decoder accepts escaped unpaired surrogates.
+The decimal decoder accepts escaped unpaired surrogates. Check every decoded
+string and key for valid UTF-8 before model validation.
 Check nested numbers before `signed_json_bytes` serializes the body:
 non-finite floats otherwise become JSON null. The client signs that one
 serialization and sends it as content. Pass signed

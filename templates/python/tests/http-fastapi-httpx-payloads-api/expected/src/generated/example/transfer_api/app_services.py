@@ -58,10 +58,24 @@ def _reject_constant(token: str) -> None:
     raise ValueError(token)
 
 
+def _validate_json_strings(value: object) -> None:
+    if isinstance(value, str):
+        value.encode("utf-8")
+    elif isinstance(value, list):
+        for item in value:
+            _validate_json_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            key.encode("utf-8")
+            _validate_json_strings(item)
+
+
 def decode_signed_json(payload: bytes, *, decimal: bool = False) -> object:
     try:
         if decimal:
-            return json.loads(payload.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
+            value = json.loads(payload.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
+            _validate_json_strings(value)
+            return value
         return from_json(payload, allow_inf_nan=False)
     except (ValueError, InvalidOperation, RecursionError) as exc:
         raise RequestValidationError([{"type": "json_invalid", "loc": ("body",), "msg": "Invalid JSON"}]) from exc
