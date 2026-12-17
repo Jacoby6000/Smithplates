@@ -52,5 +52,6 @@ def _document_numbers(value: object) -> object:
 
 
 document_numbers = BeforeValidator(_document_numbers)
+ExtraFields = dict[str, Annotated[object, document_numbers]]
 unique_items = AfterValidator(_unique_items)
 strict_integer = BeforeValidator(_integer)

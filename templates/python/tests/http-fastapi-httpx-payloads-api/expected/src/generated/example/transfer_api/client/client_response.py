@@ -23,6 +23,9 @@ def _check_finite(value: object) -> None:
     if isinstance(value, Decimal) and not value.is_finite():
         raise ValueError("Expected a finite JSON number")
     if isinstance(value, BaseModel):
+        # Server adapters can construct request models before their own serializers are built.
+        if not type(value).__pydantic_complete__:
+            type(value).model_rebuild()
         for _, item in value:
             _check_finite(item)
     elif isinstance(value, dict):

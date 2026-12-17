@@ -93,7 +93,9 @@ The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
-never compile server patterns. FastAPI routes import the JSON null guard from
+never compile server patterns. Signed request subclasses with allowed extras
+use the `Document` validator on each extra value. Build deferred serializers
+when forwarding these models through signed clients. FastAPI routes import the JSON null guard from
 `body_validation.py`. Raise `RequestValidationError` for explicit null so
 fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
 identical to the shared model via `requestOverride`, including flattened parameters

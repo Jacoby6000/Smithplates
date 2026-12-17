@@ -132,8 +132,9 @@ authentication runs first. Missing, blank, duplicate or rejected signatures
 and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
 Signed `BigDecimal` values, including nested fields, retain decimal precision
-through range validation and dispatch. In the same payload, `Document`
-numbers remain Python `int` or `float` values.
+through range validation and dispatch. Numbers in `Document` values and
+retained extra fields (`extra_fields: "allow"`) remain Python `int` or finite
+`float` values and serialize as JSON numbers when forwarded.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
 `application/json` string. Generated clients send JSON. For a defaulted
 JSON payload (including strings and enums), `None` signs and sends zero bytes. FastAPI verifies those bytes

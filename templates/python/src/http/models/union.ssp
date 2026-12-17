@@ -7,6 +7,7 @@ val targetView = H.unionTargetView(ctx)
 given fw: FrameworkNames = modelFramework(targetView, memberNames.map(H.unionVariantTypeName(ctx, _)))
 val importModels = H.importModels(ctx, ctx.subject)
 val input = validation.requestModels(ctx.subject.id)
+val signedExtras = input && validation.signedExtras(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val targets = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
@@ -55,7 +56,7 @@ from ${H.modulePath(ctx, model)} import ${modelImport(ctx, model.id, importAlias
 from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_.tpe.contains(fw.validationModule + "."))) { %>
+<% if (signedExtras || overrides.exists(_.tpe.contains(fw.validationModule + "."))) { %>
 from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
@@ -69,6 +70,9 @@ class ${v.name}(${fw("BaseModel")}):
 
 <% for (v <- overrides) { %>
 class ${v.request}(${v.name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
+<% if (signedExtras) { %>
+    __pydantic_extra__: ${fw.validationModule}.ExtraFields
+<% } %>
     ${v.declaration(v.tpe)}
 
 <% } %>${requestName} = ${unionAlias(variants.map(_.request))}

@@ -35,7 +35,8 @@ final case class HttpRequestValidation(
     settings: RequestValidationSettings,
     models: ModelSet[HttpMeta],
     fields: Map[ModelId, Map[String, InputRules]],
-    requestModels: Set[ModelId]
+    requestModels: Set[ModelId],
+    signedExtras: Set[ModelId] = Set.empty
 ) {
   def rules(id: ModelId, name: String): Option[InputRules] = fields.get(id).flatMap(_.get(name))
   val resolver: TypeResolver[HttpMeta]                     = TypeResolver.fromModelSet(models)
@@ -87,18 +88,19 @@ object HttpRequestValidation {
     }
 
     // Visit signed inputs first so shared request models retain their numeric checks.
-    val inputs    = operations.flatMap(_.input).distinct
+    val inputs       = operations.flatMap(_.input).distinct
     operations
       .filter(_.meta.feature.signatureMember.isDefined)
       .flatMap(_.input)
       .distinct
       .foreach(ref => visit(true)(ref.id))
+    val signedExtras = if (settings.extra == "allow") fields.keySet.toSet else Set.empty[ModelId]
     inputs.foreach(ref => visit(false)(ref.id))
-    val documents = operations
+    val documents    = operations
       .filter(_.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.Document])
       .flatMap(_.input.map(_.id))
       .toSet
-    val nested    = fields.valuesIterator.flatMap(_.valuesIterator).flatMap(_.targets).toSet
+    val nested       = fields.valuesIterator.flatMap(_.valuesIterator).flatMap(_.targets).toSet
 
     @scala.annotation.tailrec
     def parents(ids: Set[ModelId]): Set[ModelId] = {
@@ -111,7 +113,7 @@ object HttpRequestValidation {
     val required =
       if (settings.extra != "ignore") fields.keySet.toSet
       else parents(fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id }.toSet)
-    HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested))
+    HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested), signedExtras)
   }
 
   object internal {

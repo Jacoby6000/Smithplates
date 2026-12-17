@@ -11,6 +11,7 @@ val types = fw.typed(targetView)
 val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
+val signedExtras = input && validation.signedExtras(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
 val declarations = fields.map { field =>
   val default = memberDefault(types, field, resolver)
@@ -58,7 +59,7 @@ from ${H.modulePath(ctx, model)} import ${modelImport(ctx, model.id, importAlias
 from ${H.modulePath(ctx, model)} import ${requestName} as ${fw.request(importAlias)}
 <% } %>
 <% } %>
-<% if (overrides.exists(_._2.contains(fw.validationModule + "."))) { %>
+<% if (signedExtras || overrides.exists(_._2.contains(fw.validationModule + "."))) { %>
 from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModule}
 <% } %>
 
@@ -78,6 +79,9 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 
 class ${requestName}(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
     __smithplates_response_type__ = "${H.className(ctx)}"
+<% if (signedExtras) { %>
+    __pydantic_extra__: ${fw.validationModule}.ExtraFields
+<% } %>
 <% for ((name, fieldType, args) <- overrides) { %>
     ${declaration(name, fieldType, args)}
 <% } %>

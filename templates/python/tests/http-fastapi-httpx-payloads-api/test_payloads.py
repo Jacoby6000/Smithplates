@@ -114,6 +114,26 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
     assert json.loads(signatures.verified[-1])["child"]["amounts"] == [str(amount)]
 
 
+async def test_forward_signed_extras(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    raw = (
+        b'{"event-name":"ok","extra":{"price":1.25},'
+        b'"child":{"value":"x","amounts":[0.99999999999999999],"extra":[2.5]}}'
+    )
+    service.by_header.return_value = Receipt(accepted=True)
+    headers = {"X-Signature": signatures.sign(raw)}
+    assert (await http.post("/header", content=raw, headers=headers)).status_code == 200
+    body = service.by_header.await_args.kwargs["body"]
+    assert body.child.amounts == [Decimal("0.99999999999999999")]
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await client.by_header(body=body) == Receipt(accepted=True)
+    original, forwarded = signatures.verified
+    assert original == raw
+    data = json.loads(forwarded)
+    assert data["extra"] == {"price": 1.25}
+    assert data["child"]["extra"] == [2.5]
+    assert data["child"]["amounts"] == ["0.99999999999999999"]
+
+
 @pytest.mark.parametrize("number", [float("inf"), float("-inf"), float("nan")])
 async def test_nonfinite_before_signing(number: float) -> None:
     signer = Mock(spec=Signatures)
@@ -139,7 +159,16 @@ async def test_nonfinite_before_signing(number: float) -> None:
     signer.sign.assert_not_called()
 
 
-@pytest.mark.parametrize("field", [rb'"details":"\ud800"', rb'"details":{"\udfff":1}', rb'"groups":{"a":[["\ud800"]]}'])
+@pytest.mark.parametrize(
+    "field",
+    [
+        rb'"details":"\ud800"',
+        rb'"details":{"\udfff":1}',
+        rb'"groups":{"a":[["\ud800"]]}',
+        rb'"extra":{"\ud800":1}',
+        rb'"child":{"value":"x","extra":["\ud800"]}',
+    ],
+)
 async def test_invalid_document_unicode(
     http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, field: bytes
 ) -> None:
@@ -329,7 +358,13 @@ async def test_signed_json_constants(
 
 
 @pytest.mark.parametrize(
-    "member", [b'"details":1e400', b'"groups":{"a":[{"x":-1e400}]}', b'"child":{"value":"x","ratio":1e400}']
+    "member",
+    [
+        b'"details":1e400',
+        b'"groups":{"a":[{"x":-1e400}]}',
+        b'"child":{"value":"x","ratio":1e400}',
+        b'"child":{"value":"x","extra":[1e400]}',
+    ],
 )
 async def test_mixed_overflow(
     http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, member: bytes
@@ -453,7 +488,7 @@ async def test_verify_before_parse(http: httpx.AsyncClient, service: AsyncMock, 
     rejected = await http.post("/header", headers=headers, content=invalid)
     assert rejected.status_code == 401
     assert signatures.verified == [invalid]
-    for body in (invalid, b'{"name":"ready"}', b'{"event-name":"x"}', b'{"event-name":"ok","extra":1}'):
+    for body in (invalid, b'{"name":"ready"}', b'{"event-name":"x"}'):
         headers["X-Signature"] = signatures.sign(body)
         assert (await http.post("/header", headers=headers, content=body)).status_code == 422
         assert signatures.verified[-1] == body
