@@ -60,6 +60,7 @@ structure Inner {
     @required value: String
     child: Inner
     amounts: Amounts
+    ratio: Float
 }
 
 structure Receipt {

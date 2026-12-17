@@ -247,7 +247,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
     lookaround(rules).map(s => s"${fw.validationModule}.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
     Option.when(enumPattern)(s"${fw("AfterValidator")}(lambda value: $name(value))") ++
     Option.when(rules.traits.contains("uniqueItems"))(s"${fw.validationModule}.unique_items") ++
-    Option.when(rules.normalizeDocument)(s"${fw.validationModule}.document_numbers") ++
+    Option.when(rules.finiteNumbers && base == DocumentT)(s"${fw.validationModule}.document_numbers") ++
     Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])(s"${fw.validationModule}.strict_integer")
   if (annotations.isEmpty) name
   else if (enumPattern || name.length + annotations.mkString.length > 58)
@@ -285,7 +285,8 @@ def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean)(usin
     case StringValue(s) if lookaround(rules).isEmpty => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
   }
   val strict = Option.when(jsonBody && rules.strict && !base.isInstanceOf[ModelRef])("strict=True")
-  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict
+  val finite = Option.when(jsonBody && rules.finiteNumbers && (base == FloatT || base == DoubleT))("allow_inf_nan=False")
+  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict ++ finite
 }
 
 def enumBaseClass(base: com.jacoby6000.smithplates.codegen.core.NeutralType): String =

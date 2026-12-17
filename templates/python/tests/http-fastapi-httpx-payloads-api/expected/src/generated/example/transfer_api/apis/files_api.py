@@ -685,7 +685,7 @@ async def signed_count(
     )
 
 
-_signed_document_body_adapter: TypeAdapter[object] = TypeAdapter(object)
+_signed_document_body_adapter: TypeAdapter[object] = TypeAdapter(Annotated[object, _validation.document_numbers])
 
 
 @router.post(
@@ -982,7 +982,7 @@ async def signed_pairs(
     )
 
 
-_signed_ratio_body_adapter: TypeAdapter[float] = TypeAdapter(Annotated[float, Field(strict=True)])
+_signed_ratio_body_adapter: TypeAdapter[float] = TypeAdapter(Annotated[float, Field(strict=True, allow_inf_nan=False)])
 
 
 @router.post(

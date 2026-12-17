@@ -234,6 +234,7 @@ async def test_signed_document(http: httpx.AsyncClient, service: AsyncMock, sign
         b"Infinity",
         b"-Infinity",
         b"1e999999999999999999999",
+        b"-1e400",
         b"\xff",
         b"0.99999999999999999",
     ],
@@ -249,17 +250,17 @@ async def test_signed_decimal(
     assert (await http.post(path, content=raw, headers={header: "wrong"})).status_code == 401
     response = await http.post(path, content=raw, headers={header: signatures.sign(raw)})
     assert signatures.verified == [raw, raw]
-    if token == b"0.99999999999999999":
+    if token in (b"0.99999999999999999", b"-1e400"):
         assert response.status_code == 200
         body = handler.await_args.kwargs["body"]
-        assert (body.child.amounts[0] if nested else body) == Decimal("0.99999999999999999")
+        assert (body.child.amounts[0] if nested else body) == Decimal(token.decode())
     else:
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"][0] == "body"
         handler.assert_not_awaited()
 
 
-@pytest.mark.parametrize("token", [b"NaN", b"Infinity", b"-Infinity"])
+@pytest.mark.parametrize("token", [b"NaN", b"Infinity", b"-Infinity", b"1e400", b"-1e400"])
 async def test_signed_json_constants(
     http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, token: bytes
 ) -> None:
@@ -276,6 +277,20 @@ async def test_signed_json_constants(
     proof = signatures.sign(quoted)
     assert (await http.post("/document", content=quoted, headers={"X-Proof": proof})).status_code == 200
     service.signed_document.assert_awaited_once_with(body={"items": [token.decode()]}, proof=proof)
+
+
+@pytest.mark.parametrize(
+    "member", [b'"details":1e400', b'"groups":{"a":[{"x":-1e400}]}', b'"child":{"value":"x","ratio":1e400}']
+)
+async def test_mixed_overflow(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, member: bytes
+) -> None:
+    raw = b'{"event-name":"ok",' + member + b"}"
+    assert (await http.post("/label/wrong", content=raw)).status_code == 401
+    response = await http.post("/label/" + signatures.sign(raw), content=raw)
+    assert signatures.verified == [raw, raw]
+    assert response.status_code == 422
+    service.by_label.assert_not_awaited()
 
 
 async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
@@ -727,9 +742,46 @@ def test_sync_streams(signatures: Signatures) -> None:
         assert response.is_closed
 
 
-def test_download_error(signatures: Signatures) -> None:
-    response = httpx.Response(503, content=b"unavailable")
+def error_chunks(oversized: bool) -> Iterator[bytes]:
+    yield b'{"detail":'
+    if oversized:
+        yield b"x" * (1024 * 1024)
+        pytest.fail("read beyond the error body limit")
+    yield b'"temporary"}'
+
+
+def check_error(error: httpx.HTTPStatusError, oversized: bool) -> None:
+    assert error.response.status_code == 503
+    assert error.response.headers["retry-after"] == "10"
+    assert error.request.url.path == "/download"
+    if oversized:
+        assert error.response.content == b'{"detail":' + b"x" * (1024 * 1024 - 10)
+    else:
+        assert error.response.json() == {"detail": "temporary"}
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+def test_download_error(signatures: Signatures, oversized: bool) -> None:
+    response = httpx.Response(503, content=error_chunks(oversized), headers={"Retry-After": "10"})
     with httpx.Client(transport=httpx.MockTransport(lambda _: response)) as http:
         client = SyncFilesApiClient(http, BASE, signature_signer=signatures)
-        with pytest.raises(httpx.HTTPStatusError), client.download(formats=None):
+        with pytest.raises(httpx.HTTPStatusError) as error, client.download(formats=None):
             pytest.fail("exposed error response as a download")
+        assert response.is_closed
+        check_error(error.value, oversized)
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+async def test_async_download_error(signatures: Signatures, oversized: bool) -> None:
+    async def stream() -> AsyncIterator[bytes]:
+        for chunk in error_chunks(oversized):
+            yield chunk
+
+    response = httpx.Response(503, content=stream(), headers={"Retry-After": "10"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as http:
+        client = FilesApiClient(http, BASE, signature_signer=signatures)
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            async with client.download(formats=None):
+                pytest.fail("exposed error response as a download")
+        assert response.is_closed
+        check_error(error.value, oversized)
