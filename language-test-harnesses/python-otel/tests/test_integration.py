@@ -127,7 +127,10 @@ async def test_signed_and_streaming_transfers(telemetry):
             assert b"".join([chunk async for chunk in auth]) == raw
             return Item(value="stored")
 
-        async def fetch(self, auth):
+        async def fetch(self, auth, request, services, get_auth_verifier_, authenticate_required_request_):
+            assert auth.identity == "private-identity"
+            assert request == ["raw", "binary"]
+            assert (services, get_auth_verifier_, authenticate_required_request_) == ("files", "yes", "required")
             return chunks()
 
         async def export(self, auth, request):
@@ -162,7 +165,9 @@ async def test_signed_and_streaming_transfers(telemetry):
             assert await asyncio.to_thread(sender.receive_query, body=raw, formats=[]) == raw
         assert verified == [raw, raw, raw]
         assert await client.store(auth=chunks()) == Item(value="stored")
-        async with client.fetch() as data:
+        async with client.fetch(
+            request=["raw", "binary"], services="files", get_auth_verifier_="yes", authenticate_required_request_="required"
+        ) as data:
             assert b"".join([chunk async for chunk in data]) == raw
         connection.headers["Content-Type"] = "text/plain"
         async with client.export(request=None) as data:
@@ -194,6 +199,7 @@ async def test_download_failure_boundary(telemetry, mode, failure):
 
     before = counters(telemetry)
     response = transport.Response(200, content=chunks() if mode == "sync" else async_chunks())
+    params = dict(request=None, services=None, get_auth_verifier_=None, authenticate_required_request_=None)
     mock = transport.MockTransport(lambda _: response)
     sink = failure == "sink"
     handled = failure == "handled"
@@ -201,7 +207,7 @@ async def test_download_failure_boundary(telemetry, mode, failure):
     with nullcontext() if handled else error:
         if mode == "sync":
             with transport.Client(transport=mock) as connection:
-                with SyncFilesApiClient(connection, "http://test", Credentials()).fetch() as data:
+                with SyncFilesApiClient(connection, "http://test", Credentials()).fetch(**params) as data:
                     assert next(data) == b"first"
                     if sink:
                         raise ValueError("sink failed")
@@ -209,7 +215,7 @@ async def test_download_failure_boundary(telemetry, mode, failure):
                         next(data)
         else:
             async with transport.AsyncClient(transport=mock) as connection:
-                async with FilesApiClient(connection, "http://test", Credentials()).fetch() as data:
+                async with FilesApiClient(connection, "http://test", Credentials()).fetch(**params) as data:
                     assert await anext(data) == b"first"
                     if sink:
                         raise ValueError("sink failed")

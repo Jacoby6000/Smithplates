@@ -53,6 +53,12 @@ operation Store {
 @tags(["files"])
 @http(method: "GET", uri: "/contents")
 operation Fetch {
+    input := {
+        @httpQuery("format") request: Formats
+        @httpQuery("source") services: String
+        @httpQuery("verify") getAuthVerifier: String
+        @httpQuery("check") authenticateRequiredRequest: String
+    }
     output := { @required @httpPayload body: Contents }
 }
 

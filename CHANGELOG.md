@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FastAPI routes preserve modeled `request` keywords when injecting a request for authentication.
 - Bundled Python REST targets reject ambiguous flattened parameter names before generating invalid Python.
 - Python signed JSON clients preserve explicit nulls, extras, explicit defaults and in-place edits to default lists and maps. Untouched defaults stay omitted even when an extra matches the Python field name.
 - Signed JSON preserves `BigDecimal` precision through range validation and dispatch, keeps `Document` numbers numeric on round-trip and rejects floating-point overflow with 422.
