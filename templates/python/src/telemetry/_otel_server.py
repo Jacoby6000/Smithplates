@@ -41,7 +41,8 @@ def authentication(request: Request) -> Iterator[None]:
     try:
         yield
     except HTTPException as exc:
-        request.scope[_KEY].cause = "auth" if 400 <= exc.status_code < 500 else "server"
+        if exc.status_code != 413:
+            request.scope[_KEY].cause = "auth" if 400 <= exc.status_code < 500 else "server"
         raise
     except Exception:
         request.scope[_KEY].cause = "server"

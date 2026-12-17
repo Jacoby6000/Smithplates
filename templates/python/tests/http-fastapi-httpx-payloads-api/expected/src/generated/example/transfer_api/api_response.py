@@ -18,8 +18,9 @@ def dispatch_blob_response(
 ) -> Response:
     if isinstance(response, BaseModel):
         return cast(Response, dispatch_api_response(response, binding))
-    headers = dict(binding.variant_for_status(status_code).static_headers)
-    headers.setdefault("Content-Type", media_type)
+    headers, bound_type = _response_headers_and_media_type(None, binding.variant_for_status(status_code))
+    if not any(name.lower() == "content-type" for name in headers):
+        headers["Content-Type"] = bound_type or media_type
     if isinstance(response, bytes):
         return Response(response, status_code=status_code, headers=headers)
     return StreamingResponse(response, status_code=status_code, headers=headers)

@@ -7,11 +7,13 @@ from dataclasses import dataclass
 import httpx
 from generated.example.transfer_api.client import SignatureSigner
 from generated.example.transfer_api.client.files_sync_client import FilesApiClient
+from generated.example.transfer_api.client.raw_sync_client import RawApiClient
 
 
 @dataclass(frozen=True)
 class SyncApiClients:
     files_client: FilesApiClient
+    raw_client: RawApiClient
 
 
 def create_sync_api_clients(
@@ -26,5 +28,9 @@ def create_sync_api_clients(
             client,
             normalized_base_url,
             signature_signer=signature_signer,
+        ),
+        raw_client=RawApiClient(
+            client,
+            normalized_base_url,
         ),
     )

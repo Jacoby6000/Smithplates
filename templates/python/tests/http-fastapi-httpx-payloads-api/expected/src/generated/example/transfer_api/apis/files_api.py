@@ -53,13 +53,27 @@ _by_header_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
 
 @router.post(
     "/header",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Signature",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": _by_header_body_adapter.json_schema()}},
+        },
+    },
     responses={
         200: {"description": "Response"},
     },
     response_model_by_alias=True,
 )
 async def by_header(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
     signature, _raw_body = await read_signed_body(
@@ -75,7 +89,7 @@ async def by_header(
     return cast(
         Receipt,
         dispatch_api_response(
-            await services.files_api.by_header(signature=signature, body=body),
+            await _services.files_api.by_header(signature=signature, body=body),
             OPERATION_HTTP_BINDINGS["by_header"],
         ),
     )
@@ -86,13 +100,27 @@ _by_label_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
 
 @router.post(
     "/label/{signature}",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "signature",
+                "in": "path",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": _by_label_body_adapter.json_schema()}},
+        },
+    },
     responses={
         200: {"description": "Response"},
     },
     response_model_by_alias=True,
 )
 async def by_label(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
     signature, _raw_body = await read_signed_body(
@@ -108,7 +136,7 @@ async def by_label(
     return cast(
         Receipt,
         dispatch_api_response(
-            await services.files_api.by_label(signature=signature, body=body),
+            await _services.files_api.by_label(signature=signature, body=body),
             OPERATION_HTTP_BINDINGS["by_label"],
         ),
     )
@@ -119,13 +147,27 @@ _by_query_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
 
 @router.post(
     "/query",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "sig",
+                "in": "query",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": _by_query_body_adapter.json_schema()}},
+        },
+    },
     responses={
         200: {"description": "Response"},
     },
     response_model_by_alias=True,
 )
 async def by_query(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
     signature, _raw_body = await read_signed_body(
@@ -141,7 +183,7 @@ async def by_query(
     return cast(
         Receipt,
         dispatch_api_response(
-            await services.files_api.by_query(signature=signature, body=body),
+            await _services.files_api.by_query(signature=signature, body=body),
             OPERATION_HTTP_BINDINGS["by_query"],
         ),
     )
@@ -154,19 +196,19 @@ async def by_query(
     responses={
         200: {
             "description": "Response",
-            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+            "content": {"application/custom": {"schema": {"type": "string", "format": "binary"}}},
         },
     },
     response_model_by_alias=True,
 )
 async def download(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
 ) -> Response:
     return dispatch_blob_response(
-        await services.files_api.download(),
+        await _services.files_api.download(),
         OPERATION_HTTP_BINDINGS["download"],
         200,
-        "application/octet-stream",
+        "application/custom",
     )
 
 
@@ -179,7 +221,7 @@ _echo_bytes_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
         "requestBody": {
             "required": True,
             "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-        }
+        },
     },
     response_class=Response,
     status_code=200,
@@ -192,7 +234,7 @@ _echo_bytes_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
     response_model_by_alias=True,
 )
 async def echo_bytes(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Response:
     _raw_body = await read_bounded_body(request)
@@ -203,50 +245,104 @@ async def echo_bytes(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
     return dispatch_blob_response(
-        await services.files_api.echo_bytes(body=body),
+        await _services.files_api.echo_bytes(body=body),
         OPERATION_HTTP_BINDINGS["echo_bytes"],
         200,
         "application/octet-stream",
     )
 
 
-_echo_json_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
+_greedy_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
 
 
 @router.post(
-    "/json",
+    "/greedy/{services:path}",
     openapi_extra={
+        "parameters": [
+            {
+                "name": "services",
+                "in": "path",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": {"type": "string", "format": "binary"}}},
-        }
-    },
-    response_class=Response,
-    status_code=200,
-    responses={
-        200: {
-            "description": "Response",
-            "content": {"application/json": {"schema": {"type": "string", "format": "binary"}}},
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
         },
+    },
+    responses={
+        200: {"description": "Response"},
     },
     response_model_by_alias=True,
 )
-async def echo_json(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+async def greedy(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
-) -> Response:
-    _raw_body = await read_bounded_body(request)
+) -> Receipt:
+    services, _raw_body = await read_signed_body(
+        request,
+        [request.path_params["services"]],
+    )
     try:
-        body = _echo_json_body_adapter.validate_python(_raw_body)
+        body = _greedy_body_adapter.validate_python(_raw_body)
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
-    return dispatch_blob_response(
-        await services.files_api.echo_json(body=body),
-        OPERATION_HTTP_BINDINGS["echo_json"],
-        200,
-        "application/json",
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.greedy(services=services, body=body),
+            OPERATION_HTTP_BINDINGS["greedy"],
+        ),
+    )
+
+
+_signed_bytes_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
+
+
+@router.post(
+    "/signed",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_bytes(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    headers, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        services = _signed_bytes_body_adapter.validate_python(_raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_bytes(headers=headers, services=services),
+            OPERATION_HTTP_BINDINGS["signed_bytes"],
+        ),
     )
 
 
@@ -256,7 +352,7 @@ async def echo_json(
         "requestBody": {
             "required": True,
             "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
-        }
+        },
     },
     responses={
         200: {"description": "Response"},
@@ -264,14 +360,14 @@ async def echo_json(
     response_model_by_alias=True,
 )
 async def upload(
-    services: Annotated[ApiServices, Depends(get_api_services)],
+    _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
     body = _checked_stream(request, min_length=1, max_length=64)
     return cast(
         Receipt,
         dispatch_api_response(
-            await services.files_api.upload(body=body),
+            await _services.files_api.upload(body=body),
             OPERATION_HTTP_BINDINGS["upload"],
         ),
     )

@@ -21,6 +21,10 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "ByLabel",
             "by_query",
             "ByQuery",
+            "greedy",
+            "Greedy",
+            "signed_bytes",
+            "SignedBytes",
             "upload",
             "Upload",
         ),
@@ -34,7 +38,12 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "Download",
         ),
         responses(
-            ResponseVariantBinding("Blob", 200, "application/octet-stream"),
+            ResponseVariantBinding(
+                "Blob",
+                200,
+                "application/octet-stream",
+                static_headers=(("cOnTeNt-TyPe", "application/custom"),),
+            ),
         ),
     ),
     **dict.fromkeys(
@@ -43,7 +52,12 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "EchoBytes",
         ),
         responses(
-            ResponseVariantBinding("Blob", 200, "application/octet-stream"),
+            ResponseVariantBinding(
+                "Blob",
+                200,
+                "application/octet-stream",
+                static_headers=(("X-Version", "1"),),
+            ),
         ),
     ),
     **dict.fromkeys(

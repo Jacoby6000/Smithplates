@@ -58,15 +58,15 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
-        headers: dict[str, str] = {}
-        headers["X-Signature"] = str(signature)
-        headers = {**(headers or {}), "Content-Type": "application/json"}
+        _headers: dict[str, str] = {}
+        _headers["X-Signature"] = str(signature)
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
 
         request_url = f"{self._base_url}/header"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
+            headers=_headers,
             content=_payload_bytes,
         )
         return cast(
@@ -87,14 +87,14 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
-        headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/json"}
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
         _encoded_signature = _encode_path_label(signature)
         request_url = f"{self._base_url}/label/{_encoded_signature}"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
+            headers=_headers,
             content=_payload_bytes,
         )
         return cast(
@@ -115,8 +115,8 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
-        headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/json"}
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/json"}
 
         query_params: list[tuple[str, str]] = []
         query_params.append(("sig", _serialize_query_value(signature)))
@@ -127,7 +127,7 @@ class FilesApiClient:
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
+            headers=_headers,
             content=_payload_bytes,
         )
         return cast(
@@ -142,13 +142,13 @@ class FilesApiClient:
     async def download(
         self,
     ) -> AsyncIterator[AsyncIterator[bytes]]:
-        headers: dict[str, str] | None = None
+        _headers: dict[str, str] | None = None
 
         request_url = f"{self._base_url}/download"
         async with self._client.stream(
             "GET",
             request_url,
-            headers=headers,
+            headers=_headers,
         ) as response:
             if response.status_code == 200:
                 yield response.aiter_bytes()
@@ -164,14 +164,14 @@ class FilesApiClient:
         self,
         body: bytes,
     ) -> bytes:
-        headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/octet-stream"}
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
         request_url = f"{self._base_url}/bytes"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
+            headers=_headers,
             content=body,
         )
         return cast(
@@ -183,26 +183,60 @@ class FilesApiClient:
             ),
         )
 
-    async def echo_json(
+    async def greedy(
         self,
         body: bytes,
-    ) -> bytes:
-        headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/json"}
-
-        request_url = f"{self._base_url}/json"
+        services: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = body
+        if self._signature_signer is not None:
+            services = self._signature_signer.sign(_payload_bytes)
+        if not services or not services.strip():
+            raise ValueError("Missing payload signature: provide services or a signature_signer")
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+        _encoded_services = _encode_path_label(services, greedy=True)
+        request_url = f"{self._base_url}/greedy/{_encoded_services}"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
-            content=body,
+            headers=_headers,
+            content=_payload_bytes,
         )
         return cast(
-            bytes,
+            Receipt,
             parse_client_response(
                 response,
-                OPERATION_HTTP_BINDINGS["echo_json"],
-                blob_status=200,
+                OPERATION_HTTP_BINDINGS["greedy"],
+            ),
+        )
+
+    async def signed_bytes(
+        self,
+        services: bytes,
+        headers: str | None = None,
+    ) -> Receipt:
+        _payload_bytes = services
+        if self._signature_signer is not None:
+            headers = self._signature_signer.sign(_payload_bytes)
+        if not headers or not headers.strip():
+            raise ValueError("Missing payload signature: provide headers or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(headers)
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+
+        request_url = f"{self._base_url}/signed"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["signed_bytes"],
             ),
         )
 
@@ -210,14 +244,14 @@ class FilesApiClient:
         self,
         body: AsyncIterable[bytes],
     ) -> Receipt:
-        headers: dict[str, str] | None = None
-        headers = {**(headers or {}), "Content-Type": "application/octet-stream"}
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
         request_url = f"{self._base_url}/upload"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
+            headers=_headers,
             content=body,
         )
         return cast(

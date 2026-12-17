@@ -30,10 +30,16 @@ class FilesApiServiceProtocol(Protocol):
         self,
         body: bytes,
     ) -> bytes: ...
-    async def echo_json(
+    async def greedy(
         self,
+        services: str,
         body: bytes,
-    ) -> bytes: ...
+    ) -> Receipt: ...
+    async def signed_bytes(
+        self,
+        headers: str,
+        services: bytes,
+    ) -> Receipt: ...
     async def upload(
         self,
         body: AsyncIterable[bytes],

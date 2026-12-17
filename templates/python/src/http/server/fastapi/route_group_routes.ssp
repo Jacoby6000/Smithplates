@@ -84,16 +84,16 @@ val signatures = operations.flatMap { op =>
   op.meta.feature.signatureMember.map { name =>
     val member = op.meta.feature.inputMembers.find(_.name == name).get
     val request = fw("request")
-    val values = member.binding match {
-      case HttpInputMemberBindingMeta.Header(key) => s"$request.headers.getlist(${pythonStringLiteral(key)})"
-      case HttpInputMemberBindingMeta.Query(key) => s"$request.query_params.getlist(${pythonStringLiteral(key)})"
-      case HttpInputMemberBindingMeta.PathLabel => s"[$request.path_params[${pythonStringLiteral(name)}]]"
+    val (location, key, values) = member.binding match {
+      case HttpInputMemberBindingMeta.Header(key) => ("header", key, s"$request.headers.getlist(${pythonStringLiteral(key)})")
+      case HttpInputMemberBindingMeta.Query(key) => ("query", key, s"$request.query_params.getlist(${pythonStringLiteral(key)})")
+      case HttpInputMemberBindingMeta.PathLabel => ("path", name, s"[$request.path_params[${pythonStringLiteral(name)}]]")
       case HttpInputMemberBindingMeta.Payload => throw new IllegalArgumentException("Signature cannot be in the body")
     }
     val schema = validation.inputField(op, name).map { case (_, rules) =>
       requestType(types, validation, StringT, rules, false)
     }.filterNot(_ == "str")
-    op.id -> (R.memberName(ctx, name), values, schema)
+    op.id -> (R.memberName(ctx, name), values, schema, location, key)
   }
 }.toMap
 val adapters = operations.filter(op => manualBody(op) && !op.meta.feature.requestBlob.exists(_.streaming)).map { op =>
@@ -243,6 +243,11 @@ async def ${fw("_checked_stream")}(
 
 <% for (operation <- operations) { %>
 <% val feature = operation.meta.feature %>
+<% val responseMedia = feature.responseBlob.map { blob =>
+  feature.responseVariants.find(_.statusCode == feature.successStatus).toList.flatMap(_.staticHeaders)
+    .collectFirst { case (name, value) if name.equalsIgnoreCase("Content-Type") => value }.getOrElse(blob.mediaType)
+} %>
+<% val uri = feature.signatureMember.fold(feature.uriPattern)(name => feature.uriPattern.replace("{" + name + "+}", "{" + name + ":path}")) %>
 <% val request = if (manualBody(operation)) fw("request") else "request" %>
 <% adapters.get(operation.id).foreach { case (adapter, shared, schema) => %>
 ${adapter}: ${fw("TypeAdapter")}[${shared}] = ${fw("TypeAdapter")}(
@@ -259,12 +264,23 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 
 <% } %>
 @router.${operation.meta.feature.method.toLowerCase}(
-    "${operation.meta.feature.uriPattern}",
-<% feature.requestBlob.foreach { blob => %>
-    openapi_extra={"requestBody": {
-        "required": ${R.bodyBindingMembers(operation).head.required.toString.capitalize},
-        "content": {${pythonStringLiteral(blob.mediaType)}: {"schema": {"type": "string", "format": "binary"}}},
-    }},
+    "${uri}",
+<% if (manualBody(operation)) { %>
+    openapi_extra={
+<% signatures.get(operation.id).foreach { case (_, _, _, location, key) => %>
+        "parameters": [{
+            "name": ${pythonStringLiteral(key)}, "in": "${location}", "required": True, "schema": {"type": "string"},
+        }],
+<% } %>
+        "requestBody": {
+            "required": ${R.bodyBindingMembers(operation).head.required.toString.capitalize},
+<% if (feature.requestBlob.isDefined) { %>
+            "content": {${pythonStringLiteral(feature.requestBlob.get.mediaType)}: {"schema": {"type": "string", "format": "binary"}}},
+<% } else { %>
+            "content": {"application/json": {"schema": ${adapters(operation.id)._1}.json_schema()}},
+<% } %>
+        },
+    },
 <% } %>
 <% if (feature.responseBlob.isDefined) { %>
     response_class=${fw("Response")},
@@ -279,7 +295,7 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 <% if (statusCode == feature.successStatus && feature.responseBlob.isDefined) { %>
         ${statusCode}: {
             "description": "Response",
-            "content": {${pythonStringLiteral(feature.responseBlob.get.mediaType)}: {"schema": {"type": "string", "format": "binary"}}},
+            "content": {${pythonStringLiteral(responseMedia.get)}: {"schema": {"type": "string", "format": "binary"}}},
         },
 <% } else { %>
         ${statusCode}: {"description": "Response"},
@@ -295,7 +311,7 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 )
 <% } %>
 async def ${R.operationMethodName(ctx, operation.id.name)}(
-    services: ${fw("Annotated")}[ApiServices, ${fw("Depends")}(get_api_services)],
+    ${fw("services")}: ${fw("Annotated")}[ApiServices, ${fw("Depends")}(get_api_services)],
 <% if (R.operationUsesAuth(operation) || manualBody(operation)) { %>
     ${request}: ${fw("Request")},
 <% } %>
@@ -317,7 +333,7 @@ ${indent}    OPERATION_AUTH_BINDINGS["${R.operationMethodName(ctx, operation.id.
 ${indent}    get_auth_verifier(${request}),
 ${indent})
 <% } %>
-<% signatures.get(operation.id).foreach { case (name, values, schema) => %>
+<% signatures.get(operation.id).foreach { case (name, values, schema, _, _) => %>
 ${indent}${name}, ${rawBody} = await ${fw("read_signed_body")}(
 ${indent}    ${request}, ${values},
 ${indent})
@@ -348,7 +364,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } %>
 <% } %>
 <% val payload = Option.when(payloads.contains(operation.id))((name: String) => s"$bodyName.${payloadField(name)}") %>
-<% val serviceCall = R.operationServiceCallExpression(ctx, operation, payload) %>
+<% val serviceCall = R.operationServiceCallExpression(ctx, operation, payload, fw("services")) %>
 <% if (ctx.openTelemetry.traces) { %>
     with _otel_server.handler("${ctx.subject.service.id.name}", "${operation.id.name}"):
         _otel_result = ${serviceCall}
@@ -358,7 +374,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
     return ${fw("dispatch_blob_response")}(
         ${result},
         OPERATION_HTTP_BINDINGS["${R.operationMethodName(ctx, operation.id.name)}"],
-        ${feature.successStatus}, ${pythonStringLiteral(feature.responseBlob.get.mediaType)},
+        ${feature.successStatus}, ${pythonStringLiteral(responseMedia.get)},
     )
 <% } else { %>
     return ${fw("cast")}(

@@ -32,7 +32,7 @@ operation Receive {
 @tags(["files"])
 @http(method: "POST", uri: "/contents")
 operation Store {
-    input := { @required @httpPayload body: Contents }
+    input := { @required @httpPayload @length(max: 64) body: Contents }
     output: Item
 }
 

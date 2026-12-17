@@ -9,8 +9,10 @@ from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.app_factory import configure_services
 from generated.example.transfer_api.app_services import ApiServices
+from generated.example.transfer_api.client.client_registry import create_api_clients
 from generated.example.transfer_api.client.files_client import FilesApiClient
 from generated.example.transfer_api.client.files_sync_client import FilesApiClient as SyncFilesApiClient
+from generated.example.transfer_api.client.sync_client_registry import create_sync_api_clients
 
 BASE = "http://test"
 RAW = b'\n{ "event-name" : "ready" }\n'
@@ -20,9 +22,10 @@ BINARY = b"\x00\xff\x80"
 class Signatures:
     def __init__(self) -> None:
         self.verified: list[bytes] = []
+        self.prefix = "v1+"
 
     def sign(self, payload: bytes) -> str:
-        return "v1+" + payload.hex() + "="
+        return self.prefix + payload.hex() + "="
 
     async def verify(self, signature: str, payload: bytes) -> bool:
         self.verified.append(payload)
@@ -42,7 +45,9 @@ def signatures() -> Signatures:
 @pytest.fixture
 async def http(service: AsyncMock, signatures: Signatures) -> AsyncIterator[httpx.AsyncClient]:
     app = FastAPI()
-    configure_services(app, ApiServices(files_api=service), signature_verifier=signatures, max_body_bytes=64)
+    configure_services(
+        app, ApiServices(files_api=service, raw_api=service), signature_verifier=signatures, max_body_bytes=64
+    )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as transport:
         yield transport
 
@@ -63,6 +68,40 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
         assert args["signature"] == signatures.sign(payload)
         assert isinstance(args["body"], Notice) and args["body"].name == "café"
     assert len(signatures.verified) == 3
+
+
+async def test_signed_openapi(http: httpx.AsyncClient) -> None:
+    paths = (await http.get("/openapi.json")).json()["paths"]
+    assert "application/custom" in paths["/download"]["get"]["responses"]["200"]["content"]
+    for path, location, name in (
+        ("/header", "header", "X-Signature"),
+        ("/query", "query", "sig"),
+        ("/label/{signature}", "path", "signature"),
+        ("/greedy/{services}", "path", "services"),
+    ):
+        operation = paths[path]["post"]
+        (parameter,) = operation["parameters"]
+        assert parameter["in"] == location and parameter["name"] == name
+        assert parameter["required"] and parameter["schema"]["type"] == "string"
+        body = operation["requestBody"]
+        assert body["required"]
+        if path.startswith("/greedy"):
+            assert body["content"]["application/octet-stream"]["schema"]["format"] == "binary"
+        else:
+            schema = body["content"]["application/json"]["schema"]
+            assert schema["required"] == ["event-name"]
+            assert schema["properties"]["event-name"]["minLength"] == 2
+
+
+async def test_wire_names(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    service.signed_bytes.return_value = service.greedy.return_value = Receipt(accepted=True)
+    assert await client.signed_bytes(services=BINARY) == Receipt(accepted=True)
+    service.signed_bytes.assert_awaited_once_with(headers=signatures.sign(BINARY), services=BINARY)
+
+    signatures.prefix = "a/"
+    assert await client.greedy(body=BINARY) == Receipt(accepted=True)
+    service.greedy.assert_awaited_once_with(services=signatures.sign(BINARY), body=BINARY)
 
 
 async def test_verify_before_parse(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
@@ -103,7 +142,7 @@ async def test_ambiguous_or_oversize(http: httpx.AsyncClient, service: AsyncMock
 
 async def test_missing_signature_configuration(service: AsyncMock) -> None:
     app = FastAPI()
-    configure_services(app, ApiServices(files_api=service))
+    configure_services(app, ApiServices(files_api=service, raw_api=service))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as transport:
         client = FilesApiClient(transport, BASE)
         with pytest.raises(ValueError, match="Missing payload signature"):
@@ -114,17 +153,16 @@ async def test_missing_signature_configuration(service: AsyncMock) -> None:
 
 
 async def test_raw_blobs(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
-    client = FilesApiClient(http, BASE, signature_signer=signatures)
-    for send, handler, data in (
-        (client.echo_json, service.echo_json, RAW),
-        (client.echo_bytes, service.echo_bytes, BINARY),
-    ):
-        handler.return_value = data
-        assert await send(body=data) == data
-        handler.assert_awaited_once_with(body=data)
+    clients = create_api_clients(http, base_url=BASE, signature_signer=signatures)
+    service.echo_json.return_value = RAW
+    assert await clients.raw_client.echo_json(request_url=RAW) == RAW
+    service.echo_json.assert_awaited_once_with(request_url=RAW)
     service.echo_bytes.return_value = BINARY
+    assert await clients.files_client.echo_bytes(body=BINARY) == BINARY
+    service.echo_bytes.assert_awaited_once_with(body=BINARY)
     result = await http.post("/bytes", content=BINARY, headers={"Content-Type": "application/json"})
     assert result.content == BINARY
+    assert result.headers["X-Version"] == "1"
     service.echo_bytes.assert_awaited_with(body=BINARY)
     assert not signatures.verified
 
@@ -156,6 +194,8 @@ async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signat
     assert received == [BINARY, RAW]
     async with client.download() as chunks:
         assert b"".join([chunk async for chunk in chunks]) == BINARY + RAW
+    service.download.return_value = download()
+    assert (await http.get("/download")).headers.get_list("Content-Type") == ["application/custom"]
 
 
 async def test_async_download_closes_early(signatures: Signatures) -> None:
@@ -173,6 +213,10 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
 
 def test_sync_payloads(signatures: Signatures) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/signed":
+            assert request.headers["X-Proof"] == signatures.sign(BINARY)
+            assert request.content == BINARY
+            return httpx.Response(200, json={"accepted": True})
         if request.url.path == "/header":
             assert request.headers["X-Signature"] == signatures.sign(request.content)
             assert json.loads(request.content) == {"event-name": "ready"}
@@ -182,9 +226,10 @@ def test_sync_payloads(signatures: Signatures) -> None:
         return httpx.Response(200, content=RAW, headers={"Content-Type": "application/json"})
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
-        client = SyncFilesApiClient(http, BASE, signature_signer=signatures)
-        assert client.by_header(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
-        assert client.echo_json(body=RAW) == RAW
+        clients = create_sync_api_clients(http, base_url=BASE, signature_signer=signatures)
+        assert clients.files_client.by_header(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
+        assert clients.raw_client.echo_json(request_url=RAW) == RAW
+        assert clients.files_client.signed_bytes(services=BINARY) == Receipt(accepted=True)
 
 
 def test_sync_streams(signatures: Signatures) -> None:

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from generated.example.transfer_api.api_exception_handler import FallbackApiExceptionHandler
 from generated.example.transfer_api.api_exceptions import NotImplementedApiError
 from generated.example.transfer_api.apis.files_api import router as FilesApiRouter
+from generated.example.transfer_api.apis.raw_api import router as RawApiRouter
 from generated.example.transfer_api.app_services import DEFAULT_MAX_BODY_BYTES, ApiServices, SignatureVerifier
 
 
@@ -47,6 +48,7 @@ def configure_services(
     app.state.signature_verifier = signature_verifier
     app.state.api_services = services
     app.include_router(FilesApiRouter)
+    app.include_router(RawApiRouter)
 
 
 def create_app(

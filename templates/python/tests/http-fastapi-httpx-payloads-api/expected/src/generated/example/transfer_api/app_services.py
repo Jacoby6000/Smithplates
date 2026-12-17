@@ -7,11 +7,13 @@ from typing import Protocol
 
 from fastapi import HTTPException, Request
 from generated.example.transfer_api.apis.files_api_base import FilesApiServiceProtocol
+from generated.example.transfer_api.apis.raw_api_base import RawApiServiceProtocol
 
 
 @dataclass(frozen=True)
 class ApiServices:
     files_api: FilesApiServiceProtocol
+    raw_api: RawApiServiceProtocol
 
 
 def get_api_services(request: Request) -> ApiServices:

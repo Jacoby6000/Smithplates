@@ -18,6 +18,7 @@ from generated.fixture.api.gateway.client.websocket_client import GatewayWebsock
 from generated.fixture.api.transfers import app_factory as transfers
 from generated.fixture.api.transfers.api_exception_handler import DefaultFallbackApiExceptionHandler
 from generated.fixture.api.transfers.client.files_client import FilesApiClient
+from generated.fixture.api.transfers.client.files_sync_client import FilesApiClient as SyncFilesApiClient
 from generated.fixture.api.item import Item
 from generated.fixture.db.postgres.record_repository_psycopg import RecordRepositoryPsycopgService
 from generated.fixture.db.sqlite.record_repository_aiosqlite import RecordRepositoryAiosqliteService
@@ -98,6 +99,8 @@ async def test_signed_and_streaming_transfers(telemetry):
             return "private-signature"
 
         async def verify(self, signature, payload):
+            if signature == "fault":
+                raise RuntimeError("verifier fault")
             verified.append(payload)
             return signature == self.sign(payload)
 
@@ -126,10 +129,16 @@ async def test_signed_and_streaming_transfers(telemetry):
 
     files, signatures = Files(), Signatures()
     app = transfers.create_app(transfers.ApiServices(files), DefaultFallbackApiExceptionHandler(),
-                               files, signature_verifier=signatures)
+                               files, signature_verifier=signatures, max_body_bytes=64)
     async with serve(app) as url, transport.AsyncClient(trust_env=False) as connection:
+        before = counters(telemetry)
         rejected = await connection.post(url + "/events", content=raw, headers={"X-Signature": "private-signature"})
         assert rejected.status_code == 401
+        headers = {"Authorization": f"Bearer {TOKEN}", "X-Signature": "private-signature"}
+        for path in ("/events", "/contents"):
+            assert (await connection.post(url + path, content=b"x" * 65, headers=headers)).status_code == 413
+        headers["X-Signature"] = "fault"
+        assert (await connection.post(url + "/events", content=raw, headers=headers)).status_code == 500
         assert not verified
         client = FilesApiClient(connection, url, files, signature_signer=signatures)
         assert await client.receive(body=raw) == raw
@@ -137,8 +146,58 @@ async def test_signed_and_streaming_transfers(telemetry):
         assert await client.store(body=chunks()) == Item(value="stored")
         async with client.fetch() as data:
             assert b"".join([chunk async for chunk in data]) == raw
+    if METRICS:
+        delta = counters(telemetry) - before
+        assert delta[FAILURES + "auth", "server"] == 1
+        assert delta[FAILURES + "client", "server"] == 2
+        assert delta[FAILURES + "server", "server"] == 1
     assert_private(telemetry)
     assert_idle(telemetry)
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("sink", [True, False])
+async def test_download_failure_boundary(telemetry, mode, sink):
+    class Credentials:
+        def resolve_auth(self, scheme_id):
+            return AuthCredential(scheme_id, TOKEN)
+
+    def chunks():
+        yield b"first"
+        raise transport.ReadError("stream failed")
+
+    async def async_chunks():
+        for chunk in chunks():
+            yield chunk
+
+    before = counters(telemetry)
+    response = transport.Response(200, content=chunks() if mode == "sync" else async_chunks())
+    mock = transport.MockTransport(lambda _: response)
+    with pytest.raises(ValueError if sink else transport.ReadError, match="sink failed" if sink else "stream failed"):
+        if mode == "sync":
+            with transport.Client(transport=mock) as connection:
+                with SyncFilesApiClient(connection, "http://test", Credentials()).fetch() as data:
+                    assert next(data) == b"first"
+                    if sink:
+                        raise ValueError("sink failed")
+                    next(data)
+        else:
+            async with transport.AsyncClient(transport=mock) as connection:
+                async with FilesApiClient(connection, "http://test", Credentials()).fetch() as data:
+                    assert await anext(data) == b"first"
+                    if sink:
+                        raise ValueError("sink failed")
+                    await anext(data)
+    assert response.is_closed
+    delta = counters(telemetry) - before
+    if METRICS:
+        assert delta[REQUESTS, "client"] == 1
+        assert delta[FAILURES + "decode", "client"] == 0
+        assert delta[FAILURES + "transport", "client"] == int(not sink)
+    if TRACES:
+        span, = telemetry.spans()
+        assert span.attributes.get("error.type") == (None if sink else "transport")
+        assert span.status.is_ok == sink
 
 
 def assert_graph(spans, incoming):

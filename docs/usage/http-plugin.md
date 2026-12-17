@@ -128,7 +128,8 @@ the JSON and calls the handler with `proof` and a typed `Notification`.
 Malformed signed JSON returns 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
 
-Pass `signature_signer=` to a client registry factory or route-group client.
+Pass `signature_signer=` to a client registry factory or a route-group client
+with signed operations. The registry forwards it only to those groups.
 Implement `def sign(self, payload: bytes) -> str`. The client signs the same
 bytes it sends. Without a signer, supply the signature member explicitly;
 an injected signer takes precedence. Signed requests require a non-streaming
@@ -142,6 +143,9 @@ still passes through as bytes, including whitespace. Add `@signedBy` to an
 input blob to verify it without parsing. FastAPI limits buffered blob and
 signed requests to 1 MiB by default. Set `max_body_bytes=` on `create_app` or
 `configure_services` to change it. Oversized requests return 413.
+FastAPI documents the body and required signature parameter in OpenAPI.
+Use `@httpStaticHeader` on the output structure to set a fixed response
+header, including a `Content-Type` override.
 
 ```smithy
 @streaming

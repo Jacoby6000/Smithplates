@@ -2,12 +2,13 @@ $version: "2.0"
 namespace example
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#httpStaticHeader
 use smithplates.codegen.http#signedBy
 
 @httpService
 service TransferApi {
     version: "1"
-    operations: [ByHeader, ByQuery, ByLabel, EchoJson, EchoBytes, Upload, Download]
+    operations: [ByHeader, ByQuery, ByLabel, SignedBytes, Greedy, EchoJson, EchoBytes, Upload, Download]
 }
 
 structure Notice {
@@ -55,9 +56,29 @@ operation ByLabel {
 blob JsonBytes
 
 @tags(["files"])
+@http(method: "POST", uri: "/signed", code: 200)
+operation SignedBytes {
+    input := {
+        @required @httpHeader("X-Proof") headers: String
+        @required @httpPayload @signedBy("headers") services: Blob
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/greedy/{services+}", code: 200)
+operation Greedy {
+    input := {
+        @required @httpLabel services: String
+        @required @httpPayload @signedBy("services") body: Blob
+    }
+    output: Receipt
+}
+
+@tags(["raw"])
 @http(method: "POST", uri: "/json", code: 200)
 operation EchoJson {
-    input := { @required @httpPayload body: JsonBytes }
+    input := { @required @httpPayload requestUrl: JsonBytes }
     output := { @required @httpPayload body: JsonBytes }
 }
 
@@ -65,7 +86,9 @@ operation EchoJson {
 @http(method: "POST", uri: "/bytes", code: 200)
 operation EchoBytes {
     input := { @required @httpPayload body: Blob }
-    output := { @required @httpPayload body: Blob }
+    output := @httpStaticHeader(name: "X-Version", value: "1") {
+        @required @httpPayload body: Blob
+    }
 }
 
 @streaming
@@ -82,5 +105,7 @@ operation Upload {
 @readonly
 @http(method: "GET", uri: "/download", code: 200)
 operation Download {
-    output := { @required @httpPayload body: ByteStream }
+    output := @httpStaticHeader(name: "cOnTeNt-TyPe", value: "application/custom") {
+        @required @httpPayload body: ByteStream
+    }
 }

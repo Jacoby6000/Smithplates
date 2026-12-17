@@ -141,11 +141,10 @@ object HttpNeutralServiceTemplateAttributes {
     internal.tagSegments(moduleName).map(internal.capitalizeSegment).mkString + "Router"
 
   def routeGroupTags(ctx: ServiceView): List[String] =
-    ctx.subject.operations
-      .groupBy(operation => operation.meta.tags.headOption.getOrElse("default"))
-      .keys
-      .toList
-      .sorted
+    operations(ctx).map(internal.routeGroupTag).distinct.sorted
+
+  def signedRouteGroupTags(ctx: ServiceView): Set[String] =
+    restOperations(ctx).filter(_.meta.feature.signatureMember.isDefined).map(internal.routeGroupTag).toSet
 
   def operations(ctx: ServiceView): List[OperationModel[HttpOperationMeta]] =
     ctx.subject.operations
@@ -383,6 +382,9 @@ object HttpNeutralServiceTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def routeGroupTag(operation: OperationModel[HttpOperationMeta]): String =
+      operation.meta.tags.headOption.getOrElse("default")
+
     private val NoAuthId = ModelId("smithy.api", "noAuth")
 
     def isNoAuth(alternative: HttpAuthAlternativeMeta): Boolean =

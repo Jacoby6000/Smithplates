@@ -9,7 +9,7 @@
 <% val operations = bindings.map(_._1) %>
 <% val adapter = freshName("_body_adapter", reserved) %>
 <%
-val signed = ctx.subject.service.operations.exists(_.meta.feature.signatureMember.isDefined)
+val signed = operations.exists(_.meta.feature.signatureMember.isDefined)
 val uploads = operations.exists(_.meta.feature.requestBlob.exists(_.streaming))
 val downloads = operations.exists(_.meta.feature.responseBlob.exists(_.streaming))
 val iterable = if (asynchronous) "AsyncIterable" else "Iterable"
@@ -19,6 +19,8 @@ val clientType = if (asynchronous) "AsyncClient" else "Client"
 val asyncPrefix = if (asynchronous) "async " else ""
 val waitPrefix = if (asynchronous) "await " else ""
 val content = freshName("_payload_bytes", reserved)
+val headers = fw("headers")
+val url = fw("request_url")
 def needsCast(feature: HttpOperationMeta) =
   R.serviceConfiguresAuth(ctx) || feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined
 %>
@@ -128,15 +130,7 @@ class ${R.clientClassName(R.tag(ctx))}:
   val download = feature.responseBlob.exists(_.streaming)
   val body = R.bodyBindingMembers(operation).headOption.map(m => R.routeParameterName(ctx, m.name))
     .orElse(R.documentBodyParameter(ctx, operation).map(_._1))
-  val params = if (upload) {
-    val member = R.bodyBindingMembers(operation).head
-    val suffix = if (member.required) "" else " | None"
-    R.clientMethodParameters(types, operation).dropRight(1) :+ s"${body.get}: ${fw(iterable)}[bytes]$suffix"
-  } else {
-    val inputs = feature.inputMembers.filterNot(m => feature.signatureMember.contains(m.name))
-    val unsigned = operation.copy(meta = operation.meta.copy(feature = feature.copy(inputMembers = inputs)))
-    R.clientMethodParameters(types, unsigned) ++ signature.map(n => s"$n: str | None = None")
-  }
+  val params = R.clientMethodParameters(types, operation, Option.when(upload)(s"${fw(iterable)}[bytes]"))
   val media = feature.requestBlob.map(_.mediaType).orElse(signature.map(_ => "application/json"))
   val argument = if (signature.isDefined) s", content=$content"
     else if (feature.requestBlob.isDefined) s", content=${body.get}"
@@ -170,47 +164,69 @@ class ${R.clientClassName(R.tag(ctx))}:
         if not ${name} or not ${name}.strip():
             raise ValueError("Missing payload signature: provide ${name} or a signature_signer")
 <% } %>
-${R.clientRequestHeadersBlock(ctx, operation)}
+${R.clientRequestHeadersBlock(ctx, operation, headers)}
 <% for (mime <- media) { %>
-        headers = {**(headers or {}), "Content-Type": ${pythonStringLiteral(mime)}}
+        ${headers} = {**(${headers} or {}), "Content-Type": ${pythonStringLiteral(mime)}}
 <% } %>
-${R.clientRequestPathLabelsBlock(ctx, operation)}
-${R.clientRequestQueryParamsBlock(ctx, operation)}
+${R.clientRequestPathLabelsBlock(ctx, operation, fw.apply)}
+${R.clientRequestQueryParamsBlock(ctx, operation, fw.apply)}
 <% if (ctx.openTelemetry.enabled) { %>
         with _client_call("${operation.id.name}", "${operation.meta.feature.uriPattern}", "${operation.meta.feature.method.toUpperCase}") as _observation:
             request = self._client.build_request(
                 "${operation.meta.feature.method.toUpperCase}",
-                request_url,
-                headers=headers${argument},
+                ${url},
+                headers=${headers}${argument},
             )
             _prepare_request(_observation, request<% if (upload) { %>, streaming=True<% } %>)
 <% } %>
 <% if (download) {
-  val pad = if (ctx.openTelemetry.enabled) "    " else ""
+  val pad = if (ctx.openTelemetry.enabled) "        " else ""
 %>
 <% if (ctx.openTelemetry.enabled) { %>
             response = ${waitPrefix}self._client.send(request, stream=True)
             try:
+                consumer_error: Exception | None = None
                 _observation.status = response.status_code
+
+                ${asyncPrefix}def chunks() -> ${fw(iterator)}[bytes]:
+                    try:
+                        ${asyncPrefix}for chunk in response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}():
+                            yield chunk
+                    except Exception:
+                        _observation.cause = "decode"
+                        raise
+
+                if response.status_code == ${feature.successStatus}:
+                    result: ${resultType} = chunks()
+                else:
 <% } else { %>
         ${asyncPrefix}with self._client.stream(
             "${feature.method.toUpperCase}",
-            request_url,
-            headers=headers${argument},
+            ${url},
+            headers=${headers}${argument},
         ) as response:
+            if response.status_code == ${feature.successStatus}:
+                yield response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}()
+                return
 <% } %>
-${pad}            if response.status_code == ${feature.successStatus}:
-${pad}                yield response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}()
-${pad}                return
 ${pad}            binding = OPERATION_HTTP_BINDINGS["${method}"]
 ${pad}            if response.status_code not in binding.variants_by_status:
 ${pad}                response.raise_for_status()
 ${pad}                raise ValueError("Unexpected download status")
 ${pad}            ${waitPrefix}response.${if (asynchronous) "aread" else "read"}()
 <% if (ctx.openTelemetry.enabled) { %>
-                yield ${fw("cast")}(${resultType}, _parse_response(_observation, response, binding))
+                    result = ${fw("cast")}(${resultType}, _parse_response(_observation, response, binding))
+                try:
+                    yield result
+                except Exception as exc:
+                    if _observation.cause is not None:
+                        raise
+                    # Propagate caller failures after the HTTP observation closes.
+                    consumer_error = exc
             finally:
                 ${waitPrefix}response.${if (asynchronous) "aclose" else "close"}()
+        if consumer_error is not None:
+            raise consumer_error
 <% } else { %>
             yield ${fw("cast")}(${resultType}, parse_client_response(response, binding))
 <% } %>
@@ -227,8 +243,8 @@ ${pad}            ${waitPrefix}response.${if (asynchronous) "aread" else "read"}
 <% } else { %>
         response = ${waitPrefix}self._client.request(
             "${operation.meta.feature.method.toUpperCase}",
-            request_url,
-            headers=headers${argument},
+            ${url},
+            headers=${headers}${argument},
         )
 <% if (needsCast(feature)) { %>
         return ${fw("cast")}(
