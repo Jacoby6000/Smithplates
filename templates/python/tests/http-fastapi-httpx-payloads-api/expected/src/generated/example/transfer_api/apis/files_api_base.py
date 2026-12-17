@@ -2,7 +2,9 @@
 from collections.abc import AsyncIterable
 from typing import Annotated, Protocol  # noqa: F401
 
+from generated.example.code import Code
 from generated.example.failure import Failure
+from generated.example.greeting import Greeting
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from pydantic import Field  # noqa: F401
@@ -48,6 +50,41 @@ class FilesApiServiceProtocol(Protocol):
         self,
         headers: str,
         services: bytes,
+    ) -> Receipt: ...
+    async def signed_code(
+        self,
+        proof: str,
+        body: Code,
+    ) -> Receipt: ...
+    async def signed_count(
+        self,
+        proof: str,
+        body: int,
+    ) -> Receipt: ...
+    async def signed_flag(
+        self,
+        proof: str,
+        body: bool,
+    ) -> Receipt: ...
+    async def signed_greeting(
+        self,
+        proof: str,
+        body: Greeting,
+    ) -> Receipt: ...
+    async def signed_names(
+        self,
+        proof: str,
+        body: list[str],
+    ) -> Receipt: ...
+    async def signed_pairs(
+        self,
+        proof: str,
+        body: dict[str, str],
+    ) -> Receipt: ...
+    async def signed_ratio(
+        self,
+        proof: str,
+        body: float,
     ) -> Receipt: ...
     async def signed_text(
         self,

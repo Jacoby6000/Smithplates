@@ -389,7 +389,8 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } %>
 <% } %>
 <% if (manualBody(operation)) { %>
-<% val target = R.memberName(view, R.bodyBindingMembers(operation).head.name) %>
+<% val bodyMember = R.bodyBindingMembers(operation).head %>
+<% val target = R.memberName(view, bodyMember.name) %>
 <% if (feature.requestBlob.exists(_.streaming)) { %>
 <% if (optionalBlob(operation)) { %>
     ${target} = await ${fw("_optional_stream")}(${request})
@@ -407,24 +408,21 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
     ${rawBody} = await ${fw("read_bounded_body")}(${request})
 <% } %>
 <% val validate = if (feature.requestBlob.isDefined) "validate_python" else "validate_json" %>
+<% val bodyDefault = defaults(operation.id).get(bodyMember.name) %>
     try:
-<% if (optionalBlob(operation)) { %>
         ${target} = (
-            None if not ${rawBody} and "content-type" not in ${request}.headers
-            else ${adapters(operation.id)._1}.${validate}(${rawBody})
+<% if (optionalBlob(operation)) { %>
+            None if not ${rawBody} and "content-type" not in ${request}.headers else
+<% } %>
+<% if (textBody) { %>
+            ${adapters(operation.id)._1}.validate_python(${rawBody})
+            if ${request}.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain" else
+<% } %>
+<% bodyDefault.foreach { default => %>
+            ${adapters(operation.id)._1}.validate_python(${default}) if not ${rawBody} else
+<% } %>
+            ${adapters(operation.id)._1}.${validate}(${rawBody})
         )
-<% } else if (textBody) { %>
-        if ${request}.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
-            ${target} = ${adapters(operation.id)._1}.validate_python(${rawBody})
-<% defaults(operation.id).get(R.bodyBindingMembers(operation).head.name).foreach { default => %>
-        elif not ${rawBody}:
-            ${target} = ${adapters(operation.id)._1}.validate_python(${default})
-<% } %>
-        else:
-            ${target} = ${adapters(operation.id)._1}.validate_json(${rawBody})
-<% } else { %>
-        ${target} = ${adapters(operation.id)._1}.${validate}(${rawBody})
-<% } %>
     except ${fw("ValidationError")} as exc:
         raise ${fw("RequestValidationError")}([
             {**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)

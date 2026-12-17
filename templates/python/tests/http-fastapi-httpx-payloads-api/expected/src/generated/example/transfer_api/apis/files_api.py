@@ -14,6 +14,8 @@ from fastapi import (  # noqa: F401
     Response,
 )
 from fastapi.exceptions import RequestValidationError
+from generated.example.code import Code
+from generated.example.greeting import Greeting
 from generated.example.notice import Notice
 from generated.example.notice import _SmithplatesRequest as _InputNotice
 from generated.example.receipt import Receipt
@@ -25,6 +27,7 @@ from generated.example.transfer_api.app_services import (
     read_signed_body,
 )
 from generated.example.transfer_api.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import (
     Field,
     TypeAdapter,
@@ -437,6 +440,412 @@ async def signed_bytes(
     )
 
 
+_signed_code_body_adapter: TypeAdapter[Code] = TypeAdapter(Annotated[Code, _validation.strict_integer])
+
+
+@router.post(
+    "/code",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedCode:request",
+                        **_signed_code_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_code(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_code_body_adapter.validate_python(Code.ZERO)
+            if not _raw_body
+            else _signed_code_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_code(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_code"],
+        ),
+    )
+
+
+_signed_count_body_adapter: TypeAdapter[int] = TypeAdapter(Annotated[int, Field(strict=True)])
+
+
+@router.post(
+    "/count",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedCount:request",
+                        **_signed_count_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_count(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_count_body_adapter.validate_python(0)
+            if not _raw_body
+            else _signed_count_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_count(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_count"],
+        ),
+    )
+
+
+_signed_flag_body_adapter: TypeAdapter[bool] = TypeAdapter(Annotated[bool, Field(strict=True)])
+
+
+@router.post(
+    "/flag",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedFlag:request",
+                        **_signed_flag_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_flag(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_flag_body_adapter.validate_python(False)
+            if not _raw_body
+            else _signed_flag_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_flag(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_flag"],
+        ),
+    )
+
+
+_signed_greeting_body_adapter: TypeAdapter[Greeting] = TypeAdapter(Greeting)
+
+
+@router.post(
+    "/greeting",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedGreeting:request",
+                        **_signed_greeting_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_greeting(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_greeting_body_adapter.validate_python(Greeting.HELLO)
+            if not _raw_body
+            else _signed_greeting_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_greeting(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_greeting"],
+        ),
+    )
+
+
+_signed_names_body_adapter: TypeAdapter[list[str]] = TypeAdapter(list[str])
+
+
+@router.post(
+    "/names",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedNames:request",
+                        **_signed_names_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_names(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_names_body_adapter.validate_python([])
+            if not _raw_body
+            else _signed_names_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_names(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_names"],
+        ),
+    )
+
+
+_signed_pairs_body_adapter: TypeAdapter[dict[str, str]] = TypeAdapter(dict[str, str])
+
+
+@router.post(
+    "/pairs",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedPairs:request",
+                        **_signed_pairs_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_pairs(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_pairs_body_adapter.validate_python({})
+            if not _raw_body
+            else _signed_pairs_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_pairs(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_pairs"],
+        ),
+    )
+
+
+_signed_ratio_body_adapter: TypeAdapter[float] = TypeAdapter(Annotated[float, Field(strict=True)])
+
+
+@router.post(
+    "/ratio",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedRatio:request",
+                        **_signed_ratio_body_adapter.json_schema(),
+                    },
+                },
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_ratio(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        body = (
+            _signed_ratio_body_adapter.validate_python(0)
+            if not _raw_body
+            else _signed_ratio_body_adapter.validate_json(_raw_body)
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_ratio(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_ratio"],
+        ),
+    )
+
+
 _signed_text_body_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(min_length=2)])
 
 
@@ -478,12 +887,13 @@ async def signed_text(
         request.headers.getlist("X-Proof"),
     )
     try:
-        if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
-            body = _signed_text_body_adapter.validate_python(_raw_body)
-        elif not _raw_body:
-            body = _signed_text_body_adapter.validate_python("hello")
-        else:
-            body = _signed_text_body_adapter.validate_json(_raw_body)
+        body = (
+            _signed_text_body_adapter.validate_python(_raw_body)
+            if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain"
+            else _signed_text_body_adapter.validate_python("hello")
+            if not _raw_body
+            else _signed_text_body_adapter.validate_json(_raw_body)
+        )
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]

@@ -128,7 +128,7 @@ and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
 `application/json` string. Generated clients send JSON. For a defaulted
-string, `None` signs and sends zero bytes. FastAPI verifies those bytes
+JSON payload (including strings and enums), `None` signs and sends zero bytes. FastAPI verifies those bytes
 before validating the default. JSON `null` remains invalid; an empty
 `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON and constraint violations return 422. Applications own the algorithm, keys and

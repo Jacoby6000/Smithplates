@@ -8,7 +8,11 @@ use smithplates.codegen.http#signedBy
 @httpService
 service TransferApi {
     version: "1"
-    operations: [Legacy, ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
+    operations: [
+        Legacy, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
+        SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs,
+        SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
+    ]
 }
 
 @tags(["files"])
@@ -69,6 +73,89 @@ operation ByLabel {
 
 @mediaType("application/json")
 blob JsonBytes
+
+enum Greeting {
+    HELLO = "hello"
+    BYE = "bye"
+}
+
+intEnum Code {
+    ZERO = 0
+    ONE = 1
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/greeting", code: 200)
+operation SignedGreeting {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default("hello") body: Greeting
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/code", code: 200)
+operation SignedCode {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default(0) body: Code
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/flag", code: 200)
+operation SignedFlag {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default(false) body: Boolean
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/count", code: 200)
+operation SignedCount {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default(0) body: Integer
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/ratio", code: 200)
+operation SignedRatio {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default(0) body: Double
+    }
+    output: Receipt
+}
+
+list Names { member: String }
+map Pairs { key: String, value: String }
+
+@tags(["files"])
+@http(method: "POST", uri: "/names", code: 200)
+operation SignedNames {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default([]) body: Names
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/pairs", code: 200)
+operation SignedPairs {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @default({}) body: Pairs
+    }
+    output: Receipt
+}
 
 @tags(["files"])
 @http(method: "POST", uri: "/text", code: 200)
