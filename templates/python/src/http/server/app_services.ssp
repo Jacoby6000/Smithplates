@@ -99,16 +99,27 @@ def _validate_json_strings(value: object) -> None:
     elif isinstance(value, list):
         for item in value:
             _validate_json_strings(item)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            key.encode("utf-8")
-            _validate_json_strings(item)
+
+
+def _validated_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    # Nested objects already passed through this hook. Check each value before overwrite.
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        key.encode("utf-8")
+        _validate_json_strings(value)
+        result[key] = value
+    return result
 
 
 def decode_signed_json(payload: bytes, *, decimal: bool = False) -> object:
     try:
         if decimal:
-            value = json.loads(payload.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
+            value = json.loads(
+                payload.decode("utf-8"),
+                parse_float=Decimal,
+                parse_constant=_reject_constant,
+                object_pairs_hook=_validated_json_object,
+            )
             _validate_json_strings(value)
             return value
         return from_json(payload, allow_inf_nan=False)

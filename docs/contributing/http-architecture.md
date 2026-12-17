@@ -59,7 +59,8 @@ Exclude null only at the root for `Document` and its aliases.
 An operation-specific JSON Schema `$id` scopes `$defs` references independently
 of router prefixes.
 The decimal decoder accepts escaped unpaired surrogates. Check every decoded
-string and key for valid UTF-8 before model validation.
+string and key for valid UTF-8 as object pairs are decoded, before duplicate
+keys overwrite earlier values. Check root strings and arrays after decoding.
 Check nested numbers and UTF-8 strings (including keys and extras) before
 `signed_json_bytes` serializes the body. Serialization can replace lone
 surrogates in keys and turn non-finite floats into JSON null. The client signs that one
