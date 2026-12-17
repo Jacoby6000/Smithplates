@@ -8,7 +8,7 @@ use smithplates.codegen.http#signedBy
 @httpService
 service TransferApi {
     version: "1"
-    operations: [ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
+    operations: [ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
 }
 
 structure Notice {
@@ -111,10 +111,32 @@ operation EchoBytes {
 @streaming
 blob ByteStream
 
+@error("client")
+@httpError(409)
+structure Failure {
+    @required message: String
+}
+
 @tags(["files"])
-@http(method: "POST", uri: "/upload", code: 200)
+@http(method: "POST", uri: "/store/{quote+}", code: 200)
+operation Store {
+    input := {
+        @required @httpLabel quote: String
+        @required @httpHeader("X-Proof") str: String
+        @required @httpQuery("mode") urlencode: String
+        @required @httpPayload @signedBy("str") bytes: Blob
+    }
+    output := { @required @httpPayload body: Blob }
+    errors: [Failure]
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/upload/{key+}", code: 200)
 operation Upload {
-    input := { @required @httpPayload @length(min: 1, max: 64) body: ByteStream }
+    input := {
+        @required @httpLabel key: String
+        @required @httpPayload @length(min: 1, max: 64) body: ByteStream
+    }
     output: Receipt
 }
 

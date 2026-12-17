@@ -10,6 +10,7 @@ from typing import cast
 from urllib.parse import quote, urlencode
 
 import httpx
+from generated.example.failure import Failure
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.client import SignatureSigner
@@ -295,14 +296,52 @@ class FilesApiClient:
             ),
         )
 
+    async def store(
+        self,
+        quote_: str,
+        urlencode_: str,
+        bytes_: bytes,
+        str_: str | None = None,
+    ) -> bytes | Failure:
+        _payload_bytes = bytes_
+        if self._signature_signer is not None:
+            str_ = self._signature_signer.sign(_payload_bytes)
+        if not str_ or not str_.strip():
+            raise ValueError("Missing payload signature: provide str_ or a signature_signer")
+        _headers: dict[str, str] = {}
+        _headers["X-Proof"] = str(str_)
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+        _encoded_quote_ = _encode_path_label(quote_, greedy=True)
+        query_params: list[tuple[str, str]] = []
+        query_params.append(("mode", _serialize_query_value(urlencode_)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/store/{_encoded_quote_}"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=_payload_bytes,
+        )
+        return cast(
+            bytes | Failure,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["store"],
+                blob_status=200,
+            ),
+        )
+
     async def upload(
         self,
+        key: str,
         body: AsyncIterable[bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
-
-        request_url = f"{self._base_url}/upload"
+        _encoded_key = _encode_path_label(key, greedy=True)
+        request_url = f"{self._base_url}/upload/{_encoded_key}"
         response = await self._client.request(
             "POST",
             request_url,

@@ -116,15 +116,24 @@ def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBi
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
 
-// Reserve the method receiver only for route parameters, never for model fields.
+def builtinTypes = Set("bytes", "str", "int", "float", "bool", "list", "dict", "tuple", "object")
+
+// Rename flattened parameters only. Model fields and HTTP bindings keep their wire names.
 def methodView(view: Routes.RouteGroupView): Routes.RouteGroupView = {
-  val names = routeNames(view, Routes.restOperations(view))
-  if (!names("self")) view
+  val operations = Routes.restOperations(view)
+  val names = routeNames(view, operations)
+  val runtime = builtinTypes ++ Set("self",
+    "quote", "urlencode", "apply_operation_auth", "parse_client_response", "dispatch_api_response",
+    "get_auth_verifier", "_encode_path_label", "_serialize_query_value", "_client_call",
+    "_prepare_request", "_parse_response", "_client_failure", "_otel_server") ++
+    operations.filter(Routes.operationUsesAuth).map(Routes.operationAuthenticateFunction)
+  val aliases = names.intersect(runtime).map(n => n -> freshName(n, names)).toMap
+  if (aliases.isEmpty) view
   else view.copy(conventions = new com.jacoby6000.smithplates.codegen.core.strategy.Conventions {
     export view.conventions.{memberName as _, *}
-    def memberName(name: String): String = view.conventions.memberName(name) match {
-      case "self" => freshName("self", names)
-      case other => other
+    def memberName(name: String): String = {
+      val parameter = view.conventions.memberName(name)
+      aliases.getOrElse(parameter, parameter)
     }
   })
 }

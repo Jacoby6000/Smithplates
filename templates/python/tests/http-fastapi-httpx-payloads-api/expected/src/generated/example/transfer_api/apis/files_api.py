@@ -20,7 +20,6 @@ from generated.example.receipt import Receipt
 from generated.example.transfer_api.api_response import dispatch_api_response, dispatch_blob_response
 from generated.example.transfer_api.app_services import (
     ApiServices,
-    body_schema,
     get_api_services,
     read_bounded_body,
     read_signed_body,
@@ -85,7 +84,10 @@ _by_header_signature_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Fiel
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": body_schema(_by_header_body_adapter, "/header", "post"),
+                    "schema": {
+                        "$id": "urn:smithplates:example:ByHeader:request",
+                        **_by_header_body_adapter.json_schema(),
+                    },
                 },
             },
         },
@@ -140,7 +142,10 @@ _by_label_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": body_schema(_by_label_body_adapter, "/label/{signature}", "post"),
+                    "schema": {
+                        "$id": "urn:smithplates:example:ByLabel:request",
+                        **_by_label_body_adapter.json_schema(),
+                    },
                 },
             },
         },
@@ -191,7 +196,10 @@ _by_query_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": body_schema(_by_query_body_adapter, "/query", "post"),
+                    "schema": {
+                        "$id": "urn:smithplates:example:ByQuery:request",
+                        **_by_query_body_adapter.json_schema(),
+                    },
                 },
             },
         },
@@ -426,7 +434,10 @@ _signed_text_body_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(m
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": body_schema(_signed_text_body_adapter, "/text", "post"),
+                    "schema": {
+                        "$id": "urn:smithplates:example:SignedText:request",
+                        **_signed_text_body_adapter.json_schema(),
+                    },
                 },
                 "text/plain": {"schema": _signed_text_body_adapter.json_schema()},
             },
@@ -463,8 +474,67 @@ async def signed_text(
     )
 
 
+_store_body_adapter: TypeAdapter[bytes] = TypeAdapter(bytes)
+
+
 @router.post(
-    "/upload",
+    "/store/{quote:path}",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        },
+    },
+    response_class=Response,
+    status_code=200,
+    responses={
+        200: {
+            "description": "Response",
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        409: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def store(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+    *,
+    quote_: Annotated[str, Path(alias="quote")],
+    urlencode_: Annotated[str, Query(alias="mode")],
+) -> Response:
+    str_, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        bytes_ = _store_body_adapter.validate_python(_raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return dispatch_blob_response(
+        await _services.files_api.store(
+            str_=str_,
+            quote_=quote_,
+            urlencode_=urlencode_,
+            bytes_=bytes_,
+        ),
+        OPERATION_HTTP_BINDINGS["store"],
+        200,
+    )
+
+
+@router.post(
+    "/upload/{key:path}",
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -479,12 +549,14 @@ async def signed_text(
 async def upload(
     _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
+    *,
+    key: Annotated[str, Path()],
 ) -> Receipt:
     body = _checked_stream(request.stream(), min_length=1, max_length=64)
     return cast(
         Receipt,
         dispatch_api_response(
-            await _services.files_api.upload(body=body),
+            await _services.files_api.upload(key=key, body=body),
             OPERATION_HTTP_BINDINGS["upload"],
         ),
     )

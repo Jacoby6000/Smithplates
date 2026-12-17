@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
-from urllib.parse import quote
+from typing import Protocol
 
 from fastapi import HTTPException, Request
 from generated.example.transfer_api.apis.files_api_base import FilesApiServiceProtocol
 from generated.example.transfer_api.apis.raw_api_base import RawApiServiceProtocol
-from pydantic import TypeAdapter
 
 
 @dataclass(frozen=True)
@@ -23,13 +21,6 @@ def get_api_services(request: Request) -> ApiServices:
     if not isinstance(services, ApiServices):
         raise HTTPException(status_code=500, detail="API services are not configured")
     return services
-
-
-def body_schema(adapter: TypeAdapter[Any], path: str, method: str) -> dict[str, Any]:
-    # Keep recursive definitions local to this operation, referenced from the OpenAPI root.
-    key = quote(path.replace("~", "~0").replace("/", "~1"), safe="")
-    root = f"#/paths/{key}/{method}/requestBody/content/application~1json/schema"
-    return adapter.json_schema(ref_template=root + "/$defs/{model}")
 
 
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024

@@ -72,7 +72,6 @@ def optionalNested(op: OperationModel[HttpOperationMeta]): Boolean =
 def manualBody(op: OperationModel[HttpOperationMeta]): Boolean =
   op.meta.feature.signatureMember.isDefined || op.meta.feature.requestBlob.isDefined
 val signed = operations.exists(_.meta.feature.signatureMember.isDefined)
-val signedJson = operations.exists(op => op.meta.feature.signatureMember.isDefined && op.meta.feature.requestBlob.isEmpty)
 def optionalBlob(op: OperationModel[HttpOperationMeta]): Boolean =
   op.meta.feature.requestBlob.isDefined && !R.bodyBindingMembers(op).head.required
 val optionalStreams = operations.exists(op => optionalBlob(op) && op.meta.feature.requestBlob.exists(_.streaming))
@@ -198,9 +197,6 @@ from ${R.servicePackageName(ctx)}.api_response import dispatch_api_response
 <% if (signed) { %>
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_signed_body")}
 <% } %>
-<% if (signedJson) { %>
-from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("body_schema")}
-<% } %>
 <% if (unsignedBlob) { %>
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_bounded_body")}
 <% } %>
@@ -274,7 +270,9 @@ async def ${fw("_checked_stream")}(
   feature.responseVariants.find(_.statusCode == feature.successStatus).toList.flatMap(_.staticHeaders)
     .collectFirst { case (name, value) if name.equalsIgnoreCase("Content-Type") => value }.getOrElse(blob.mediaType)
 } %>
-<% val uri = feature.signatureMember.fold(feature.uriPattern)(name => feature.uriPattern.replace("{" + name + "+}", "{" + name + ":path}")) %>
+<% val uri = feature.inputMembers.filter(R.internal.isPathLabelBinding).foldLeft(feature.uriPattern) {
+  case (path, member) => path.replace("{" + member.name + "+}", "{" + member.name + ":path}")
+} %>
 <% val request = if (manualBody(operation)) fw("request") else "request" %>
 <% val auth = authArgument(ctx, operation) %>
 <% val signatureAdapter = signatures.get(operation.id).flatMap(_._3) %>
@@ -314,9 +312,10 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 <% } else { %>
             "content": {
                 "application/json": {
-                    "schema": ${fw("body_schema")}(
-                        ${adapters(operation.id)._1}, "${uri.replace(":path", "")}", "${feature.method.toLowerCase}"
-                    ),
+                    "schema": {
+                        "$id": "urn:smithplates:${operation.id.namespace}:${operation.id.name}:request",
+                        **${adapters(operation.id)._1}.json_schema(),
+                    },
                 },
 <% if (textBody) { %>
                 "text/plain": {"schema": ${adapters(operation.id)._1}.json_schema()},

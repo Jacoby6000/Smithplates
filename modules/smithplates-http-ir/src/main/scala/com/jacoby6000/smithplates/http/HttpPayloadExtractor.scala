@@ -58,8 +58,8 @@ private[http] object HttpPayloadExtractor {
       def invalid(reason: String): HttpValidated[Unit] = InvalidSignedPayload(member.getId, reason).invalidNel
 
       val siblings                            = model.expectShape(member.getContainer).getAllMembers.asScala
-      def isBody(field: MemberShape): Boolean =
-        HttpOperationInputMemberExtractor.internal.resolveBinding(field) == HttpInputMemberBinding.Payload()
+      def binding(field: MemberShape)         = HttpOperationInputMemberExtractor.internal.resolveBinding(field)
+      def isBody(field: MemberShape): Boolean = binding(field) == HttpInputMemberBinding.Payload()
 
       if (!member.hasTrait(classOf[HttpPayloadTrait]) || !member.requiredMember || !isBody(member)) {
         invalid("requires a required @httpPayload member")
@@ -68,18 +68,24 @@ private[http] object HttpPayloadExtractor {
       } else {
         val name = signatureMember(member).getOrElse("")
         siblings.get(name) match {
-          case None                                          => invalid(s"unknown signature member '$name'")
-          case Some(signature) if signature == member        => invalid("a payload cannot sign itself")
-          case Some(signature) if !signature.requiredMember  =>
+          case None                                         => invalid(s"unknown signature member '$name'")
+          case Some(signature) if signature == member       => invalid("a payload cannot sign itself")
+          case Some(signature) if !signature.requiredMember =>
             invalid(s"signature member '$name' must be required")
-          case Some(signature) if isBody(signature)          =>
-            invalid(s"signature member '$name' must use @httpHeader, @httpQuery, or @httpLabel")
-          case Some(_) if siblings.values.count(isBody) != 1 =>
-            invalid("the signed payload must be the only body member")
-          case Some(signature)                               =>
-            val target = model.expectShape(signature.getTarget)
-            if (!target.isStringShape || target.isEnumShape) invalid(s"signature member '$name' must target a string")
-            else ().validNel
+          case Some(signature)                              =>
+            binding(signature) match {
+              case HttpInputMemberBinding.Payload()                                           =>
+                invalid(s"signature member '$name' must use @httpHeader, @httpQuery, or @httpLabel")
+              case HttpInputMemberBinding.Header(key) if key.equalsIgnoreCase("Content-Type") =>
+                invalid(s"signature member '$name' cannot use the payload Content-Type header")
+              case _ if siblings.values.count(isBody) != 1                                    =>
+                invalid("the signed payload must be the only body member")
+              case _                                                                          =>
+                val target = model.expectShape(signature.getTarget)
+                if (!target.isStringShape || target.isEnumShape)
+                  invalid(s"signature member '$name' must target a string")
+                else ().validNel
+            }
         }
       }
     }

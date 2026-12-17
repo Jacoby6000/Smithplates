@@ -71,4 +71,14 @@ OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
             ResponseVariantBinding("Blob", 200, "application/json"),
         ),
     ),
+    **dict.fromkeys(
+        (
+            "store",
+            "Store",
+        ),
+        responses(
+            ResponseVariantBinding("Blob", 200, "application/octet-stream"),
+            ResponseVariantBinding("Failure", 409, "application/json"),
+        ),
+    ),
 }
