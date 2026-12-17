@@ -60,13 +60,14 @@ An operation-specific JSON Schema `$id` scopes `$defs` references independently
 of router prefixes.
 The decimal decoder accepts escaped unpaired surrogates. Check every decoded
 string and key for valid UTF-8 before model validation.
-Check nested numbers before `signed_json_bytes` serializes the body:
-non-finite floats otherwise become JSON null. The client signs that one
+Check nested numbers and UTF-8 strings (including keys and extras) before
+`signed_json_bytes` serializes the body. Serialization can replace lone
+surrogates in keys and turn non-finite floats into JSON null. The client signs that one
 serialization and sends it as content. Pass signed
 requests' query values as raw pairs so client defaults cannot replace them.
 For signed and binary operations, check modeled request headers and effective
 auth bindings before generating clients that replace trace context headers.
-Reject dot segments in label proofs before path encoding. Scope flattened parameter
+Reject dot segments in the shared path label encoder. Scope flattened parameter
 aliases to each operation across the client, protocol and route.
 Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload

@@ -162,8 +162,9 @@ replay policy. Only the body bytes are signed.
 Pass `signature_signer=` to a client registry factory or a route-group client
 with signed operations. The registry forwards it only to those groups.
 Implement `def sign(self, payload: bytes) -> str`. The client signs the same
-bytes it sends. Non-finite JSON numbers raise `ValueError` before signing or
-sending, including in nested models and documents. Without a signer, supply
+bytes it sends. Non-finite JSON numbers and unpaired Unicode surrogates raise
+`ValueError` before signing or sending, including in map keys, nested models
+and extras. Without a signer, supply
 the signature member explicitly. An injected signer takes precedence.
 Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
@@ -174,8 +175,8 @@ and metrics-only clients are unaffected.
 
 For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
 Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
-`%2F` before routing. Clients reject `.` and `..` anywhere they form a whole
-path segment. Pass the original proof without percent-encoding.
+`%2F` before routing. Clients reject `.` and `..` as whole path segments
+in any label, including upload keys. Pass the original proof without percent-encoding.
 For signed requests and binary transfers, explicit query values override
 same-name client defaults and preserve other query parameters.
 An empty list clears that key; `None` inherits the client default.
