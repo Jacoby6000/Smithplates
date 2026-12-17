@@ -20,8 +20,8 @@ from generated.example.receipt import Receipt
 from generated.example.transfer_api.api_response import dispatch_api_response, dispatch_blob_response
 from generated.example.transfer_api.app_services import (
     ApiServices,
+    body_schema,
     get_api_services,
-    inline_body_schema,
     read_bounded_body,
     read_signed_body,
 )
@@ -85,8 +85,8 @@ _by_header_signature_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Fiel
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": inline_body_schema(_by_header_body_adapter.json_schema()),
-                }
+                    "schema": body_schema(_by_header_body_adapter, "/header", "post"),
+                },
             },
         },
     },
@@ -140,8 +140,8 @@ _by_label_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": inline_body_schema(_by_label_body_adapter.json_schema()),
-                }
+                    "schema": body_schema(_by_label_body_adapter, "/label/{signature}", "post"),
+                },
             },
         },
     },
@@ -191,8 +191,8 @@ _by_query_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
             "required": True,
             "content": {
                 "application/json": {
-                    "schema": inline_body_schema(_by_query_body_adapter.json_schema()),
-                }
+                    "schema": body_schema(_by_query_body_adapter, "/query", "post"),
+                },
             },
         },
     },
@@ -243,7 +243,6 @@ async def download(
         await _services.files_api.download(),
         OPERATION_HTTP_BINDINGS["download"],
         200,
-        "application/custom",
     )
 
 
@@ -274,16 +273,15 @@ async def echo_bytes(
 ) -> Response:
     _raw_body = await read_bounded_body(request)
     try:
-        body = _echo_bytes_body_adapter.validate_python(_raw_body)
+        self_ = _echo_bytes_body_adapter.validate_python(_raw_body)
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
         ) from exc
     return dispatch_blob_response(
-        await _services.files_api.echo_bytes(body=body),
+        await _services.files_api.echo_bytes(self_=self_),
         OPERATION_HTTP_BINDINGS["echo_bytes"],
         200,
-        "application/octet-stream",
     )
 
 
@@ -330,6 +328,35 @@ async def greedy(
         dispatch_api_response(
             await _services.files_api.greedy(services=services, body=body),
             OPERATION_HTTP_BINDINGS["greedy"],
+        ),
+    )
+
+
+@router.post(
+    "/optional-upload",
+    openapi_extra={
+        "requestBody": {
+            "required": False,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def optional_upload(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    body = await _optional_stream(request)
+    if body is not None:
+        body = _checked_stream(body, max_length=64)
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.optional_upload(body=body),
+            OPERATION_HTTP_BINDINGS["optional_upload"],
         ),
     )
 
@@ -381,11 +408,66 @@ async def signed_bytes(
     )
 
 
+_signed_text_body_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(min_length=2)])
+
+
+@router.post(
+    "/text",
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "X-Proof",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        ],
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": body_schema(_signed_text_body_adapter, "/text", "post"),
+                },
+                "text/plain": {"schema": _signed_text_body_adapter.json_schema()},
+            },
+        },
+    },
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def signed_text(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    request: Request,
+) -> Receipt:
+    proof, _raw_body = await read_signed_body(
+        request,
+        request.headers.getlist("X-Proof"),
+    )
+    try:
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
+            body = _signed_text_body_adapter.validate_python(_raw_body)
+        else:
+            body = _signed_text_body_adapter.validate_json(_raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
+        ) from exc
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.signed_text(proof=proof, body=body),
+            OPERATION_HTTP_BINDINGS["signed_text"],
+        ),
+    )
+
+
 @router.post(
     "/upload",
     openapi_extra={
         "requestBody": {
-            "required": False,
+            "required": True,
             "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
         },
     },
@@ -398,9 +480,7 @@ async def upload(
     _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
 ) -> Receipt:
-    body = await _optional_stream(request)
-    if body is not None:
-        body = _checked_stream(body, min_length=1, max_length=64)
+    body = _checked_stream(request.stream(), min_length=1, max_length=64)
     return cast(
         Receipt,
         dispatch_api_response(

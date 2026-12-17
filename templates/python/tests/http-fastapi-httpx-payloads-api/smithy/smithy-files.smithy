@@ -8,7 +8,7 @@ use smithplates.codegen.http#signedBy
 @httpService
 service TransferApi {
     version: "1"
-    operations: [ByHeader, ByQuery, ByLabel, SignedBytes, Greedy, EchoJson, EchoBytes, Upload, Download]
+    operations: [ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
 }
 
 structure Notice {
@@ -17,10 +17,12 @@ structure Notice {
     @length(min: 2)
     name: String
     child: Inner
+    next: Notice
 }
 
 structure Inner {
     @required value: String
+    child: Inner
 }
 
 structure Receipt {
@@ -61,6 +63,16 @@ operation ByLabel {
 blob JsonBytes
 
 @tags(["files"])
+@http(method: "POST", uri: "/text", code: 200)
+operation SignedText {
+    input := {
+        @required @httpHeader("X-Proof") proof: String
+        @required @httpPayload @signedBy("proof") @length(min: 2) body: String
+    }
+    output: Receipt
+}
+
+@tags(["files"])
 @http(method: "POST", uri: "/signed", code: 200)
 operation SignedBytes {
     input := {
@@ -90,7 +102,7 @@ operation EchoJson {
 @tags(["files"])
 @http(method: "POST", uri: "/bytes", code: 200)
 operation EchoBytes {
-    input := { @required @httpPayload body: Blob }
+    input := { @required @httpPayload self: Blob }
     output := @httpStaticHeader(name: "X-Version", value: "1") {
         @required @httpPayload body: Blob
     }
@@ -102,7 +114,14 @@ blob ByteStream
 @tags(["files"])
 @http(method: "POST", uri: "/upload", code: 200)
 operation Upload {
-    input := { @httpPayload @length(min: 1, max: 64) body: ByteStream }
+    input := { @required @httpPayload @length(min: 1, max: 64) body: ByteStream }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/optional-upload", code: 200)
+operation OptionalUpload {
+    input := { @default("") @httpPayload @length(max: 64) body: ByteStream }
     output: Receipt
 }
 

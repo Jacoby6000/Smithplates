@@ -1,6 +1,7 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes.RouteGroupView %>
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
-<% val (modelNames, reserved) = routeImports(ctx, client = false) %>
+<% val view = methodView(ctx) %>
+<% val (modelNames, reserved) = routeImports(view, client = false) %>
 <% given fw: FrameworkNames = new FrameworkNames(reserved) %>
 <% val types = fw.typed(ctx) %>
 <% val operations = R.restOperations(ctx) %>
@@ -36,14 +37,14 @@ class ${R.protocolClassName(R.tag(ctx))}(${fw("Protocol")}):
         ${authArgument(ctx, operation)}: ${R.operationAuthTypeAnnotation(operation)},
 <% } %>
 <% for (member <- operation.meta.feature.inputMembers.filter(R.isRouteParameter)) { %>
-        ${R.memberName(ctx, member.name)}: ${R.httpMemberTypeAnnotation(types, member, member.required)},
+        ${R.memberName(view, member.name)}: ${R.httpMemberTypeAnnotation(types, member, member.required)},
 <% } %>
 <% R.documentBodyInputShape(operation).foreach { inputShape => %>
-        ${R.memberName(ctx, inputShape)}: ${inputShape},
+        ${R.memberName(view, inputShape)}: ${inputShape},
 <% } %>
 <% for (member <- R.bodyBindingMembers(operation)) { %>
 <% val stream = Option.when(operation.meta.feature.requestBlob.exists(_.streaming))(s"${fw("AsyncIterable")}[bytes]") %>
-        ${R.memberName(ctx, member.name)}: ${R.bodyMemberTypeAnnotation(types, operation, member, stream)},
+        ${R.memberName(view, member.name)}: ${R.bodyMemberTypeAnnotation(types, operation, member, stream)},
 <% } %>
 <% val feature = operation.meta.feature %>
     ) -> ${R.internal.returnType(feature, feature.responseVariants, fw("AsyncIterable") + "[bytes]")}:

@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field
 
 class Inner(BaseModel):
     value: str = Field(...)
+    child: Inner | None = Field(default=None)
 
 
 class _SmithplatesRequest(Inner, extra="forbid", defer_build=True):
     __smithplates_response_type__ = "Inner"
+    child: _SmithplatesRequest | None = Field(default=None)

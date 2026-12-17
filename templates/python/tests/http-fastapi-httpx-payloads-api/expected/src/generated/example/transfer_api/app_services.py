@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Protocol
+from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 from generated.example.transfer_api.apis.files_api_base import FilesApiServiceProtocol
 from generated.example.transfer_api.apis.raw_api_base import RawApiServiceProtocol
+from pydantic import TypeAdapter
 
 
 @dataclass(frozen=True)
@@ -23,23 +25,11 @@ def get_api_services(request: Request) -> ApiServices:
     return services
 
 
-def inline_body_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    # OpenAPI resolves fragment references from the document root, not the request schema.
-    definitions = schema.pop("$defs", {})
-
-    def expand(value: Any) -> Any:
-        if isinstance(value, list):
-            return [expand(item) for item in value]
-        if not isinstance(value, dict):
-            return value
-        fields = {key: expand(item) for key, item in value.items()}
-        ref = fields.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/$defs/"):
-            del fields["$ref"]
-            return {**expand(definitions[ref.removeprefix("#/$defs/")]), **fields}
-        return fields
-
-    return {key: expand(value) for key, value in schema.items()}
+def body_schema(adapter: TypeAdapter[Any], path: str, method: str) -> dict[str, Any]:
+    # Keep recursive definitions local to this operation, referenced from the OpenAPI root.
+    key = quote(path.replace("~", "~0").replace("/", "~1"), safe="")
+    root = f"#/paths/{key}/{method}/requestBody/content/application~1json/schema"
+    return adapter.json_schema(ref_template=root + "/$defs/{model}")
 
 
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024

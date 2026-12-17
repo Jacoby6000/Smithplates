@@ -6,4 +6,4 @@ from pydantic import BaseModel, Field
 
 
 class UploadInput(BaseModel):
-    body: bytes | None = Field(default=None)
+    body: bytes = Field(...)

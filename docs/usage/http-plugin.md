@@ -125,7 +125,9 @@ Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
 authentication runs first. Missing, blank, duplicate or rejected signatures
 and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
-Malformed signed JSON returns 422. Applications own the algorithm, keys and
+Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
+`application/json` string. Generated clients send JSON. Invalid UTF-8,
+malformed JSON and constraint violations return 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
 
 Pass `signature_signer=` to a client registry factory or a route-group client
@@ -147,11 +149,13 @@ FastAPI documents the body and required signature parameter in OpenAPI.
 Use `@httpStaticHeader` on the output structure to set a fixed response
 header, including a `Content-Type` override.
 
-For optional blob inputs, pass `None` to omit the body and its `Content-Type`.
+For optional blob inputs, pass `None` to omit the body and its `Content-Type`,
+even when the HTTP client has a default content type.
 FastAPI dispatches an empty untyped body as `None`. An explicit empty blob
 includes `Content-Type` and must satisfy `@length` like any other blob.
 When a payload or proof is named `auth`, the handler receives the authentication
-context as `auth_` (with additional underscores if needed).
+context as `auth_` (with additional underscores if needed). A parameter named
+`self` becomes `self_` in client and handler methods.
 
 ```smithy
 @streaming
@@ -168,8 +172,10 @@ structure DownloadOutput {
 ```
 
 FastAPI handlers consume and return async iterables of bytes. A streaming
-request is read as the handler iterates. Optional streams without `Content-Type`
-read one chunk to detect omission. Use `@length` for byte limits:
+request is read as the handler iterates. Mark streaming members `@required`
+or use `@default("")` for an omissible stream. The handler receives `None`
+for omission and an iterable for an explicitly typed empty stream. Optional
+streams without `Content-Type` read one chunk to detect omission. Use `@length` for byte limits:
 the maximum is checked before each chunk is yielded and the minimum at EOF.
 The buffered request limit does not apply to streams.
 

@@ -6,4 +6,4 @@ from pydantic import BaseModel, Field
 
 
 class EchoBytesInput(BaseModel):
-    body: bytes = Field(...)
+    self: bytes = Field(...)

@@ -1,7 +1,8 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes.RouteGroupView %>
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
-<% val (modelNames, reserved) = routeImports(ctx, client = false) %>
+<% val view = methodView(ctx) %>
+<% val (modelNames, reserved) = routeImports(view, client = false) %>
 <% given fw: FrameworkNames = new FrameworkNames(reserved) %>
 <% val types = fw.typed(ctx) %>
 <% val bindings = restBindings(ctx) %>
@@ -35,7 +36,7 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val (tpe, constraints) = validated.getOrElse((R.httpMemberTypeAnnotation(types, member, required), Nil))
   val (factory, alias) = member.binding match {
     case HttpInputMemberBindingMeta.PathLabel =>
-      ("Path", Option.when(R.routeParameterName(ctx, member.name) != member.name)(member.name))
+      ("Path", Option.when(R.routeParameterName(view, member.name) != member.name)(member.name))
     case HttpInputMemberBindingMeta.Query(name) => ("Query", Some(name))
     case HttpInputMemberBindingMeta.Header(name) => ("Header", Some(name))
     case HttpInputMemberBindingMeta.Payload => ("Body", None)
@@ -44,7 +45,7 @@ def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputM
   val values = factoryDefault.toList ++ alias.map(n => s"alias=${pythonStringLiteral(n)}") ++ constraints
   val binding = s"${fw(factory)}(${values.mkString(", ")})"
   val suffix = if (factoryDefault.isDefined) "" else default.fold(if (required) "" else " = None")(" = " + _)
-  val prefix = s"${R.memberName(ctx, member.name)}: ${fw("Annotated")}["
+  val prefix = s"${R.memberName(view, member.name)}: ${fw("Annotated")}["
   val line = s"$prefix$tpe, $binding]$suffix"
   if (line.length <= 112) line else s"$prefix\n        $tpe,\n        $binding\n    ]$suffix"
 }
@@ -98,7 +99,7 @@ val signatures = operations.flatMap { op =>
       requestType(types, validation, StringT, rules, false)
     }.filterNot(_ == "str")
     val adapter = schema.map(tpe => (freshName("_" + R.operationMethodName(ctx, op.id.name) + "_signature_adapter", reserved), "str", tpe))
-    op.id -> (R.memberName(ctx, name), values, adapter, location, key)
+    op.id -> (R.memberName(view, name), values, adapter, location, key)
   }
 }.toMap
 val adapters = operations.filter(op => manualBody(op) && !op.meta.feature.requestBlob.exists(_.streaming)).map { op =>
@@ -121,7 +122,7 @@ val defaultBodies = operations.filterNot(manualBody).filter { op =>
 val parameters = operations.map { op =>
   val route = op.meta.feature.inputMembers.filter(R.isRouteParameter)
     .filterNot(m => op.meta.feature.signatureMember.contains(m.name)).map(parameter(op, _))
-  val doc = R.documentBodyParameter(ctx, op).map { case (name, tpe) =>
+  val doc = R.documentBodyParameter(view, op).map { case (name, tpe) =>
     if (optionalNested(op)) s"$name: ${inputName(tpe)} | None = ${fw("Body")}(None)"
     else bodyParameter(name, inputName(tpe), R.documentBodyRequired(op))
   }
@@ -198,7 +199,7 @@ from ${R.servicePackageName(ctx)}.api_response import dispatch_api_response
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_signed_body")}
 <% } %>
 <% if (signedJson) { %>
-from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("inline_body_schema")}
+from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("body_schema")}
 <% } %>
 <% if (unsignedBlob) { %>
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_bounded_body")}
@@ -277,6 +278,10 @@ async def ${fw("_checked_stream")}(
 <% val request = if (manualBody(operation)) fw("request") else "request" %>
 <% val auth = authArgument(ctx, operation) %>
 <% val signatureAdapter = signatures.get(operation.id).flatMap(_._3) %>
+<% val textBody = feature.signatureMember.isDefined && feature.requestBlob.isEmpty &&
+  validation.inputField(operation, R.bodyBindingMembers(operation).head.name).exists {
+    case (field, _) => resolver.underlying(valueType(field)) == StringT
+  } %>
 <% (adapters.get(operation.id).toList ++ signatureAdapter).foreach { case (adapter, shared, schema) => %>
 ${adapter}: ${fw("TypeAdapter")}[${shared}] = ${fw("TypeAdapter")}(
     ${schema}
@@ -307,9 +312,16 @@ class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.setting
 <% if (feature.requestBlob.isDefined) { %>
             "content": {${pythonStringLiteral(feature.requestBlob.get.mediaType)}: {"schema": {"type": "string", "format": "binary"}}},
 <% } else { %>
-            "content": {"application/json": {
-                "schema": ${fw("inline_body_schema")}(${adapters(operation.id)._1}.json_schema()),
-            }},
+            "content": {
+                "application/json": {
+                    "schema": ${fw("body_schema")}(
+                        ${adapters(operation.id)._1}, "${uri.replace(":path", "")}", "${feature.method.toLowerCase}"
+                    ),
+                },
+<% if (textBody) { %>
+                "text/plain": {"schema": ${adapters(operation.id)._1}.json_schema()},
+<% } %>
+            },
 <% } %>
         },
     },
@@ -377,7 +389,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } %>
 <% } %>
 <% if (manualBody(operation)) { %>
-<% val target = R.memberName(ctx, R.bodyBindingMembers(operation).head.name) %>
+<% val target = R.memberName(view, R.bodyBindingMembers(operation).head.name) %>
 <% if (feature.requestBlob.exists(_.streaming)) { %>
 <% if (optionalBlob(operation)) { %>
     ${target} = await ${fw("_optional_stream")}(${request})
@@ -401,6 +413,11 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
             None if not ${rawBody} and "content-type" not in ${request}.headers
             else ${adapters(operation.id)._1}.${validate}(${rawBody})
         )
+<% } else if (textBody) { %>
+        if ${request}.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
+            ${target} = ${adapters(operation.id)._1}.validate_python(${rawBody})
+        else:
+            ${target} = ${adapters(operation.id)._1}.validate_json(${rawBody})
 <% } else { %>
         ${target} = ${adapters(operation.id)._1}.${validate}(${rawBody})
 <% } %>
@@ -411,7 +428,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } %>
 <% } %>
 <% val payload = Option.when(payloads.contains(operation.id))((name: String) => s"$bodyName.${payloadField(name)}") %>
-<% val serviceCall = R.operationServiceCallExpression(ctx, operation, payload, fw("services"), auth) %>
+<% val serviceCall = R.operationServiceCallExpression(view, operation, payload, fw("services"), auth) %>
 <% if (ctx.openTelemetry.traces) { %>
     with _otel_server.handler("${ctx.subject.service.id.name}", "${operation.id.name}"):
         _otel_result = ${serviceCall}
@@ -421,7 +438,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
     return ${fw("dispatch_blob_response")}(
         ${result},
         OPERATION_HTTP_BINDINGS["${R.operationMethodName(ctx, operation.id.name)}"],
-        ${feature.successStatus}, ${pythonStringLiteral(responseMedia.get)},
+        ${feature.successStatus},
     )
 <% } else { %>
     return ${fw("cast")}(

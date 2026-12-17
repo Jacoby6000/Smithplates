@@ -2,9 +2,10 @@
 <%@ val httpLibrary: String %>
 <%@ val asynchronous: Boolean = true %>
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
-<% val (modelNames, reserved) = routeImports(ctx, client = true) %>
+<% val view = methodView(ctx) %>
+<% val (modelNames, reserved) = routeImports(view, client = true) %>
 <% given fw: FrameworkNames = new FrameworkNames(reserved) %>
-<% val types = fw.typed(ctx) %>
+<% val types = fw.typed(view) %>
 <% val bindings = restBindings(ctx) %>
 <% val operations = bindings.map(_._1) %>
 <% val adapter = freshName("_body_adapter", reserved) %>
@@ -128,16 +129,18 @@ class ${R.clientClassName(R.tag(ctx))}:
 
 <% for ((operation, defaults) <- bindings) {
   val feature = operation.meta.feature
-  val signature = feature.signatureMember.map(R.routeParameterName(ctx, _))
+  val signature = feature.signatureMember.map(R.routeParameterName(view, _))
   val upload = feature.requestBlob.exists(_.streaming)
   val download = feature.responseBlob.exists(_.streaming)
-  val body = R.bodyBindingMembers(operation).headOption.map(m => R.routeParameterName(ctx, m.name))
-    .orElse(R.documentBodyParameter(ctx, operation).map(_._1))
+  val body = R.bodyBindingMembers(operation).headOption.map(m => R.routeParameterName(view, m.name))
+    .orElse(R.documentBodyParameter(view, operation).map(_._1))
+  val optionalBlob = feature.requestBlob.isDefined && !R.bodyBindingMembers(operation).head.required
+  val request = fw("request")
   val params = R.clientMethodParameters(types, operation, Option.when(upload)(s"${fw(iterable)}[bytes]"))
   val media = feature.requestBlob.map(_.mediaType).orElse(signature.map(_ => "application/json"))
   val argument = if (signature.isDefined) s", content=$content"
     else if (feature.requestBlob.isDefined) s", content=${body.get}"
-    else R.clientRequestJsonArgument(ctx, operation, defaults.keySet, adapter)
+    else R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter)
   val blobArg = if (feature.responseBlob.isDefined && !download) s", blob_status=${feature.successStatus}" else ""
   val method = R.operationMethodName(ctx, operation.id.name)
   val resultType = if (download) R.internal.returnType(feature, R.clientResponseVariants(ctx, operation), s"${fw(iterator)}[bytes]")
@@ -167,31 +170,41 @@ class ${R.clientClassName(R.tag(ctx))}:
         if not ${name} or not ${name}.strip():
             raise ValueError("Missing payload signature: provide ${name} or a signature_signer")
 <% } %>
-${R.clientRequestHeadersBlock(ctx, operation, headers)}
+${R.clientRequestHeadersBlock(view, operation, headers)}
 <% for (mime <- media) { %>
-<% if (feature.requestBlob.isDefined && !R.bodyBindingMembers(operation).head.required) { %>
+<% if (optionalBlob) { %>
         if ${body.get} is not None:
             ${headers} = {**(${headers} or {}), "Content-Type": ${pythonStringLiteral(mime)}}
 <% } else { %>
         ${headers} = {**(${headers} or {}), "Content-Type": ${pythonStringLiteral(mime)}}
 <% } %>
 <% } %>
-${R.clientRequestPathLabelsBlock(ctx, operation, fw.apply)}
-${R.clientRequestQueryParamsBlock(ctx, operation, fw.apply)}
+${R.clientRequestPathLabelsBlock(view, operation, fw.apply)}
+${R.clientRequestQueryParamsBlock(view, operation, fw.apply)}
 <% if (ctx.openTelemetry.enabled) { %>
         with _client_call("${operation.id.name}", "${operation.meta.feature.uriPattern}", "${operation.meta.feature.method.toUpperCase}") as _observation:
-            request = self._client.build_request(
-                "${operation.meta.feature.method.toUpperCase}",
-                ${url},
-                headers=${headers}${argument},
-            )
-            _prepare_request(_observation, request<% if (upload) { %>, streaming=True<% } %>)
+<% } %>
+<% if (ctx.openTelemetry.enabled || optionalBlob) {
+  val indent = if (ctx.openTelemetry.enabled) "            " else "        "
+%>
+${indent}${request} = self._client.build_request(
+${indent}    "${operation.meta.feature.method.toUpperCase}",
+${indent}    ${url},
+${indent}    headers=${headers}${argument},
+${indent})
+<% if (optionalBlob) { %>
+${indent}if ${body.get} is None:
+${indent}    ${request}.headers.pop("Content-Type", None)
+<% } %>
+<% if (ctx.openTelemetry.enabled) { %>
+            _prepare_request(_observation, ${request}<% if (upload) { %>, streaming=True<% } %>)
+<% } %>
 <% } %>
 <% if (download) {
   val pad = if (ctx.openTelemetry.enabled) "        " else ""
 %>
 <% if (ctx.openTelemetry.enabled) { %>
-            response = ${waitPrefix}self._client.send(request, stream=True)
+            response = ${waitPrefix}self._client.send(${request}, stream=True)
             try:
                 consumer_error: Exception | None = None
                 _observation.status = response.status_code
@@ -208,11 +221,16 @@ ${R.clientRequestQueryParamsBlock(ctx, operation, fw.apply)}
                     result: ${resultType} = chunks()
                 else:
 <% } else { %>
+<% if (optionalBlob) { %>
+        response = ${waitPrefix}self._client.send(${request}, stream=True)
+        try:
+<% } else { %>
         ${asyncPrefix}with self._client.stream(
             "${feature.method.toUpperCase}",
             ${url},
             headers=${headers}${argument},
         ) as response:
+<% } %>
             if response.status_code == ${feature.successStatus}:
                 yield response.${if (asynchronous) "aiter_bytes" else "iter_bytes"}()
                 return
@@ -237,9 +255,13 @@ ${pad}            ${waitPrefix}response.${if (asynchronous) "aread" else "read"}
             raise consumer_error
 <% } else { %>
             yield ${fw("cast")}(${resultType}, parse_client_response(response, binding))
+<% if (optionalBlob) { %>
+        finally:
+            ${waitPrefix}response.${if (asynchronous) "aclose" else "close"}()
+<% } %>
 <% } %>
 <% } else if (ctx.openTelemetry.enabled) { %>
-            response = ${waitPrefix}self._client.send(request)
+            response = ${waitPrefix}self._client.send(${request})
             result = _parse_response(
                 _observation, response, OPERATION_HTTP_BINDINGS["${method}"]${blobArg}
             )
@@ -249,11 +271,15 @@ ${pad}            ${waitPrefix}response.${if (asynchronous) "aread" else "read"}
             return result
 <% } %>
 <% } else { %>
+<% if (optionalBlob) { %>
+        response = ${waitPrefix}self._client.send(${request})
+<% } else { %>
         response = ${waitPrefix}self._client.request(
             "${operation.meta.feature.method.toUpperCase}",
             ${url},
             headers=${headers}${argument},
         )
+<% } %>
 <% if (needsCast(feature)) { %>
         return ${fw("cast")}(
             ${resultType},
