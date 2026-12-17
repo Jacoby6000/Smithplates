@@ -9,7 +9,7 @@ use smithplates.codegen.http#signedBy
 service TransferApi {
     version: "1"
     operations: [
-        Legacy, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
+        Legacy, QueryPairs, ByHeader, ByQuery, ByLabel, SignedText, SignedGreeting, SignedCode,
         SignedFlag, SignedCount, SignedRatio, SignedNames, SignedPairs, SignedDocument,
         SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download
     ]
@@ -20,6 +20,17 @@ service TransferApi {
 @http(method: "GET", uri: "/legacy", code: 200)
 operation Legacy {
     input := { @required @httpHeader("X-Quote") quote: String }
+    output: Receipt
+}
+
+@tags(["files"])
+@readonly
+@http(method: "GET", uri: "/pairs", code: 200)
+operation QueryPairs {
+    input := {
+        @required @httpQuery("a\"b") key: String
+        @required @httpQuery("c\"d") values: Names
+    }
     output: Receipt
 }
 
@@ -55,7 +66,7 @@ operation ByHeader {
 @http(method: "POST", uri: "/query", code: 200)
 operation ByQuery {
     input := {
-        @required @httpQuery("sig") signature: String
+        @required @httpQuery("s\"ig") signature: String
         @required @httpPayload @signedBy("signature") body: Notice
     }
     output: Receipt

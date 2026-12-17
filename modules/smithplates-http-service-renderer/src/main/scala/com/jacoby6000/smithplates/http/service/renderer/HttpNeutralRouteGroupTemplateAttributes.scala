@@ -409,6 +409,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case HttpInputMemberBindingMeta.Query(name) => name
         case _                                      => member.name
       }
+      val key                               = io.circe.Json.fromString(wireName).noSpaces
       val parameter                         = routeParameterName(ctx, member.name)
       def serialized(value: String): String = member.timestampFormat match {
         case Some(HttpTimestampFormat.EpochSeconds) =>
@@ -421,16 +422,16 @@ object HttpNeutralRouteGroupTemplateAttributes {
           val values =
             if (member.typeName.startsWith("List[")) s"${serialized(item)} for $item in $parameter"
             else serialized(parameter)
-          List(s"""        $params["$wireName"] = [$values]""")
+          List(s"        $params[$key] = [$values]")
         } else if (member.typeName.startsWith("List[")) {
           List(
             s"        for $item in $parameter:",
-            s"            $params.append((\"$wireName\", ${serialized(item)}))"
+            s"            $params.append(($key, ${serialized(item)}))"
           )
         } else {
           List(
             s"        $params.append(",
-            s"            (\"$wireName\", ${serialized(parameter)})",
+            s"            ($key, ${serialized(parameter)})",
             "        )"
           )
         }
@@ -486,11 +487,12 @@ object HttpNeutralRouteGroupTemplateAttributes {
             case _                                       => member.name
           }
           val paramName  = routeParameterName(ctx, member.name)
+          val key        = io.circe.Json.fromString(headerName).noSpaces
           if (member.required) {
-            s"""        $headers["$headerName"] = str($paramName)"""
+            s"        $headers[$key] = str($paramName)"
           } else {
             s"""        if $paramName is not None:
-            |            $headers["$headerName"] = str($paramName)""".stripMargin
+            |            $headers[$key] = str($paramName)""".stripMargin
           }
         }
       (s"        $headers: dict[str, str] = {}" +: assignmentLines).mkString("\n")

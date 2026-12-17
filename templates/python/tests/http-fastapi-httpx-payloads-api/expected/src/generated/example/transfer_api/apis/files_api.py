@@ -194,7 +194,7 @@ _by_query_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
     openapi_extra={
         "parameters": [
             {
-                "name": "sig",
+                "name": 's"ig',
                 "in": "query",
                 "required": True,
                 "schema": {"type": "string"},
@@ -223,7 +223,7 @@ async def by_query(
 ) -> Receipt:
     signature, _raw_body = await read_signed_body(
         request,
-        request.query_params.getlist("sig"),
+        request.query_params.getlist('s"ig'),
     )
     try:
         body = _by_query_body_adapter.validate_python(decode_signed_json(_raw_body))
@@ -398,6 +398,28 @@ async def optional_upload(
         dispatch_api_response(
             await _services.files_api.optional_upload(body=body),
             OPERATION_HTTP_BINDINGS["optional_upload"],
+        ),
+    )
+
+
+@router.get(
+    "/pairs",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def query_pairs(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    key: Annotated[str, Query(alias='a"b')],
+    values: Annotated[list[str], Query(alias='c"d')],
+) -> Receipt:
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.query_pairs(key=key, values=values),
+            OPERATION_HTTP_BINDINGS["query_pairs"],
         ),
     )
 
