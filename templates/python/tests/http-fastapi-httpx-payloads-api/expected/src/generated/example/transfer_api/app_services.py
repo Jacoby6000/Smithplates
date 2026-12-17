@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
 from fastapi import HTTPException, Request
@@ -52,8 +54,14 @@ async def read_signed_body(request: Request, signatures: list[str]) -> tuple[str
     return signatures[0], payload
 
 
-def decode_signed_json(payload: bytes) -> object:
+def _reject_constant(token: str) -> None:
+    raise ValueError(token)
+
+
+def decode_signed_json(payload: bytes, *, decimal: bool = False) -> object:
     try:
+        if decimal:
+            return json.loads(payload.decode("utf-8"), parse_float=Decimal, parse_constant=_reject_constant)
         return from_json(payload, allow_inf_nan=False)
-    except ValueError as exc:
+    except (ValueError, InvalidOperation, RecursionError) as exc:
         raise RequestValidationError([{"type": "json_invalid", "loc": ("body",), "msg": "Invalid JSON"}]) from exc

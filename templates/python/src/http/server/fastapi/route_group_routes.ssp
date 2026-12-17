@@ -417,7 +417,9 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% if (feature.signatureMember.isEmpty) { %>
     ${rawBody} = await ${fw("read_bounded_body")}(${request})
 <% } %>
-<% val value = if (feature.requestBlob.isDefined) rawBody else s"${fw("decode_signed_json")}($rawBody)" %>
+<% val decimalArg = if (signedJsonType.exists(Models.internal.containsType(_, BigDecimalT, resolver, nested = true)))
+  ", decimal=True" else "" %>
+<% val value = if (feature.requestBlob.isDefined) rawBody else s"${fw("decode_signed_json")}($rawBody$decimalArg)" %>
 <% val bodyDefault = defaults(operation.id).get(bodyMember.name) %>
     try:
         ${target} = (
