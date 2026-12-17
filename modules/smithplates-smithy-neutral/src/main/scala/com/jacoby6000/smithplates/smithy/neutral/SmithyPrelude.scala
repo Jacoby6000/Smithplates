@@ -56,6 +56,8 @@ object SmithyPrelude {
       Some(BooleanT)
     } else if (shape.isBlobShape) {
       Some(BytesT)
+    } else if (shape.isDocumentShape) {
+      Some(DocumentT)
     } else if (shape.isTimestampShape) {
       Some(TimestampT(TimestampFormat.DateTime))
     } else {

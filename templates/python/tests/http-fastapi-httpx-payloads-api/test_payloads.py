@@ -160,6 +160,10 @@ def test_signed_openapi(prefix: str) -> None:
     content = paths["/text"]["post"]["requestBody"]["content"]
     assert set(content) == {"application/json", "text/plain"}
     assert content["text/plain"]["schema"]["minLength"] == 2
+    document = paths["/document"]["post"]["requestBody"]
+    assert document["required"]
+    schema = document["content"]["application/json"]["schema"]
+    assert {key: value for key, value in schema.items() if key != "$id"} == {"not": {"type": "null"}}
 
 
 async def test_signed_document(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

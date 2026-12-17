@@ -838,20 +838,44 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  test("signed document aliases exclude null at the OpenAPI request root") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source = signedUpload.replace("data: Blob", "data: Content") + "document Content"
+    val model  = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val files  = HttpServiceCodegenRenderer.render(model, defaultFastApiSettings()).fold(e => fail(e.toString), identity)
+    assert(files.exists(_.content.contains(""""not": {"type": "null"}""")))
+  }
+
   test("only tracing clients reserve trace context headers for propagation") {
     import HttpServiceCodegenRendererSpec.internal.*
+    val upload                                   = signedUpload.replace("""@signedBy("signature")""", "")
+    val download                                 = upload.replace("@required @httpPayload", "}\n    output := { @required @httpPayload")
+    def apiKey(source: String, location: String) = source.replace(
+      "@httpService",
+      s"""@httpApiKeyAuth(name: "TraceState", in: "$location") @auth([httpApiKeyAuth]) @httpService"""
+    )
+    def renderer(source: String)                 =
+      new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
     for (library <- List("httpx", "httpx2")) {
-      val settings = clientSettings("python", library)
-      val traced   = settings.copy(openTelemetry = settings.openTelemetry.copy(traces = true))
-      val metrics  = settings.copy(openTelemetry = settings.openTelemetry.copy(metrics = true))
-      for (header <- List("TraceParent", "tRaCeState")) {
-        val source   = signedUpload.replace("""@httpQuery("sig")""", s"""@httpHeader("$header")""")
-        val renderer = new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
-        assert(renderer.render(traced).fold(_.exists(_.message.contains("client tracing")), _ => false))
-        assert(renderer.render(metrics).isValid)
+      val settings  = clientSettings("python", library)
+      val traced    = settings.copy(openTelemetry = settings.openTelemetry.copy(traces = true))
+      val metrics   = settings.copy(openTelemetry = settings.openTelemetry.copy(metrics = true))
+      val proofs    = List("TraceParent", "tRaCeState").map(header =>
+        signedUpload.replace("""@httpQuery("sig")""", s"""@httpHeader("$header")"""))
+      val conflicts = List(signedUpload.replace("Blob", "String"), upload, download).flatMap { source =>
+        List(
+          apiKey(source, "header"),
+          source.replace("input := {", """input := { @httpHeader("TRACEPARENT") context: String"""))
       }
-      val query    = signedUpload.replace("\"sig\"", "\"traceparent\"")
-      assert(HttpServiceCodegenRenderer.render(HttpTestModelLoader.assemble("upload.smithy" -> query), traced).isValid)
+      for (source <- proofs ++ conflicts) {
+        val client = renderer(source)
+        assert(client.render(traced).fold(_.exists(_.message.contains("client tracing")), _ => false))
+        assert(client.render(metrics).isValid)
+      }
+      val query     = signedUpload.replace("\"sig\"", "\"traceparent\"")
+      val inactive  = apiKey(signedUpload, "header").replace("@tags", "@auth([]) @tags")
+      for (source <- List(query, inactive, apiKey(signedUpload, "query")))
+        assert(renderer(source).render(traced).isValid)
     }
   }
 

@@ -7,6 +7,7 @@ import com.jacoby6000.smithplates.codegen.core.CodegenValidationError
 import com.jacoby6000.smithplates.codegen.core.Model as CodegenModel
 import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
+import com.jacoby6000.smithplates.codegen.core.OperationModel
 import com.jacoby6000.smithplates.codegen.core.ServiceModel
 import com.jacoby6000.smithplates.codegen.core.TemplateRenderFailed
 import com.jacoby6000.smithplates.codegen.core.TypeUsageAnalyzer
@@ -245,15 +246,15 @@ object HttpServiceCodegenRenderer {
               }
           } else Nil
         val payloadErrors   = service.operations.collect {
-          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth    =>
+          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth                                    =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
             )
-          case op if injectTrace && usesTraceHeaderForSignature(op.meta.feature) =>
+          case op if injectTrace && signedOrBinary(op.meta.feature) && usesTraceHeader(service.meta.feature, op) =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
-              s"@signedBy on '${op.id.name}' cannot use TraceParent or TraceState headers with client tracing"
+              s"signed or binary operation '${op.id.name}' cannot use TraceParent or TraceState headers with client tracing"
             )
           case op
               if nonBinaryClient && (op.meta.feature.requestBlob.isDefined || op.meta.feature.responseBlob.isDefined) =>
@@ -261,9 +262,7 @@ object HttpServiceCodegenRenderer {
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"blob HTTP payload on '${op.id.name}' is unsupported by '${settings.defaultFrameworkKey}'"
             )
-          case op
-              if op.meta.feature.uriPattern.contains('?') &&
-                (controlsRequestBody(op.meta.feature) || op.meta.feature.responseBlob.isDefined) =>
+          case op if op.meta.feature.uriPattern.contains('?') && signedOrBinary(op.meta.feature)                 =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"signed or binary operation '${op.id.name}' cannot use URI query literals; use @httpQuery"
@@ -284,17 +283,23 @@ object HttpServiceCodegenRenderer {
       }
     }
 
-    def controlsRequestBody(feature: HttpOperationMeta): Boolean =
-      feature.signatureMember.isDefined || feature.requestBlob.isDefined
+    def signedOrBinary(feature: HttpOperationMeta): Boolean =
+      feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined
 
-    def usesTraceHeaderForSignature(feature: HttpOperationMeta): Boolean =
-      feature.inputMembers.exists { member =>
-        feature.signatureMember.contains(member.name) && (member.binding match {
-          case HttpInputMemberBindingMeta.Header(key) =>
-            key.equalsIgnoreCase("traceparent") || key.equalsIgnoreCase("tracestate")
+    def usesTraceHeader(service: HttpServiceMeta, op: OperationModel[HttpOperationMeta]): Boolean = {
+      import HttpNeutralServiceTemplateAttributes.*
+      def reserved(key: String): Boolean = key.equalsIgnoreCase("traceparent") || key.equalsIgnoreCase("tracestate")
+      val active                         = operationAuthSchemeIds(op)
+      op.meta.feature.inputMembers.exists { member =>
+        member.binding match {
+          case HttpInputMemberBindingMeta.Header(key) => reserved(key)
           case _                                      => false
-        })
+        }
+      } || service.authSchemes.exists { scheme =>
+        active.contains(authSchemeId(scheme)) && authSchemeLocation(scheme) == "header" && reserved(
+          authSchemeName(scheme))
       }
+    }
 
     def supportsRestAuthentication(settings: HttpServiceCodegenSettings): Boolean = {
       val templateDirectory = settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/")
