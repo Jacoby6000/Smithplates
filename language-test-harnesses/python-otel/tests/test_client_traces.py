@@ -113,7 +113,7 @@ async def test_concurrent_propagation(mode, telemetry):
     (503, None, "server"),
     (200, json.JSONDecodeError, "decode"),
     (503, json.JSONDecodeError, "server"),
-    (401, KeyError, "auth"),
+    (401, http.HTTPStatusError, "auth"),
     (None, http.ReadTimeout, "transport"),
     (None, http.ConnectError, "transport"),
     (None, ValueError, "client"),
@@ -140,8 +140,11 @@ async def test_root_and_failures(mode, status, error, failure, telemetry):
     metric = f"smithplates.http.failures.{failure}" if failure else "smithplates.http.requests"
     count = client_count(telemetry, metric)
     if error:
-        with pytest.raises(error):
+        with pytest.raises(error) as raised:
             await call()
+        if error is http.HTTPStatusError:
+            assert raised.value.response.status_code == status
+            assert raised.value.response.content == b"private"
     else:
         expected = {200: Item(value="private"), 404: MissingItem(message="private"),
                     503: Unavailable(message="private")}
