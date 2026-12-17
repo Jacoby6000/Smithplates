@@ -78,7 +78,7 @@ class PythonModelPolicySpec extends FunSuite {
     assert(client("details.py").contains("""class Details(AliasPresence, extra="allow"):"""))
     assert(client("bindings.py").contains("class AliasPresence"))
     assert(!client("details.py").contains("request_validation"))
-    val files = sources(defaultFastApiSettings())
+    val files  = sources(defaultFastApiSettings())
     assert(files("details.py").contains(".SignedExtras, defer_build=True"))
     assert(!files("note.py").contains(".SignedExtras"))
     assert(!files("envelope.py").contains(".SignedExtras"))
