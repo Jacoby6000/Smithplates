@@ -115,13 +115,17 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
 
 
 @pytest.mark.parametrize("defaults", ["implicit", "explicit", "edited"])
+@pytest.mark.parametrize("collision", [False, True])
 async def test_forward_signed_nulls_and_defaults(
-    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, defaults: str
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, defaults: str, collision: bool
 ) -> None:
-    entry: dict[str, object] = {"entry-data": None, "extra": None}
+    extras = {"names": ["old"], "memo": None} if collision else {"extra": None}
+    entry: dict[str, object] = {"entry-data": None, **extras}
     if defaults == "explicit":
-        entry.update({"version": 1, "entry-names": [], "pairs": {}})
-    data = {"event-name": "ok", "details": None, "entries": {"a": [entry]}}
+        entry.update({"entry-names": [], "note": None} if collision else {"version": 1, "entry-names": [], "pairs": {}})
+    data: dict[str, object] = {"event-name": "ok", "entries": {"a": [entry]}}
+    if not collision:
+        data["details"] = None
     raw = json.dumps(data, separators=(",", ":")).encode()
     service.by_header.return_value = Receipt(accepted=True)
     assert (await http.post("/header", content=raw, headers={"X-Signature": signatures.sign(raw)})).status_code == 200
@@ -129,6 +133,9 @@ async def test_forward_signed_nulls_and_defaults(
     item = body.entries["a"][0]
     assert item.version == 1
     fields = item.model_fields_set.copy()
+    assert item.model_extra == extras
+    assert ("names" in fields) == (defaults == "explicit")
+    assert ("memo" in fields) == ("note" in entry)
     if defaults == "edited":
         item.names.append("one")
         item.pairs["x"] = "y"
@@ -149,6 +156,7 @@ async def test_forward_signed_nulls_and_defaults(
         sync_client = SyncFilesApiClient(sync_http, BASE, signature_signer=signatures)
         assert sync_client.by_header(body=body) == Receipt(accepted=True)
     assert body.entries["a"][0] is item and item.model_fields_set == fields
+    assert item.model_extra == extras
 
 
 async def test_forward_signed_extras(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

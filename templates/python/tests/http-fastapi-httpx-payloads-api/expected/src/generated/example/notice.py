@@ -22,9 +22,8 @@ class Notice(BaseModel):
     next: Notice | None = Field(default=None)
 
 
-class _SmithplatesRequest(Notice, extra="allow", defer_build=True):
+class _SmithplatesRequest(Notice, _validation.SignedExtras, extra="allow", defer_build=True):
     __smithplates_response_type__ = "Notice"
-    __pydantic_extra__: _validation.ExtraFields
     name: Annotated[str, Field(min_length=2)] = Field(..., alias="event-name")
     details: Annotated[object, _validation.document_numbers] | None = Field(default=None)
     groups: dict[str, list[Annotated[object, _validation.document_numbers]]] | None = Field(default=None)

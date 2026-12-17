@@ -88,11 +88,8 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 <% if (input) { %>
 
 
-class ${requestName}(${H.className(ctx)}${requestArgs}, defer_build=True):
+class ${requestName}(${H.className(ctx)}<% if (signedExtras) { %>, ${fw.validationModule}.SignedExtras<% } %>${requestArgs}, defer_build=True):
     __smithplates_response_type__ = "${H.className(ctx)}"
-<% if (signedExtras) { %>
-    __pydantic_extra__: ${fw.validationModule}.ExtraFields
-<% } %>
 <% for ((name, fieldType, args) <- overrides) { %>
     ${declaration(name, fieldType, args)}
 <% } %>

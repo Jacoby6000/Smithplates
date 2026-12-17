@@ -78,9 +78,9 @@ class PythonModelPolicySpec extends FunSuite {
     List("ignore", "allow", "forbid").foreach { extra =>
       val files =
         sources(defaultFastApiSettings().copy(validation = RequestValidationSettings(strict = false, extra = extra)))
-      assert(files("details.py").contains("__pydantic_extra__"))
-      assert(!files("note.py").contains("__pydantic_extra__"))
-      assertEquals(files("envelope.py").contains("__pydantic_extra__"), extra == "allow")
+      assert(files("details.py").contains(".SignedExtras, defer_build=True"))
+      assert(!files("note.py").contains(".SignedExtras"))
+      assertEquals(files("envelope.py").contains(".SignedExtras"), extra == "allow")
     }
   }
 }
