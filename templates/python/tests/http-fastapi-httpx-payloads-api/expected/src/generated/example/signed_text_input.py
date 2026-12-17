@@ -7,4 +7,4 @@ from pydantic import BaseModel, Field
 
 class SignedTextInput(BaseModel):
     proof: str = Field(...)
-    body: str = Field(...)
+    body: str = Field(default="hello", validate_default=True)

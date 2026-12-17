@@ -133,7 +133,10 @@ authentication runs first. Missing, blank, duplicate or rejected signatures
 and missing verifiers return 401. After verification, the server validates
 the JSON and calls the handler with `proof` and a typed `Notification`.
 Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
-`application/json` string. Generated clients send JSON. Invalid UTF-8,
+`application/json` string. Generated clients send JSON. For a defaulted
+string, `None` signs and sends zero bytes. FastAPI verifies those bytes
+before validating the default. JSON `null` remains invalid; an empty
+`text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON and constraint violations return 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
 
@@ -143,6 +146,8 @@ Implement `def sign(self, payload: bytes) -> str`. The client signs the same
 bytes it sends. Without a signer, supply the signature member explicitly;
 an injected signer takes precedence. Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
+Clients with OpenTelemetry tracing reserve `traceparent` and `tracestate`
+for propagation. Use another header for the signature.
 
 For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
 Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes

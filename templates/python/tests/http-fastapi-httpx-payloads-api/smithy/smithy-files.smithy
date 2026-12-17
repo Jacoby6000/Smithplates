@@ -75,7 +75,7 @@ blob JsonBytes
 operation SignedText {
     input := {
         @required @httpHeader("X-Proof") proof: String
-        @required @httpPayload @signedBy("proof") @length(min: 2) body: String
+        @required @httpPayload @signedBy("proof") @length(min: 2) @default("hello") body: String
     }
     output: Receipt
 }

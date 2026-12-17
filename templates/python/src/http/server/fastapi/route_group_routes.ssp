@@ -104,7 +104,7 @@ val signatures = operations.flatMap { op =>
 }.toMap
 val adapters = operations.filter(op => manualBody(op) && !op.meta.feature.requestBlob.exists(_.streaming)).map { op =>
   val member = R.bodyBindingMembers(op).head
-  val shared = if (op.meta.feature.requestBlob.isDefined) "bytes" else R.bodyMemberTypeAnnotation(types, op, member)
+  val shared = if (op.meta.feature.requestBlob.isDefined) "bytes" else R.bodyMemberTypeAnnotation(types, op, member.copy(required = true))
   val schema = validation.inputField(op, member.name).fold(shared) { case (field, rules) =>
     val tpe = if (op.meta.feature.requestBlob.isDefined) BytesT else valueType(field)
     requestOverride(types, validation, tpe, rules, shared)
@@ -417,6 +417,10 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } else if (textBody) { %>
         if ${request}.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
             ${target} = ${adapters(operation.id)._1}.validate_python(${rawBody})
+<% defaults(operation.id).get(R.bodyBindingMembers(operation).head.name).foreach { default => %>
+        elif not ${rawBody}:
+            ${target} = ${adapters(operation.id)._1}.validate_python(${default})
+<% } %>
         else:
             ${target} = ${adapters(operation.id)._1}.validate_json(${rawBody})
 <% } else { %>

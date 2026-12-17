@@ -176,6 +176,8 @@ class ${R.clientClassName(R.tag(ctx))}:
 <% for (name <- signature) { %>
 <% if (feature.requestBlob.isDefined) { %>
         ${content} = ${body.get}
+<% } else if (defaults.contains(R.bodyBindingMembers(operation).head.name)) { %>
+        ${content} = b"" if ${body.get} is None else ${adapter}.dump_json(${body.get}, by_alias=True, exclude_none=True)
 <% } else { %>
         ${content} = ${adapter}.dump_json(${body.get}, ${R.clientDumpOptions(operation, body.get, exclusions)})
 <% } %>
