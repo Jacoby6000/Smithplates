@@ -138,6 +138,12 @@ bytes it sends. Without a signer, supply the signature member explicitly;
 an injected signer takes precedence. Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
 
+For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
+Base64url. Clients reject `/` and the dot segments `.` and `..` before sending.
+ASGI decodes `%2F` before routing. Greedy labels (`{proof+}`) allow slashes.
+Pass the original proof without percent-encoding. Query proofs override
+same-name client defaults and preserve other query parameters.
+
 ### Binary and streaming payloads
 
 Use `@httpPayload` on a blob for raw bytes. `@mediaType` sets the content type

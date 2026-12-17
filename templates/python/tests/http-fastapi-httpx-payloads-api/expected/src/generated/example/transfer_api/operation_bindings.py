@@ -23,6 +23,8 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
             "ByQuery",
             "greedy",
             "Greedy",
+            "legacy",
+            "Legacy",
             "optional_upload",
             "OptionalUpload",
             "signed_bytes",

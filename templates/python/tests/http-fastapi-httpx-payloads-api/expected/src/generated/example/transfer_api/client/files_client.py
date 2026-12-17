@@ -88,6 +88,8 @@ class FilesApiClient:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
             raise ValueError("Missing payload signature: provide signature or a signature_signer")
+        if "/" in signature or signature in (".", ".."):
+            raise ValueError("Payload signature must be a single path segment; use Base64url")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/json"}
         _encoded_signature = _encode_path_label(signature)
@@ -121,14 +123,12 @@ class FilesApiClient:
 
         query_params: list[tuple[str, str]] = []
         query_params.append(("sig", _serialize_query_value(signature)))
-        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/query"
-        if query_string:
-            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,
             headers=_headers,
+            params=tuple(query_params),
             content=_payload_bytes,
         )
         return cast(
@@ -209,6 +209,27 @@ class FilesApiClient:
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["greedy"],
+            ),
+        )
+
+    async def legacy(
+        self,
+        quote: str,
+    ) -> Receipt:
+        _headers: dict[str, str] = {}
+        _headers["X-Quote"] = str(quote)
+
+        request_url = f"{self._base_url}/legacy"
+        response = await self._client.request(
+            "GET",
+            request_url,
+            headers=_headers,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["legacy"],
             ),
         )
 

@@ -1,8 +1,7 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes.RouteGroupView %>
 <%@ val validation: com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation %>
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
-<% val view = methodView(ctx) %>
-<% val (modelNames, reserved) = routeImports(view, client = false) %>
+<% val (modelNames, reserved, views) = routeImports(ctx, client = false) %>
 <% given fw: FrameworkNames = new FrameworkNames(reserved) %>
 <% val types = fw.typed(ctx) %>
 <% val bindings = restBindings(ctx) %>
@@ -20,6 +19,7 @@ lazy val requestName = requestExport(ctx, validation)
 def inputName(name: String): String = if (inputNames(name)) fw.request(name) else name
 
 def parameter(op: OperationModel[HttpOperationMeta], member: HttpOperationInputMemberMeta): String = {
+  val view = views(op.id)
   val input = validation.inputField(op, member.name)
   val body = member.binding == HttpInputMemberBindingMeta.Payload
   val default = defaults(op.id).get(member.name)
@@ -98,7 +98,7 @@ val signatures = operations.flatMap { op =>
       requestType(types, validation, StringT, rules, false)
     }.filterNot(_ == "str")
     val adapter = schema.map(tpe => (freshName("_" + R.operationMethodName(ctx, op.id.name) + "_signature_adapter", reserved), "str", tpe))
-    op.id -> (R.memberName(view, name), values, adapter, location, key)
+    op.id -> (R.memberName(views(op.id), name), values, adapter, location, key)
   }
 }.toMap
 val adapters = operations.filter(op => manualBody(op) && !op.meta.feature.requestBlob.exists(_.streaming)).map { op =>
@@ -121,7 +121,7 @@ val defaultBodies = operations.filterNot(manualBody).filter { op =>
 val parameters = operations.map { op =>
   val route = op.meta.feature.inputMembers.filter(R.isRouteParameter)
     .filterNot(m => op.meta.feature.signatureMember.contains(m.name)).map(parameter(op, _))
-  val doc = R.documentBodyParameter(view, op).map { case (name, tpe) =>
+  val doc = R.documentBodyParameter(views(op.id), op).map { case (name, tpe) =>
     if (optionalNested(op)) s"$name: ${inputName(tpe)} | None = ${fw("Body")}(None)"
     else bodyParameter(name, inputName(tpe), R.documentBodyRequired(op))
   }
@@ -265,6 +265,7 @@ async def ${fw("_checked_stream")}(
 <% } %>
 
 <% for (operation <- operations) { %>
+<% val view = views(operation.id) %>
 <% val feature = operation.meta.feature %>
 <% val responseMedia = feature.responseBlob.map { blob =>
   feature.responseVariants.find(_.statusCode == feature.successStatus).toList.flatMap(_.staticHeaders)

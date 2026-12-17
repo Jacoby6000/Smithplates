@@ -1,7 +1,6 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes.RouteGroupView %>
 <% val R = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes %>
-<% val view = methodView(ctx) %>
-<% val (modelNames, reserved) = routeImports(view, client = false) %>
+<% val (modelNames, reserved, views) = routeImports(ctx, client = false) %>
 <% given fw: FrameworkNames = new FrameworkNames(reserved) %>
 <% val types = fw.typed(ctx) %>
 <% val operations = R.restOperations(ctx) %>
@@ -31,6 +30,7 @@ class ${R.protocolClassName(R.tag(ctx))}(${fw("Protocol")}):
     ...
 <% } else { %>
 <% for (operation <- operations) { %>
+<% val view = views(operation.id) %>
     async def ${R.operationMethodName(ctx, operation.id.name)}(
         self,
 <% if (R.operationUsesAuth(operation)) { %>

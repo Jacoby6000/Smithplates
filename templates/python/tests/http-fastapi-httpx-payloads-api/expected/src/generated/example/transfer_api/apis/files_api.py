@@ -340,6 +340,27 @@ async def greedy(
     )
 
 
+@router.get(
+    "/legacy",
+    responses={
+        200: {"description": "Response"},
+    },
+    response_model_by_alias=True,
+)
+async def legacy(
+    _services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    quote: Annotated[str, Header(alias="X-Quote")],
+) -> Receipt:
+    return cast(
+        Receipt,
+        dispatch_api_response(
+            await _services.files_api.legacy(quote=quote),
+            OPERATION_HTTP_BINDINGS["legacy"],
+        ),
+    )
+
+
 @router.post(
     "/optional-upload",
     openapi_extra={

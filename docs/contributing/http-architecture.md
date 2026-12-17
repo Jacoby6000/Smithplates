@@ -53,8 +53,11 @@ same request types used by ordinary routes. Signed OpenAPI request schemas
 keep their recursive definitions under the operation's JSON body schema.
 An operation-specific JSON Schema `$id` scopes `$defs` references independently
 of router prefixes.
-The client signs one serialization
-and sends it as content. Never access buffered content for an unread stream,
+The client signs one serialization and sends it as content. Pass query
+proofs as raw request parameter pairs so client defaults cannot replace them.
+Check single-segment proofs before path encoding. Scope flattened parameter
+aliases to each operation across the client, protocol and route.
+Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload
 golden and `language-test-harnesses/python-otel/run-tests.sh`.
 

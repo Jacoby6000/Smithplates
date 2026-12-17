@@ -74,6 +74,30 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
     assert len(signatures.verified) == 3
 
 
+async def test_query_defaults(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    http.params = httpx.QueryParams({"lang": ["en", "fr"], "sig": "stale"})
+    service.by_query.return_value = Receipt(accepted=True)
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await client.by_query(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
+    (payload,) = signatures.verified
+    assert service.by_query.await_args.kwargs["signature"] == signatures.sign(payload)
+    assert http.params["sig"] == "stale"
+
+
+async def test_single_segment_proof(signatures: Signatures) -> None:
+    signatures.prefix = "a/"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: pytest.fail("sent invalid proof"))) as http:
+        client = FilesApiClient(http, BASE, signature_signer=signatures)
+        with pytest.raises(ValueError, match="single path segment"):
+            await client.by_label(body=Notice.model_validate_json(RAW))
+
+
+async def test_legacy_keyword(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    service.legacy.return_value = Receipt(accepted=True)
+    assert await FilesApiClient(http, BASE).legacy(quote="original") == Receipt(accepted=True)
+    service.legacy.assert_awaited_once_with(quote="original")
+
+
 @pytest.mark.parametrize("prefix", ["", "/v1"])
 def test_signed_openapi(prefix: str) -> None:
     app = FastAPI()
@@ -308,8 +332,28 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
         assert response.is_closed
 
 
+def test_sync_query_defaults_and_labels() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/query"
+        assert request.url.params.get_list("lang") == ["en", "fr"]
+        assert request.url.params.get_list("sig") == ["a+b%2F="]
+        return httpx.Response(200, json={"accepted": True})
+
+    defaults = httpx.QueryParams({"lang": ["en", "fr"], "sig": "stale"})
+    with httpx.Client(transport=httpx.MockTransport(handle), params=defaults) as http:
+        client = SyncFilesApiClient(http, BASE)
+        body = Notice.model_validate_json(RAW)
+        assert client.by_query(body=body, signature="a+b%2F=") == Receipt(accepted=True)
+        for proof in ("a/b=", ".", ".."):
+            with pytest.raises(ValueError, match="single path segment"):
+                client.by_label(body=body, signature=proof)
+
+
 def test_sync_payloads(signatures: Signatures) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/legacy":
+            assert request.headers["X-Quote"] == "original"
+            return httpx.Response(200, json={"accepted": True})
         if request.url.path == "/store/a/b":
             assert request.url.params["mode"] == "a+b"
             assert request.headers["X-Proof"] == signatures.sign(BINARY)
@@ -331,6 +375,7 @@ def test_sync_payloads(signatures: Signatures) -> None:
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         clients = create_sync_api_clients(http, base_url=BASE, signature_signer=signatures)
+        assert clients.files_client.legacy(quote="original") == Receipt(accepted=True)
         assert clients.files_client.store(quote_="a/b", urlencode_="a+b", bytes_=BINARY) == BINARY
         assert clients.files_client.by_header(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
         assert clients.raw_client.echo_json(request_url=RAW) == RAW

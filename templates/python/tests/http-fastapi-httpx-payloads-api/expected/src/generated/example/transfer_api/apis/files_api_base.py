@@ -36,6 +36,10 @@ class FilesApiServiceProtocol(Protocol):
         services: str,
         body: bytes,
     ) -> Receipt: ...
+    async def legacy(
+        self,
+        quote: str,
+    ) -> Receipt: ...
     async def optional_upload(
         self,
         body: AsyncIterable[bytes] | None,

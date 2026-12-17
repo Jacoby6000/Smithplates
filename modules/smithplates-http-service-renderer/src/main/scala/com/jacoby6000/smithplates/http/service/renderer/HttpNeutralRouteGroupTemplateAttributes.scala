@@ -360,6 +360,15 @@ object HttpNeutralRouteGroupTemplateAttributes {
       }
       .mkString("\n")
 
+  def hasQuerySignature(operation: OperationModel[HttpOperationMeta]): Boolean = {
+    val feature = operation.meta.feature
+    feature.inputMembers.exists(m => feature.signatureMember.contains(m.name) && internal.isQueryBinding(m))
+  }
+
+  def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    !hasQuerySignature(operation) &&
+      (operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding))
+
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
@@ -418,12 +427,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
       List(s"        $params: list[tuple[str, str]] = []") ++
         lines ++
         authLines ++
-        List(
-          s"        $query = urlencode($params, quote_via=quote)",
-          urlLine,
-          s"        if $query:",
-          s"            $url = f\"{$url}?{$query}\""
-        )
+        (if (!clientEncodesQuery(operation)) List(urlLine)
+         else
+           List(
+             s"        $query = urlencode($params, quote_via=quote)",
+             urlLine,
+             s"        if $query:",
+             s"            $url = f\"{$url}?{$query}\""
+           ))
     ).mkString("\n")
   }
 

@@ -8,7 +8,15 @@ use smithplates.codegen.http#signedBy
 @httpService
 service TransferApi {
     version: "1"
-    operations: [ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
+    operations: [Legacy, ByHeader, ByQuery, ByLabel, SignedText, SignedBytes, Greedy, Store, EchoJson, EchoBytes, Upload, OptionalUpload, Download]
+}
+
+@tags(["files"])
+@readonly
+@http(method: "GET", uri: "/legacy", code: 200)
+operation Legacy {
+    input := { @required @httpHeader("X-Quote") quote: String }
+    output: Receipt
 }
 
 structure Notice {
