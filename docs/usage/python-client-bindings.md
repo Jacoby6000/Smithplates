@@ -33,6 +33,7 @@ structure Record { @required label: String }
 
 `browse()` returns `Page` for `[{"label":"one"}]`. `@emptySuccess` adds
 HTTP 204 to the declared responses and `None` to the return type.
+An undeclared 204 raises `KeyError` like other unmodeled statuses.
 Trailing optional query arguments default to `None`, which omits the
 parameter. A query argument before a required argument still needs an
 explicit value or `None` to preserve positional calls.
