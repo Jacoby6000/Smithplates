@@ -48,6 +48,16 @@ def item(**changes: object) -> ItemDetails:
     )
 
 
+def test_nested_model_policy_does_not_change_its_parent() -> None:
+    dimensions = {"lengthCm": "4", "widthCm": 3, "heightCm": 2, "unknown": 1}
+    package = item(package={"weightKg": 0.1, "dimensions": dimensions}).package
+    assert package.dimensions.model_dump() == {"lengthCm": 4, "widthCm": 3, "heightCm": 2}
+    with pytest.raises(ValidationError):
+        item(package={"weightKg": "0.1", "dimensions": dimensions})
+    with pytest.raises(ValidationError):
+        item(package={"weightKg": 0.1, "dimensions": dimensions, "unknown": 1})
+
+
 def test_defaults_apply_only_to_missing_fields() -> None:
     details = item()
     assert details.quantity == 1

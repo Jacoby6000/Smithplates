@@ -11,7 +11,7 @@ from fastapi import (
     Path,
     Query,
 )
-from generated.example._input_package_details import _SmithplatesRequest as _Input_InputPackageDetails
+from generated.example._input_package_details import _InputPackageDetails
 from generated.example.annotated import _SmithplatesRequest as _InputAnnotated
 from generated.example.base_model import _SmithplatesRequest as _InputBaseModel
 from generated.example.choose_item_input import _SmithplatesRequest as _InputChooseItemInput
@@ -150,7 +150,7 @@ async def inspect_package(
     )
 
 
-class _PutItemsBody(_BaseModel, extra="forbid"):
+class _PutItemsBody(_BaseModel, extra="ignore"):
     field_items: _InputBaseModel | None = _Field(default=None, alias="items")
     field_adapter: _InputTypeAdapter | None = _Field(default=None, alias="adapter")
     field_detail: _InputField | None = _Field(default=None, alias="detail")
@@ -192,7 +192,7 @@ async def put_items(
     )
 
 
-class _RecordPackageBody(_BaseModel, extra="forbid"):
+class _RecordPackageBody(_BaseModel, extra="ignore"):
     field_details: _InputSelectionDetails | None = _Field(default=None, alias="details")
     field_count: _Annotated[int, _Field(strict=True)] = _Field(default=5, validate_default=True, alias="count")
     field_active: _Annotated[bool, _Field(strict=True)] = _Field(default=True, validate_default=True, alias="active")
@@ -277,7 +277,7 @@ async def require_package(
     )
 
 
-class _SendPackageBody(_BaseModel, extra="forbid"):
+class _SendPackageBody(_BaseModel, extra="ignore"):
     field_from: str | None = _Field(default=None, alias="from")
     field__token: str | None = _Field(default=None, alias="_token")
     field__bodyAdapter: str | None = _Field(default=None, alias="_bodyAdapter")
@@ -405,7 +405,7 @@ async def slot_packages(
     )
 
 
-class _SortPackagesBody(_BaseModel, extra="forbid"):
+class _SortPackagesBody(_BaseModel, extra="ignore"):
     field_packages: _Annotated[
         list[PackageDetails] | None,
         _validation_.as_request(
@@ -416,7 +416,7 @@ class _SortPackagesBody(_BaseModel, extra="forbid"):
         dict[str, PackageDetails] | None, _validation_.as_request(dict[str, _InputPackageDetails_] | None)
     ] = _Field(default=None, alias="named")
     field_priority: _Annotated[Priority, _validation_.strict_integer] | None = _Field(default=None, alias="priority")
-    field_receipt: _Input_InputPackageDetails | None = _Field(default=None, alias="receipt")
+    field_receipt: _InputPackageDetails | None = _Field(default=None, alias="receipt")
 
 
 @router.post(

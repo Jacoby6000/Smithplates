@@ -12,7 +12,7 @@ from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
-class Notice(BaseModel):
+class Notice(BaseModel, extra="allow"):
     name: str = Field(..., alias="event-name")
     details: object | None = Field(default=None)
     groups: dict[str, list[object]] | None = Field(default=None)
@@ -22,7 +22,7 @@ class Notice(BaseModel):
     next: Notice | None = Field(default=None)
 
 
-class _SmithplatesRequest(Notice, _validation.SignedExtras, extra="allow", defer_build=True):
+class _SmithplatesRequest(Notice, _validation.SignedExtras, defer_build=True):
     __smithplates_response_type__ = "Notice"
     name: Annotated[str, Field(min_length=2)] = Field(..., alias="event-name")
     details: Annotated[object, _validation.document_numbers] | None = Field(default=None)

@@ -2,6 +2,7 @@ $version: "2.0"
 namespace example
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#modelPolicy
 use smithplates.codegen.http#httpStaticHeader
 use smithplates.codegen.http#signedBy
 
@@ -45,6 +46,7 @@ document Detail
 list Details { member: Detail }
 map Groups { key: String, value: Details }
 
+@modelPolicy(unknownFields: "allow")
 structure Notice {
     @required
     @jsonName("event-name")
@@ -61,6 +63,7 @@ structure Notice {
 map EntryGroups { key: String, value: Entries }
 list Entries { member: Entry }
 
+@modelPolicy(unknownFields: "allow")
 structure Entry {
     @required @jsonName("entry-data") data: Document
     @default(1) version: Integer
@@ -69,6 +72,7 @@ structure Entry {
     @default({}) pairs: Pairs
 }
 
+@modelPolicy(unknownFields: "allow")
 structure Inner {
     @required value: String
     child: Inner

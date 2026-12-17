@@ -14,7 +14,7 @@ class JoinRoom(BaseModel):
     Priority: PriorityShape = Field(default=PriorityShape.LOW, validate_default=True, alias="room-priority")
 
 
-class _SmithplatesRequest(JoinRoom, extra="allow", defer_build=True):
+class _SmithplatesRequest(JoinRoom, defer_build=True):
     __smithplates_response_type__ = "JoinRoom"
     Priority: Annotated[PriorityShape, _validation.strict_integer] = Field(
         default=PriorityShape.LOW, validate_default=True, alias="room-priority"

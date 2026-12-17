@@ -8,7 +8,3 @@ from pydantic import BaseModel, Field
 class _InputPackageDetails(BaseModel):
     code: str = Field(...)
     field_from: str | None = Field(default=None, alias="from")
-
-
-class _SmithplatesRequest(_InputPackageDetails, extra="forbid", defer_build=True):
-    __smithplates_response_type__ = "_InputPackageDetails"

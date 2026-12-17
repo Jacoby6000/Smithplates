@@ -2,6 +2,7 @@ $version: "2.0"
 namespace example
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#modelPolicy
 use smithplates.codegen.http#httpProblem
 use smithy.api#error
 use smithy.api#http
@@ -69,6 +70,8 @@ operation UpdateShelf {
     }
     output: ShelfSkuOutput
 }
+
+apply UpdateShelfInput @modelPolicy(unknownFields: "forbid")
 
 @range(min: 1)
 long Size
@@ -210,6 +213,7 @@ map PackageMap {
     value: PackageDetails
 }
 
+@modelPolicy(unknownFields: "forbid")
 union Selection {
     @jsonName("text")
     @length(min: 2)
@@ -276,6 +280,7 @@ operation AssignShelfSku {
     output: ShelfSkuOutput
 }
 
+@modelPolicy(strictTypes: false)
 structure PackageDimensions {
     @required
     lengthCm: Integer
@@ -292,6 +297,7 @@ structure _InputPackageDetails {
     from: String
 }
 
+@modelPolicy(unknownFields: "forbid")
 structure PackageDetails {
     @required
     @range(min: 0.1)
@@ -335,6 +341,7 @@ enum Condition {
     USED = "used"
 }
 
+@modelPolicy(unknownFields: "forbid")
 structure ItemDetails {
     @required
     @length(min: 1, max: 32)

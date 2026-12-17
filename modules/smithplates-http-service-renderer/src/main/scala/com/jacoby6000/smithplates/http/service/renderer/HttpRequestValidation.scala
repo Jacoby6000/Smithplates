@@ -18,8 +18,6 @@ import software.amazon.smithy.model.shapes.ShapeType
 
 import scala.jdk.CollectionConverters.*
 
-final case class RequestValidationSettings(strict: Boolean = true, extra: String = "ignore")
-
 /** Keep constraints at their original depth even when a collection is rendered inline. */
 final case class InputRules(
     target: ModelId,
@@ -33,7 +31,6 @@ final case class InputRules(
 }
 
 final case class HttpRequestValidation(
-    settings: RequestValidationSettings,
     models: ModelSet[HttpMeta],
     fields: Map[ModelId, Map[String, InputRules]],
     requestModels: Set[ModelId],
@@ -41,6 +38,9 @@ final case class HttpRequestValidation(
 ) {
   def rules(id: ModelId, name: String): Option[InputRules] = fields.get(id).flatMap(_.get(name))
   val resolver: TypeResolver[HttpMeta]                     = TypeResolver.fromModelSet(models)
+
+  def inputExtra(op: OperationModel[HttpOperationMeta]): String =
+    op.input.flatMap(models.resolve).map(m => HttpRequestValidation.unknownFields(m.meta.traits)).getOrElse("ignore")
 
   def inputField(op: OperationModel[HttpOperationMeta], name: String): Option[(Field, InputRules)] =
     for {
@@ -63,26 +63,31 @@ object HttpRequestValidation {
       }
       .getOrElse(Map.empty)
 
+  def unknownFields(traits: List[AppliedTrait]): String =
+    modelPolicy(traits)
+      .get("unknownFields")
+      .collect { case SmithyNodeValue.StringValue(value) => value }
+      .getOrElse("ignore")
+
   val empty: HttpRequestValidation =
-    HttpRequestValidation(RequestValidationSettings(), ModelSet(Nil), Map.empty, Set.empty)
+    HttpRequestValidation(ModelSet(Nil), Map.empty, Set.empty)
 
   def apply(
       model: Model,
       models: ModelSet[HttpMeta],
-      operations: List[OperationModel[HttpOperationMeta]],
-      settings: RequestValidationSettings): HttpRequestValidation = {
-    def rules(signed: Boolean)(member: MemberShape): InputRules = {
+      operations: List[OperationModel[HttpOperationMeta]]): HttpRequestValidation = {
+    def rules(signed: Boolean, strictTypes: Boolean)(member: MemberShape): InputRules = {
       val target   = model.expectShape(member.getTarget)
       val traits   = (SmithyAppliedTraits.fromShape(target) ++ SmithyAppliedTraits.fromShape(member)).collect {
         case t if t.id.namespace == "smithy.api" && internal.constraints(t.id.name) => t.id.name -> t.value
       }.toMap
       val children =
-        if (target.isListShape) List(rules(signed)(target.asListShape.get().getMember))
+        if (target.isListShape) List(rules(signed, strictTypes)(target.asListShape.get().getMember))
         else if (target.isMapShape) {
           val map = target.asMapShape.get()
-          List(rules(signed)(map.getKey), rules(signed)(map.getValue))
+          List(rules(signed, strictTypes)(map.getKey), rules(signed, strictTypes)(map.getValue))
         } else Nil
-      val strict   = settings.strict && internal.coercible(target.getType)
+      val strict   = strictTypes && internal.coercible(target.getType)
       val finite   = signed && (target.isDocumentShape || target.isFloatShape || target.isDoubleShape)
       InputRules(ModelIds.fromShapeId(target.getId), traits, strict, children, finite)
     }
@@ -93,7 +98,10 @@ object HttpRequestValidation {
     def visit(signed: Boolean)(id: ModelId): Unit = {
       val shape = model.expectShape(ModelIds.toShapeId(id))
       if (!fields.contains(id) && (shape.isStructureShape || shape.isUnionShape)) {
-        val members = shape.getAllMembers.asScala.toMap.view.mapValues(rules(signed)).toMap
+        val strict  = !models
+          .resolve(id)
+          .exists(m => modelPolicy(m.meta.traits).get("strictTypes").contains(SmithyNodeValue.BooleanValue(false)))
+        val members = shape.getAllMembers.asScala.toMap.view.mapValues(rules(signed, strict)).toMap
         fields.update(id, members)
         members.valuesIterator.flatMap(_.targets).foreach(visit(signed))
       }
@@ -106,12 +114,8 @@ object HttpRequestValidation {
       .flatMap(_.input)
       .distinct
       .foreach(ref => visit(true)(ref.id))
-    val signedExtras = fields.keySet.toSet.filter { id =>
-      models.resolve(id).flatMap(m => modelPolicy(m.meta.traits).get("unknownFields")) match {
-        case Some(SmithyNodeValue.StringValue(value)) => value == "allow"
-        case _                                        => settings.extra == "allow"
-      }
-    }
+    val signedExtras =
+      fields.keySet.toSet.filter(id => models.resolve(id).exists(m => unknownFields(m.meta.traits) == "allow"))
     inputs.foreach(ref => visit(false)(ref.id))
     val documents    = operations
       .filter(_.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.Document])
@@ -127,12 +131,10 @@ object HttpRequestValidation {
       if (next == ids) ids else parents(next)
     }
 
-    val required =
-      if (settings.extra != "ignore") fields.keySet.toSet
-      else
-        parents(
-          signedExtras ++ fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id })
-    HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested), signedExtras)
+    val required = parents(signedExtras ++ fields.iterator.collect {
+      case (id, members) if members.values.exists(_.constrained) => id
+    })
+    HttpRequestValidation(models, fields.toMap, required.intersect(documents ++ nested), signedExtras)
   }
 
   object internal {

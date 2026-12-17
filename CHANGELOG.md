@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Removed `python.http.server.validation` from `smithy-build.json`. Move `strict: false` and `extra_fields` to [`@modelPolicy(strictTypes: false, unknownFields: "...")`](docs/usage/python-model-policies.md) on each affected structure or union. Unannotated requests retain strict scalar checks and ignore unknown fields.
 - Trailing optional query arguments default to `None` in Python HTTP clients.
 - Generated HTTPX/HTTPX2 clients raise `HTTPStatusError` with the response attached for unmodeled HTTP errors.
 - Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.

@@ -104,8 +104,11 @@ The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
-never compile server patterns. Resolve `@modelPolicy.unknownFields` before
-the server default at each depth. Signed request subclasses with allowed extras
+never compile server patterns. Resolve `@modelPolicy` once per owning shape
+when building request rules. Carry scalar strictness through lists and maps;
+read the nested shape's own policy at each structure or union. Mixed REST
+bodies and WebSocket member frames use the input shape's unknown-field policy.
+Signed request subclasses with allowed extras
 use the `Document` validator on each extra value. When an extra matches a
 Python field name, check the original mapping for the wire alias before
 counting the field as set. Check extras separately from collection defaults.

@@ -13,6 +13,6 @@ class WidgetCreateRequest(BaseModel):
     description: str = Field(...)
 
 
-class _SmithplatesRequest_(WidgetCreateRequest, extra="ignore", defer_build=True):
+class _SmithplatesRequest_(WidgetCreateRequest, defer_build=True):
     __smithplates_response_type__ = "WidgetCreateRequest"
     source: _InputWidgetSource | None = Field(default=None)

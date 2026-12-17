@@ -10,7 +10,6 @@ import com.jacoby6000.smithplates.http.service.renderer.HttpClientCodegenApiArti
 import com.jacoby6000.smithplates.http.service.renderer.HttpCodegenTemplatePaths
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenApiArtifacts
 import com.jacoby6000.smithplates.http.service.renderer.HttpServiceCodegenSettings
-import com.jacoby6000.smithplates.http.service.renderer.RequestValidationSettings
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoders
 import com.jacoby6000.smithplates.plugin.config.PluginConfigDecoding
 import com.jacoby6000.smithplates.sql.SqlValidated
@@ -22,8 +21,7 @@ final case class HttpServerTarget(
     templateDirectory: Option[String],
     additionalTemplatesDirectory: Option[String] = None,
     packageName: Option[String],
-    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
-    validation: RequestValidationSettings = RequestValidationSettings()
+    openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings()
 ) {
   def toCodegenSettings(
       languageId: String,
@@ -54,7 +52,6 @@ final case class HttpServerTarget(
           .andThen(ConsumerCodegenOutputs.withTelemetry(languageId, openTelemetry, List("http", "server")))
           .map { artifacts =>
             HttpLanguageTarget.buildCodegenSettings(
-              validation = validation,
               frameworkKey = frameworkKey,
               openTelemetry = openTelemetry,
               templateDirectory = serverTemplateDirectory,
@@ -232,13 +229,11 @@ object HttpLanguageTarget {
       testOutputDir: String,
       artifacts: List[CodegenOutput],
       modelTemplateDirectory: Option[String],
-      serviceFilter: Option[Set[String]] = None,
-      validation: RequestValidationSettings = RequestValidationSettings()
+      serviceFilter: Option[Set[String]] = None
   ): HttpServiceCodegenSettings =
     HttpServiceCodegenSettings(
       templateDirectory = templateDirectory,
       defaultFrameworkKey = frameworkKey,
-      validation = validation,
       openTelemetry = openTelemetry,
       enabledFrameworkKeys = List(frameworkKey),
       sourceOutputDirectory = Some(sourceOutputDir),

@@ -89,8 +89,8 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     assertEquals(client.copy(templateDirectory = "custom").resolvedModelTemplateDirectory, "custom")
   }
 
-  test("FastAPI validation spans route filters and isolates settings on one renderer") {
-    val model                                      = HttpTestModelLoader.assemble(
+  test("FastAPI model validation spans route filters on one renderer") {
+    val model                     = HttpTestModelLoader.assemble(
       "validation.smithy" ->
         """$version: "2"
           |namespace example
@@ -104,17 +104,16 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
           |structure Put { item: Item }
           |structure Item { count: Integer }
           |""".stripMargin)
-    val renderer                                   = new HttpServiceCodegenRenderer(model)
-    val settings                                   = HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings()
-    def item(tag: String, strict: Boolean): String =
+    val renderer                  = new HttpServiceCodegenRenderer(model)
+    val settings                  = HttpServiceCodegenRendererSpec.internal.defaultFastApiSettings()
+    def item(tag: String): String =
       renderer
-        .render(settings.copy(tagFilter = Set(tag), validation = RequestValidationSettings(strict = strict)))
+        .render(settings.copy(tagFilter = Set(tag)))
         .fold(errors => fail(errors.toString), _.find(_.relativePath.endsWith("/item.py")).get.content)
 
-    val read = item("read", strict = true)
+    val read = item("read")
     assert(read.contains("_SmithplatesRequest"))
-    assert(!item("write", strict = false).contains("_SmithplatesRequest"))
-    assertEquals(item("write", strict = true), read)
+    assertEquals(item("write"), read)
   }
 
   test("HttpServiceCodegenRenderer emits configured HTTP server artifacts") {

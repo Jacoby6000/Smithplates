@@ -8,7 +8,7 @@ from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
-class Entry(BaseModel):
+class Entry(BaseModel, extra="allow"):
     data: object = Field(..., alias="entry-data")
     version: int = Field(default=1, validate_default=True)
     names: list[str] = Field(default_factory=list, alias="entry-names")
@@ -16,7 +16,7 @@ class Entry(BaseModel):
     pairs: dict[str, str] = Field(default_factory=dict)
 
 
-class _SmithplatesRequest(Entry, _validation.SignedExtras, extra="allow", defer_build=True):
+class _SmithplatesRequest(Entry, _validation.SignedExtras, defer_build=True):
     __smithplates_response_type__ = "Entry"
     data: Annotated[object, _validation.document_numbers] = Field(..., alias="entry-data")
     version: Annotated[int, Field(strict=True)] = Field(default=1, validate_default=True)

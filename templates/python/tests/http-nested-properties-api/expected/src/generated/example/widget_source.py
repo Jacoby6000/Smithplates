@@ -18,7 +18,7 @@ class WidgetSourceName(BaseModel):
 WidgetSource = WidgetSourcePrevious | WidgetSourceName
 
 
-class _InputWidgetSourcePrevious(WidgetSourcePrevious, extra="ignore", defer_build=True):
+class _InputWidgetSourcePrevious(WidgetSourcePrevious, defer_build=True):
     previous: _Input_SmithplatesRequest
 
 

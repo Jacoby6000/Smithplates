@@ -74,7 +74,6 @@ final case class HttpServiceCodegenSettings(
     modelTemplateDirectory: Option[String] = None,
     serviceFilter: Option[Set[String]] = None,
     openTelemetry: OpenTelemetrySettings = OpenTelemetrySettings(),
-    validation: RequestValidationSettings = RequestValidationSettings(),
     tagFilter: Set[String] = Set.empty,
     modelNamespaces: Set[String] = Set.empty,
     selectedArtifactIds: Option[Set[OutputId]] = None

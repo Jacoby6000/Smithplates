@@ -8,7 +8,3 @@ from pydantic import BaseModel, Field
 class Room(BaseModel):
     roomId: str = Field(...)
     name: str = Field(...)
-
-
-class _SmithplatesRequest(Room, extra="allow", defer_build=True):
-    __smithplates_response_type__ = "Room"

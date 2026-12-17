@@ -13,7 +13,7 @@ from generated.example.type_adapter import TypeAdapter
 from pydantic import BaseModel, Field
 
 
-class SendRoomMessageInput(BaseModel):
+class SendRoomMessageInput(BaseModel, extra="allow"):
     roomId: str = Field(...)
     text: str = Field(...)
     id: str | None = Field(default=None)

@@ -9,14 +9,14 @@ from generated.smithplates.codegen.http import request_validation as _validation
 from pydantic import BaseModel, Field
 
 
-class Inner(BaseModel):
+class Inner(BaseModel, extra="allow"):
     value: str = Field(...)
     child: Inner | None = Field(default=None)
     amounts: list[Decimal] | None = Field(default=None)
     ratio: float | None = Field(default=None)
 
 
-class _SmithplatesRequest(Inner, _validation.SignedExtras, extra="allow", defer_build=True):
+class _SmithplatesRequest(Inner, _validation.SignedExtras, defer_build=True):
     __smithplates_response_type__ = "Inner"
     child: _SmithplatesRequest | None = Field(default=None)
     amounts: list[Annotated[Decimal, Field(le=Decimal("1"))]] | None = Field(default=None)
