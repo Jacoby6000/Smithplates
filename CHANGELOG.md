@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Signed JSON preserves `BigDecimal` precision through range validation and dispatch, keeps `Document` numbers numeric on round-trip and rejects floating-point overflow with 422.
-- Python clients reject non-finite JSON numbers before signing. FastAPI rejects unpaired Unicode surrogates in signed `Document` strings and keys with 422.
+- Python clients reject non-finite JSON numbers before signing. FastAPI rejects unpaired Unicode surrogates in signed JSON strings and keys with 422.
 - Streaming download status errors retain up to 1 MiB of unmodeled response bodies.
 - Defaulted signed JSON payloads support omission with a zero-byte signature input. Unsupported non-null signed defaults fail generation. Signed `Document` schemas and runtime validation exclude top-level `null`. On signed and binary operations, tracing clients reject input headers and active API keys reserved for trace propagation.
 - Python FastAPI and HTTPX/HTTPX2 support raw blob and streaming HTTP payloads. Optional blobs distinguish omitted bodies from explicitly empty bytes, even with client defaults. `@signedBy` binds a signature to a sibling header, query or label member and verifies bytes before decoding JSON or UTF-8 text. Label proofs reject dot segments; only greedy labels allow slashes.

@@ -145,7 +145,7 @@ Top-level JSON `null` returns 422, even for `Document` and named document shapes
 The OpenAPI request schema excludes only the root null. Nested document
 values can be null. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth),
-unpaired Unicode surrogates in `Document` strings or keys,
+unpaired Unicode surrogates in JSON strings or keys,
 floating-point overflow in `Float`, `Double` or `Document`, and constraint
 violations return 422. Finite `BigDecimal` values retain their precision
 even outside the float range. Applications own the algorithm, keys and
