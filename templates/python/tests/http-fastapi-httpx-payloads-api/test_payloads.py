@@ -152,7 +152,7 @@ def test_signed_openapi(prefix: str) -> None:
             assert child["required"] == ["value"]
     assert paths["/upload/{key}"]["post"]["requestBody"]["required"]
     assert {p["name"] for p in paths["/store/{quote}"]["post"]["parameters"]} == {"quote", "mode", "X-Proof"}
-    for path in ("/json", "/optional-upload"):
+    for path in ("/json", "/optional-upload", "/text"):
         assert paths[path]["post"]["requestBody"]["required"] is False
     content = paths["/text"]["post"]["requestBody"]["content"]
     assert set(content) == {"application/json", "text/plain"}
@@ -171,11 +171,36 @@ async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatur
         assert response.status_code == 200
         assert signatures.verified[-1] == raw
         service.signed_text.assert_awaited_with(body=expected, proof=proof)
-    for raw in (b"x", b"\xff\xff"):
+    for raw in (b"", b"x", b"\xff\xff"):
         headers = {"Content-Type": "text/plain", "X-Proof": signatures.sign(raw)}
         assert (await http.post("/text", content=raw, headers=headers)).status_code == 422
         assert signatures.verified[-1] == raw
     assert service.signed_text.await_count == 3
+
+
+async def test_signed_default(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    service.signed_text.return_value = Receipt(accepted=True)
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await client.signed_text(body=None) == Receipt(accepted=True)
+    service.signed_text.assert_awaited_once_with(body="hello", proof=signatures.sign(b""))
+    assert signatures.verified == [b""]
+    for raw in (b"null", b'""'):
+        headers = {"Content-Type": "application/json", "X-Proof": signatures.sign(raw)}
+        assert (await http.post("/text", content=raw, headers=headers)).status_code == 422
+        assert signatures.verified[-1] == raw
+    assert service.signed_text.await_count == 1
+
+
+@pytest.mark.parametrize(("body", "raw"), [(None, b""), ("hello", b'"hello"'), ("", b'""')])
+def test_sync_signed_default(signatures: Signatures, body: str | None, raw: bytes) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.content == raw
+        assert request.headers["X-Proof"] == signatures.sign(raw)
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = SyncFilesApiClient(http, BASE, signature_signer=signatures)
+        assert client.signed_text(body=body) == Receipt(accepted=True)
 
 
 async def test_signature_constraint(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

@@ -22,6 +22,7 @@ import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.config.LanguageBaseConfig
 import com.jacoby6000.smithplates.http.HttpValidated
 import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
+import com.jacoby6000.smithplates.http.codegen.HttpInputMemberBindingMeta
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
 import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
@@ -192,6 +193,7 @@ object HttpServiceCodegenRenderer {
     ): HttpValidated[Unit] = {
       val restAuth        = supportsRestAuthentication(settings)
       val pythonAuth      = restAuth && Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val injectTrace     = settings.openTelemetry.traces && Set("httpx", "httpx2").contains(settings.defaultFrameworkKey)
       val nonBinaryClient = Set("typescript/src/http/client", "rust/src/http/client")(
         settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/"))
       val errors          = services.flatMap { service =>
@@ -243,10 +245,15 @@ object HttpServiceCodegenRenderer {
               }
           } else Nil
         val payloadErrors   = service.operations.collect {
-          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth =>
+          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth    =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
+            )
+          case op if injectTrace && usesTraceHeaderForSignature(op.meta.feature) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"@signedBy on '${op.id.name}' cannot use TraceParent or TraceState headers with client tracing"
             )
           case op
               if nonBinaryClient && (op.meta.feature.requestBlob.isDefined || op.meta.feature.responseBlob.isDefined) =>
@@ -269,6 +276,15 @@ object HttpServiceCodegenRenderer {
         case head :: tail => cats.data.Validated.Invalid(cats.data.NonEmptyList(head, tail))
       }
     }
+
+    def usesTraceHeaderForSignature(feature: HttpOperationMeta): Boolean =
+      feature.inputMembers.exists { member =>
+        feature.signatureMember.contains(member.name) && (member.binding match {
+          case HttpInputMemberBindingMeta.Header(key) =>
+            key.equalsIgnoreCase("traceparent") || key.equalsIgnoreCase("tracestate")
+          case _                                      => false
+        })
+      }
 
     def supportsRestAuthentication(settings: HttpServiceCodegenSettings): Boolean = {
       val templateDirectory = settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/")

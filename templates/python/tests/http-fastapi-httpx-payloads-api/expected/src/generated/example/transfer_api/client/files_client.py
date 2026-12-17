@@ -292,10 +292,10 @@ class FilesApiClient:
 
     async def signed_text(
         self,
-        body: str,
+        body: str | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():

@@ -744,9 +744,7 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
-  test("unsupported clients cannot silently send signed or binary requests as JSON") {
-    import HttpServiceCodegenRendererSpec.internal.*
-    val source   = """$version: "2"
+  val signedUpload = """$version: "2"
       |namespace example
       |use smithplates.codegen.http#httpService
       |use smithplates.codegen.http#signedBy
@@ -759,6 +757,26 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
       |    }
       |}
       |""".stripMargin
+  test("only tracing clients reserve trace context headers for propagation") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    for (library <- List("httpx", "httpx2")) {
+      val settings = clientSettings("python", library)
+      val traced   = settings.copy(openTelemetry = settings.openTelemetry.copy(traces = true))
+      val metrics  = settings.copy(openTelemetry = settings.openTelemetry.copy(metrics = true))
+      for (header <- List("TraceParent", "tRaCeState")) {
+        val source   = signedUpload.replace("""@httpQuery("sig")""", s"""@httpHeader("$header")""")
+        val renderer = new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
+        assert(renderer.render(traced).fold(_.exists(_.message.contains("client tracing")), _ => false))
+        assert(renderer.render(metrics).isValid)
+      }
+      val query    = signedUpload.replace("\"sig\"", "\"traceparent\"")
+      assert(HttpServiceCodegenRenderer.render(HttpTestModelLoader.assemble("upload.smithy" -> query), traced).isValid)
+    }
+  }
+
+  test("unsupported clients cannot silently send signed or binary requests as JSON") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source   = signedUpload
     val model    = HttpTestModelLoader.assemble("upload.smithy" -> source)
     val renderer = new HttpServiceCodegenRenderer(model)
     val client   = clientSettings("python", "httpx")

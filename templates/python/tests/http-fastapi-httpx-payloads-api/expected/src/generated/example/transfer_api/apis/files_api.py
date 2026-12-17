@@ -452,7 +452,7 @@ _signed_text_body_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(m
             }
         ],
         "requestBody": {
-            "required": True,
+            "required": False,
             "content": {
                 "application/json": {
                     "schema": {
@@ -480,6 +480,8 @@ async def signed_text(
     try:
         if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain":
             body = _signed_text_body_adapter.validate_python(_raw_body)
+        elif not _raw_body:
+            body = _signed_text_body_adapter.validate_python("hello")
         else:
             body = _signed_text_body_adapter.validate_json(_raw_body)
     except ValidationError as exc:
