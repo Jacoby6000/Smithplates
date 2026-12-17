@@ -114,6 +114,34 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
     assert json.loads(signatures.verified[-1])["child"]["amounts"] == [str(amount)]
 
 
+@pytest.mark.parametrize("explicit_default", [False, True])
+async def test_forward_signed_nulls(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, explicit_default: bool
+) -> None:
+    entry: dict[str, object] = {"entry-data": None, "extra": None}
+    if explicit_default:
+        entry["version"] = 1
+    data = {"event-name": "ok", "details": None, "entry": entry}
+    raw = json.dumps(data).encode()
+    service.by_header.return_value = Receipt(accepted=True)
+    assert (await http.post("/header", content=raw, headers={"X-Signature": signatures.sign(raw)})).status_code == 200
+    body = service.by_header.await_args.kwargs["body"]
+    assert body.entry.version == 1
+
+    client = FilesApiClient(http, BASE, signature_signer=signatures)
+    assert await client.by_header(body=body) == Receipt(accepted=True)
+    assert json.loads(signatures.verified[-1]) == data
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Signature"] == signatures.sign(request.content)
+        assert json.loads(request.content) == data
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as sync_http:
+        sync_client = SyncFilesApiClient(sync_http, BASE, signature_signer=signatures)
+        assert sync_client.by_header(body=body) == Receipt(accepted=True)
+
+
 async def test_forward_signed_extras(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
     raw = (
         b'{"event-name":"ok","extra":{"price":1.25},'

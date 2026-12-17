@@ -206,7 +206,7 @@ class ${R.clientClassName(R.tag(ctx))}:
         ${content} = ${body.get}
 <% } else { %>
 <% val omitted = if (defaults.contains(R.bodyBindingMembers(operation).head.name)) s"""b"" if ${body.get} is None else """ else "" %>
-        ${content} = ${omitted}${signedBytes}(${body.get}, ${R.clientDumpOptions(operation, body.get, exclusions)})
+        ${content} = ${omitted}${signedBytes}(${body.get})
 <% } %>
         if self._signature_signer is not None:
             ${name} = self._signature_signer.sign(${content})

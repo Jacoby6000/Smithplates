@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
-from typing import Any
 
 import httpx
 from generated.example.failure import Failure
@@ -38,9 +37,9 @@ def _check_finite(value: object) -> None:
             _check_finite(item)
 
 
-def signed_json_bytes(value: object, **options: Any) -> bytes:
+def signed_json_bytes(value: object) -> bytes:
     _check_finite(value)
-    return body_adapter.dump_json(value, **options)
+    return body_adapter.dump_json(value, by_alias=True, exclude_unset=True)
 
 
 class ClientResponseError(Exception):

@@ -36,7 +36,7 @@ from ${ctx.openTelemetryModule} import _otel_http
 
 <% } %>
 import ${httpLibrary}
-<% if (masked || signedJson) { %>
+<% if (masked) { %>
 from typing import ${fw.binding("Any")}
 <% } %>
 from pydantic import ${fw.binding("BaseModel")}
@@ -94,9 +94,9 @@ def _check_finite(value: object) -> None:
             _check_finite(item)
 
 
-def signed_json_bytes(value: object, **options: ${fw("Any")}) -> bytes:
+def signed_json_bytes(value: object) -> bytes:
     _check_finite(value)
-    return body_adapter.dump_json(value, **options)
+    return body_adapter.dump_json(value, by_alias=True, exclude_unset=True)
 <% } %>
 
 

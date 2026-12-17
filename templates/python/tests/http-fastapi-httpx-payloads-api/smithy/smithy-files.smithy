@@ -52,8 +52,14 @@ structure Notice {
     name: String
     details: Document
     groups: Groups
+    entry: Entry
     child: Inner
     next: Notice
+}
+
+structure Entry {
+    @required @jsonName("entry-data") data: Document
+    @default(1) version: Integer
 }
 
 structure Inner {

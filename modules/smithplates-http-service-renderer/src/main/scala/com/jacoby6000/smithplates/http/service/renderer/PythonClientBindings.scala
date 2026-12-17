@@ -28,7 +28,8 @@ object PythonClientBindings {
           _.fields.exists(_.traits.exists(_.id == ModelId("smithplates.codegen.http", "explicitNull")))) ||
         TypeUsageAnalyzer.default.usedTypes(model).exists(marked)
       }
-    op.meta.feature.requestBlob.isEmpty && Routes.internal.operationHasBody(op.meta.feature) && op.input.exists(marked)
+    op.meta.feature.signatureMember.isEmpty && op.meta.feature.requestBlob.isEmpty &&
+    Routes.internal.operationHasBody(op.meta.feature) && op.input.exists(marked)
   }
 
   def multipart[S](ctx: TemplateView[S, HttpMeta], op: OperationModel[HttpOperationMeta]): Option[FilePart] = {
