@@ -132,7 +132,7 @@ def methodView(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta
     used(feature.responseBlob.isDefined, "bytes") ++
     used(feature.inputMembers.exists(Routes.internal.isPathLabelBinding), "_encode_path_label") ++
     used(feature.inputMembers.exists(Routes.internal.isQueryBinding), "_serialize_query_value") ++
-    used(Routes.clientPassesQueryPairs(op), "tuple") ++
+    used(Routes.clientPassesQueryMapping(op), "tuple") ++
     // Preserve existing keyword aliases for operations that previously encoded their own query.
     used(Routes.clientBuildsQuery(op) && !Routes.hasQuerySignature(op), "quote", "urlencode") ++
     used(Routes.operationUsesAuth(op), "apply_operation_auth", "get_auth_verifier", Routes.operationAuthenticateFunction(op)) ++

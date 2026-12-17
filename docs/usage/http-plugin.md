@@ -146,7 +146,8 @@ that the generator cannot render, including timestamp, document and blob default
 Top-level JSON `null` returns 422, even for `Document` and named document shapes.
 The OpenAPI request schema excludes only the root null. Nested document
 values can be null. An empty `text/plain` body is an empty string. Invalid UTF-8,
-malformed JSON and constraint violations return 422. Applications own the algorithm, keys and
+malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth)
+and constraint violations return 422. Applications own the algorithm, keys and
 replay policy. Only the body bytes are signed.
 
 Pass `signature_signer=` to a client registry factory or a route-group client
@@ -166,6 +167,7 @@ Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
 path segment. Pass the original proof without percent-encoding.
 For signed requests and binary transfers, explicit query values override
 same-name client defaults and preserve other query parameters.
+An empty list clears that key; `None` inherits the client default.
 Unmodeled HTTP errors raise the client's `HTTPStatusError` with the response
 attached. Modeled errors still decode to their generated types.
 

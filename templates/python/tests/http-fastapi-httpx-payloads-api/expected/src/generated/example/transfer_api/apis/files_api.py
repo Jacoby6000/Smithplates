@@ -22,6 +22,7 @@ from generated.example.receipt import Receipt
 from generated.example.transfer_api.api_response import dispatch_api_response, dispatch_blob_response
 from generated.example.transfer_api.app_services import (
     ApiServices,
+    decode_signed_json,
     get_api_services,
     read_bounded_body,
     read_signed_body,
@@ -113,7 +114,7 @@ async def by_header(
     except ValidationError as exc:
         raise HTTPException(status_code=401, detail="Unauthorized") from exc
     try:
-        body = _by_header_body_adapter.validate_json(_raw_body)
+        body = _by_header_body_adapter.validate_python(decode_signed_json(_raw_body))
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
@@ -169,7 +170,7 @@ async def by_label(
         [request.path_params["signature"]],
     )
     try:
-        body = _by_label_body_adapter.validate_json(_raw_body)
+        body = _by_label_body_adapter.validate_python(decode_signed_json(_raw_body))
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
@@ -225,7 +226,7 @@ async def by_query(
         request.query_params.getlist("sig"),
     )
     try:
-        body = _by_query_body_adapter.validate_json(_raw_body)
+        body = _by_query_body_adapter.validate_python(decode_signed_json(_raw_body))
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
@@ -491,7 +492,7 @@ async def signed_code(
         body = (
             _signed_code_body_adapter.validate_python(Code.ZERO)
             if not _raw_body
-            else _signed_code_body_adapter.validate_json(_raw_body)
+            else _signed_code_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -551,7 +552,7 @@ async def signed_count(
         body = (
             _signed_count_body_adapter.validate_python(0)
             if not _raw_body
-            else _signed_count_body_adapter.validate_json(_raw_body)
+            else _signed_count_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -609,7 +610,7 @@ async def signed_document(
         request.headers.getlist("X-Proof"),
     )
     try:
-        body = _signed_document_body_adapter.validate_json(_raw_body)
+        body = _signed_document_body_adapter.validate_python(decode_signed_json(_raw_body))
     except ValidationError as exc:
         raise RequestValidationError(
             [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_input=False)]
@@ -668,7 +669,7 @@ async def signed_flag(
         body = (
             _signed_flag_body_adapter.validate_python(False)
             if not _raw_body
-            else _signed_flag_body_adapter.validate_json(_raw_body)
+            else _signed_flag_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -728,7 +729,7 @@ async def signed_greeting(
         body = (
             _signed_greeting_body_adapter.validate_python(Greeting.HELLO)
             if not _raw_body
-            else _signed_greeting_body_adapter.validate_json(_raw_body)
+            else _signed_greeting_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -788,7 +789,7 @@ async def signed_names(
         body = (
             _signed_names_body_adapter.validate_python([])
             if not _raw_body
-            else _signed_names_body_adapter.validate_json(_raw_body)
+            else _signed_names_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -848,7 +849,7 @@ async def signed_pairs(
         body = (
             _signed_pairs_body_adapter.validate_python({})
             if not _raw_body
-            else _signed_pairs_body_adapter.validate_json(_raw_body)
+            else _signed_pairs_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -908,7 +909,7 @@ async def signed_ratio(
         body = (
             _signed_ratio_body_adapter.validate_python(0)
             if not _raw_body
-            else _signed_ratio_body_adapter.validate_json(_raw_body)
+            else _signed_ratio_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(
@@ -971,7 +972,7 @@ async def signed_text(
             if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain"
             else _signed_text_body_adapter.validate_python("hello")
             if not _raw_body
-            else _signed_text_body_adapter.validate_json(_raw_body)
+            else _signed_text_body_adapter.validate_python(decode_signed_json(_raw_body))
         )
     except ValidationError as exc:
         raise RequestValidationError(

@@ -29,11 +29,14 @@ operation Receive {
     output := { @required @httpPayload body: RawEvent }
 }
 
+list Formats { member: String }
+
 @tags(["files"])
 @http(method: "POST", uri: "/query-events")
 operation ReceiveQuery {
     input := {
         @required @httpQuery("sig") auth: String
+        @httpQuery("format") formats: Formats
         @required @httpPayload @signedBy("auth") body: RawEvent
     }
     output := { @required @httpPayload body: RawEvent }

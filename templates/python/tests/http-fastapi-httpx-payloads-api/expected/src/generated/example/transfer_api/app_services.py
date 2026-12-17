@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from fastapi import HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from generated.example.transfer_api.apis.files_api_base import FilesApiServiceProtocol
 from generated.example.transfer_api.apis.raw_api_base import RawApiServiceProtocol
+from pydantic_core import from_json
 
 
 @dataclass(frozen=True)
@@ -48,3 +50,10 @@ async def read_signed_body(request: Request, signatures: list[str]) -> tuple[str
     if await verifier.verify(signatures[0], payload) is not True:
         raise HTTPException(status_code=401, detail="Unauthorized")
     return signatures[0], payload
+
+
+def decode_signed_json(payload: bytes) -> object:
+    try:
+        return from_json(payload, allow_inf_nan=False)
+    except ValueError as exc:
+        raise RequestValidationError([{"type": "json_invalid", "loc": ("body",), "msg": "Invalid JSON"}]) from exc
