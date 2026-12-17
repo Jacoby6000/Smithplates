@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import BaseModel, Field
+from generated.smithplates.codegen.http.bindings import AliasPresence
+from pydantic import Field
 
 
-class Entry(BaseModel, extra="allow"):
+class Entry(AliasPresence, extra="allow"):
     data: object = Field(..., alias="entry-data")
     version: int = Field(default=1, validate_default=True)
     names: list[str] = Field(default_factory=list, alias="entry-names")

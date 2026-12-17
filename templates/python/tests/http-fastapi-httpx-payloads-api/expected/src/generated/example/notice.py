@@ -9,10 +9,11 @@ from generated.example.entry import _SmithplatesRequest as _InputEntry
 from generated.example.inner import Inner
 from generated.example.inner import _SmithplatesRequest as _InputInner
 from generated.smithplates.codegen.http import request_validation as _validation
-from pydantic import BaseModel, Field
+from generated.smithplates.codegen.http.bindings import AliasPresence
+from pydantic import Field
 
 
-class Notice(BaseModel, extra="allow"):
+class Notice(AliasPresence, extra="allow"):
     name: str = Field(..., alias="event-name")
     details: object | None = Field(default=None)
     groups: dict[str, list[object]] | None = Field(default=None)

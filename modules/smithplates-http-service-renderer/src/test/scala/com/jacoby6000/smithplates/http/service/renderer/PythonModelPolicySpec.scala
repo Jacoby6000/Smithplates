@@ -24,7 +24,7 @@ class PythonModelPolicySpec extends FunSuite {
         |}
         |structure Envelope { amount: BigDecimal, details: Details, note: Note }
         |@modelPolicy(unknownFields: "allow")
-        |structure Details { text: String }
+        |structure Details { @jsonName("detail-text") text: String }
         |@tags(["write"]) @http(method: "POST", uri: "/items")
         |operation Write { input: Put }
         |structure Put { item: Item, price: Price, units: Units, note: Note }
@@ -74,6 +74,10 @@ class PythonModelPolicySpec extends FunSuite {
   }
 
   test("signed request extras follow the effective policy at each depth") {
+    val client = sources(clientSettings("python", "httpx"))
+    assert(client("details.py").contains("""class Details(AliasPresence, extra="allow"):"""))
+    assert(client("bindings.py").contains("class AliasPresence"))
+    assert(!client("details.py").contains("request_validation"))
     val files = sources(defaultFastApiSettings())
     assert(files("details.py").contains(".SignedExtras, defer_build=True"))
     assert(!files("note.py").contains(".SignedExtras"))

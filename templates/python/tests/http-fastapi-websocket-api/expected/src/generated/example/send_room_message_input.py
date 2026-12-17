@@ -10,10 +10,11 @@ from generated.example.priority import Priority
 from generated.example.room import Room
 from generated.example.slot import Slot
 from generated.example.type_adapter import TypeAdapter
-from pydantic import BaseModel, Field
+from generated.smithplates.codegen.http.bindings import AliasPresence
+from pydantic import Field
 
 
-class SendRoomMessageInput(BaseModel, extra="allow"):
+class SendRoomMessageInput(AliasPresence, extra="allow"):
     roomId: str = Field(...)
     text: str = Field(...)
     id: str | None = Field(default=None)

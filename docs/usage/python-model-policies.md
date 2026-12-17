@@ -35,8 +35,10 @@ Each setting is independent:
 - `finiteNumbers: true` rejects NaN and positive or negative infinity in
   numeric fields.
 - `unknownFields` accepts `"forbid"` (reject), `"ignore"` (drop), or
-  `"allow"` (retain). The default is `"ignore"`. Request subclasses inherit
-  the model's policy. For WebSocket member messages, annotate the input structure.
+  `"allow"` (retain). The default is `"ignore"`. An extra matching a Python
+  field name does not supply its wire alias. Signed clients omit the field
+  unless supplied or edited. Request subclasses inherit the model's policy.
+  For WebSocket member messages, annotate the input structure.
   Signed requests retain extra JSON numbers as numbers even when the same
   payload contains modeled `BigDecimal` fields.
 

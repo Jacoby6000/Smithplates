@@ -2,7 +2,7 @@
 import math
 import re
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated
 
 from pydantic import (
     AfterValidator,
@@ -10,8 +10,6 @@ from pydantic import (
     BeforeValidator,
     Field,
     GetPydanticSchema,
-    ModelWrapValidatorHandler,
-    model_validator,
 )
 
 
@@ -64,16 +62,3 @@ strict_integer = BeforeValidator(_integer)
 
 class SignedExtras(BaseModel):
     __pydantic_extra__: dict[str, Annotated[object, document_numbers]]
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _alias_presence(cls, value: object, handler: ModelWrapValidatorHandler[Self]) -> Self:
-        model = handler(value)
-        # Pydantic adds extra keys to fields_set even when the field's wire alias was absent.
-        if isinstance(value, dict) and model.model_extra:
-            fields = type(model).model_fields
-            for name in model.model_extra.keys() & fields.keys():
-                alias = fields[name].alias
-                if alias is not None and alias not in value:
-                    model.model_fields_set.discard(name)
-        return model

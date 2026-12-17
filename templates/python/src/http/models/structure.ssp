@@ -13,7 +13,14 @@ val resolver = H.internal.resolver(ctx)
 val input = validation.requestModels(ctx.subject.id)
 val signedExtras = input && validation.signedExtras(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
-val modelArgs = modelPolicyArgs(ctx.subject.meta.traits)
+val policy = HttpRequestValidation.modelPolicy(ctx.subject.meta.traits)
+val aliasPresence = HttpRequestValidation.unknownFields(policy).contains("allow") && fields.exists { field =>
+  structureAttribute(ctx, wireNames, field.name) != jsonMemberName(field.name, field.traits)
+}
+val baseModel = if (H.extendsProblem(ctx)) H.httpProblemClassName else fw("BaseModel")
+val bases = if (!aliasPresence) baseModel
+  else if (H.extendsProblem(ctx)) s"$baseModel, ${fw("AliasPresence")}"
+  else fw("AliasPresence")
 val declarations = fields.map { field =>
   val explicitNull = field.traits.exists(_.id == ModelId("smithplates.codegen.http", "explicitNull"))
   val default = memberDefault(types, field, resolver)
@@ -40,7 +47,12 @@ def declaration(name: String, tpe: String, args: String): String =
 
 from __future__ import annotations
 
-from pydantic import ${fw.binding("BaseModel")}, ${fw.binding("Field")}
+from pydantic import ${fw.binding("Field")}
+<% if (aliasPresence) { %>
+from ${ctx.runtimeModule}.http.bindings import ${fw.binding("AliasPresence")}
+<% } else if (!H.extendsProblem(ctx)) { %>
+from pydantic import ${fw.binding("BaseModel")}
+<% } %>
 <% if (overrides.exists(_._2.contains(fw("AfterValidator") + "("))) { %>
 from pydantic import ${fw.binding("AfterValidator")}
 <% } %>
@@ -68,7 +80,7 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %>${modelArgs}):
+class ${H.className(ctx)}(${bases}${modelPolicyArgs(policy)}):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>

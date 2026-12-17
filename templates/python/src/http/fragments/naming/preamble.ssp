@@ -1,5 +1,5 @@
 <%
-import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, TypeResolver}
+import com.jacoby6000.smithplates.codegen.core.{AppliedTrait, Field, ModelId, NeutralType, PrimitiveLiteral, SmithyNodeValue, TypeResolver}
 import com.jacoby6000.smithplates.http.codegen.{HttpMeta, HttpOperationMeta}
 import com.jacoby6000.smithplates.codegen.core.OperationModel
 import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes as Services
@@ -20,8 +20,7 @@ val dateTimeType = TimestampT(TimestampFormat.DateTime)
 def extraArg(extra: Option[String]): String =
   extra.fold("")(value => ", extra=" + pythonStringLiteral(value))
 
-def modelPolicyArgs(traits: List[AppliedTrait]): String = {
-  val policy = HttpRequestValidation.modelPolicy(traits)
+def modelPolicyArgs(policy: Map[String, SmithyNodeValue]): String = {
   List(
     policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
     policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" }
