@@ -13,7 +13,18 @@ class PythonModelPolicySpec extends FunSuite {
         |use smithplates.codegen.http#modelPolicy
         |use smithplates.codegen.http#explicitNull
         |
-        |@httpService service Catalog { version: "1", operations: [Write] }
+        |use smithplates.codegen.http#signedBy
+        |@httpService service Catalog { version: "1", operations: [Write, Sign] }
+        |@tags(["write"]) @http(method: "POST", uri: "/signed")
+        |operation Sign {
+        |    input := {
+        |        @required @httpHeader("Proof") proof: String
+        |        @required @httpPayload @signedBy("proof") body: Envelope
+        |    }
+        |}
+        |structure Envelope { amount: BigDecimal, details: Details, note: Note }
+        |@modelPolicy(unknownFields: "allow")
+        |structure Details { text: String }
         |@tags(["write"]) @http(method: "POST", uri: "/items")
         |operation Write { input: Put }
         |structure Put { item: Item, price: Price, units: Units, note: Note }
@@ -61,5 +72,15 @@ class PythonModelPolicySpec extends FunSuite {
     assert(files("note.py").contains("""class Note(BaseModel, extra="ignore"):"""))
     assert(files("note.py").contains("class _SmithplatesRequest(Note, defer_build=True):"))
     assert(files("units.py").contains("""class _SmithplatesRequest(Units, extra="allow", defer_build=True):"""))
+  }
+
+  test("signed request extras follow the effective policy at each depth") {
+    List("ignore", "allow", "forbid").foreach { extra =>
+      val files =
+        sources(defaultFastApiSettings().copy(validation = RequestValidationSettings(strict = false, extra = extra)))
+      assert(files("details.py").contains("__pydantic_extra__"))
+      assert(!files("note.py").contains("__pydantic_extra__"))
+      assertEquals(files("envelope.py").contains("__pydantic_extra__"), extra == "allow")
+    }
   }
 }

@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.service.renderer
 
+import com.jacoby6000.smithplates.codegen.core.AppliedTrait
 import com.jacoby6000.smithplates.codegen.core.Field
 import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
@@ -51,6 +52,17 @@ final case class HttpRequestValidation(
 }
 
 object HttpRequestValidation {
+  def modelPolicy(traits: List[AppliedTrait]): Map[String, SmithyNodeValue] =
+    traits
+      .collectFirst {
+        case AppliedTrait(
+              ModelId("smithplates.codegen.http", "modelPolicy"),
+              SmithyNodeValue.ObjectValue(members),
+              _) =>
+          members.toMap
+      }
+      .getOrElse(Map.empty)
+
   val empty: HttpRequestValidation =
     HttpRequestValidation(RequestValidationSettings(), ModelSet(Nil), Map.empty, Set.empty)
 
@@ -94,7 +106,12 @@ object HttpRequestValidation {
       .flatMap(_.input)
       .distinct
       .foreach(ref => visit(true)(ref.id))
-    val signedExtras = if (settings.extra == "allow") fields.keySet.toSet else Set.empty[ModelId]
+    val signedExtras = fields.keySet.toSet.filter { id =>
+      models.resolve(id).flatMap(m => modelPolicy(m.meta.traits).get("unknownFields")) match {
+        case Some(SmithyNodeValue.StringValue(value)) => value == "allow"
+        case _                                        => settings.extra == "allow"
+      }
+    }
     inputs.foreach(ref => visit(false)(ref.id))
     val documents    = operations
       .filter(_.meta.feature.bodyBinding.isInstanceOf[HttpOperationBodyBindingMeta.Document])
@@ -112,7 +129,9 @@ object HttpRequestValidation {
 
     val required =
       if (settings.extra != "ignore") fields.keySet.toSet
-      else parents(fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id }.toSet)
+      else
+        parents(
+          signedExtras ++ fields.iterator.collect { case (id, members) if members.values.exists(_.constrained) => id })
     HttpRequestValidation(settings, models, fields.toMap, required.intersect(documents ++ nested), signedExtras)
   }
 

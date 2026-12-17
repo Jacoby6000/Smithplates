@@ -35,6 +35,8 @@ Each setting is independent:
 - `unknownFields` accepts `"forbid"` (reject), `"ignore"` (drop), or
   `"allow"` (retain). A generated request subclass inherits the structure's
   explicit choice. Otherwise it uses `python.http.server.validation.extra_fields`.
+  Signed requests retain extra JSON numbers as numbers even when the same
+  payload contains modeled `BigDecimal` fields.
 
 Settings apply to one structure. Annotate nested structures separately.
 Omitted or false Boolean settings leave existing validation in place,

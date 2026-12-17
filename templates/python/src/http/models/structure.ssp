@@ -13,9 +13,7 @@ val resolver = H.internal.resolver(ctx)
 val input = validation.requestModels(ctx.subject.id)
 val signedExtras = input && validation.signedExtras(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
-val policy = ctx.subject.meta.traits.collectFirst {
-  case AppliedTrait(ModelId("smithplates.codegen.http", "modelPolicy"), ObjectValue(members), _) => members
-}.toList.flatten.toMap
+val policy = com.jacoby6000.smithplates.http.service.renderer.HttpRequestValidation.modelPolicy(ctx.subject.meta.traits)
 val extra = policy.get("unknownFields").collect { case StringValue(value) => pythonStringLiteral(value) }
 val modelArgs = List(
   policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
