@@ -69,10 +69,7 @@ class ${v.name}(${fw("BaseModel")}):
 <% if (input) { %>
 
 <% for (v <- overrides) { %>
-class ${v.request}(${v.name}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
-<% if (signedExtras) { %>
-    __pydantic_extra__: ${fw.validationModule}.ExtraFields
-<% } %>
+class ${v.request}(${v.name}, <% if (signedExtras) { %>${fw.validationModule}.SignedExtras, <% } %>extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
     ${v.declaration(v.tpe)}
 
 <% } %>${requestName} = ${unionAlias(variants.map(_.request))}

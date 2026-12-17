@@ -27,7 +27,10 @@ def _prepare_signed_json(value: object) -> object:
         if not type(value).__pydantic_complete__:
             type(value).model_rebuild()
         updates = {}
-        for name, item in value:
+        # Extras can share a Python field name. Only declared fields have defaults.
+        _prepare_signed_json(value.model_extra)
+        for name in type(value).model_fields:
+            item = getattr(value, name)
             prepared = _prepare_signed_json(item)
             # Generated collection defaults start empty. In-place edits don't mark the field as set.
             if prepared is not item or (name not in value.model_fields_set and isinstance(item, (list, dict)) and item):

@@ -12,11 +12,11 @@ class Entry(BaseModel):
     data: object = Field(..., alias="entry-data")
     version: int = Field(default=1, validate_default=True)
     names: list[str] = Field(default_factory=list, alias="entry-names")
+    memo: str | None = Field(default=None, alias="note")
     pairs: dict[str, str] = Field(default_factory=dict)
 
 
-class _SmithplatesRequest(Entry, extra="allow", defer_build=True):
+class _SmithplatesRequest(Entry, _validation.SignedExtras, extra="allow", defer_build=True):
     __smithplates_response_type__ = "Entry"
-    __pydantic_extra__: _validation.ExtraFields
     data: Annotated[object, _validation.document_numbers] = Field(..., alias="entry-data")
     version: Annotated[int, Field(strict=True)] = Field(default=1, validate_default=True)

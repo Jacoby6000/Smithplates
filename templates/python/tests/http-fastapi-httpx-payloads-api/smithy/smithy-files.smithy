@@ -65,6 +65,7 @@ structure Entry {
     @required @jsonName("entry-data") data: Document
     @default(1) version: Integer
     @default([]) @jsonName("entry-names") names: Names
+    @jsonName("note") memo: String
     @default({}) pairs: Pairs
 }
 

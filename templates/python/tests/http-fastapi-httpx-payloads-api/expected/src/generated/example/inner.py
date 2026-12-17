@@ -16,9 +16,8 @@ class Inner(BaseModel):
     ratio: float | None = Field(default=None)
 
 
-class _SmithplatesRequest(Inner, extra="allow", defer_build=True):
+class _SmithplatesRequest(Inner, _validation.SignedExtras, extra="allow", defer_build=True):
     __smithplates_response_type__ = "Inner"
-    __pydantic_extra__: _validation.ExtraFields
     child: _SmithplatesRequest | None = Field(default=None)
     amounts: list[Annotated[Decimal, Field(le=Decimal("1"))]] | None = Field(default=None)
     ratio: Annotated[float, Field(strict=True, allow_inf_nan=False)] | None = Field(default=None)
