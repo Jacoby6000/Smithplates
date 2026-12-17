@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from typing import cast
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 from generated.example.code import Code
@@ -124,7 +124,7 @@ class FilesApiClient:
         _headers = {**(_headers or {}), "Content-Type": "application/json"}
 
         query_params: dict[str, list[str]] = {}
-        query_params["sig"] = [_serialize_query_value(signature)]
+        query_params['s"ig'] = [_serialize_query_value(signature)]
         request_url = f"{self._base_url}/query"
         response = await self._client.request(
             "POST",
@@ -265,6 +265,34 @@ class FilesApiClient:
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["optional_upload"],
+            ),
+        )
+
+    async def query_pairs(
+        self,
+        key: str,
+        values: list[str],
+    ) -> Receipt:
+        _headers: dict[str, str] | None = None
+
+        query_params: list[tuple[str, str]] = []
+        query_params.append(('a"b', _serialize_query_value(key)))
+        for value in values:
+            query_params.append(('c"d', _serialize_query_value(value)))
+        query_string = urlencode(query_params, quote_via=quote)
+        request_url = f"{self._base_url}/pairs"
+        if query_string:
+            request_url = f"{request_url}?{query_string}"
+        response = await self._client.request(
+            "GET",
+            request_url,
+            headers=_headers,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["query_pairs"],
             ),
         )
 

@@ -47,6 +47,11 @@ class FilesApiServiceProtocol(Protocol):
         self,
         body: AsyncIterable[bytes] | None,
     ) -> Receipt: ...
+    async def query_pairs(
+        self,
+        key: str,
+        values: list[str],
+    ) -> Receipt: ...
     async def signed_bytes(
         self,
         headers: str,

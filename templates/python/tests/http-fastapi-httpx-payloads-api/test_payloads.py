@@ -24,6 +24,7 @@ from generated.example.transfer_api.client.sync_client_registry import create_sy
 BASE = "http://test"
 RAW = b'\n{ "event-name" : "ready" }\n'
 BINARY = b"\x00\xff\x80"
+PROOF_KEY = 's"ig'
 
 
 class Signatures:
@@ -78,13 +79,20 @@ async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock,
 
 
 async def test_query_defaults(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
-    http.params = httpx.QueryParams({"lang": ["en", "fr"], "sig": "stale"})
+    http.params = httpx.QueryParams({"lang": ["en", "fr"], PROOF_KEY: "stale"})
     service.by_query.return_value = Receipt(accepted=True)
     client = FilesApiClient(http, BASE, signature_signer=signatures)
     assert await client.by_query(body=Notice.model_validate_json(RAW)) == Receipt(accepted=True)
     (payload,) = signatures.verified
     assert service.by_query.await_args.kwargs["signature"] == signatures.sign(payload)
-    assert http.params["sig"] == "stale"
+    assert http.params[PROOF_KEY] == "stale"
+
+
+async def test_quoted_query_pairs(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    service.query_pairs.return_value = Receipt(accepted=True)
+    client = FilesApiClient(http, BASE)
+    assert await client.query_pairs(key="first", values=["a", "b"]) == Receipt(accepted=True)
+    service.query_pairs.assert_awaited_once_with(key="first", values=["a", "b"])
 
 
 async def test_single_segment_proof(signatures: Signatures) -> None:
@@ -128,7 +136,7 @@ def test_signed_openapi(prefix: str) -> None:
     assert "application/custom" in paths["/download"]["get"]["responses"]["200"]["content"]
     for path, location, name in (
         ("/header", "header", "X-Signature"),
-        ("/query", "query", "sig"),
+        ("/query", "query", PROOF_KEY),
         ("/label/{signature}", "path", "signature"),
         ("/greedy/{services}", "path", "services"),
     ):
@@ -328,7 +336,7 @@ async def test_ambiguous_or_oversize(http: httpx.AsyncClient, service: AsyncMock
     sig = signatures.sign(RAW)
     headers = [("X-Signature", sig), ("x-signature", sig)]
     assert (await http.post("/header", headers=headers, content=RAW)).status_code == 401
-    assert (await http.post("/query", params={"sig": [sig, sig]}, content=RAW)).status_code == 401
+    assert (await http.post("/query", params={PROOF_KEY: [sig, sig]}, content=RAW)).status_code == 401
     assert (await http.post("/header", content=RAW)).status_code == 401
 
     async def oversized() -> AsyncIterator[bytes]:
@@ -499,14 +507,25 @@ async def test_async_download_closes_early(signatures: Signatures) -> None:
         assert response.is_closed
 
 
+def test_sync_quoted_query_pairs() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get_list('a"b') == ["first"]
+        assert request.url.params.get_list('c"d') == ["a", "b"]
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = SyncFilesApiClient(http, BASE)
+        assert client.query_pairs(key="first", values=["a", "b"]) == Receipt(accepted=True)
+
+
 def test_sync_query_defaults_and_labels() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/query"
         assert request.url.params.get_list("lang") == ["en", "fr"]
-        assert request.url.params.get_list("sig") == ["a+b%2F="]
+        assert request.url.params.get_list(PROOF_KEY) == ["a+b%2F="]
         return httpx.Response(200, json={"accepted": True})
 
-    defaults = httpx.QueryParams({"lang": ["en", "fr"], "sig": "stale"})
+    defaults = httpx.QueryParams({"lang": ["en", "fr"], PROOF_KEY: "stale"})
     with httpx.Client(transport=httpx.MockTransport(handle), params=defaults) as http:
         client = SyncFilesApiClient(http, BASE)
         body = Notice.model_validate_json(RAW)
