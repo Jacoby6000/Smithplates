@@ -1,5 +1,6 @@
 <%@ val ctx: com.jacoby6000.smithplates.codegen.core.planning.TemplateView[com.jacoby6000.smithplates.codegen.core.planning.CodegenPlanner.internal.ModelAllSubject[com.jacoby6000.smithplates.http.codegen.HttpMeta], com.jacoby6000.smithplates.http.codegen.HttpMeta] %>
 <%
+import com.jacoby6000.smithplates.codegen.core.ModelId
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralModelTemplateAttributes
 def quote(value: String): String = "\"" + value.flatMap {
   case '"' => "\\\""
@@ -21,7 +22,7 @@ pub struct ${ctx.conventions.className(model.id)} {
     pub http_problem: super::http_problem::HttpProblem,
 <% } %>
 <% for (field <- structure.fields) { %>
-<% val wireName = field.traits.find(_.id.name == "jsonName").map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(field.name) %>
+<% val wireName = field.traits.find(_.id == ModelId("smithy.api", "jsonName")).map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(field.name) %>
     #[serde(rename = ${quote(wireName)}${if (H.isOptional(field.tpe)) ", default, skip_serializing_if = \"Option::is_none\"" else ""})]
     pub ${ctx.conventions.memberName(field.name)}: ${H.renderType(field.tpe, ctx)},
 <% } %>
@@ -31,7 +32,7 @@ pub struct ${ctx.conventions.className(model.id)} {
 #[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub enum ${ctx.conventions.className(model.id)} {
 <% for (member <- union.members) { %>
-<% val wireName = member.traits.find(_.id.name == "jsonName").map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(member.name) %>
+<% val wireName = member.traits.find(_.id == ModelId("smithy.api", "jsonName")).map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(member.name) %>
     #[serde(rename = ${quote(wireName)})]
     ${ctx.conventions.className(com.jacoby6000.smithplates.codegen.core.ModelId("", member.name))}(${H.renderType(member.tpe, ctx)}),
 <% } %>

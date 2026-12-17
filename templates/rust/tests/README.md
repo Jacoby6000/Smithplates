@@ -2,7 +2,7 @@
 
 `http-json-client-api` covers a single catalog service: JSON serde models,
 enums/unions/aliases and wire names; labels, repeated queries and request headers;
-static/dynamic response headers; document/nested JSON payloads; empty success;
+static/dynamic response headers; document/nested JSON payloads; request length bounds; empty success;
 service errors and bearer/header/cookie auth alternatives.
 
 Refresh with `sbtn 'generateGoldenTemplatesFor rust http-json-client-api'`.

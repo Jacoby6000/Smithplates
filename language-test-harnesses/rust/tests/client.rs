@@ -103,6 +103,115 @@ async fn server_with_response_headers(
 const ITEM: &[u8] =
     br#"{"id":"item-1","wireName":"name","state":"available","choice":{"wireText":"hello"}}"#;
 
+fn batch_input(count: usize, token: &str, email: Option<&str>) -> models::BatchInput {
+    models::BatchInput {
+        entries: vec![
+            models::BatchEntry {
+                token: token.into()
+            };
+            count
+        ],
+        email: email.map(String::from),
+        tags: None,
+    }
+}
+
+#[tokio::test]
+async fn rejects_invalid_request_lengths_without_connecting() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client =
+        client::Client::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let timeout = Some(Duration::from_millis(500));
+
+    let mut later_entry = batch_input(2, "🦀é", None);
+    later_entry.entries[1].token = "🦀🦀🦀🦀🦀".into();
+    let mut too_many_tags = batch_input(1, "🦀é", None);
+    too_many_tags.tags = Some(vec!["tag".into(); 3]);
+    let mut empty_tag = batch_input(1, "🦀é", None);
+    empty_tag.tags = Some(vec!["".into()]);
+    for (input, expected_member) in [
+        (batch_input(0, "🦀é", None), "example#BatchInput$entries"),
+        (batch_input(9, "🦀é", None), "example#BatchInput$entries"),
+        (batch_input(1, "🦀", None), "example#BatchEntry$token"),
+        (later_entry, "example#BatchEntry$token"),
+        (batch_input(1, "🦀é", Some("")), "example#BatchInput$email"),
+        (
+            batch_input(1, "🦀é", Some("abcdef")),
+            "example#BatchInput$email",
+        ),
+        (too_many_tags, "example#BatchInput$tags"),
+        (empty_tag, "example#BatchTags$member"),
+    ] {
+        let error = client.create_batch(&input, timeout).await.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                client::CreateBatchError::Client(TransportError::InvalidLength { member })
+                    if member == expected_member
+            ),
+            "{error:?}"
+        );
+        assert!(!format!("{error:?} {error}").contains("abcdef"));
+    }
+
+    let input = models::WrappedBatchInput {
+        body: Some(batch_input(0, "🦀é", None)),
+    };
+    let error = client
+        .create_wrapped_batch(&input, timeout)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        client::CreateWrappedBatchError::Client(TransportError::InvalidLength {
+            member: "example#BatchInput$entries"
+        })
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), listener.accept())
+            .await
+            .is_err(),
+        "invalid input reached the loopback listener"
+    );
+}
+
+#[tokio::test]
+async fn sends_valid_inclusive_request_length_boundaries() {
+    // Decomposed e + accent counts as two scalars; an emoji counts as one.
+    for (count, token, email, tags) in [
+        (1, "e\u{301}", Some("🦀é"), None),
+        (
+            8,
+            "🦀🦀🦀🦀",
+            Some("a🦀béc"),
+            Some(vec!["x".into(), "🦀".into()]),
+        ),
+        (1, "ok", None, Some(vec![])),
+    ] {
+        let (url, request) = server("204 No Content", b"", Duration::ZERO).await;
+        let mut input = batch_input(count, token, email);
+        input.tags = tags.clone();
+        client::Client::new(&url)
+            .unwrap()
+            .create_batch(&input, None)
+            .await
+            .unwrap();
+        let request = request.await.unwrap();
+        assert!(request.starts_with("POST /base/batches HTTP/1.1\r\n"));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let mut expected =
+            serde_json::json!({"entries": vec![serde_json::json!({"accessToken": token}); count]});
+        if let Some(email) = email {
+            expected["email"] = serde_json::json!(email);
+        }
+        if let Some(tags) = tags {
+            expected["tags"] = serde_json::json!(tags);
+        }
+        assert_eq!(body, expected);
+    }
+}
+
 #[tokio::test]
 async fn static_success_header_requires_exactly_one_matching_value() {
     for (headers, accepted) in [

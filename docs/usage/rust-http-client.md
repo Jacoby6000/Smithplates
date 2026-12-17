@@ -137,7 +137,24 @@ queries and request headers, repeated scalar queries, static headers, JSON
 document and `@nestedProperties` structure payloads, and no-body operations.
 An omitted optional nested payload sends no body or implicit JSON content type.
 Unknown JSON fields are ignored; unknown enum/union variants fail decoding.
-This is not a general Smithy constraint validator.
+
+### Request length validation
+
+The bundled client enforces inclusive `@length` bounds on string and list
+members of JSON requests, including nested structures, list elements, and
+`@nestedProperties` payloads. The constraint may be on the member or its
+target shape. Omitted optional members are skipped. Lists are measured in
+elements; strings are measured in Unicode scalar values rather than bytes or
+grapheme clusters. A violation returns the operation's
+`Client(TransportError::InvalidLength { member })` error before transport or
+credential lookup. `member` is a Smithy member ID; the rejected value is omitted.
+
+`@length` on responses, path/query/header bindings, maps, or beneath maps and
+unions still fails generation. A constrained target used in both a supported
+and an unsupported location also fails generation. Output-deck overrides
+are unsupported for services using these constraints.
+
+### Other exclusions
 
 Transport-bound request scalars must use the directly supported Smithy
 primitive types, not named aliases or enums. Type aliases inside JSON models
@@ -145,7 +162,7 @@ are resolved to their underlying serde types rather than distinct Rust newtypes.
 
 Generation rejects unsupported features rather than approximating them:
 blob/timestamp/big-number/float/int-enum/byte/short/set shapes, recursion, sparse
-collections, defaults, length/range/pattern/unique constraints, raw/streaming
+collections, defaults, range/pattern/unique constraints, raw/streaming
 payloads, greedy labels, query-map/prefix-header bindings, dynamic status codes,
 non-JSON media types, checksums, WebSockets, sync/both modes and ambiguous names
 or response statuses, percent-escaped literal URI paths, response payload wrappers (including wrappers with headers),

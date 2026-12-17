@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "imports": ["../http-fetch-long-api/smithy"],
+  "sources": ["smithy"],
+  "plugins": {
+    "smithplates": {
+      "typescript": {
+        "http": {
+          "client": {"httpLibrary": "axios"},
+          "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "test"}]
+        }
+      }
+    }
+  }
+}

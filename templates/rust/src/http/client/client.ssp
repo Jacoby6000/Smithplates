@@ -1,5 +1,8 @@
 <%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes.ServiceView %>
+<%@ val rustRequestLengths: com.jacoby6000.smithplates.http.service.renderer.RustRequestLengths.Plans %>
 <%
+import com.jacoby6000.smithplates.http.service.renderer.RustRequestLengths.{Kind, Step}
+import com.jacoby6000.smithplates.codegen.core.ModelId
 val H = com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTemplateAttributes
 val resolutionModels = com.jacoby6000.smithplates.codegen.core.ModelSet(ctx.resolutionModels)
 def operationErrorType(operation: com.jacoby6000.smithplates.codegen.core.OperationModel[com.jacoby6000.smithplates.http.codegen.HttpOperationMeta]): String =
@@ -13,9 +16,10 @@ def quote(value: String): String = "\"" + value.flatMap {
   case c if c.isControl => "\\u{" + c.toInt.toHexString + "}"
   case c => c.toString
 } + "\""
+def lengthBound(value: Option[Long]): String = value.fold("None")(bound => s"Some($bound)")
 def modelName(ref: com.jacoby6000.smithplates.codegen.core.NeutralType.ModelRef): String = "super::models::" + ctx.conventions.className(ref.id)
 def wireName(operation: com.jacoby6000.smithplates.codegen.core.OperationModel[com.jacoby6000.smithplates.http.codegen.HttpOperationMeta], name: String): String =
-  operation.input.flatMap(ref => ctx.usedTypes.find(_.id == ref.id)).flatMap(_.asStructure).toList.flatMap(_.fields).find(_.name == name).flatMap(_.traits.find(_.id.name == "jsonName")).map(_.value).collect {
+  operation.input.flatMap(ref => ctx.usedTypes.find(_.id == ref.id)).flatMap(_.asStructure).toList.flatMap(_.fields).find(_.name == name).flatMap(_.traits.find(_.id == ModelId("smithy.api", "jsonName"))).map(_.value).collect {
     case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value
   }.getOrElse(name)
 def responseArgs(id: com.jacoby6000.smithplates.codegen.core.ModelId, variant: Option[com.jacoby6000.smithplates.http.codegen.HttpResponseVariantMeta], success: Boolean = false): String = {
@@ -23,7 +27,7 @@ def responseArgs(id: com.jacoby6000.smithplates.codegen.core.ModelId, variant: O
   val headers = variant.toList.flatMap(_.headerBindings)
   val bindings = headers.map { case (name, header) =>
     val field = structure.toList.flatMap(_.fields).find(_.name == name).getOrElse(throw new IllegalArgumentException(s"missing response field $name"))
-    val key = field.traits.find(_.id.name == "jsonName").map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(name)
+    val key = field.traits.find(_.id == ModelId("smithy.api", "jsonName")).map(_.value).collect { case com.jacoby6000.smithplates.codegen.core.SmithyNodeValue.StringValue(value) => value }.getOrElse(name)
     val kind = com.jacoby6000.smithplates.http.service.renderer.RustHttpCapabilities.internal.headerKind(field.tpe, resolutionModels)
     s"(${quote(key)}, ${quote(header)}, ${quote(kind)})"
   }.mkString(", ")
@@ -63,7 +67,7 @@ val staticHeaderLiteral = staticHeaders.map { case (name, value) => s"(${quote(n
 // DESNOTE(jbarber, 2026-10-09): Legacy body metadata uses Members when route fields accompany
 // a nestedProperties payload. Effective field traits retain the unwrapped JSON payload contract.
 val nestedPayload = operation.input.flatMap(ref => ctx.usedTypes.find(_.id == ref.id)).flatMap(_.asStructure).toList.flatMap(_.fields)
-  .find(field => field.traits.exists(_.id.name == "httpPayload") && field.traits.exists(_.id.name == "nestedProperties"))
+  .find(field => field.traits.exists(_.id == ModelId("smithy.api", "httpPayload")) && field.traits.exists(_.id == ModelId("smithy.api", "nestedProperties")))
 val bodyLiteral = nestedPayload.map(field => s"runtime::Body::Nested(${quote(wireName(operation, field.name))}, ${!field.tpe.isInstanceOf[com.jacoby6000.smithplates.codegen.core.NeutralType.OptionalT]})").getOrElse(meta.bodyBinding match {
   case com.jacoby6000.smithplates.http.codegen.HttpOperationBodyBindingMeta.None => "runtime::Body::None"
   case nested: com.jacoby6000.smithplates.http.codegen.HttpOperationBodyBindingMeta.NestedDocument => s"runtime::Body::Nested(${quote(wireName(operation, nested.payloadMemberName))}, true)"
@@ -80,6 +84,18 @@ val bodyLiteral = nestedPayload.map(field => s"runtime::Body::Nested(${quote(wir
     ) -> Result<${outputType}, ${errorName}> {
 <% if (operation.input.isDefined) { %>
         let input = serde_json::to_value(input).map_err(|_| ${errorName}::Client(TransportError::InvalidJson))?;
+<% for (check <- rustRequestLengths.getOrElse(operation.id, Nil)) {
+  val path = check.path.map {
+    case Step.Field(name) => s"runtime::LengthStep::Field(${quote(name)})"
+    case Step.Element => "runtime::LengthStep::Element"
+  }.mkString(", ")
+  val kind = check.kind match {
+    case Kind.String => "String"
+    case Kind.List => "List"
+  }
+%>
+        runtime::validate_length(&input, &[${path}], runtime::LengthKind::${kind}, ${lengthBound(check.min)}, ${lengthBound(check.max)}, ${quote(check.member.toString)}).map_err(${errorName}::Client)?;
+<% } %>
 <% } else { %>
         let input = serde_json::json!({});
 <% } %>
