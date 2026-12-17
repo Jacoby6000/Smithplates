@@ -96,7 +96,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
                 filteredServices,
                 settings,
                 codegenSettings.conventions)
-            ).mapN((_, _) => ()).andThen { _ =>
+            ).mapN((_, lengths) => lengths).andThen { lengths =>
               // Request exports must agree across roots, regardless of the current service or tag filter.
               val validation =
                 if (settings.defaultFrameworkKey == "fastapi")
@@ -111,7 +111,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
                     emittableModels,
                     scopedServices,
                     codegenSettings,
-                    internal.HttpPlannerTemplateRenderer(settings, validation),
+                    internal.HttpPlannerTemplateRenderer(settings, validation, lengths),
                     resolutionModels = Some(modelSet)
                   )
                 )
@@ -131,13 +131,14 @@ object HttpServiceCodegenRenderer {
   object internal {
     final case class HttpPlannerTemplateRenderer(
         settings: HttpServiceCodegenSettings,
-        validation: HttpRequestValidation)
+        validation: HttpRequestValidation,
+        rustRequestLengths: RustRequestLengths.Plans)
         extends TemplateRenderer {
       def render[S, M](templatePath: String, view: TemplateView[S, M]): CodegenValidated[String] =
         view.subject match {
           case _: ServiceModel[?, ?] | _: CodegenPlanner.internal.OperationGroupSubject[?, ?] | _: CodegenModel[?] |
               _: CodegenPlanner.internal.ModelAllSubject[?] | () =>
-            renderNeutralTemplate(settings, templatePath, view, validation)
+            renderNeutralTemplate(settings, templatePath, view, validation, rustRequestLengths)
           case unsupported =>
             TemplateRenderFailed(
               templatePath,
@@ -331,15 +332,17 @@ object HttpServiceCodegenRenderer {
         settings: HttpServiceCodegenSettings,
         templatePath: String,
         view: TemplateView[S, M],
-        validation: HttpRequestValidation
+        validation: HttpRequestValidation,
+        rustRequestLengths: RustRequestLengths.Plans
     ): CodegenValidated[String] =
       renderTemplateAttributes(
         settings,
         templatePath,
         Map(
-          "ctx"         -> view,
-          "httpLibrary" -> settings.defaultFrameworkKey,
-          "validation"  -> validation
+          "ctx"                -> view,
+          "httpLibrary"        -> settings.defaultFrameworkKey,
+          "validation"         -> validation,
+          "rustRequestLengths" -> rustRequestLengths
         )
       )
 

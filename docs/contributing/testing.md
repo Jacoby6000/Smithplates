@@ -106,7 +106,11 @@ The Python language harness runs ruff, mypy, and pytest against golden `expected
 ./language-test-harnesses/python/run-tests.sh
 ```
 
-Postgres variants require Docker. There is no TypeScript golden harness yet; use the example typecheck below.
+Postgres variants require Docker. TypeScript template fixtures with `tsconfig.json`
+are type-checked by `language-test-harnesses/typescript/run-linters.sh`.
+`language-test-harnesses/typescript/run-tests.sh` runs their `*.test.ts` files
+against the generated goldens, including fetch and axios REST `Long` checks
+against a loopback HTTP server.
 
 ## HTTP shared example tests
 

@@ -25,6 +25,7 @@ templates/typescript/tests/<case-name>/
 |------|-------------------|
 | `http-fetch-combined-api` | Fetch client + models for a multi-route `@httpService` |
 | `http-axios-combined-api` | Axios client variant of the same shape |
+| `http-fetch-long-api`, `http-axios-long-api` | Modeled `Long` guards on generated REST clients against a loopback server |
 | `http-fetch-websocket-api` | `@websocket` client (`websocketClient.ts`) with fetch REST clients |
 
 ## Run golden render comparison
@@ -51,4 +52,6 @@ sbtn 'generateGoldenTemplatesFor typescript <case-name> [<case-name> ...]'
 
 ## Execution / typecheck
 
-There is no `language-test-harnesses/typescript` golden harness yet. TypeScript typechecking runs against the petstore client under [`example/typescript/`](../../../example/typescript/) (`./scripts/run-example-linters.sh typescript`).
+Run `./language-test-harnesses/typescript/run-linters.sh` and
+`./language-test-harnesses/typescript/run-tests.sh` from the repository root.
+These scripts type-check and execute fixtures with `tsconfig.json`.

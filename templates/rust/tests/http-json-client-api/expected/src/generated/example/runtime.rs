@@ -6,6 +6,7 @@ pub enum TransportError {
     InvalidBaseUrl,
     InvalidBinding,
     InvalidJson,
+    InvalidLength { member: &'static str },
     Transport,
     Timeout,
     ResponseTooLarge,
@@ -20,6 +21,51 @@ impl std::fmt::Display for TransportError {
 }
 
 impl std::error::Error for TransportError {}
+
+pub enum LengthStep {
+    Field(&'static str),
+    Element,
+}
+
+#[derive(Clone, Copy)]
+pub enum LengthKind {
+    String,
+    List,
+}
+
+pub fn validate_length(
+    value: &serde_json::Value,
+    path: &[LengthStep],
+    kind: LengthKind,
+    min: Option<u64>,
+    max: Option<u64>,
+    member: &'static str,
+) -> Result<(), TransportError> {
+    match path.split_first() {
+        Some((LengthStep::Field(name), rest)) => {
+            let fields = value.as_object().ok_or(TransportError::InvalidJson)?;
+            if let Some(field) = fields.get(*name) {
+                validate_length(field, rest, kind, min, max, member)?;
+            }
+        }
+        Some((LengthStep::Element, rest)) => {
+            for item in value.as_array().ok_or(TransportError::InvalidJson)? {
+                validate_length(item, rest, kind, min, max, member)?;
+            }
+        }
+        None => {
+            let length = match kind {
+                LengthKind::String => value.as_str().map(|text| text.chars().count()),
+                LengthKind::List => value.as_array().map(Vec::len),
+            }
+            .ok_or(TransportError::InvalidJson)? as u64;
+            if min.is_some_and(|min| length < min) || max.is_some_and(|max| length > max) {
+                return Err(TransportError::InvalidLength { member });
+            }
+        }
+    }
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct Client {

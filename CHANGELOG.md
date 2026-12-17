@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rust HTTP clients validate `@length` on JSON request strings and lists before sending, including named targets and nested members. Exhaustive `TransportError` matches must handle the new `InvalidLength { member }` variant.
 - Python clients reject undeclared HTTP 204 responses. Declare `@emptySuccess` to allow an alternate empty result.
 - Python HTTP models support per-structure validation and required nullable keys. FastAPI services can mount selected route groups and return native responses. HTTPX and HTTPX2 clients support root JSON values, multipart files, omitted fields and alternate HTTP 204 responses.
 - FastAPI routes preserve modeled `request` keywords when injecting a request for authentication.
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TypeScript fetch and axios REST clients reject unsafe integers at modeled Smithy `Long` positions, including nested JSON collections. `Long` remains a JavaScript `number`.
 - Python WebSocket member frames use `@jsonName` or the original Smithy name on the wire. Client and handler dictionaries keep Python keys.
 - Python HTTP models honor `@jsonName` on structures and union variants, including nested WebSocket messages, mixed REST bodies, nested payload dispatch, and client response header decoding.
 

@@ -1,0 +1,11 @@
+{
+  "extends": "../http-fetch-long-api/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "axios": ["../../../../example/typescript/node_modules/axios"],
+      "generated/*": ["expected/src/generated/*"]
+    }
+  },
+  "include": ["expected/src", "*.ts"]
+}

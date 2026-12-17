@@ -103,6 +103,43 @@ class RustHttpClientSpec extends FunSuite {
       assert(rejected.swap.toOption.toList.flatMap(_.toList).exists(_.message.contains(message)))
     }
 
+  for ((description, input, output, shapes) <- List(
+                                                 (
+                                                   "map size",
+                                                   "@length(max: 2) value: StringMap",
+                                                   "value: String",
+                                                   ""
+                                                 ),
+                                                 (
+                                                   "map value even when its target is also used directly",
+                                                   "value: Extra\nvalues: Values",
+                                                   "value: String",
+                                                   "@length(max: 4) string Extra\nmap Values { key: String, value: Extra }"
+                                                 ),
+                                                 (
+                                                   "query binding even when its target is also used in JSON",
+                                                   "@httpQuery(\"q\") query: Extra\nvalue: Extra",
+                                                   "value: String",
+                                                   "@length(max: 4) string Extra"
+                                                 ),
+                                                 (
+                                                   "response even when its target is also used in JSON input",
+                                                   "value: Extra",
+                                                   "value: Extra",
+                                                   "@length(max: 4) string Extra"
+                                                 )
+                                               ))
+    test(s"reject unsupported @length on $description") {
+      val source = base
+        .replace("method: \"GET\"", "method: \"POST\"")
+        .replace("operation Get { output: Output }", "operation Get { input: Input, output: Output }")
+        .replace("structure Output { value: String }", s"structure Output { $output }") +
+        s"\nstructure Input { $input }\n$shapes\n"
+      val errors =
+        HttpServiceCodegenRenderer.render(validatedModel(source), settings).swap.toOption.toList.flatMap(_.toList)
+      assert(errors.exists(_.message.contains("unsupported @smithy.api#length")), errors)
+    }
+
   test("ambiguous service error statuses fail before rendering") {
     val source = base.replace("operations: [Get]", "operations: [Get], errors: [First, Second]") +
       "\n@error(\"client\") @httpError(404) structure First {}\n@error(\"client\") @httpError(404) structure Second {}\n"

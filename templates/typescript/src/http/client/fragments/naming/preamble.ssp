@@ -1,0 +1,106 @@
+<%
+import com.jacoby6000.smithplates.codegen.core.{Field, Model, ModelId, NeutralType, OperationModel, TypeResolver, TypeUsageAnalyzer}
+import com.jacoby6000.smithplates.codegen.core.NeutralType._
+import com.jacoby6000.smithplates.http.codegen.{HttpMeta, HttpOperationBodyBindingMeta, HttpOperationMeta, HttpResponseVariantMeta}
+import com.jacoby6000.smithplates.http.service.renderer.{HttpNeutralModelTemplateAttributes, HttpNeutralRouteGroupTemplateAttributes, HttpNeutralServiceTemplateAttributes}
+
+def tsHasLong(tpe: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
+  HttpNeutralModelTemplateAttributes.internal.containsType(tpe, LongT, resolver, nested = true)
+
+def tsLongGuard(tpe: NeutralType, resolver: TypeResolver[HttpMeta]): Option[String] =
+  resolver.underlying(tpe) match {
+    case LongT => Some("\"long\"")
+    case OptionalT(inner) => tsLongGuard(inner, resolver)
+    case ListT(element) => tsLongGuard(element, resolver).map(guard => s"{ items: $guard }")
+    case MapT(_, value) => tsLongGuard(value, resolver).map(guard => s"{ values: $guard }")
+    case ref: ModelRef if tsHasLong(ref, resolver) =>
+      Some(s"{ model: ${tsStringLiteral(HttpNeutralServiceTemplateAttributes.modelIdValue(ref.id))} }")
+    case _ => None
+  }
+
+def tsLongFields(fields: List[Field], resolver: TypeResolver[HttpMeta]): Option[String] = {
+  val entries = fields.flatMap { field =>
+    val wireName = HttpNeutralModelTemplateAttributes.internal.jsonMemberName(field.name, field.traits)
+    tsLongGuard(field.tpe, resolver).map(guard =>
+      s"[${tsStringLiteral(field.name)}, ${tsStringLiteral(wireName)}, $guard]")
+  }
+  Option.when(entries.nonEmpty)(entries.mkString("{ fields: [", ", ", "] }"))
+}
+
+def tsLongRequestChecks(
+    ctx: HttpNeutralRouteGroupTemplateAttributes.RouteGroupView,
+    operation: OperationModel[HttpOperationMeta]
+): List[(String, String)] = {
+  val R = HttpNeutralRouteGroupTemplateAttributes
+  val resolver = R.internal.typeResolver(ctx)
+  val fields = R.internal.inputFields(ctx, operation).map(field => field.name -> field.tpe).toMap
+  val body = operation.meta.feature.bodyBinding match {
+    case HttpOperationBodyBindingMeta.Document(name) => operation.input.toList.map(name -> _)
+    case HttpOperationBodyBindingMeta.Members(members) =>
+      members.flatMap(member => fields.get(member.name).map(member.name -> _))
+    case nested: HttpOperationBodyBindingMeta.NestedDocument =>
+      fields.get(nested.payloadMemberName).toList.map(nested.payloadMemberName -> _)
+    case HttpOperationBodyBindingMeta.None => Nil
+  }
+  val route = operation.meta.feature.inputMembers.filter(R.isRouteParameter)
+    .flatMap(member => fields.get(member.name).map(member.name -> _))
+  (route ++ body).flatMap { case (name, tpe) =>
+    tsLongGuard(tpe, resolver).map(guard => R.routeParameterName(ctx, name) -> guard)
+  }
+}
+
+def tsLongResponseChecks(
+    ctx: HttpNeutralServiceTemplateAttributes.ServiceView,
+    variant: HttpResponseVariantMeta
+): (Option[String], List[(String, Boolean)]) = {
+  val resolver = HttpNeutralRouteGroupTemplateAttributes.internal.typeResolver(ctx)
+  val fields = variant.modelShapeId.flatMap(id => resolver.resolve(ModelRef(id)))
+    .flatMap(_.asStructure).toList.flatMap(_.fields)
+  val headerNames = variant.headerBindings.map(_._1).toSet
+  val headers = fields.filter(field => headerNames(field.name)).flatMap { field =>
+    val tpe = field.tpe match {
+      case OptionalT(inner) => inner
+      case other => other
+    }
+    resolver.underlying(tpe) match {
+      case LongT => Some(field.name -> false)
+      case ListT(element) if resolver.underlying(element) == LongT => Some(field.name -> true)
+      case _ => None
+    }
+  }
+  val body = if (variant.mediaType.isEmpty) None else {
+    val documentFields = fields.filterNot(field => headerNames(field.name))
+    documentFields.find(_.traits.exists(_.id == ModelId("smithy.api", "httpPayload"))) match {
+      case Some(payload) => tsLongGuard(payload.tpe, resolver)
+      case None => tsLongFields(documentFields, resolver)
+    }
+  }
+  (body, headers)
+}
+
+def tsLongResponses(ctx: HttpNeutralServiceTemplateAttributes.ServiceView): Boolean = {
+  val H = HttpNeutralServiceTemplateAttributes
+  H.restOperations(ctx).flatMap(H.clientResponseVariants(ctx, _)).exists { variant =>
+    val (body, headers) = tsLongResponseChecks(ctx, variant)
+    body.nonEmpty || headers.nonEmpty
+  }
+}
+
+def tsLongModels(ctx: HttpNeutralServiceTemplateAttributes.ServiceView): List[(String, String)] = {
+  val H = HttpNeutralServiceTemplateAttributes
+  val resolver = HttpNeutralRouteGroupTemplateAttributes.internal.typeResolver(ctx)
+  val operations = H.restOperations(ctx)
+  val roots = operations.flatMap(_.input) ++ operations.flatMap(H.clientResponseVariants(ctx, _))
+    .flatMap(_.modelShapeId).map(ModelRef(_))
+  val visited = scala.collection.mutable.Set.empty[ModelId]
+  def visit(ref: ModelRef): List[Model[HttpMeta]] =
+    if (visited.add(ref.id) && tsHasLong(ref, resolver)) {
+      resolver.resolve(ref).toList.flatMap(model => model :: TypeUsageAnalyzer.default.usedTypes(model).flatMap(visit))
+    } else Nil
+  roots.flatMap(visit).flatMap { model =>
+    val fields = model.asStructure.toList.flatMap(_.fields) ++ model.asUnion.toList.flatMap(_.members)
+      .map(member => Field(member.name, member.tpe, member.traits))
+    tsLongFields(fields, resolver).map(guard => H.modelIdValue(model.id) -> guard)
+  }
+}
+%>

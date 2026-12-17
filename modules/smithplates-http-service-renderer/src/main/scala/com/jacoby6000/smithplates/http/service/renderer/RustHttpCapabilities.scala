@@ -46,21 +46,23 @@ object RustHttpCapabilities {
       services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
       settings: HttpServiceCodegenSettings,
       conventions: Conventions
-  ): HttpValidated[Unit] =
+  ): HttpValidated[RustRequestLengths.Plans] =
     if (!internal.isBundledClient(settings)) {
-      ().validNel
+      Map.empty.validNel
     } else {
-      val errors = internal.errors(original, models, resolutionModels, services, conventions)
-      errors match {
+      val errors                            = internal.errors(original, models, resolutionModels, services, conventions)
+      val capabilities: HttpValidated[Unit] = errors match {
         case Nil          => ().validNel
         case head :: tail => cats.data.Validated.Invalid(cats.data.NonEmptyList(head, tail))
       }
+      capabilities.productR(
+        RustRequestLengths.plan(original, services, !settings.artifacts.exists(_.overrides.nonEmpty)))
     }
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
     def isBundledClient(settings: HttpServiceCodegenSettings): Boolean =
-      settings.templateDirectory.stripPrefix("classpath:") == "rust/src/http/client"
+      settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/") == "rust/src/http/client"
 
     def operationErrorName(id: com.jacoby6000.smithplates.codegen.core.ModelId, conventions: Conventions): String = {
       val name = conventions.className(id) + "Error"
@@ -88,7 +90,6 @@ object RustHttpCapabilities {
       "default",
       "timestampFormat",
       "mediaType",
-      "length",
       "range",
       "pattern",
       "uniqueItems",

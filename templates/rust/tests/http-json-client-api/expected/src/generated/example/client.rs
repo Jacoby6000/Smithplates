@@ -111,6 +111,207 @@ impl Client {
         }
     }
 
+    pub async fn create_batch(
+        &self,
+        input: &super::models::BatchInput,
+        timeout: Option<Duration>,
+    ) -> Result<(), CreateBatchError> {
+        let input = serde_json::to_value(input)
+            .map_err(|_| CreateBatchError::Client(TransportError::InvalidJson))?;
+        runtime::validate_length(
+            &input,
+            &[runtime::LengthStep::Field("entries")],
+            runtime::LengthKind::List,
+            Some(1),
+            Some(8),
+            "example#BatchInput$entries",
+        )
+        .map_err(CreateBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("entries"),
+                runtime::LengthStep::Element,
+                runtime::LengthStep::Field("accessToken"),
+            ],
+            runtime::LengthKind::String,
+            Some(2),
+            Some(4),
+            "example#BatchEntry$token",
+        )
+        .map_err(CreateBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[runtime::LengthStep::Field("email")],
+            runtime::LengthKind::String,
+            Some(2),
+            Some(5),
+            "example#BatchInput$email",
+        )
+        .map_err(CreateBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[runtime::LengthStep::Field("tags")],
+            runtime::LengthKind::List,
+            None,
+            Some(2),
+            "example#BatchInput$tags",
+        )
+        .map_err(CreateBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("tags"),
+                runtime::LengthStep::Element,
+            ],
+            runtime::LengthKind::String,
+            Some(1),
+            None,
+            "example#BatchTags$member",
+        )
+        .map_err(CreateBatchError::Client)?;
+        let spec = runtime::RequestSpec {
+            method: "POST",
+            path: "/batches",
+            bindings: &[],
+            body: runtime::Body::Document,
+            static_headers: &[],
+            operation_id: "example#CreateBatch",
+            requires_auth: false,
+            auth: &[],
+        };
+        let response = runtime::execute(
+            &self.runtime,
+            spec,
+            input,
+            timeout,
+            self.auth_provider.as_deref(),
+        )
+        .await
+        .map_err(CreateBatchError::Client)?;
+        match response.status {
+            204 if response.body.is_empty() => Ok(()),
+            204 => Err(CreateBatchError::Client(TransportError::InvalidJson)),
+            404 => Err(runtime::decode(
+                &response,
+                &[("reason", "X-Reason", "string")],
+                &[("Content-Type", "application/problem+json")],
+                false,
+            )
+            .map(CreateBatchError::NotFound)
+            .unwrap_or_else(CreateBatchError::Client)),
+            _ => Err(CreateBatchError::Client(TransportError::UnexpectedStatus(
+                response.status,
+            ))),
+        }
+    }
+
+    pub async fn create_wrapped_batch(
+        &self,
+        input: &super::models::WrappedBatchInput,
+        timeout: Option<Duration>,
+    ) -> Result<(), CreateWrappedBatchError> {
+        let input = serde_json::to_value(input)
+            .map_err(|_| CreateWrappedBatchError::Client(TransportError::InvalidJson))?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("payload"),
+                runtime::LengthStep::Field("entries"),
+            ],
+            runtime::LengthKind::List,
+            Some(1),
+            Some(8),
+            "example#BatchInput$entries",
+        )
+        .map_err(CreateWrappedBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("payload"),
+                runtime::LengthStep::Field("entries"),
+                runtime::LengthStep::Element,
+                runtime::LengthStep::Field("accessToken"),
+            ],
+            runtime::LengthKind::String,
+            Some(2),
+            Some(4),
+            "example#BatchEntry$token",
+        )
+        .map_err(CreateWrappedBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("payload"),
+                runtime::LengthStep::Field("email"),
+            ],
+            runtime::LengthKind::String,
+            Some(2),
+            Some(5),
+            "example#BatchInput$email",
+        )
+        .map_err(CreateWrappedBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("payload"),
+                runtime::LengthStep::Field("tags"),
+            ],
+            runtime::LengthKind::List,
+            None,
+            Some(2),
+            "example#BatchInput$tags",
+        )
+        .map_err(CreateWrappedBatchError::Client)?;
+        runtime::validate_length(
+            &input,
+            &[
+                runtime::LengthStep::Field("payload"),
+                runtime::LengthStep::Field("tags"),
+                runtime::LengthStep::Element,
+            ],
+            runtime::LengthKind::String,
+            Some(1),
+            None,
+            "example#BatchTags$member",
+        )
+        .map_err(CreateWrappedBatchError::Client)?;
+        let spec = runtime::RequestSpec {
+            method: "POST",
+            path: "/wrapped-batches",
+            bindings: &[],
+            body: runtime::Body::Nested("payload", false),
+            static_headers: &[],
+            operation_id: "example#CreateWrappedBatch",
+            requires_auth: false,
+            auth: &[],
+        };
+        let response = runtime::execute(
+            &self.runtime,
+            spec,
+            input,
+            timeout,
+            self.auth_provider.as_deref(),
+        )
+        .await
+        .map_err(CreateWrappedBatchError::Client)?;
+        match response.status {
+            204 if response.body.is_empty() => Ok(()),
+            204 => Err(CreateWrappedBatchError::Client(TransportError::InvalidJson)),
+            404 => Err(runtime::decode(
+                &response,
+                &[("reason", "X-Reason", "string")],
+                &[("Content-Type", "application/problem+json")],
+                false,
+            )
+            .map(CreateWrappedBatchError::NotFound)
+            .unwrap_or_else(CreateWrappedBatchError::Client)),
+            _ => Err(CreateWrappedBatchError::Client(
+                TransportError::UnexpectedStatus(response.status),
+            )),
+        }
+    }
+
     pub async fn delete_item(
         &self,
         input: &super::models::DeleteItemInput,
@@ -668,6 +869,50 @@ impl std::fmt::Display for CookieError {
 }
 
 impl std::error::Error for CookieError {}
+
+pub enum CreateBatchError {
+    Client(TransportError),
+    NotFound(super::models::NotFound),
+}
+
+impl std::fmt::Debug for CreateBatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Client(error) => std::fmt::Debug::fmt(error, f),
+            Self::NotFound(_) => f.write_str("NotFound"),
+        }
+    }
+}
+
+impl std::fmt::Display for CreateBatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self, f)
+    }
+}
+
+impl std::error::Error for CreateBatchError {}
+
+pub enum CreateWrappedBatchError {
+    Client(TransportError),
+    NotFound(super::models::NotFound),
+}
+
+impl std::fmt::Debug for CreateWrappedBatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Client(error) => std::fmt::Debug::fmt(error, f),
+            Self::NotFound(_) => f.write_str("NotFound"),
+        }
+    }
+}
+
+impl std::fmt::Display for CreateWrappedBatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self, f)
+    }
+}
+
+impl std::error::Error for CreateWrappedBatchError {}
 
 pub enum DeleteItemError {
     Client(TransportError),

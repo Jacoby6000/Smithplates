@@ -13,7 +13,7 @@ use smithplates.codegen.http#httpStaticHeader
 @auth([httpBearerAuth, httpApiKeyAuth, httpCookieAuth])
 service Catalog {
     version: "2026-10-09"
-    operations: [GetItem, PutItem, DeleteItem, Secured, Optional, ApiKey, Cookie, PutNested, ReadHeaders, ReadHeaderOnly, PutOptionalNested, Transport, Echo]
+    operations: [GetItem, PutItem, DeleteItem, Secured, Optional, ApiKey, Cookie, PutNested, ReadHeaders, ReadHeaderOnly, PutOptionalNested, Transport, Echo, CreateBatch, CreateWrappedBatch]
     errors: [NotFound]
 }
 
@@ -146,3 +146,35 @@ operation Transport { output: Item }
 operation Echo { input: Message, output: Message }
 @httpStaticHeader(name: "X-Contract", value: "catalog")
 structure Message { @required value: String }
+
+@auth([])
+@http(method: "POST", uri: "/batches", code: 204)
+@tags(["items"])
+operation CreateBatch { input: BatchInput }
+
+structure BatchInput {
+    @required entries: BatchEntries
+    email: ContactEmail
+    @length(max: 2) tags: BatchTags
+}
+
+@length(min: 1, max: 8)
+list BatchEntries { member: BatchEntry }
+
+structure BatchEntry {
+    @required @jsonName("accessToken") @length(min: 2, max: 4) token: String
+}
+
+@length(min: 2, max: 5)
+string ContactEmail
+
+list BatchTags { @length(min: 1) member: String }
+
+@auth([])
+@http(method: "POST", uri: "/wrapped-batches", code: 204)
+@tags(["items"])
+operation CreateWrappedBatch { input: WrappedBatchInput }
+
+structure WrappedBatchInput {
+    @jsonName("payload") @httpPayload @nestedProperties body: BatchInput
+}

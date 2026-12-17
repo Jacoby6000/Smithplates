@@ -520,6 +520,21 @@ For bundled TypeScript clients (`httpLibrary: "fetch"` or `"axios"`), Smithplate
 
 **REST client wiring (TypeScript):** construct the generated client registry with your `baseUrl` (and axios instance when using axios), then call the typed route-group client methods. Authenticated fetch services accept a generated `AuthProvider` as the final `createApiClients` argument.
 
+**Smithy `Long` (TypeScript REST):** Both clients expose `Long` as `number` and
+accept integers from −9,007,199,254,740,991 to 9,007,199,254,740,991. Generated
+methods reject with `RangeError` for unsafe modeled values before sending a request
+or returning a decoded response. Checks include nested structures, union
+variants, lists, maps, and HTTP labels, query parameters, and headers. Response
+JSON checks use Smithy wire names, including `@jsonName`.
+
+The clients use standard JavaScript JSON decoding. There is no full-range
+64-bit `Long` mode. If you control the API and need exact values outside the
+safe range, model them as decimal `String` values on the wire. The checks do not
+cover unmodeled `Document` contents, WebSocket frames, or direct calls to
+generated model parsers. With axios, they apply to responses passed to the
+generated parser; axios errors rejected by `validateStatus` and custom
+transformations are governed by the caller's axios configuration.
+
 See [`example/typescript/`](../../example/typescript/) for a petstore fetch-client reference.
 
 ## Nested payload bodies

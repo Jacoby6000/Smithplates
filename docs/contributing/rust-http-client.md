@@ -12,6 +12,11 @@ traits. Original recursion is checked before legacy HTTP extraction so recursive
 collection aliases cannot overflow its resolver. Rust syntax stays in SSP and
 verbatim runtime resources, not Scala string renderers.
 
+`RustRequestLengths` reads effective `@length` from original Smithy members,
+including list targets flattened by extraction. It rejects unsupported uses and
+passes the supported wire paths to the client SSP. The loopback fixture checks
+that invalid inputs never connect and that valid bounds reach the server.
+
 Run the standard entry point:
 
 ```bash
