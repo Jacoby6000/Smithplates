@@ -33,7 +33,8 @@ structure Record { @required label: String }
 
 `browse()` returns `Page` for `[{"label":"one"}]`. `@emptySuccess` adds
 HTTP 204 to the declared responses and `None` to the return type.
-An undeclared 204 raises `KeyError` like other unmodeled statuses.
+An undeclared 204 raises `KeyError` for JSON responses and `ValueError`
+for binary downloads.
 Trailing optional query arguments default to `None`, which omits the
 parameter. A query argument before a required argument still needs an
 explicit value or `None` to preserve positional calls.
@@ -67,8 +68,11 @@ Apply `@omitUnset` to an operation to omit fields left unset on request
 models, including defaulted fields. Assigning the default explicitly sends
 it. Use [@explicitNull](python-model-policies.md) on a member to require the
 key even when its value is `None`. Other optional model fields set to
-`None` remain omitted. The same rules apply to nested models and signed
-JSON requests.
+`None` remain omitted. The same rules apply to nested models.
+
+Signed JSON requests always omit untouched defaults and preserve explicit
+nulls, including optional fields and retained extras. They also send in-place
+edits to default lists and maps. No `@omitUnset` annotation is needed.
 
 ```smithy
 @tags(["records"])
