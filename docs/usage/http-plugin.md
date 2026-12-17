@@ -99,6 +99,12 @@ When packaging combined server and client output, include
 `smithplates/codegen/http/request_validation.py` with the models.
 Only the server needs `body_validation.py` and FastAPI.
 
+### Python binding options
+
+- [Model validation and nullable keys](python-model-policies.md)
+- [Partial route groups and native responses](python-fastapi-routing.md)
+- [Root JSON, multipart files, request presence and alternate 204 responses](python-client-bindings.md)
+
 ### Signed request payloads
 
 The bundled Python FastAPI server and HTTPX/HTTPX2 clients support

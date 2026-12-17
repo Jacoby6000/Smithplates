@@ -54,6 +54,13 @@ and sends it as content. Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload
 golden and `language-test-harnesses/python-otel/run-tests.sh`.
 
+Python templates read effective service and field traits for
+[route registration](../usage/python-fastapi-routing.md) and
+[model validation](../usage/python-model-policies.md). `PythonClientBindings`
+resolves [wire options](../usage/python-client-bindings.md) shared by both
+client modes. Register new trait resources in the HTTP IR manifest and
+`HttpTestModelLoader`. Strip codegen-only traits in the HTTP transformer.
+
 `HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
 It retains traits on inline collections and gives member traits precedence over target traits.
 The Python templates generate request subclasses for document bodies and nested

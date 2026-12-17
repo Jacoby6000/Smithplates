@@ -6,6 +6,7 @@ import com.jacoby6000.smithplates.http.traits.HttpServiceTrait
 import com.jacoby6000.smithplates.http.traits.HttpStaticHeaderTrait
 import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.Shape
+import software.amazon.smithy.model.shapes.ShapeId
 import software.amazon.smithy.model.traits.Trait
 import software.amazon.smithy.model.transform.ModelTransformer
 
@@ -27,6 +28,14 @@ object StripSmithplatesHttpCodegenTraitsModelTransformer {
         HttpServiceTrait.ID,
         HttpProblemTrait.ID,
         HttpStaticHeaderTrait.ID
-      )
+      ) ++ Set(
+        "modelPolicy",
+        "explicitNull",
+        "optionalRouteGroups",
+        "nativeResponses",
+        "multipartFile",
+        "jsonRoot",
+        "emptySuccess",
+        "omitUnset").map(name => ShapeId.from(s"smithplates.codegen.http#$name"))
   }
 }

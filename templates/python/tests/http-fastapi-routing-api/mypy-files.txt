@@ -1,0 +1,3 @@
+expected/src/generated/example/resources_api/apis/files_api.py
+expected/src/generated/example/resources_api/apis/catalog_api.py
+test_routing.py

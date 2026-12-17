@@ -41,7 +41,7 @@ class QueryAuthApiClient:
 
     async def query_api_key(
         self,
-        filter: str | None,
+        filter: str | None = None,
     ) -> AuthOutput:
         headers: dict[str, str] = {}
 

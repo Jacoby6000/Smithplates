@@ -1,0 +1,85 @@
+# Python HTTP client bindings
+
+These bindings apply to sync and async clients with `httpx` or `httpx2`.
+Import the custom traits from `smithplates.codegen.http`.
+
+## JSON responses and empty success
+
+Use `@httpPayload` for a structure returned directly as JSON. The client
+returns that structure. If the output also binds response headers, the
+client returns the output wrapper with the JSON value in the payload field.
+
+Use `@jsonRoot` to keep a wrapper around a root list, scalar, map, or
+object. Mark exactly one body member. Other members may bind headers.
+The client validates the entire JSON value against the marked member,
+including list elements. The field name is absent from the wire.
+
+```smithy
+@readonly
+@tags(["records"])
+@emptySuccess
+@http(method: "GET", uri: "/records")
+operation Browse {
+    input := { @httpQuery("cursor") cursor: String }
+    output: Page
+}
+
+structure Page {
+    @required @jsonRoot records: Records
+}
+list Records { member: Record }
+structure Record { @required label: String }
+```
+
+`browse()` returns `Page` for `[{"label":"one"}]`. `@emptySuccess` adds
+HTTP 204 to the declared responses and `None` to the return type.
+Trailing optional query arguments default to `None`, which omits the
+parameter. A query argument before a required argument still needs an
+explicit value or `None` to preserve positional calls.
+
+## Multipart file upload
+
+```smithy
+@mediaType("application/zip")
+blob Archive
+
+@tags(["records"])
+@http(method: "POST", uri: "/archives", code: 204)
+operation Upload {
+    input := {
+        @required @httpQuery("name") filename: String
+        @required @httpPayload @multipartFile("filename") archive: Archive
+    }
+}
+```
+
+`upload("data.zip", content)` sends one `archive` file part. The required
+string sibling supplies the filename and retains its query, header, or
+label binding. `@jsonName` overrides the part name. The blob's media type
+defaults to `application/octet-stream`. Use a non-streaming, unsigned blob.
+The HTTP library sets the multipart boundary. Telemetry uses `Content-Length`
+when available without reading the upload.
+
+## JSON request presence
+
+Apply `@omitUnset` to an operation to omit fields left unset on request
+models, including defaulted fields. Assigning the default explicitly sends
+it. Use [@explicitNull](python-model-policies.md) on a member to require the
+key even when its value is `None`. Other optional model fields set to
+`None` remain omitted. The same rules apply to nested models and signed
+JSON requests.
+
+```smithy
+@tags(["records"])
+@omitUnset
+@http(method: "PATCH", uri: "/records")
+operation Edit {
+    input := {
+        @explicitNull previous: String
+        enabled: Boolean = true
+        description: String
+    }
+}
+```
+
+`EditInput(previous=None)` sends `{"previous":null}`.

@@ -104,3 +104,11 @@ HTTP status code for this error. When set, implies `@httpError` with the same co
 """)
     code: Integer
 }
+
+/// Mount only REST route groups with an implementation supplied to the Python FastAPI server.
+@trait(selector: "service")
+structure optionalRouteGroups {}
+
+/// Allow Python FastAPI REST handlers to return a native Response instead of a modeled result.
+@trait(selector: "service")
+structure nativeResponses {}

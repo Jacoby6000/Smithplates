@@ -26,7 +26,7 @@ class CodegenTemplateTestDiscoverySpec extends FunSuite {
         "python",
         Set(CodegenTemplateTestDiscoverySpec.internal.sqliteVariant))
 
-    assertEquals(cases.size, 49)
+    assertEquals(cases.size, 50)
     val sqlCases = cases.filterNot(_.name.startsWith("http-"))
     assertEquals(sqlCases.size, 25)
     assert(sqlCases.exists(_.name == "sql-json-scalar-collections"))

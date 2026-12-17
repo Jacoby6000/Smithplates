@@ -12,14 +12,27 @@ val resolver = H.internal.resolver(ctx)
 
 val input = validation.requestModels(ctx.subject.id)
 lazy val requestName = requestExport(ctx, validation)
+val policy = ctx.subject.meta.traits.collectFirst {
+  case AppliedTrait(ModelId("smithplates.codegen.http", "modelPolicy"), ObjectValue(members), _) => members
+}.toList.flatten.toMap
+val extra = policy.get("unknownFields").collect { case StringValue(value) => pythonStringLiteral(value) }
+val modelArgs = List(
+  policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
+  policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" },
+  extra.map("extra=" + _)
+).flatten.map(", " + _).mkString
+lazy val requestArgs = if (extra.isDefined) "" else ", extra=" + pythonStringLiteral(validation.settings.extra)
 val declarations = fields.map { field =>
+  val explicitNull = field.traits.exists(_.id == ModelId("smithplates.codegen.http", "explicitNull"))
   val default = memberDefault(types, field, resolver)
-  val tpe = if (default.isDefined) valueType(field) else field.tpe
+  val tpe = if (explicitNull) NeutralType.optional(field.tpe) else if (default.isDefined) valueType(field) else field.tpe
   val base = H.renderType(tpe, types)
   val request = validation.rules(ctx.subject.id, field.name).filter(_ => input)
     .map(requestOverride(types, validation, tpe, _, base)).filterNot(_ == base)
   val name = structureAttribute(ctx, wireNames, field.name)
-  (name, base, fieldArgs(field, default, name), request)
+  // Keep nullability in the annotation, but use required field arguments for presence.
+  val args = if (explicitNull) fieldArgs(field.copy(tpe = valueType(field)), None, name) else fieldArgs(field, default, name)
+  (name, base, args, request)
 }
 val overrides = declarations.collect { case (name, _, args, Some(tpe)) => (name, tpe, args) }
 %>
@@ -55,7 +68,7 @@ from ${ctx.runtimeModule}.http import request_validation as ${fw.validationModul
 <% } %>
 
 
-class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %>):
+class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClassName}<% } else { %>${fw("BaseModel")}<% } %>${modelArgs}):
 <% if (fields.isEmpty && !H.extendsProblem(ctx)) { %>
     pass
 <% } %>
@@ -68,7 +81,7 @@ class ${H.className(ctx)}(<% if (H.extendsProblem(ctx)) { %>${H.httpProblemClass
 <% if (input) { %>
 
 
-class ${requestName}(${H.className(ctx)}, extra=${pythonStringLiteral(validation.settings.extra)}, defer_build=True):
+class ${requestName}(${H.className(ctx)}${requestArgs}, defer_build=True):
     __smithplates_response_type__ = "${H.className(ctx)}"
 <% for ((name, fieldType, args) <- overrides) { %>
     ${fieldDeclaration(name, fieldType, args)}

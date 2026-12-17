@@ -6,6 +6,7 @@
 <% val types = fw.typed(ctx) %>
 <% val bindings = restBindings(ctx) %>
 <% val operations = bindings.map(_._1) %>
+<% val optionalGroups = ctx.subject.service.meta.traits.exists(_.id == ModelId("smithplates.codegen.http", "optionalRouteGroups")) %>
 <% val defaults = bindings.map { case (op, values) => op.id -> values }.toMap %>
 <% val hasBodyBinding = R.routeGroupHasBody(ctx) %>
 <% import com.jacoby6000.smithplates.http.codegen.HttpInputMemberBindingMeta %>
@@ -412,6 +413,9 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% } %>
 <% val payload = Option.when(payloads.contains(operation.id))((name: String) => s"$bodyName.${payloadField(name)}") %>
 <% val serviceCall = R.operationServiceCallExpression(ctx, operation, payload, fw("services"), auth) %>
+<% if (optionalGroups) { %>
+    assert ${fw("services")}.${Services.apiModuleName(R.tag(ctx))} is not None
+<% } %>
 <% if (ctx.openTelemetry.traces) { %>
     with _otel_server.handler("${ctx.subject.service.id.name}", "${operation.id.name}"):
         _otel_result = ${serviceCall}
