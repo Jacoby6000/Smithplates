@@ -17,6 +17,7 @@ class Notice(BaseModel):
     details: object | None = Field(default=None)
     groups: dict[str, list[object]] | None = Field(default=None)
     entry: Entry | None = Field(default=None)
+    entries: dict[str, list[Entry]] | None = Field(default=None)
     child: Inner | None = Field(default=None)
     next: Notice | None = Field(default=None)
 
@@ -28,5 +29,8 @@ class _SmithplatesRequest(Notice, extra="allow", defer_build=True):
     details: Annotated[object, _validation.document_numbers] | None = Field(default=None)
     groups: dict[str, list[Annotated[object, _validation.document_numbers]]] | None = Field(default=None)
     entry: _InputEntry | None = Field(default=None)
+    entries: Annotated[dict[str, list[Entry]] | None, _validation.as_request(dict[str, list[_InputEntry]] | None)] = (
+        Field(default=None)
+    )
     child: _InputInner | None = Field(default=None)
     next: _SmithplatesRequest | None = Field(default=None)

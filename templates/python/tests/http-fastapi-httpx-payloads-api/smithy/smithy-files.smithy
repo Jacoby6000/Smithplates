@@ -53,13 +53,19 @@ structure Notice {
     details: Document
     groups: Groups
     entry: Entry
+    entries: EntryGroups
     child: Inner
     next: Notice
 }
 
+map EntryGroups { key: String, value: Entries }
+list Entries { member: Entry }
+
 structure Entry {
     @required @jsonName("entry-data") data: Document
     @default(1) version: Integer
+    @default([]) @jsonName("entry-names") names: Names
+    @default({}) pairs: Pairs
 }
 
 structure Inner {
