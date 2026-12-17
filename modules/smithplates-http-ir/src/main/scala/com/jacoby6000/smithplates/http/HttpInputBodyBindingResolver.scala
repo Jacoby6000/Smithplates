@@ -8,7 +8,8 @@ import software.amazon.smithy.model.shapes.ShapeId
 private[http] object HttpInputBodyBindingResolver {
   def resolve(
       inputShape: ShapeId,
-      members: List[HttpOperationInputMember]
+      members: List[HttpOperationInputMember],
+      explicitBlob: Boolean = false
   ): HttpOperationBodyBinding =
     if (inputShape == internal.UnitShapeId) {
       HttpOperationBodyBinding.None
@@ -24,7 +25,7 @@ private[http] object HttpInputBodyBindingResolver {
           case HttpOperationInputMember(_, _, _, _, _, HttpInputMemberBinding.Payload(), _, _) => false
           case _                                                                               => true
         }
-        if (hasRouteMembers) {
+        if (hasRouteMembers || explicitBlob) {
           HttpOperationBodyBinding.Members(payloadMembers)
         } else {
           payloadMembers match {

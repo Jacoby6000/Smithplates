@@ -26,6 +26,7 @@ Smithplates HTTP codegen turns Smithy `@httpService` models into:
 | Smithy `@auth` / `@optionalAuth` | service / operation | Select ordered authentication alternatives and optional authentication |
 | Smithy `@httpBearerAuth` / `@httpApiKeyAuth` | service | Configure bearer or header/query API-key authentication |
 | `@httpCookieAuth` | service | Configure a named browser or HTTP-client cookie authentication scheme |
+| `@signedBy("memberName")` | required `@httpPayload` input member | Verify the original bytes before decoding a Python request |
 | Smithy `@httpLabel` / `@httpQuery` / `@httpHeader` / `@httpPayload` | members | Standard HTTP binding traits |
 
 Full trait tables: [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md).
@@ -97,6 +98,84 @@ out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias
 When packaging combined server and client output, include
 `smithplates/codegen/http/request_validation.py` with the models.
 Only the server needs `body_validation.py` and FastAPI.
+
+### Signed request payloads
+
+The bundled Python FastAPI server and HTTPX/HTTPX2 clients support
+`smithplates.codegen.http#signedBy`. Reference the **Smithy member name**,
+not the HTTP wire name. Bind that required string member with `@httpHeader`,
+`@httpQuery` or `@httpLabel`. The signature must be available before reading
+the payload.
+
+```smithy
+use smithplates.codegen.http#signedBy
+
+structure Notification {
+    @required message: String
+}
+
+structure ReceiveInput {
+    @required @httpHeader("X-Signature") proof: String
+    @required @httpPayload @signedBy("proof") body: Notification
+}
+```
+
+Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
+`async def verify(self, signature: str, payload: bytes) -> bool`. Ordinary
+authentication runs first. Missing, blank, duplicate or rejected signatures
+and missing verifiers return 401. After verification, the server validates
+the JSON and calls the handler with `proof` and a typed `Notification`.
+Malformed signed JSON returns 422. Applications own the algorithm, keys and
+replay policy. Only the body bytes are signed.
+
+Pass `signature_signer=` to a client registry factory or route-group client.
+Implement `def sign(self, payload: bytes) -> str`. The client signs the same
+bytes it sends. Without a signer, supply the signature member explicitly;
+an injected signer takes precedence. Signed requests require a non-streaming
+payload. Template overrides and unsupported targets fail generation.
+
+### Binary and streaming payloads
+
+Use `@httpPayload` on a blob for raw bytes. `@mediaType` sets the content type
+and defaults to `application/octet-stream`. A blob with `@mediaType("application/json")`
+still passes through as bytes, including whitespace. Add `@signedBy` to an
+input blob to verify it without parsing. FastAPI limits buffered blob and
+signed requests to 1 MiB by default. Set `max_body_bytes=` on `create_app` or
+`configure_services` to change it. Oversized requests return 413.
+
+```smithy
+@streaming
+@mediaType("application/zip")
+blob Archive
+
+structure UploadInput {
+    @required @httpPayload archive: Archive
+}
+
+structure DownloadOutput {
+    @required @httpPayload archive: Archive
+}
+```
+
+FastAPI handlers consume and return async iterables of bytes. A streaming
+request is read only as the handler iterates. Use `@length` for byte limits:
+the maximum is checked before each chunk is yielded and the minimum at EOF.
+The buffered request limit does not apply to streams.
+
+Async clients accept async iterables for uploads. Consume downloads inside
+the context manager so early exit closes the response:
+
+```python
+await client.upload(archive=source)
+async with client.download() as chunks:
+    async for chunk in chunks:
+        await sink.write(chunk)
+```
+
+Use `with` and normal iterables for sync clients. For operations with modeled
+errors, check the returned error type before iterating. The bundled Python
+targets support blob responses with static headers, not dynamic response
+header members. The bundled TypeScript and Rust clients reject blob payloads.
 
 ### Authentication
 

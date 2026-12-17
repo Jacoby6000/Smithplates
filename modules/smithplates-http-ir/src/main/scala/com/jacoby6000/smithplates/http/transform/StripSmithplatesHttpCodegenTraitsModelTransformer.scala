@@ -1,5 +1,6 @@
 package com.jacoby6000.smithplates.http.transform
 
+import com.jacoby6000.smithplates.http.HttpPayloadExtractor
 import com.jacoby6000.smithplates.http.traits.HttpProblemTrait
 import com.jacoby6000.smithplates.http.traits.HttpServiceTrait
 import com.jacoby6000.smithplates.http.traits.HttpStaticHeaderTrait
@@ -22,6 +23,7 @@ object StripSmithplatesHttpCodegenTraitsModelTransformer {
   object internal {
     val StripTraitIds =
       Set(
+        HttpPayloadExtractor.SignedById,
         HttpServiceTrait.ID,
         HttpProblemTrait.ID,
         HttpStaticHeaderTrait.ID

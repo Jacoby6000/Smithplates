@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "sources": ["smithy"],
+  "plugins": {
+    "smithplates": {
+      "python": {
+        "http": {
+          "server": {
+            "webFramework": "fastapi",
+            "validation": {"extra_fields": "forbid"}
+          },
+          "client": {
+            "httpLibrary": "httpx",
+            "mode": "both"
+          },
+          "outputs": [
+            {
+              "sourceOutputDir": "src/generated",
+              "testOutputDir": "test"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

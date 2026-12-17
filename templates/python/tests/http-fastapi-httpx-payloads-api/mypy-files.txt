@@ -1,0 +1,3 @@
+expected/src/generated/example/transfer_api/client/files_client.py
+expected/src/generated/example/transfer_api/client/files_sync_client.py
+test_payloads.py

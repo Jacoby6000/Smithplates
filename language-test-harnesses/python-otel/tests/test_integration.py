@@ -15,9 +15,13 @@ from websockets.exceptions import InvalidStatus
 from generated.fixture.api.backend.client.records_client import RecordsApiClient
 from generated.fixture.api.gateway.client.operation_bindings import AuthCredential
 from generated.fixture.api.gateway.client.websocket_client import GatewayWebsocketClient
+from generated.fixture.api.transfers import app_factory as transfers
+from generated.fixture.api.transfers.api_exception_handler import DefaultFallbackApiExceptionHandler
+from generated.fixture.api.transfers.client.files_client import FilesApiClient
+from generated.fixture.api.item import Item
 from generated.fixture.db.postgres.record_repository_psycopg import RecordRepositoryPsycopgService
 from generated.fixture.db.sqlite.record_repository_aiosqlite import RecordRepositoryAiosqliteService
-from loopback import PAYLOAD, ROW, TOKEN, VARIANT, Records, application, lookup, transport
+from loopback import PAYLOAD, ROW, TOKEN, VARIANT, Records, application, lookup, serve, transport
 
 FAILURES = "smithplates.http.failures."
 REQUESTS = "smithplates.http.requests"
@@ -71,17 +75,70 @@ def assert_private(telemetry):
             if "http.route" in labels:
                 assert labels["http.route"] in {
                     "/items/{id}", "/v1/items/{id}", "/records/{id}", "/events/{id}", "/events/{id_}",
-                    "/private/{id_}", "/optional/{id_}",
+                    "/private/{id_}", "/optional/{id_}", "/events", "/contents",
                 }
             assert not {"url.full", "url.path", "db.query.text", "db.statement", "exception.message"} & labels.keys()
     text = "\n".join(exported)
-    for value in (TOKEN, PAYLOAD, ROW, "private-identity", "private-channel", "private-invalid",
+    for value in (TOKEN, PAYLOAD, ROW, "private-identity", "private-channel", "private-invalid", "private-signature",
                   "INSERT INTO", "SELECT records", "Traceback (most recent call last)"):
         assert value not in text
 
 
 def parent(index, sampled=True):
     return f"00-{index:032x}-{index + 100:016x}-{int(sampled):02x}"
+
+
+async def test_signed_and_streaming_transfers(telemetry):
+    raw = b' { "name": "private-body-value" }\n'
+    verified = []
+
+    class Signatures:
+        def sign(self, payload):
+            assert payload == raw
+            return "private-signature"
+
+        async def verify(self, signature, payload):
+            verified.append(payload)
+            return signature == self.sign(payload)
+
+    class Files:
+        def resolve_auth(self, scheme_id):
+            return AuthCredential(scheme_id, TOKEN)
+
+        async def verify(self, credential):
+            return "private-identity" if credential.value == TOKEN else None
+
+        async def receive(self, auth, signature, body):
+            assert auth.identity == "private-identity"
+            assert signature == "private-signature"
+            return body
+
+        async def store(self, auth, body):
+            assert b"".join([chunk async for chunk in body]) == raw
+            return Item(value="stored")
+
+        async def fetch(self, auth):
+            return chunks()
+
+    async def chunks():
+        yield raw[:5]
+        yield raw[5:]
+
+    files, signatures = Files(), Signatures()
+    app = transfers.create_app(transfers.ApiServices(files), DefaultFallbackApiExceptionHandler(),
+                               files, signature_verifier=signatures)
+    async with serve(app) as url, transport.AsyncClient(trust_env=False) as connection:
+        rejected = await connection.post(url + "/events", content=raw, headers={"X-Signature": "private-signature"})
+        assert rejected.status_code == 401
+        assert not verified
+        client = FilesApiClient(connection, url, files, signature_signer=signatures)
+        assert await client.receive(body=raw) == raw
+        assert verified == [raw]
+        assert await client.store(body=chunks()) == Item(value="stored")
+        async with client.fetch() as data:
+            assert b"".join([chunk async for chunk in data]) == raw
+    assert_private(telemetry)
+    assert_idle(telemetry)
 
 
 def assert_graph(spans, incoming):

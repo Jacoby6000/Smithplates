@@ -744,6 +744,34 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  test("unsupported clients cannot silently send signed or binary requests as JSON") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source   = """$version: "2"
+      |namespace example
+      |use smithplates.codegen.http#httpService
+      |use smithplates.codegen.http#signedBy
+      |@httpService service Files { version: "1", operations: [Upload] }
+      |@tags(["files"]) @http(method: "POST", uri: "/files", code: 200)
+      |operation Upload {
+      |    input := {
+      |        @required @httpQuery("sig") signature: String
+      |        @required @httpPayload @signedBy("signature") data: Blob
+      |    }
+      |}
+      |""".stripMargin
+    val model    = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    val client   = clientSettings("python", "httpx")
+    val custom   = client.copy(templateDirectory = "classpath:python/custom-http-templates")
+    for (settings <- List(custom, clientSettings("typescript", "fetch"))) {
+      val errors = renderer.render(settings).fold(_.toList, _ => fail("missing signature support"))
+      assert(errors.exists(_.message.contains("@signedBy")))
+    }
+    val plain    = HttpTestModelLoader.assemble("upload.smithy" -> source.replace("""@signedBy("signature")""", ""))
+    val result   = HttpServiceCodegenRenderer.render(plain, clientSettings("typescript", "axios"))
+    assert(result.fold(_.exists(_.message.contains("blob HTTP payload")), _ => false))
+  }
+
   test("HttpServiceCodegenRenderer rejects unsupported authenticated targets") {
     val authModel     = HttpTestModelLoader.assemble("auth.smithy" -> HttpServiceCodegenRendererSpec.internal.authModel)
     val axiosSettings = HttpServiceCodegenRendererSpec.internal.clientSettings("typescript", "axios")

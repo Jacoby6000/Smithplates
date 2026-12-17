@@ -2,7 +2,46 @@ $version: "2.0"
 namespace fixture.api
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#signedBy
 use smithplates.codegen.http#websocket
+
+@httpService
+@httpBearerAuth
+@auth([httpBearerAuth])
+service Transfers {
+    version: "1"
+    operations: [Receive, Store, Fetch]
+}
+
+@mediaType("application/json")
+blob RawEvent
+
+@streaming
+blob Contents
+
+@tags(["files"])
+@http(method: "POST", uri: "/events")
+operation Receive {
+    input := {
+        @required @httpHeader("X-Signature") signature: String
+        @required @httpPayload @signedBy("signature") body: RawEvent
+    }
+    output := { @required @httpPayload body: RawEvent }
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/contents")
+operation Store {
+    input := { @required @httpPayload body: Contents }
+    output: Item
+}
+
+@readonly
+@tags(["files"])
+@http(method: "GET", uri: "/contents")
+operation Fetch {
+    output := { @required @httpPayload body: Contents }
+}
 
 @httpService
 @httpBearerAuth

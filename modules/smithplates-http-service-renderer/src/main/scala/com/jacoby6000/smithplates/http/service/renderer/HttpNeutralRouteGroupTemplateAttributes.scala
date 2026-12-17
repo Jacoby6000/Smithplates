@@ -172,12 +172,16 @@ object HttpNeutralRouteGroupTemplateAttributes {
   ): List[String] = {
     val knownModelNames       = internal.modelNameSet(ctx)
     val feature               = operation.meta.feature
-    val variantTypes          =
-      feature.responseVariants.map(_.variantTypeName).filterNot(_ == "__empty__")
+    val variantTypes          = feature.responseVariants
+      .filterNot(v => feature.responseBlob.isDefined && v.statusCode == feature.successStatus)
+      .map(_.variantTypeName)
+      .filterNot(_ == "__empty__")
     val inputMemberModelTypes =
-      (feature.inputMembers ++ internal.bodyBindingMembers(feature))
+      feature.inputMembers
+        .filter(m => feature.requestBlob.isEmpty || isRouteParameter(m))
         .flatMap(member => internal.referencedModelNames(member.typeName, knownModelNames))
-    (internal.operationBodyModelNames(feature) ++ variantTypes ++ inputMemberModelTypes).distinct.sorted
+    val bodyTypes             = if (feature.requestBlob.isDefined) Nil else internal.operationBodyModelNames(feature)
+    (bodyTypes ++ variantTypes ++ inputMemberModelTypes).distinct.sorted
   }
 
   def clientOperationImportedModelNames(
@@ -185,7 +189,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
       operation: OperationModel[HttpOperationMeta]
   ): List[String] = {
     val operationModelNames = operationImportedModelNames(ctx, operation)
-    val clientVariantTypes  = clientResponseVariants(ctx, operation).map(_.variantTypeName).filterNot(_ == "__empty__")
+    val clientVariantTypes  = ctx.subject.service.meta.feature.serviceErrors.map(_.responseVariant.variantTypeName)
     (operationModelNames ++ clientVariantTypes).distinct.sorted
   }
 
@@ -247,39 +251,31 @@ object HttpNeutralRouteGroupTemplateAttributes {
       operation: OperationModel[HttpOperationMeta],
       member: HttpOperationInputMemberMeta
   ): String =
-    internal
-      .inputFields(ctx, operation)
-      .find(_.name == member.name)
-      .map { field =>
-        val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
-        internal.renderInputType(ctx, tpe)
-      }
-      .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
+    if (operation.meta.feature.requestBlob.isDefined) {
+      if (member.required) "bytes" else "bytes | None"
+    } else
+      internal
+        .inputFields(ctx, operation)
+        .find(_.name == member.name)
+        .map { field =>
+          val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
+          internal.renderInputType(ctx, tpe)
+        }
+        .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
 
   def documentBodyRequired(operation: OperationModel[HttpOperationMeta]): Boolean =
     operation.meta.feature.inputMembers.exists(_.required)
 
   def responseTypeName(operation: OperationModel[HttpOperationMeta]): String =
     operation.meta.feature.responseVariants.find(_.statusCode == operation.meta.feature.successStatus) match {
-      case None                                                    => "None"
-      case Some(variant) if variant.variantTypeName == "__empty__" => "None"
-      case Some(variant)                                           => variant.variantTypeName
+      case None                                                     => "None"
+      case Some(_) if operation.meta.feature.responseBlob.isDefined => "bytes"
+      case Some(variant) if variant.variantTypeName == "__empty__"  => "None"
+      case Some(variant)                                            => variant.variantTypeName
     }
 
-  def operationProtocolReturnType(operation: OperationModel[HttpOperationMeta]): String = {
-    val feature         = operation.meta.feature
-    val hasEmptySuccess =
-      feature.responseVariants.exists(variant =>
-        variant.statusCode == feature.successStatus && variant.variantTypeName == "__empty__")
-    val types           =
-      feature.responseVariants.map(_.variantTypeName).filterNot(_ == "__empty__").distinct
-    val allTypes        = if (hasEmptySuccess) types :+ "None" else types
-    if (allTypes.isEmpty) {
-      "None"
-    } else {
-      allTypes.mkString(" | ")
-    }
-  }
+  def operationProtocolReturnType(operation: OperationModel[HttpOperationMeta]): String =
+    internal.returnType(operation.meta.feature, operation.meta.feature.responseVariants, "AsyncIterable[bytes]")
 
   def operationServiceCallExpression(
       ctx: RouteGroupView,
@@ -321,14 +317,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
     routeParams ++ bodyParams
   }
 
-  def clientMethodReturnType(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): String = {
-    val variants        = clientResponseVariants(ctx, operation)
-    val hasEmptySuccess = variants.exists(variant =>
-      variant.statusCode == operation.meta.feature.successStatus && variant.variantTypeName == "__empty__")
-    val types           = variants.map(_.variantTypeName).filterNot(_ == "__empty__").distinct
-    val allTypes        = if (hasEmptySuccess) types :+ "None" else types
-    if (allTypes.isEmpty) "None" else allTypes.mkString(" | ")
-  }
+  def clientMethodReturnType(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): String =
+    internal.returnType(operation.meta.feature, clientResponseVariants(ctx, operation), "bytes")
 
   def clientRequestUrlExpression(
       ctx: RouteGroupView,
@@ -491,6 +481,18 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def returnType(feature: HttpOperationMeta, variants: List[HttpResponseVariantMeta], streamType: String): String = {
+      val types = variants
+        .filterNot(_.variantTypeName == "__empty__")
+        .map { variant =>
+          if (variant.statusCode != feature.successStatus) variant.variantTypeName
+          else feature.responseBlob.fold(variant.variantTypeName)(blob => if (blob.streaming) streamType else "bytes")
+        }
+        .distinct
+      val empty = variants.exists(v => v.statusCode == feature.successStatus && v.variantTypeName == "__empty__")
+      (types ++ Option.when(empty || types.isEmpty)("None")).mkString(" | ")
+    }
+
     def renderInputType[S](ctx: TemplateView[S, HttpMeta], tpe: NeutralType): String =
       ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
 

@@ -69,7 +69,11 @@ private[http] object HttpOperationExtractor {
                     // (unions aren't structures). The entire input shape is the message body.
                     HttpOperationBodyBinding.Document(inputShape)
                   } else {
-                    HttpInputBodyBindingResolver.resolve(inputShape, orderedMembers)
+                    val explicitBlob = HttpPayloadExtractor
+                      .payload(model, inputShape)
+                      .flatMap(HttpPayloadExtractor.blob(model, _))
+                      .isDefined
+                    HttpInputBodyBindingResolver.resolve(inputShape, orderedMembers, explicitBlob)
                   }
                 (
                   HttpOperationOutputMemberExtractor

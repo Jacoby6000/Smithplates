@@ -86,7 +86,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
           if (tagMiss) List.empty[HttpCodegenArtifact].validNel
           else
             (
-              internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
+              internal.validateHttpCapabilities(filteredServices, settings, codegenSettings.conventions),
               RustHttpCapabilities.validate(
                 model,
                 emittableModels,
@@ -185,14 +185,16 @@ object HttpServiceCodegenRenderer {
           }
       }
 
-    def validateAuthCapabilities(
+    def validateHttpCapabilities(
         services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
         settings: HttpServiceCodegenSettings,
         conventions: Conventions
     ): HttpValidated[Unit] = {
-      val errors = services.flatMap { service =>
-        val pythonAuth      = supportsRestAuthentication(settings) &&
-          Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val restAuth        = supportsRestAuthentication(settings)
+      val pythonAuth      = restAuth && Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val nonBinaryClient = Set("typescript/src/http/client", "rust/src/http/client")(
+        settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/"))
+      val errors          = services.flatMap { service =>
         val websocketErrors = service.operations
           .filter { operation =>
             val schemes = HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation)
@@ -207,7 +209,7 @@ object HttpServiceCodegenRenderer {
             )
           }
         val targetErrors    =
-          if (supportsRestAuthentication(settings)) {
+          if (restAuth) {
             Nil
           } else {
             val authenticatedRestOperations = service.operations.filter(operation =>
@@ -240,7 +242,27 @@ object HttpServiceCodegenRenderer {
                   )
               }
           } else Nil
-        websocketErrors ++ targetErrors ++ bindingErrors
+        val payloadErrors   = service.operations.collect {
+          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
+            )
+          case op
+              if nonBinaryClient && (op.meta.feature.requestBlob.isDefined || op.meta.feature.responseBlob.isDefined) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"blob HTTP payload on '${op.id.name}' is unsupported by '${settings.defaultFrameworkKey}'"
+            )
+          case op
+              if op.meta.feature.responseBlob.isDefined && op.meta.feature.responseVariants.exists(v =>
+                v.statusCode == op.meta.feature.successStatus && v.headerBindings.nonEmpty) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"blob response on '${op.id.name}' cannot be combined with dynamic response headers"
+            )
+        }
+        websocketErrors ++ targetErrors ++ bindingErrors ++ payloadErrors
       }
       errors match {
         case Nil          => ().validNel

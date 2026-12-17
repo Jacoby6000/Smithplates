@@ -1,0 +1,86 @@
+$version: "2.0"
+namespace example
+
+use smithplates.codegen.http#httpService
+use smithplates.codegen.http#signedBy
+
+@httpService
+service TransferApi {
+    version: "1"
+    operations: [ByHeader, ByQuery, ByLabel, EchoJson, EchoBytes, Upload, Download]
+}
+
+structure Notice {
+    @required
+    @jsonName("event-name")
+    @length(min: 2)
+    name: String
+}
+
+structure Receipt {
+    @required accepted: Boolean
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/header", code: 200)
+operation ByHeader {
+    input := {
+        @required @httpHeader("X-Signature") signature: String
+        @required @httpPayload @signedBy("signature") body: Notice
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/query", code: 200)
+operation ByQuery {
+    input := {
+        @required @httpQuery("sig") signature: String
+        @required @httpPayload @signedBy("signature") body: Notice
+    }
+    output: Receipt
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/label/{signature}", code: 200)
+operation ByLabel {
+    input := {
+        @required @httpLabel signature: String
+        @required @httpPayload @signedBy("signature") body: Notice
+    }
+    output: Receipt
+}
+
+@mediaType("application/json")
+blob JsonBytes
+
+@tags(["files"])
+@http(method: "POST", uri: "/json", code: 200)
+operation EchoJson {
+    input := { @required @httpPayload body: JsonBytes }
+    output := { @required @httpPayload body: JsonBytes }
+}
+
+@tags(["files"])
+@http(method: "POST", uri: "/bytes", code: 200)
+operation EchoBytes {
+    input := { @required @httpPayload body: Blob }
+    output := { @required @httpPayload body: Blob }
+}
+
+@streaming
+blob ByteStream
+
+@tags(["files"])
+@http(method: "POST", uri: "/upload", code: 200)
+operation Upload {
+    input := { @required @httpPayload @length(min: 1, max: 64) body: ByteStream }
+    output: Receipt
+}
+
+@tags(["files"])
+@readonly
+@http(method: "GET", uri: "/download", code: 200)
+operation Download {
+    output := { @required @httpPayload body: ByteStream }
+}

@@ -201,7 +201,11 @@ object HttpNeutralServiceTemplateAttributes {
 
   def clientResponseModelTypeNames(ctx: ServiceView): List[String] =
     operations(ctx)
-      .flatMap(operation => clientResponseVariants(ctx, operation))
+      .flatMap { operation =>
+        val feature = operation.meta.feature
+        clientResponseVariants(ctx, operation)
+          .filterNot(v => feature.responseBlob.isDefined && v.statusCode == feature.successStatus)
+      }
       .flatMap(_.modelShapeId)
       .map(id => ctx.conventions.className(id))
       .distinct

@@ -6,8 +6,8 @@ import software.amazon.smithy.model.Model
 
 object HttpIrExtractor {
   def extract(model: Model): HttpValidated[HttpServiceIr] =
-    HttpServiceExtractor.extract(model).map { case (services, warnings) =>
-      HttpServiceIr(services = services, warnings = warnings)
+    HttpServiceExtractor.extract(model).andThen { case (services, warnings) =>
+      HttpPayloadExtractor.validateSignatures(model, services).map(_ => HttpServiceIr(services, warnings))
     }
 
   def extractOrThrow(model: Model): HttpServiceIr =

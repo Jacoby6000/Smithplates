@@ -29,7 +29,7 @@ extraction across requests and WebSockets. Keep verification before `accept()`
 and outside the message loop, including in the telemetry branch. Resolve client
 credentials and check redirect safety before opening either transport.
 Gate unsupported targets, scheme combinations and ambiguous Python binding
-keys in `validateAuthCapabilities`; never drop alternatives.
+keys in `validateHttpCapabilities`; never drop alternatives.
 The path-label golden covers plain sockets. The Python OpenTelemetry loopback
 harness exercises required, optional and public operations together.
 
@@ -37,13 +37,22 @@ harness exercises required, optional and public operations together.
 
 `smithplates-http-ir` owns:
 
-- Smithplates HTTP trait IDL (`@httpService`, `@httpProblem`, `@httpStaticHeader`, `@websocket`);
+- Smithplates HTTP trait IDL (`@httpService`, `@httpProblem`, `@httpStaticHeader`, `@websocket`, `@signedBy`);
 - HTTP service extraction and body-binding resolution (including `@nestedProperties` → `NestedDocument`);
 - route grouping from Smithy `@tags`;
 - model transforms for OpenAPI compatibility;
 - `HttpCoreModelExtractor` / `HttpCoreMetaBuilder` for neutral core metadata.
 
 Start here when changing how Smithy HTTP models are interpreted.
+
+`HttpPayloadExtractor` resolves explicit payloads, media types and streaming
+traits independently of the rendered type name. It validates `@signedBy`
+against sibling bindings before lowering. Keep signatures out of automatic
+body parsing: authenticate, read bounded bytes, verify, then validate with the
+same request types used by ordinary routes. The client signs one serialization
+and sends it as content. Never access buffered content for an unread stream,
+including in telemetry. Exercise both transports with the Python payload
+golden and `language-test-harnesses/python-otel/run-tests.sh`.
 
 `HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
 It retains traits on inline collections and gives member traits precedence over target traits.

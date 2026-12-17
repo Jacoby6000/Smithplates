@@ -87,6 +87,7 @@ object HttpCoreModelExtractor extends SmithyModelExtractor[HttpMeta, HttpService
       val serviceId  = ModelIds.fromShapeId(httpService.shapeId)
       val operations =
         httpService.routeGroups.flatMap(_.operations).map { operation =>
+          val payload = HttpPayloadExtractor.payload(model, operation.inputShape)
           OperationModel(
             id = ModelIds.fromShapeId(operation.shapeId),
             meta = OperationMeta(
@@ -104,7 +105,12 @@ object HttpCoreModelExtractor extends SmithyModelExtractor[HttpMeta, HttpService
                 websocket = internal
                   .websocketMeta(model, operation.shapeId, operation.uri),
                 authAlternatives = operation.authAlternatives.map(alternative =>
-                  HttpAuthAlternativeMeta(ModelIds.fromShapeId(alternative.schemeId)))
+                  HttpAuthAlternativeMeta(ModelIds.fromShapeId(alternative.schemeId))),
+                signatureMember = payload.flatMap(HttpPayloadExtractor.signatureMember),
+                requestBlob = payload.flatMap(HttpPayloadExtractor.blob(model, _)),
+                responseBlob = operation.outputShape
+                  .flatMap(HttpPayloadExtractor.payload(model, _))
+                  .flatMap(HttpPayloadExtractor.blob(model, _))
               )
             ),
             input = if (operation.inputShape == HttpStructureExtractor.internal.UnitShapeId) {
