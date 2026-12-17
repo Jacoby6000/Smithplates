@@ -193,7 +193,7 @@ object HttpServiceCodegenRenderer {
         conventions: Conventions
     ): HttpValidated[Unit] = {
       val restAuth        = supportsRestAuthentication(settings)
-      val pythonAuth      = restAuth && Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val bundledPython   = restAuth && Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
       val injectTrace     = settings.openTelemetry.traces && Set("httpx", "httpx2").contains(settings.defaultFrameworkKey)
       val nonBinaryClient = Set("typescript/src/http/client", "rust/src/http/client")(
         settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/"))
@@ -202,7 +202,7 @@ object HttpServiceCodegenRenderer {
           .filter { operation =>
             val schemes = HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation)
             operation.meta.feature.websocket.isDefined && schemes.nonEmpty &&
-            (!pythonAuth || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
+            (!bundledPython || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
           }
           .map { operation =>
             InvalidHttpService(
@@ -227,7 +227,7 @@ object HttpServiceCodegenRenderer {
             }
           }
         val bindingErrors   =
-          if (pythonAuth && service.operations.exists(op =>
+          if (bundledPython && service.operations.exists(op =>
               HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(op).nonEmpty)) {
             service.operations
               .flatMap(op =>
@@ -245,8 +245,21 @@ object HttpServiceCodegenRenderer {
                   )
               }
           } else Nil
+        val parameterErrors =
+          if (bundledPython) {
+            import HttpNeutralRouteGroupTemplateAttributes.internal.flattenedMemberNames
+            service.operations.filter(_.meta.feature.websocket.isEmpty).flatMap { op =>
+              flattenedMemberNames(op).groupBy(conventions.memberName).toList.sortBy(_._1).collect {
+                case (name, names) if names.size > 1 =>
+                  InvalidHttpService(
+                    ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+                    s"ambiguous Python parameter '$name' on '${op.id.name}' for members ${names.sorted.mkString(", ")}"
+                  )
+              }
+            }
+          } else Nil
         val payloadErrors   = service.operations.collect {
-          case op if op.meta.feature.signatureMember.isDefined && !pythonAuth                                    =>
+          case op if op.meta.feature.signatureMember.isDefined && !bundledPython                                 =>
             InvalidHttpService(
               ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
               s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
@@ -275,7 +288,7 @@ object HttpServiceCodegenRenderer {
               s"blob response on '${op.id.name}' cannot be combined with dynamic response headers"
             )
         }
-        websocketErrors ++ targetErrors ++ bindingErrors ++ payloadErrors
+        websocketErrors ++ targetErrors ++ bindingErrors ++ parameterErrors ++ payloadErrors
       }
       errors match {
         case Nil          => ().validNel

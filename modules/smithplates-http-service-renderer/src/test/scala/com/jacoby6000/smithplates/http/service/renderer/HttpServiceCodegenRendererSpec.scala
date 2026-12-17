@@ -768,6 +768,16 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  test("Python rejects ambiguous flattened input names before rendering routes or clients") {
+    val source = signedUpload
+      .replace("""@httpQuery("sig")""", """@httpHeader("X-Proof")""")
+      .replace("signature", "proofValue")
+      .replace("data: Blob", "proof_value: Blob")
+    val reason = "ambiguous Python parameter 'proof_value' on 'Upload' for members proofValue, proof_value"
+    assertPayloadRejected(source, reason)
+    assertPayloadRejected(source.replace("""@signedBy("proofValue")""", ""), reason)
+  }
+
   test("signed payloads reject non-null defaults without a shared Python representation") {
     for ((target, value, definition) <- List(
                                           ("Timestamp", "0", ""),

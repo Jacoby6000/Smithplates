@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Bundled Python REST targets reject ambiguous flattened parameter names before generating invalid Python.
 - Python signed JSON clients preserve explicit nulls, extras, explicit defaults and in-place edits to default lists and maps. Untouched defaults stay omitted even when an extra matches the Python field name.
 - Signed JSON preserves `BigDecimal` precision through range validation and dispatch, keeps `Document` numbers numeric on round-trip and rejects floating-point overflow with 422.
 - Python clients reject non-finite JSON numbers before signing. FastAPI rejects unpaired Unicode surrogates in signed JSON strings and keys with 422.
