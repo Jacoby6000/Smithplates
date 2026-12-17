@@ -114,23 +114,31 @@ async def test_mixed_document_echo(http: httpx.AsyncClient, service: AsyncMock, 
     assert json.loads(signatures.verified[-1])["child"]["amounts"] == [str(amount)]
 
 
-@pytest.mark.parametrize("explicit_default", [False, True])
-async def test_forward_signed_nulls(
-    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, explicit_default: bool
+@pytest.mark.parametrize("defaults", ["implicit", "explicit", "edited"])
+async def test_forward_signed_nulls_and_defaults(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, defaults: str
 ) -> None:
     entry: dict[str, object] = {"entry-data": None, "extra": None}
-    if explicit_default:
-        entry["version"] = 1
-    data = {"event-name": "ok", "details": None, "entry": entry}
-    raw = json.dumps(data).encode()
+    if defaults == "explicit":
+        entry.update({"version": 1, "entry-names": [], "pairs": {}})
+    data = {"event-name": "ok", "details": None, "entries": {"a": [entry]}}
+    raw = json.dumps(data, separators=(",", ":")).encode()
     service.by_header.return_value = Receipt(accepted=True)
     assert (await http.post("/header", content=raw, headers={"X-Signature": signatures.sign(raw)})).status_code == 200
     body = service.by_header.await_args.kwargs["body"]
-    assert body.entry.version == 1
+    item = body.entries["a"][0]
+    assert item.version == 1
+    fields = item.model_fields_set.copy()
+    if defaults == "edited":
+        item.names.append("one")
+        item.pairs["x"] = "y"
+        entry.update({"entry-names": ["one"], "pairs": {"x": "y"}})
 
     client = FilesApiClient(http, BASE, signature_signer=signatures)
     assert await client.by_header(body=body) == Receipt(accepted=True)
     assert json.loads(signatures.verified[-1]) == data
+    received = service.by_header.await_args.kwargs["body"].entries["a"][0]
+    assert received.names == item.names and received.pairs == item.pairs
 
     def handle(request: httpx.Request) -> httpx.Response:
         assert request.headers["X-Signature"] == signatures.sign(request.content)
@@ -140,6 +148,7 @@ async def test_forward_signed_nulls(
     with httpx.Client(transport=httpx.MockTransport(handle)) as sync_http:
         sync_client = SyncFilesApiClient(sync_http, BASE, signature_signer=signatures)
         assert sync_client.by_header(body=body) == Receipt(accepted=True)
+    assert body.entries["a"][0] is item and item.model_fields_set == fields
 
 
 async def test_forward_signed_extras(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

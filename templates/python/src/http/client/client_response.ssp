@@ -44,7 +44,7 @@ body_adapter = ${fw("TypeAdapter")}(object)
 <% if (signedJson) { %>
 
 
-def _check_finite(value: object) -> None:
+def _prepare_signed_json(value: object) -> object:
     # JSON serialization would silently replace non-finite floats with null.
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("Expected a finite JSON number")
@@ -54,20 +54,31 @@ def _check_finite(value: object) -> None:
         # Server adapters can construct request models before their own serializers are built.
         if not type(value).__pydantic_complete__:
             type(value).model_rebuild()
-        for _, item in value:
-            _check_finite(item)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            _check_finite(key)
-            _check_finite(item)
-    elif isinstance(value, (list, tuple, set, frozenset)):
+        updates = {}
+        for name, item in value:
+            prepared = _prepare_signed_json(item)
+            # Generated collection defaults start empty. In-place edits don't mark the field as set.
+            if prepared is not item or (name not in value.model_fields_set and isinstance(item, (list, dict)) and item):
+                updates[name] = prepared
+        return value.model_copy(update=updates) if updates else value
+    if isinstance(value, (dict, list)):
+        result = value
+        for key, item in (value.items() if isinstance(value, dict) else enumerate(value)):
+            _prepare_signed_json(key)
+            prepared = _prepare_signed_json(item)
+            if prepared is not item:
+                if result is value:
+                    result = value.copy()
+                result[key] = prepared
+        return result
+    if isinstance(value, (tuple, set, frozenset)):
         for item in value:
-            _check_finite(item)
+            _prepare_signed_json(item)
+    return value
 
 
 def signed_json_bytes(value: object) -> bytes:
-    _check_finite(value)
-    return body_adapter.dump_json(value, by_alias=True, exclude_unset=True)
+    return body_adapter.dump_json(_prepare_signed_json(value), by_alias=True, exclude_unset=True)
 <% } %>
 
 

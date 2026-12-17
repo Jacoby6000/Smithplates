@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Python signed JSON clients preserve explicit null fields and extras, omit unset fields and send explicitly supplied defaults.
+- Python signed JSON clients preserve explicit nulls, extras, explicit defaults and in-place edits to default lists and maps. Untouched defaults stay omitted.
 - Signed JSON preserves `BigDecimal` precision through range validation and dispatch, keeps `Document` numbers numeric on round-trip and rejects floating-point overflow with 422.
 - Python clients reject non-finite JSON numbers before signing. FastAPI rejects unpaired Unicode surrogates in signed JSON strings and keys with 422.
 - Streaming download status errors retain up to 1 MiB of unmodeled response bodies.

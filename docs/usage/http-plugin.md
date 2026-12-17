@@ -144,8 +144,9 @@ that the generator cannot render, including timestamp, document and blob default
 Top-level JSON `null` returns 422, even for `Document` and named document shapes.
 The OpenAPI request schema excludes only the root null. Nested document
 values can be null. Signed clients preserve explicit nulls in model fields and
-retained extras. They omit unset fields, including implicit defaults, and send
-explicitly supplied defaults. An empty `text/plain` body is an empty string. Invalid UTF-8,
+retained extras. They omit untouched defaults and send explicitly supplied
+defaults, including empty collections. Populating a default list or map in
+place also sends it. An empty `text/plain` body is an empty string. Invalid UTF-8,
 malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth),
 unpaired Unicode surrogates in JSON strings or keys,
 floating-point overflow in `Float`, `Double` or `Document`, and constraint

@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 class Entry(BaseModel):
     data: object = Field(..., alias="entry-data")
     version: int = Field(default=1, validate_default=True)
+    names: list[str] = Field(default_factory=list, alias="entry-names")
+    pairs: dict[str, str] = Field(default_factory=dict)
 
 
 class _SmithplatesRequest(Entry, extra="allow", defer_build=True):
