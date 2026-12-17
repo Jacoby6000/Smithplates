@@ -8,7 +8,7 @@ from generated.example.selection_details import SelectionDetails
 from pydantic import BaseModel, Field
 
 
-class RecordPackageInput(BaseModel):
+class RecordPackageInput(BaseModel, extra="allow"):
     room: int = Field(...)
     price: Decimal = Field(default=Decimal("1.25"), validate_default=True)
     details: SelectionDetails | None = Field(default=None)

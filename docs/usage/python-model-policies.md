@@ -36,10 +36,14 @@ Each setting is independent:
   numeric fields.
 - `unknownFields` accepts `"forbid"` (reject), `"ignore"` (drop), or
   `"allow"` (retain). The default is `"ignore"`. Request subclasses inherit
-  the model's policy. For mixed REST bodies and WebSocket member messages,
-  annotate the operation's input structure.
+  the model's policy. For WebSocket member messages, annotate the input structure.
   Signed requests retain extra JSON numbers as numbers even when the same
   payload contains modeled `BigDecimal` fields.
+
+When a REST operation also binds path, query or header values, a single body
+member is unwrapped and uses its target model's unknown-field policy. For
+multiple body members, annotate the input structure. `"allow"` accepts extra
+keys, but the service receives only modeled arguments.
 
 Settings apply to one shape. Annotate nested structures and unions separately.
 Smithy [request constraints](http-plugin.md#python-request-validation) still

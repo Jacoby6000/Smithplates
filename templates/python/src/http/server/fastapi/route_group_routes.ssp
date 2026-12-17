@@ -295,7 +295,7 @@ ${adapter}: ${fw("TypeAdapter")}[${shared}] = ${fw("TypeAdapter")}(
 
 <% } %>
 <% payloads.get(operation.id).foreach { case (name, fields) => %>
-class ${name}(${fw("BaseModel")}, extra=${pythonStringLiteral(validation.inputExtra(operation))}):
+class ${name}(${fw("BaseModel")}${extraArg(validation.explicitInputExtra(operation))}):
 <% for (field <- fields) { %>
     ${field}
 <% } %>

@@ -128,6 +128,8 @@ operation RecordPackage {
     output: ShelfSkuOutput
 }
 
+apply RecordPackageInput @modelPolicy(unknownFields: "allow")
+
 // Exercise collisions with the validation module and null-body dependency.
 @tags(["warehouse"])
 @http(method: "POST", uri: "/store/{room}", code: 200)

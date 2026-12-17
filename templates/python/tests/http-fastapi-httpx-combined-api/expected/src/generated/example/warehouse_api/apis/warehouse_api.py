@@ -150,7 +150,7 @@ async def inspect_package(
     )
 
 
-class _PutItemsBody(_BaseModel, extra="ignore"):
+class _PutItemsBody(_BaseModel):
     field_items: _InputBaseModel | None = _Field(default=None, alias="items")
     field_adapter: _InputTypeAdapter | None = _Field(default=None, alias="adapter")
     field_detail: _InputField | None = _Field(default=None, alias="detail")
@@ -192,7 +192,7 @@ async def put_items(
     )
 
 
-class _RecordPackageBody(_BaseModel, extra="ignore"):
+class _RecordPackageBody(_BaseModel, extra="allow"):
     field_details: _InputSelectionDetails | None = _Field(default=None, alias="details")
     field_count: _Annotated[int, _Field(strict=True)] = _Field(default=5, validate_default=True, alias="count")
     field_active: _Annotated[bool, _Field(strict=True)] = _Field(default=True, validate_default=True, alias="active")
@@ -277,7 +277,7 @@ async def require_package(
     )
 
 
-class _SendPackageBody(_BaseModel, extra="ignore"):
+class _SendPackageBody(_BaseModel):
     field_from: str | None = _Field(default=None, alias="from")
     field__token: str | None = _Field(default=None, alias="_token")
     field__bodyAdapter: str | None = _Field(default=None, alias="_bodyAdapter")
@@ -405,7 +405,7 @@ async def slot_packages(
     )
 
 
-class _SortPackagesBody(_BaseModel, extra="ignore"):
+class _SortPackagesBody(_BaseModel):
     field_packages: _Annotated[
         list[PackageDetails] | None,
         _validation_.as_request(

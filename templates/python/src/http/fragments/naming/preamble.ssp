@@ -17,13 +17,15 @@ import com.jacoby6000.smithplates.codegen.core.strategy.config.ConfigurableTypeR
 
 val dateTimeType = TimestampT(TimestampFormat.DateTime)
 
+def extraArg(extra: Option[String]): String =
+  extra.fold("")(value => ", extra=" + pythonStringLiteral(value))
+
 def modelPolicyArgs(traits: List[AppliedTrait]): String = {
   val policy = HttpRequestValidation.modelPolicy(traits)
   List(
     policy.get("strictTypes").collect { case BooleanValue(true) => "strict=True" },
-    policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" },
-    policy.get("unknownFields").collect { case StringValue(value) => "extra=" + pythonStringLiteral(value) }
-  ).flatten.map(", " + _).mkString
+    policy.get("finiteNumbers").collect { case BooleanValue(true) => "allow_inf_nan=False" }
+  ).flatten.map(", " + _).mkString + extraArg(HttpRequestValidation.unknownFields(policy))
 }
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.

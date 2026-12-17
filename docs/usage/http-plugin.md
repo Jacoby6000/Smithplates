@@ -90,7 +90,10 @@ if every member is optional or defaulted. Explicit `null` on a defaulted body re
 both omission and `null` as `None`.
 
 **Wire format.** With path, header or query bindings, multiple body members form
-one JSON object; a single member stays unwrapped. String payloads accept UTF-8
+one JSON object governed by the input structure's unknown-field policy.
+`"allow"` accepts extra keys, but the service receives only modeled arguments.
+A single body member stays unwrapped and uses its target model's unknown-field
+policy. String payloads accept UTF-8
 `text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted
 body argument. Generated transports use Smithy wire names and keep response headers
 out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias=True)`.
