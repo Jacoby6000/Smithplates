@@ -135,6 +135,8 @@ structure ReceiveInput {
 Bundled Python REST targets reject flattened input members that map to the
 same parameter, such as `proofValue` and `proof_value`. Rename one member
 and update any `@signedBy` reference to it. The wire header can stay the same.
+Modeled `request` and `services` parameters keep their handler keywords.
+FastAPI renames its injected arguments when needed.
 
 Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
 `async def verify(self, signature: str, payload: bytes) -> bool`. Ordinary

@@ -84,11 +84,11 @@ val streamLimits = operations.filter(_.meta.feature.requestBlob.exists(_.streami
   }
 }.toMap
 val blobResponses = operations.exists(_.meta.feature.responseBlob.isDefined)
+val request = fw("request")
 val rawBody = freshName("_raw_body", reserved)
 val signatures = operations.flatMap { op =>
   op.meta.feature.signatureMember.map { name =>
     val member = op.meta.feature.inputMembers.find(_.name == name).get
-    val request = fw("request")
     val (location, key, values) = member.binding match {
       case HttpInputMemberBindingMeta.Header(key) => ("header", key, s"$request.headers.getlist(${pythonStringLiteral(key)})")
       case HttpInputMemberBindingMeta.Query(key) => ("query", key, s"$request.query_params.getlist(${pythonStringLiteral(key)})")
@@ -281,7 +281,6 @@ async def ${fw("_checked_stream")}(
 <% val uri = feature.inputMembers.filter(R.internal.isPathLabelBinding).foldLeft(feature.uriPattern) {
   case (path, member) => path.replace("{" + member.name + "+}", "{" + member.name + ":path}")
 } %>
-<% val request = if (manualBody(operation)) fw("request") else "request" %>
 <% val auth = authArgument(ctx, operation) %>
 <% val signatureAdapter = signatures.get(operation.id).flatMap(_._3) %>
 <% val signedJsonType = if (feature.signatureMember.isDefined && feature.requestBlob.isEmpty)

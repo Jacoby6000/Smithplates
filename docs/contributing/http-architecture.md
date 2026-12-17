@@ -69,6 +69,8 @@ For signed and binary operations, check modeled request headers and effective
 auth bindings before generating clients that replace trace context headers.
 Reject dot segments in the shared path label encoder. Scope flattened parameter
 aliases to each operation across the client, protocol and route.
+Use `FrameworkNames` for injected FastAPI arguments and all references,
+including authentication and tracing on routes without a request body.
 Never access buffered content for an unread stream,
 including in telemetry. Exercise both transports with the Python payload
 golden and `language-test-harnesses/python-otel/run-tests.sh`.
