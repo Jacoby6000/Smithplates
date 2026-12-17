@@ -7,7 +7,7 @@
         "http": {
           "server": {
             "webFramework": "fastapi",
-            "validation": {"extra_fields": "forbid"}
+            "validation": {"extra_fields": "allow"}
           },
           "client": {
             "httpLibrary": "httpx",
