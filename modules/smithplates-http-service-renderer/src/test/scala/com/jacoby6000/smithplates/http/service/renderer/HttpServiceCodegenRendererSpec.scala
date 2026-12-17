@@ -798,6 +798,24 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  test("only active header auth reserves payload headers") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    def source(name: String, location: String) = signedUpload.replace(
+      "@httpService",
+      s"""@httpApiKeyAuth(name: "$name", in: "$location") @auth([httpApiKeyAuth]) @httpService"""
+    )
+    for (header <- List("cOnTeNt-TyPe", "Content-Length", "Transfer-Encoding"))
+      assertPayloadRejected(source(header, "header"), "transport-controlled")
+    val optional                               =
+      source("Content-Type", "header").replace("""@required @httpPayload @signedBy("signature")""", "@httpPayload")
+    assertPayloadRejected(optional, "transport-controlled")
+    assertPayloadRejected(source("sig", "query"), "authentication conflicts")
+    for (valid <- List(source("Content-Type", "query"), optional.replace("@tags", "@auth([]) @tags"))) {
+      val model = HttpTestModelLoader.assemble("upload.smithy" -> valid)
+      assert(HttpServiceCodegenRenderer.render(model, clientSettings("python", "httpx")).isValid)
+    }
+  }
+
   test("only tracing clients reserve trace context headers for propagation") {
     import HttpServiceCodegenRendererSpec.internal.*
     for (library <- List("httpx", "httpx2")) {

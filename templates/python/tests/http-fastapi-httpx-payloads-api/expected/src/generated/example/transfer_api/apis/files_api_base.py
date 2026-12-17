@@ -28,6 +28,7 @@ class FilesApiServiceProtocol(Protocol):
     ) -> Receipt: ...
     async def download(
         self,
+        formats: list[str] | None,
     ) -> AsyncIterable[bytes]: ...
     async def echo_bytes(
         self,
@@ -101,5 +102,6 @@ class FilesApiServiceProtocol(Protocol):
     async def upload(
         self,
         key: str,
+        mode: str,
         body: AsyncIterable[bytes],
     ) -> Receipt: ...

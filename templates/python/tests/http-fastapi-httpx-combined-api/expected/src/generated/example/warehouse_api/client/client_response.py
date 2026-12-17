@@ -31,6 +31,8 @@ def parse_client_response(
     binding: ClientOperationHttpBinding,
 ) -> BaseModel | object | None:
     """Map an HTTP response to a generated API model using Smithy-derived bindings."""
+    if response.status_code not in binding.variants_by_status:
+        response.raise_for_status()
     if response.status_code == 204 or binding.variants_by_status.get(response.status_code) == "__empty__":
         if response.status_code >= 400:
             response.raise_for_status()

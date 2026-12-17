@@ -249,9 +249,11 @@ async def by_query(
 )
 async def download(
     _services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
+    formats: Annotated[list[str] | None, Query(alias="format")] = None,
 ) -> Response:
     return dispatch_blob_response(
-        await _services.files_api.download(),
+        await _services.files_api.download(formats=formats),
         OPERATION_HTTP_BINDINGS["download"],
         200,
     )
@@ -984,12 +986,17 @@ async def upload(
     request: Request,
     *,
     key: Annotated[str, Path()],
+    mode: Annotated[str, Query(alias="mode")],
 ) -> Receipt:
     body = _checked_stream(request.stream(), min_length=1, max_length=64)
     return cast(
         Receipt,
         dispatch_api_response(
-            await _services.files_api.upload(key=key, body=body),
+            await _services.files_api.upload(
+                key=key,
+                mode=mode,
+                body=body,
+            ),
             OPERATION_HTTP_BINDINGS["upload"],
         ),
     )

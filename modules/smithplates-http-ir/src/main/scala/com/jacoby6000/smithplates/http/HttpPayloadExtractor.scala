@@ -74,13 +74,11 @@ private[http] object HttpPayloadExtractor {
             invalid(s"signature member '$name' must be required")
           case Some(signature)                              =>
             binding(signature) match {
-              case HttpInputMemberBinding.Payload()                                           =>
+              case HttpInputMemberBinding.Payload()        =>
                 invalid(s"signature member '$name' must use @httpHeader, @httpQuery, or @httpLabel")
-              case HttpInputMemberBinding.Header(key) if key.equalsIgnoreCase("Content-Type") =>
-                invalid(s"signature member '$name' cannot use the payload Content-Type header")
-              case _ if siblings.values.count(isBody) != 1                                    =>
+              case _ if siblings.values.count(isBody) != 1 =>
                 invalid("the signed payload must be the only body member")
-              case _                                                                          =>
+              case _                                       =>
                 val target = model.expectShape(signature.getTarget)
                 if (!target.isStringShape || target.isEnumShape)
                   invalid(s"signature member '$name' must target a string")

@@ -139,9 +139,9 @@ class ${R.clientClassName(R.tag(ctx))}:
   val params = R.clientMethodParameters(types, operation, Option.when(upload)(s"${fw(iterable)}[bytes]"))
   val media = feature.requestBlob.map(_.mediaType).orElse(signature.map(_ => "application/json"))
   val query = if (R.clientPassesQueryPairs(operation)) s", params=tuple(${fw("query_params")})" else ""
-  val argument = if (signature.isDefined) s"$query, content=$content"
+  val argument = query + (if (signature.isDefined) s", content=$content"
     else if (feature.requestBlob.isDefined) s", content=${body.get}"
-    else R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter)
+    else R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter))
   val blobArg = if (feature.responseBlob.isDefined && !download) s", blob_status=${feature.successStatus}" else ""
   val method = R.operationMethodName(ctx, operation.id.name)
   val resultType = if (download) R.internal.returnType(feature, R.clientResponseVariants(ctx, operation), s"${fw(iterator)}[bytes]")

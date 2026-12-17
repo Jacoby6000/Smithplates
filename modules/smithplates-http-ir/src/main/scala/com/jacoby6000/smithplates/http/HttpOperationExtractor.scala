@@ -54,8 +54,18 @@ private[http] object HttpOperationExtractor {
         HttpOperationInputMemberExtractor
           .extract(model, serviceShape, operation, inputShape, serviceResources, isWebsocket)
           .andThen { inputMembers =>
+            val payload           = HttpPayloadExtractor.payload(model, inputShape)
+            val explicitBlob      = payload.flatMap(HttpPayloadExtractor.blob(model, _)).isDefined
+            val controlledPayload =
+              payload.filter(m => explicitBlob || HttpPayloadExtractor.signatureMember(m).isDefined)
             HttpAuthExtractor
-              .validateOperationBindings(serviceShape, operation, serviceAuth, authAlternatives, inputMembers)
+              .validateOperationBindings(
+                serviceShape,
+                operation,
+                serviceAuth,
+                authAlternatives,
+                inputMembers,
+                controlledPayload)
               .andThen { _ =>
                 val uri            = http.getUri.toString
                 val warnings       =
@@ -69,10 +79,6 @@ private[http] object HttpOperationExtractor {
                     // (unions aren't structures). The entire input shape is the message body.
                     HttpOperationBodyBinding.Document(inputShape)
                   } else {
-                    val explicitBlob = HttpPayloadExtractor
-                      .payload(model, inputShape)
-                      .flatMap(HttpPayloadExtractor.blob(model, _))
-                      .isDefined
                     HttpInputBodyBindingResolver.resolve(inputShape, orderedMembers, explicitBlob)
                   }
                 (

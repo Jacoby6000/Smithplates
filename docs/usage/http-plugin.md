@@ -110,7 +110,8 @@ the payload.
 Signed operations and operations with blob inputs or outputs reject query
 literals in `@http(uri: ...)`. Use `@httpQuery` members instead. Signed and
 raw blob inputs reserve `Content-Type`, `Content-Length` and `Transfer-Encoding`
-for the transport. No input member can bind these headers, even for optional blobs.
+for the transport. Neither input members nor active auth schemes can bind
+these headers, even for optional blobs.
 
 ```smithy
 use smithplates.codegen.http#signedBy
@@ -151,8 +152,10 @@ For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
 Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
 `%2F` before routing. Clients reject `.` and `..` anywhere they form a whole
 path segment. Pass the original proof without percent-encoding.
-On signed requests, explicit query values override same-name client defaults
-and preserve other query parameters, regardless of proof location.
+For signed requests and binary transfers, explicit query values override
+same-name client defaults and preserve other query parameters.
+Unmodeled HTTP errors raise the client's `HTTPStatusError` with the response
+attached. Modeled errors still decode to their generated types.
 
 ### Binary and streaming payloads
 
