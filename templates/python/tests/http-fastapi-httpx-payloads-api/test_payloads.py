@@ -1,6 +1,6 @@
 import json
-from collections.abc import AsyncIterator, Iterator
-from typing import Any
+from collections.abc import AsyncIterable, AsyncIterator, Iterator
+from typing import Any, get_type_hints
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
 
@@ -14,6 +14,7 @@ from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.store_input import StoreInput
 from generated.example.transfer_api.apis import files_api, raw_api
+from generated.example.transfer_api.apis.files_api_base import FilesApiServiceProtocol
 from generated.example.transfer_api.app_factory import configure_services
 from generated.example.transfer_api.app_services import ApiServices
 from generated.example.transfer_api.client.client_registry import create_api_clients
@@ -58,6 +59,17 @@ async def http(service: AsyncMock, signatures: Signatures) -> AsyncIterator[http
     )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as transport:
         yield transport
+
+
+async def test_bytes_operation(http: httpx.AsyncClient, service: AsyncMock) -> None:
+    assert get_type_hints(FilesApiServiceProtocol.store)["return"] == bytes | Failure
+    assert get_type_hints(FilesApiServiceProtocol.upload)["body"] == AsyncIterable[bytes]
+    for client_type in (FilesApiClient, SyncFilesApiClient):
+        assert get_type_hints(client_type.echo_bytes)["return"] is bytes
+    service.bytes.return_value = Receipt(accepted=True)
+    assert await FilesApiClient(http, BASE).bytes(body=BINARY) == Receipt(accepted=True)
+    assert (await http.post("/bounded", content=b"x")).status_code == 422
+    service.bytes.assert_awaited_once_with(body=BINARY)
 
 
 async def test_signed_wire_bindings(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:

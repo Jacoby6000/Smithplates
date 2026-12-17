@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from builtins import bytes as _bytes
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -141,11 +142,33 @@ class FilesApiClient:
             ),
         )
 
+    def bytes(
+        self,
+        body: _bytes,
+    ) -> Receipt:
+        _headers: dict[str, str] | None = None
+        _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
+
+        request_url = f"{self._base_url}/bounded"
+        response = self._client.request(
+            "POST",
+            request_url,
+            headers=_headers,
+            content=body,
+        )
+        return cast(
+            Receipt,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["bytes"],
+            ),
+        )
+
     @contextmanager
     def download(
         self,
         formats: list[str] | None = None,
-    ) -> Iterator[Iterator[bytes]]:
+    ) -> Iterator[Iterator[_bytes]]:
         _headers: dict[str, str] | None = None
 
         query_params: dict[str, list[str]] = {}
@@ -166,12 +189,12 @@ class FilesApiClient:
                 response.raise_for_status()
                 raise ValueError("Unexpected download status")
             response.read()
-            yield cast(Iterator[bytes], parse_client_response(response, binding))
+            yield cast(Iterator[_bytes], parse_client_response(response, binding))
 
     def echo_bytes(
         self,
-        self_: bytes,
-    ) -> bytes:
+        self_: _bytes,
+    ) -> _bytes:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
 
@@ -183,7 +206,7 @@ class FilesApiClient:
             content=self_,
         )
         return cast(
-            bytes,
+            _bytes,
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["echo_bytes"],
@@ -193,7 +216,7 @@ class FilesApiClient:
 
     def greedy(
         self,
-        body: bytes,
+        body: _bytes,
         services: str | None = None,
     ) -> Receipt:
         _payload_bytes = body
@@ -244,7 +267,7 @@ class FilesApiClient:
 
     def optional_upload(
         self,
-        body: Iterable[bytes] | None,
+        body: Iterable[_bytes] | None,
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         if body is not None:
@@ -298,7 +321,7 @@ class FilesApiClient:
 
     def signed_bytes(
         self,
-        services: bytes,
+        services: _bytes,
         headers: str | None = None,
     ) -> Receipt:
         _payload_bytes = services
@@ -590,9 +613,9 @@ class FilesApiClient:
         self,
         quote_: str,
         urlencode_: str,
-        bytes_: bytes,
+        bytes_: _bytes,
         str_: str | None = None,
-    ) -> bytes | Failure:
+    ) -> _bytes | Failure:
         _payload_bytes = bytes_
         if self._signature_signer is not None:
             str_ = self._signature_signer.sign(_payload_bytes)
@@ -613,7 +636,7 @@ class FilesApiClient:
             content=_payload_bytes,
         )
         return cast(
-            bytes | Failure,
+            _bytes | Failure,
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["store"],
@@ -625,7 +648,7 @@ class FilesApiClient:
         self,
         key: str,
         mode: str,
-        body: Iterable[bytes],
+        body: Iterable[_bytes],
     ) -> Receipt:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
