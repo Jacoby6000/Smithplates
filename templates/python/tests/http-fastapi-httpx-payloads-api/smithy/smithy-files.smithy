@@ -41,11 +41,17 @@ operation QueryPairs {
     output: Receipt
 }
 
+document Detail
+list Details { member: Detail }
+map Groups { key: String, value: Details }
+
 structure Notice {
     @required
     @jsonName("event-name")
     @length(min: 2)
     name: String
+    details: Document
+    groups: Groups
     child: Inner
     next: Notice
 }
@@ -87,7 +93,7 @@ operation ByLabel {
         @required @httpLabel signature: String
         @required @httpPayload @signedBy("signature") body: Notice
     }
-    output: Receipt
+    output: Notice
 }
 
 @mediaType("application/json")

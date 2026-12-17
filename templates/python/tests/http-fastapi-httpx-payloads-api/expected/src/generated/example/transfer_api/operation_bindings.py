@@ -17,8 +17,6 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
         (
             "by_header",
             "ByHeader",
-            "by_label",
-            "ByLabel",
             "by_query",
             "ByQuery",
             "bytes",
@@ -58,6 +56,15 @@ OPERATION_HTTP_BINDINGS: dict[str, OperationHttpBinding] = {
         ),
         responses(
             ResponseVariantBinding("Receipt", 200, "application/json"),
+        ),
+    ),
+    **dict.fromkeys(
+        (
+            "by_label",
+            "ByLabel",
+        ),
+        responses(
+            ResponseVariantBinding("Notice", 200, "application/json"),
         ),
     ),
     **dict.fromkeys(

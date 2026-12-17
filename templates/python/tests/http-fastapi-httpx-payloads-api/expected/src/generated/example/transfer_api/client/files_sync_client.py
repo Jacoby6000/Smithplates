@@ -86,7 +86,7 @@ class FilesApiClient:
         self,
         body: Notice,
         signature: str | None = None,
-    ) -> Receipt:
+    ) -> Notice:
         _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
         if self._signature_signer is not None:
             signature = self._signature_signer.sign(_payload_bytes)
@@ -105,7 +105,7 @@ class FilesApiClient:
             content=_payload_bytes,
         )
         return cast(
-            Receipt,
+            Notice,
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["by_label"],

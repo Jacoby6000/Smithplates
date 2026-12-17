@@ -166,7 +166,7 @@ _by_label_body_adapter: TypeAdapter[Notice] = TypeAdapter(_InputNotice)
 async def by_label(
     _services: Annotated[ApiServices, Depends(get_api_services)],
     request: Request,
-) -> Receipt:
+) -> Notice:
     signature, _raw_body = await read_signed_body(
         request,
         [request.path_params["signature"]],
@@ -180,7 +180,7 @@ async def by_label(
     if body is None:
         raise RequestValidationError([{"type": "missing", "loc": ("body",), "msg": "Signed body cannot be null"}])
     return cast(
-        Receipt,
+        Notice,
         dispatch_api_response(
             await _services.files_api.by_label(signature=signature, body=body),
             OPERATION_HTTP_BINDINGS["by_label"],
