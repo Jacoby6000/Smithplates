@@ -138,7 +138,7 @@ class ${R.clientClassName(R.tag(ctx))}:
   val request = fw("request")
   val params = R.clientMethodParameters(types, operation, Option.when(upload)(s"${fw(iterable)}[bytes]"))
   val media = feature.requestBlob.map(_.mediaType).orElse(signature.map(_ => "application/json"))
-  val query = if (R.hasQuerySignature(operation)) s", params=tuple(${fw("query_params")})" else ""
+  val query = if (R.clientPassesQueryPairs(operation)) s", params=tuple(${fw("query_params")})" else ""
   val argument = if (signature.isDefined) s"$query, content=$content"
     else if (feature.requestBlob.isDefined) s", content=${body.get}"
     else R.clientRequestJsonArgument(view, operation, defaults.keySet, adapter)
@@ -173,6 +173,9 @@ class ${R.clientClassName(R.tag(ctx))}:
 <% if (feature.signatureMember.exists(n => feature.uriPattern.contains("{" + n + "}"))) { %>
         if "/" in ${name} or ${name} in (".", ".."):
             raise ValueError("Payload signature must be a single path segment; use Base64url")
+<% } else if (feature.signatureMember.exists(n => feature.uriPattern.contains("{" + n + "+}"))) { %>
+        if {".", ".."}.intersection(${name}.split("/")):
+            raise ValueError("Payload signature must not contain a dot segment")
 <% } %>
 <% } %>
 ${R.clientRequestHeadersBlock(view, operation, headers)}

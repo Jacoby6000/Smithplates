@@ -92,6 +92,16 @@ async def test_single_segment_proof(signatures: Signatures) -> None:
             await client.by_label(body=Notice.model_validate_json(RAW))
 
 
+@pytest.mark.parametrize("proof", ["a/./b", "a/../b", "../b", "a/."])
+async def test_greedy_dot_segments(signatures: Signatures, proof: str) -> None:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: pytest.fail("sent invalid proof"))) as http:
+        with pytest.raises(ValueError, match="dot segment"):
+            await FilesApiClient(http, BASE).greedy(services=proof, body=BINARY)
+        signatures.prefix = proof + "/"
+        with pytest.raises(ValueError, match="dot segment"):
+            await FilesApiClient(http, BASE, signature_signer=signatures).greedy(body=BINARY)
+
+
 async def test_legacy_keyword(http: httpx.AsyncClient, service: AsyncMock) -> None:
     service.legacy.return_value = Receipt(accepted=True)
     assert await FilesApiClient(http, BASE).legacy(quote="original") == Receipt(accepted=True)
@@ -276,6 +286,7 @@ async def test_optional_blobs(http: httpx.AsyncClient, service: AsyncMock) -> No
 
 
 async def test_runtime_names(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
+    http.params = httpx.QueryParams({"mode": "default", "lang": ["en", "fr"]})
     fields = {"quote": "a/b", "urlencode": "a+b", "str": signatures.sign(BINARY), "bytes": BINARY}
     assert StoreInput.model_validate(fields).model_dump(by_alias=True) == fields
     service.store.return_value = BINARY
@@ -349,13 +360,30 @@ def test_sync_query_defaults_and_labels() -> None:
                 client.by_label(body=body, signature=proof)
 
 
+def test_sync_greedy_proofs(signatures: Signatures) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/greedy/a/.../b"
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = SyncFilesApiClient(http, BASE)
+        assert client.greedy(services="a/.../b", body=BINARY) == Receipt(accepted=True)
+        for proof in ("a/./b", "a/../b", "./b", "a/.."):
+            with pytest.raises(ValueError, match="dot segment"):
+                client.greedy(services=proof, body=BINARY)
+            signatures.prefix = proof + "/"
+            with pytest.raises(ValueError, match="dot segment"):
+                SyncFilesApiClient(http, BASE, signature_signer=signatures).greedy(body=BINARY)
+
+
 def test_sync_payloads(signatures: Signatures) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/legacy":
             assert request.headers["X-Quote"] == "original"
             return httpx.Response(200, json={"accepted": True})
         if request.url.path == "/store/a/b":
-            assert request.url.params["mode"] == "a+b"
+            assert request.url.params.get_list("mode") == ["a+b"]
+            assert request.url.params.get_list("lang") == ["en", "fr"]
             assert request.headers["X-Proof"] == signatures.sign(BINARY)
             return httpx.Response(200, content=request.content)
         if request.url.path == "/bytes":
@@ -373,7 +401,8 @@ def test_sync_payloads(signatures: Signatures) -> None:
         assert request.content == RAW
         return httpx.Response(200, content=RAW, headers={"Content-Type": "application/json"})
 
-    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+    defaults = httpx.QueryParams({"mode": "default", "lang": ["en", "fr"]})
+    with httpx.Client(transport=httpx.MockTransport(handle), params=defaults) as http:
         clients = create_sync_api_clients(http, base_url=BASE, signature_signer=signatures)
         assert clients.files_client.legacy(quote="original") == Receipt(accepted=True)
         assert clients.files_client.store(quote_="a/b", urlencode_="a+b", bytes_=BINARY) == BINARY

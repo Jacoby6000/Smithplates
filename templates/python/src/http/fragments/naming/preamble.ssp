@@ -129,8 +129,9 @@ def methodView(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta
     used(feature.responseBlob.isDefined, "bytes") ++
     used(feature.inputMembers.exists(Routes.internal.isPathLabelBinding), "_encode_path_label") ++
     used(feature.inputMembers.exists(Routes.internal.isQueryBinding), "_serialize_query_value") ++
-    used(Routes.hasQuerySignature(op), "tuple") ++
-    used(Routes.clientEncodesQuery(op), "quote", "urlencode") ++
+    used(Routes.clientPassesQueryPairs(op), "tuple") ++
+    // Preserve existing keyword aliases for operations that previously encoded their own query.
+    used(Routes.clientBuildsQuery(op) && !Routes.hasQuerySignature(op), "quote", "urlencode") ++
     used(Routes.operationUsesAuth(op), "apply_operation_auth", "get_auth_verifier", Routes.operationAuthenticateFunction(op)) ++
     used(feature.responseBlob.isEmpty, "dispatch_api_response") ++
     (if (view.openTelemetry.enabled) Set("_client_call", "_prepare_request", "_parse_response", "_client_failure", "_otel_server")

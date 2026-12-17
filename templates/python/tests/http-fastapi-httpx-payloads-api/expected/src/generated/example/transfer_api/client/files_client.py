@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from typing import cast
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import httpx
 from generated.example.failure import Failure
@@ -194,6 +194,8 @@ class FilesApiClient:
             services = self._signature_signer.sign(_payload_bytes)
         if not services or not services.strip():
             raise ValueError("Missing payload signature: provide services or a signature_signer")
+        if {".", ".."}.intersection(services.split("/")):
+            raise ValueError("Payload signature must not contain a dot segment")
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_services = _encode_path_label(services, greedy=True)
@@ -335,14 +337,12 @@ class FilesApiClient:
         _encoded_quote_ = _encode_path_label(quote_, greedy=True)
         query_params: list[tuple[str, str]] = []
         query_params.append(("mode", _serialize_query_value(urlencode_)))
-        query_string = urlencode(query_params, quote_via=quote)
         request_url = f"{self._base_url}/store/{_encoded_quote_}"
-        if query_string:
-            request_url = f"{request_url}?{query_string}"
         response = await self._client.request(
             "POST",
             request_url,
             headers=_headers,
+            params=tuple(query_params),
             content=_payload_bytes,
         )
         return cast(

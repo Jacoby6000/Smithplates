@@ -139,10 +139,11 @@ an injected signer takes precedence. Signed requests require a non-streaming
 payload. Template overrides and unsupported targets fail generation.
 
 For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
-Base64url. Clients reject `/` and the dot segments `.` and `..` before sending.
-ASGI decodes `%2F` before routing. Greedy labels (`{proof+}`) allow slashes.
-Pass the original proof without percent-encoding. Query proofs override
-same-name client defaults and preserve other query parameters.
+Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
+`%2F` before routing. Clients reject `.` and `..` anywhere they form a whole
+path segment. Pass the original proof without percent-encoding.
+On signed requests, explicit query values override same-name client defaults
+and preserve other query parameters, regardless of proof location.
 
 ### Binary and streaming payloads
 

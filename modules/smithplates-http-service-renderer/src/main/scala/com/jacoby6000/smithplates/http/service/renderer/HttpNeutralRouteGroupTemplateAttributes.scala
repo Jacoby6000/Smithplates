@@ -365,9 +365,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
     feature.inputMembers.exists(m => feature.signatureMember.contains(m.name) && internal.isQueryBinding(m))
   }
 
+  def clientBuildsQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding)
+
+  def clientPassesQueryPairs(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operation.meta.feature.signatureMember.isDefined && clientBuildsQuery(operation)
+
   def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
-    !hasQuerySignature(operation) &&
-      (operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding))
+    operation.meta.feature.signatureMember.isEmpty && clientBuildsQuery(operation)
 
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,
@@ -380,7 +385,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
     val query        = local("query_string")
     val item         = local("value")
     val queryMembers = operation.meta.feature.inputMembers.filter(member => internal.isQueryBinding(member))
-    if (queryMembers.isEmpty && !operationUsesAuth(operation)) {
+    if (!clientBuildsQuery(operation)) {
       return urlLine
     }
     val lines        = queryMembers.flatMap { member =>
@@ -427,7 +432,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
       List(s"        $params: list[tuple[str, str]] = []") ++
         lines ++
         authLines ++
-        (if (!clientEncodesQuery(operation)) List(urlLine)
+        (if (clientPassesQueryPairs(operation)) List(urlLine)
          else
            List(
              s"        $query = urlencode($params, quote_via=quote)",
