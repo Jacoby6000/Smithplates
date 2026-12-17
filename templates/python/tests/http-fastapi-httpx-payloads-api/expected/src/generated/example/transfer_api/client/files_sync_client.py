@@ -123,14 +123,14 @@ class FilesApiClient:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/json"}
 
-        query_params: list[tuple[str, str]] = []
-        query_params.append(("sig", _serialize_query_value(signature)))
+        query_params: dict[str, list[str]] = {}
+        query_params["sig"] = [_serialize_query_value(signature)]
         request_url = f"{self._base_url}/query"
         response = self._client.request(
             "POST",
             request_url,
             headers=_headers,
-            params=tuple(query_params),
+            params=query_params,
             content=_payload_bytes,
         )
         return cast(
@@ -148,16 +148,15 @@ class FilesApiClient:
     ) -> Iterator[Iterator[bytes]]:
         _headers: dict[str, str] | None = None
 
-        query_params: list[tuple[str, str]] = []
+        query_params: dict[str, list[str]] = {}
         if formats is not None:
-            for value in formats:
-                query_params.append(("format", _serialize_query_value(value)))
+            query_params["format"] = [_serialize_query_value(value) for value in formats]
         request_url = f"{self._base_url}/download"
         with self._client.stream(
             "GET",
             request_url,
             headers=_headers,
-            params=tuple(query_params),
+            params=query_params,
         ) as response:
             if response.status_code == 200:
                 yield response.iter_bytes()
@@ -575,14 +574,14 @@ class FilesApiClient:
         _headers["X-Proof"] = str(str_)
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_quote_ = _encode_path_label(quote_, greedy=True)
-        query_params: list[tuple[str, str]] = []
-        query_params.append(("mode", _serialize_query_value(urlencode_)))
+        query_params: dict[str, list[str]] = {}
+        query_params["mode"] = [_serialize_query_value(urlencode_)]
         request_url = f"{self._base_url}/store/{_encoded_quote_}"
         response = self._client.request(
             "POST",
             request_url,
             headers=_headers,
-            params=tuple(query_params),
+            params=query_params,
             content=_payload_bytes,
         )
         return cast(
@@ -603,14 +602,14 @@ class FilesApiClient:
         _headers: dict[str, str] | None = None
         _headers = {**(_headers or {}), "Content-Type": "application/octet-stream"}
         _encoded_key = _encode_path_label(key, greedy=True)
-        query_params: list[tuple[str, str]] = []
-        query_params.append(("mode", _serialize_query_value(mode)))
+        query_params: dict[str, list[str]] = {}
+        query_params["mode"] = [_serialize_query_value(mode)]
         request_url = f"{self._base_url}/upload/{_encoded_key}"
         response = self._client.request(
             "POST",
             request_url,
             headers=_headers,
-            params=tuple(query_params),
+            params=query_params,
             content=body,
         )
         return cast(

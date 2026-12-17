@@ -197,6 +197,9 @@ from ${R.servicePackageName(ctx)}.api_response import dispatch_api_response
 <% if (signed) { %>
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_signed_body")}
 <% } %>
+<% if (operations.exists(op => op.meta.feature.signatureMember.isDefined && op.meta.feature.requestBlob.isEmpty)) { %>
+from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("decode_signed_json")}
+<% } %>
 <% if (unsignedBlob) { %>
 from ${R.servicePackageName(ctx)}.app_services import ${fw.binding("read_bounded_body")}
 <% } %>
@@ -411,7 +414,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% if (feature.signatureMember.isEmpty) { %>
     ${rawBody} = await ${fw("read_bounded_body")}(${request})
 <% } %>
-<% val validate = if (feature.requestBlob.isDefined) "validate_python" else "validate_json" %>
+<% val value = if (feature.requestBlob.isDefined) rawBody else s"${fw("decode_signed_json")}($rawBody)" %>
 <% val bodyDefault = defaults(operation.id).get(bodyMember.name) %>
     try:
         ${target} = (
@@ -425,7 +428,7 @@ ${indent}    raise ${fw("HTTPException")}(status_code=401, detail="Unauthorized"
 <% bodyDefault.foreach { default => %>
             ${adapters(operation.id)._1}.validate_python(${default}) if not ${rawBody} else
 <% } %>
-            ${adapters(operation.id)._1}.${validate}(${rawBody})
+            ${adapters(operation.id)._1}.validate_python(${value})
         )
     except ${fw("ValidationError")} as exc:
         raise ${fw("RequestValidationError")}([

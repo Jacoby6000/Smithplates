@@ -118,7 +118,9 @@ async def test_signed_and_streaming_transfers(telemetry):
             assert auth == "private-signature"
             return body
 
-        receive_query = receive
+        async def receive_query(self, auth_, auth, formats, body):
+            assert formats is None
+            return await self.receive(auth_, auth, body)
 
         async def store(self, auth_, auth):
             assert auth_.identity == "private-identity"
@@ -151,13 +153,13 @@ async def test_signed_and_streaming_transfers(telemetry):
         assert not verified
         client = FilesApiClient(connection, url, files, signature_signer=signatures)
         assert await client.receive(body=raw) == raw
-        defaults = {"lang": ["en", "fr"], "sig": "stale"}
+        defaults = {"lang": ["en", "fr"], "sig": "stale", "format": "old"}
         connection.params = defaults
-        assert await client.receive_query(body=raw) == raw
+        assert await client.receive_query(body=raw, formats=[]) == raw
         connection.params = {}
         with transport.Client(trust_env=False, params=defaults) as sync:
             sender = SyncFilesApiClient(sync, url, files, signature_signer=signatures)
-            assert await asyncio.to_thread(sender.receive_query, body=raw) == raw
+            assert await asyncio.to_thread(sender.receive_query, body=raw, formats=[]) == raw
         assert verified == [raw, raw, raw]
         assert await client.store(auth=chunks()) == Item(value="stored")
         async with client.fetch() as data:

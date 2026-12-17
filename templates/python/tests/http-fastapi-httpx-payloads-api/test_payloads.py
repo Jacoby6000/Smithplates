@@ -183,11 +183,31 @@ async def test_signed_document(http: httpx.AsyncClient, service: AsyncMock, sign
     assert signatures.verified == [raw, raw, b"", wire]
 
 
+@pytest.mark.parametrize("token", [b"NaN", b"Infinity", b"-Infinity"])
+async def test_signed_json_constants(
+    http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures, token: bytes
+) -> None:
+    service.signed_ratio.return_value = service.signed_document.return_value = Receipt(accepted=True)
+    for path, raw in (("/ratio", token), ("/document", token), ("/document", b'{"items":[' + token + b"]}")):
+        assert (await http.post(path, content=raw, headers={"X-Proof": "bad"})).status_code == 401
+        response = await http.post(path, content=raw, headers={"X-Proof": signatures.sign(raw)})
+        assert signatures.verified[-2:] == [raw, raw]
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body"]
+    service.signed_ratio.assert_not_awaited()
+    service.signed_document.assert_not_awaited()
+    quoted = b'{"items":["' + token + b'"]}'
+    proof = signatures.sign(quoted)
+    assert (await http.post("/document", content=quoted, headers={"X-Proof": proof})).status_code == 200
+    service.signed_document.assert_awaited_once_with(body={"items": [token.decode()]}, proof=proof)
+
+
 async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatures: Signatures) -> None:
     service.signed_text.return_value = Receipt(accepted=True)
     for media, raw, expected in (
         ("text/plain; charset=utf-8", "café".encode(), "café"),
         ("TEXT/PLAIN", b'"sku"', '"sku"'),
+        ("text/plain", b"NaN", "NaN"),
         ("application/json", b'"sku"', "sku"),
     ):
         proof = signatures.sign(raw)
@@ -199,7 +219,7 @@ async def test_signed_text(http: httpx.AsyncClient, service: AsyncMock, signatur
         headers = {"Content-Type": "text/plain", "X-Proof": signatures.sign(raw)}
         assert (await http.post("/text", content=raw, headers=headers)).status_code == 422
         assert signatures.verified[-1] == raw
-    assert service.signed_text.await_count == 3
+    assert service.signed_text.await_count == 4
 
 
 SIGNED_DEFAULTS = [
@@ -457,6 +477,11 @@ async def test_async_streams(http: httpx.AsyncClient, service: AsyncMock, signat
     async with client.download(formats=["png", "a+b"]) as chunks:
         assert b"".join([chunk async for chunk in chunks]) == BINARY + RAW
     service.download.assert_awaited_once_with(formats=["png", "a+b"])
+    for formats, expected in (([], None), (None, ["default"])):
+        service.download.return_value = download()
+        async with client.download(formats=formats) as chunks:
+            assert b"".join([chunk async for chunk in chunks]) == BINARY + RAW
+        service.download.assert_awaited_with(formats=expected)
     service.download.return_value = download()
     assert (await http.get("/download")).headers.get_list("Content-Type") == ["application/custom"]
 
@@ -489,6 +514,20 @@ def test_sync_query_defaults_and_labels() -> None:
         for proof in ("a/b=", ".", ".."):
             with pytest.raises(ValueError, match="single path segment"):
                 client.by_label(body=body, signature=proof)
+
+
+def test_sync_empty_query_override() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get_list("lang") == ["en", "fr"]
+        assert "format" not in request.url.params
+        return httpx.Response(200, content=BINARY)
+
+    defaults = httpx.QueryParams({"lang": ["en", "fr"], "format": "old"})
+    with (
+        httpx.Client(transport=httpx.MockTransport(handle), params=defaults) as http,
+        SyncFilesApiClient(http, BASE).download(formats=[]) as chunks,
+    ):
+        assert b"".join(chunks) == BINARY
 
 
 def test_sync_greedy_proofs(signatures: Signatures) -> None:

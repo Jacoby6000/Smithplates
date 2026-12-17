@@ -368,14 +368,14 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def clientBuildsQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
     operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding)
 
-  def clientPassesQueryPairs(operation: OperationModel[HttpOperationMeta]): Boolean = {
+  def clientPassesQueryMapping(operation: OperationModel[HttpOperationMeta]): Boolean = {
     val feature = operation.meta.feature
     clientBuildsQuery(operation) &&
     (feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined)
   }
 
   def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
-    clientBuildsQuery(operation) && !clientPassesQueryPairs(operation)
+    clientBuildsQuery(operation) && !clientPassesQueryMapping(operation)
 
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,
@@ -385,6 +385,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
     val url          = local("request_url")
     val urlLine      = s"        $url = ${clientRequestUrlExpression(ctx, operation, local)}"
     val params       = local("query_params")
+    val mapping      = clientPassesQueryMapping(operation)
+    val authParams   = if (mapping) local("auth_params") else params
     val query        = local("query_string")
     val item         = local("value")
     val queryMembers = operation.meta.feature.inputMembers.filter(member => internal.isQueryBinding(member))
@@ -404,7 +406,12 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case _                                      => s"_serialize_query_value($value)"
       }
       val append                            =
-        if (member.typeName.startsWith("List[")) {
+        if (mapping) {
+          val values =
+            if (member.typeName.startsWith("List[")) s"${serialized(item)} for $item in $parameter"
+            else serialized(parameter)
+          List(s"""        $params["$wireName"] = [$values]""")
+        } else if (member.typeName.startsWith("List[")) {
           List(
             s"        for $item in $parameter:",
             s"            $params.append((\"$wireName\", ${serialized(item)}))"
@@ -420,22 +427,27 @@ object HttpNeutralRouteGroupTemplateAttributes {
     }
     val authLines    =
       if (operationUsesAuth(operation)) {
-        List(
+        Option.when(mapping)(s"        $authParams: list[tuple[str, str]] = []").toList ++ List(
           "        apply_operation_auth(",
           s"            OPERATION_AUTH_BINDINGS[\"${operationMethodName(ctx, operation.id.name)}\"],",
           "            self._auth_provider,",
           s"            ${local("headers")},",
-          s"            $params,",
+          s"            $authParams,",
           "        )"
-        )
+        ) ++ Option.when(mapping) {
+          val key = local("auth_key")
+          s"        for $key, $item in $authParams:\n            $params.setdefault($key, []).append($item)"
+        }
       } else {
         Nil
       }
     (
-      List(s"        $params: list[tuple[str, str]] = []") ++
+      List(
+        if (mapping) s"        $params: dict[str, list[str]] = {}"
+        else s"        $params: list[tuple[str, str]] = []") ++
         lines ++
         authLines ++
-        (if (clientPassesQueryPairs(operation)) List(urlLine)
+        (if (mapping) List(urlLine)
          else
            List(
              s"        $query = urlencode($params, quote_via=quote)",
