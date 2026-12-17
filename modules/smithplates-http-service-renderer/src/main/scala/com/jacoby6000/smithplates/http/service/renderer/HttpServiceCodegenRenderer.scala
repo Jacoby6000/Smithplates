@@ -7,6 +7,7 @@ import com.jacoby6000.smithplates.codegen.core.CodegenValidationError
 import com.jacoby6000.smithplates.codegen.core.Model as CodegenModel
 import com.jacoby6000.smithplates.codegen.core.ModelId
 import com.jacoby6000.smithplates.codegen.core.ModelSet
+import com.jacoby6000.smithplates.codegen.core.OperationModel
 import com.jacoby6000.smithplates.codegen.core.ServiceModel
 import com.jacoby6000.smithplates.codegen.core.TemplateRenderFailed
 import com.jacoby6000.smithplates.codegen.core.TypeUsageAnalyzer
@@ -22,6 +23,7 @@ import com.jacoby6000.smithplates.codegen.core.strategy.Conventions
 import com.jacoby6000.smithplates.codegen.core.strategy.config.LanguageBaseConfig
 import com.jacoby6000.smithplates.http.HttpValidated
 import com.jacoby6000.smithplates.http.codegen.HttpCoreModelExtractor
+import com.jacoby6000.smithplates.http.codegen.HttpInputMemberBindingMeta
 import com.jacoby6000.smithplates.http.codegen.HttpMeta
 import com.jacoby6000.smithplates.http.codegen.HttpOperationMeta
 import com.jacoby6000.smithplates.http.codegen.HttpServiceMeta
@@ -86,7 +88,7 @@ final class HttpServiceCodegenRenderer(model: Model, serviceIr: Option[HttpServi
           if (tagMiss) List.empty[HttpCodegenArtifact].validNel
           else
             (
-              internal.validateAuthCapabilities(filteredServices, settings, codegenSettings.conventions),
+              internal.validateHttpCapabilities(filteredServices, settings, codegenSettings.conventions),
               RustHttpCapabilities.validate(
                 model,
                 emittableModels,
@@ -185,19 +187,22 @@ object HttpServiceCodegenRenderer {
           }
       }
 
-    def validateAuthCapabilities(
+    def validateHttpCapabilities(
         services: List[ServiceModel[HttpServiceMeta, HttpOperationMeta]],
         settings: HttpServiceCodegenSettings,
         conventions: Conventions
     ): HttpValidated[Unit] = {
-      val errors = services.flatMap { service =>
-        val pythonAuth      = supportsRestAuthentication(settings) &&
-          Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val restAuth        = supportsRestAuthentication(settings)
+      val bundledPython   = restAuth && Set("fastapi", "httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val injectTrace     = settings.openTelemetry.traces && Set("httpx", "httpx2").contains(settings.defaultFrameworkKey)
+      val nonBinaryClient = Set("typescript/src/http/client", "rust/src/http/client")(
+        settings.templateDirectory.stripPrefix("classpath:").stripPrefix("/"))
+      val errors          = services.flatMap { service =>
         val websocketErrors = service.operations
           .filter { operation =>
             val schemes = HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(operation)
             operation.meta.feature.websocket.isDefined && schemes.nonEmpty &&
-            (!pythonAuth || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
+            (!bundledPython || schemes.exists(_ != HttpBearerAuthTrait.ID.toString))
           }
           .map { operation =>
             InvalidHttpService(
@@ -207,7 +212,7 @@ object HttpServiceCodegenRenderer {
             )
           }
         val targetErrors    =
-          if (supportsRestAuthentication(settings)) {
+          if (restAuth) {
             Nil
           } else {
             val authenticatedRestOperations = service.operations.filter(operation =>
@@ -222,7 +227,7 @@ object HttpServiceCodegenRenderer {
             }
           }
         val bindingErrors   =
-          if (pythonAuth && service.operations.exists(op =>
+          if (bundledPython && service.operations.exists(op =>
               HttpNeutralServiceTemplateAttributes.operationAuthSchemeIds(op).nonEmpty)) {
             service.operations
               .flatMap(op =>
@@ -240,11 +245,72 @@ object HttpServiceCodegenRenderer {
                   )
               }
           } else Nil
-        websocketErrors ++ targetErrors ++ bindingErrors
+        val parameterErrors =
+          if (bundledPython) {
+            import HttpNeutralRouteGroupTemplateAttributes.internal.flattenedMemberNames
+            service.operations.filter(_.meta.feature.websocket.isEmpty).flatMap { op =>
+              flattenedMemberNames(op).groupBy(conventions.memberName).toList.sortBy(_._1).collect {
+                case (name, names) if names.size > 1 =>
+                  InvalidHttpService(
+                    ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+                    s"ambiguous Python parameter '$name' on '${op.id.name}' for members ${names.sorted.mkString(", ")}"
+                  )
+              }
+            }
+          } else Nil
+        val payloadErrors   = service.operations.collect {
+          case op if op.meta.feature.signatureMember.isDefined && !bundledPython                                 =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"@signedBy on '${op.id.name}' requires bundled Python FastAPI, HTTPX or HTTPX2 without overrides"
+            )
+          case op if injectTrace && signedOrBinary(op.meta.feature) && usesTraceHeader(service.meta.feature, op) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"signed or binary operation '${op.id.name}' cannot use TraceParent or TraceState headers with client tracing"
+            )
+          case op
+              if nonBinaryClient && (op.meta.feature.requestBlob.isDefined || op.meta.feature.responseBlob.isDefined) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"blob HTTP payload on '${op.id.name}' is unsupported by '${settings.defaultFrameworkKey}'"
+            )
+          case op if op.meta.feature.uriPattern.contains('?') && signedOrBinary(op.meta.feature)                 =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"signed or binary operation '${op.id.name}' cannot use URI query literals; use @httpQuery"
+            )
+          case op
+              if op.meta.feature.responseBlob.isDefined && op.meta.feature.responseVariants.exists(v =>
+                v.statusCode == op.meta.feature.successStatus && v.headerBindings.nonEmpty) =>
+            InvalidHttpService(
+              ShapeId.from(s"${service.id.namespace}#${service.id.name}"),
+              s"blob response on '${op.id.name}' cannot be combined with dynamic response headers"
+            )
+        }
+        websocketErrors ++ targetErrors ++ bindingErrors ++ parameterErrors ++ payloadErrors
       }
       errors match {
         case Nil          => ().validNel
         case head :: tail => cats.data.Validated.Invalid(cats.data.NonEmptyList(head, tail))
+      }
+    }
+
+    def signedOrBinary(feature: HttpOperationMeta): Boolean =
+      feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined
+
+    def usesTraceHeader(service: HttpServiceMeta, op: OperationModel[HttpOperationMeta]): Boolean = {
+      import HttpNeutralServiceTemplateAttributes.*
+      def reserved(key: String): Boolean = key.equalsIgnoreCase("traceparent") || key.equalsIgnoreCase("tracestate")
+      val active                         = operationAuthSchemeIds(op)
+      op.meta.feature.inputMembers.exists { member =>
+        member.binding match {
+          case HttpInputMemberBindingMeta.Header(key) => reserved(key)
+          case _                                      => false
+        }
+      } || service.authSchemes.exists { scheme =>
+        active.contains(authSchemeId(scheme)) && authSchemeLocation(scheme) == "header" && reserved(
+          authSchemeName(scheme))
       }
     }
 

@@ -29,7 +29,7 @@ extraction across requests and WebSockets. Keep verification before `accept()`
 and outside the message loop, including in the telemetry branch. Resolve client
 credentials and check redirect safety before opening either transport.
 Gate unsupported targets, scheme combinations and ambiguous Python binding
-keys in `validateAuthCapabilities`; never drop alternatives.
+keys in `validateHttpCapabilities`; never drop alternatives.
 The path-label golden covers plain sockets. The Python OpenTelemetry loopback
 harness exercises required, optional and public operations together.
 
@@ -37,13 +37,44 @@ harness exercises required, optional and public operations together.
 
 `smithplates-http-ir` owns:
 
-- Smithplates HTTP trait IDL (`@httpService`, `@httpProblem`, `@httpStaticHeader`, `@websocket`);
+- Smithplates HTTP trait IDL (`@httpService`, `@httpProblem`, `@httpStaticHeader`, `@websocket`, `@signedBy`);
 - HTTP service extraction and body-binding resolution (including `@nestedProperties` → `NestedDocument`);
 - route grouping from Smithy `@tags`;
 - model transforms for OpenAPI compatibility;
 - `HttpCoreModelExtractor` / `HttpCoreMetaBuilder` for neutral core metadata.
 
 Start here when changing how Smithy HTTP models are interpreted.
+
+`HttpPayloadExtractor` resolves explicit payloads, media types and streaming
+traits independently of the rendered type name. It validates `@signedBy`
+against sibling bindings before lowering. Keep signatures out of automatic
+body parsing: authenticate, read bounded bytes, verify, then validate with the
+same request types used by ordinary routes. For omitted signed JSON, validate
+the default from `wireBindings` only after verifying zero bytes. `memberDefault`
+rejects unsupported non-null signed defaults after resolving aliases. Reject
+a decoded `None` before dispatch without reparsing the JSON. Decode
+`text/plain` strings literally, even when empty. Signed OpenAPI request schemas
+keep their recursive definitions under the operation's JSON body schema.
+Exclude null only at the root for `Document` and its aliases.
+An operation-specific JSON Schema `$id` scopes `$defs` references independently
+of router prefixes.
+The decimal decoder accepts escaped unpaired surrogates. Check every decoded
+string and key for valid UTF-8 as object pairs are decoded, before duplicate
+keys overwrite earlier values. Check root strings and arrays after decoding.
+Check nested numbers and UTF-8 strings (including keys and extras) before
+`signed_json_bytes` serializes the body. Serialization can replace lone
+surrogates in keys and turn non-finite floats into JSON null. The client signs that one
+serialization and sends it as content. Pass signed
+requests' query values as raw pairs so client defaults cannot replace them.
+For signed and binary operations, check modeled request headers and effective
+auth bindings before generating clients that replace trace context headers.
+Reject dot segments in the shared path label encoder. Scope flattened parameter
+aliases to each operation across the client, protocol and route.
+Use `FrameworkNames` for injected FastAPI arguments and all references,
+including authentication and tracing on routes without a request body.
+Never access buffered content for an unread stream,
+including in telemetry. Exercise both transports with the Python payload
+golden and `language-test-harnesses/python-otel/run-tests.sh`.
 
 `HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
 It retains traits on inline collections and gives member traits precedence over target traits.
@@ -66,7 +97,16 @@ The server deck emits
 `request_validation.py` once for list uniqueness, strict integer enums and nested
 request schemas. Keep this module Pydantic-only: combined clients import it
 through shared models. Defer request subclass schemas so client imports
-never compile server patterns. FastAPI routes import the JSON null guard from
+never compile server patterns. Signed request subclasses with allowed extras
+use the `Document` validator on each extra value. When an extra matches a
+Python field name, check the original mapping for the wire alias before
+counting the field as set. Check extras separately from collection defaults.
+Build deferred serializers
+when forwarding these models through signed clients. In-place edits to default
+lists and maps leave `model_fields_set` unchanged. During finite-number checks,
+copy only changed paths to mark populated defaults as set. Serialize once with
+`exclude_unset` to retain explicit nulls and extras without adding absent fields.
+FastAPI routes import the JSON null guard from
 `body_validation.py`. Raise `RequestValidationError` for explicit null so
 fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
 identical to the shared model via `requestOverride`, including flattened parameters

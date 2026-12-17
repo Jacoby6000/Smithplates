@@ -9,11 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- FastAPI routes preserve modeled `request` keywords when injecting a request for authentication.
+- Bundled Python REST targets reject ambiguous flattened parameter names before generating invalid Python.
+- Python signed JSON clients preserve explicit nulls, extras, explicit defaults and in-place edits to default lists and maps. Untouched defaults stay omitted even when an extra matches the Python field name.
+- Signed JSON preserves `BigDecimal` precision through range validation and dispatch, keeps `Document` numbers numeric on round-trip and rejects floating-point overflow with 422.
+- Python clients reject non-finite JSON numbers and unpaired Unicode surrogates in strings and keys before signing. FastAPI returns 422 for unpaired surrogates in signed JSON, even in values overwritten by duplicate keys.
+- Streaming download status errors retain up to 1 MiB of unmodeled response bodies.
+- Defaulted signed JSON payloads support omission with a zero-byte signature input. Unsupported non-null signed defaults fail generation. Signed `Document` schemas and runtime validation exclude top-level `null`. On signed and binary operations, tracing clients reject input headers and active API keys reserved for trace propagation.
+- Python FastAPI and HTTPX/HTTPX2 support raw blob and streaming HTTP payloads. Optional blobs distinguish omitted bodies from explicitly empty bytes, even with client defaults. `@signedBy` binds a signature to a sibling header, query or label member and verifies bytes before decoding JSON or UTF-8 text. Python clients reject dot segments in all path labels. Only greedy label proofs allow slashes.
+- Signed and raw blob operations reject URI query literals. Explicit query values override client defaults. Signed and raw blob inputs reject `Content-Type`, `Content-Length` and `Transfer-Encoding` bindings on input members and active auth schemes.
 - Split HTTP output by `targets`, model `namespaces` and route `tags`. Python HTTP `namespacePackages` lets separate distributions share an import namespace.
 - Generated Python WebSocket clients and FastAPI routers support required and optional `@httpBearerAuth` during the opening handshake. Sending credentials requires `websockets>=17.4` for safe cross-origin redirects.
 
 ### Changed
 
+- Generated HTTPX/HTTPX2 clients raise `HTTPStatusError` with the response attached for unmodeled HTTP errors.
 - Upgraded to Scala 3.3.9. Published Scaladoc retains API pages but omits bundled fonts and type-signature search.
 - Published Scaladoc loads shared styles, images and scripts from jsDelivr. Run `sbtn doc` for local assets.
 

@@ -18,7 +18,7 @@ import com.jacoby6000.smithplates.codegen.core.strategy.config.ConfigurableTypeR
 val dateTimeType = TimestampT(TimestampFormat.DateTime)
 
 // Keep public model names intact. Bind framework imports and rendered primitives to the same local names.
-class FrameworkNames(reserved: Set[String]) {
+class FrameworkNames(reserved: Set[String], route: Boolean = false) {
   // Allocate once per module: a fallback may itself be another target's preferred alias.
   lazy val request = reserved.toList.sorted.foldLeft((reserved, Map.empty[String, String])) {
     case ((used, names), name) =>
@@ -29,6 +29,12 @@ class FrameworkNames(reserved: Set[String]) {
   val validationModule = alias("_validation")
   def apply(name: String): String = if (reserved(name)) alias("_" + name) else name
   def binding(name: String): String = if (reserved(name)) s"$name as ${apply(name)}" else name
+
+  // Earlier endpoints can hide builtins in both module and class scope.
+  val builtins = if (route) reserved.intersect(builtinTypes ++ Set("anext", "len")) else Set.empty[String]
+  def builtin(name: String): String = if (builtins(name)) apply(name) else name
+  def annotation(tpe: String): String =
+    if (builtins.isEmpty) tpe else """\w+""".r.replaceAllIn(tpe, m => builtin(m.matched))
 
   def typed[S](view: Models.ModelView[S]): Models.ModelView[S] = view.typeRenderer match {
     case ConfigurableTypeRenderer(config) if reserved("Decimal") || reserved("datetime") =>
@@ -64,7 +70,7 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
   field.traits.collectFirst {
     case AppliedTrait(ModelId("smithy.api", "default"), value, _) => value
   }.flatMap { value =>
-    (base, value) match {
+    val rendered = (base, value) match {
       case (ref: ModelRef, _) =>
         resolver.resolve(ref).flatMap(_.asEnum).flatMap(_.values.find { v =>
           (v.value, value) match {
@@ -81,6 +87,9 @@ def memberDefault[S](view: Models.ModelView[S], field: Field, resolver: TypeReso
       case (MapT(_, _), ObjectValue(Nil)) => Some("{}")
       case _ => None
     }
+    if (rendered.isEmpty && value != NullValue && field.traits.exists(_.id == ModelId("smithplates.codegen.http", "signedBy")))
+      throw new IllegalArgumentException(s"Unsupported @default on @signedBy payload '${field.name}' of type $base")
+    rendered
   }
 }
 
@@ -108,13 +117,49 @@ def routeImports(view: Routes.RouteGroupView, client: Boolean) = {
   val names = ops.flatMap { op =>
     if (client) Routes.clientOperationImportedModelNames(view, op) else Routes.operationImportedModelNames(view, op)
   }.distinct.sorted
-  (names, names.toSet ++ routeNames(view, ops))
+  val views = ops.map(op => op.id -> methodView(view, op)).toMap
+  (names, names.toSet ++ ops.flatMap(op => routeNames(views(op.id), op)), views)
 }
 
 def restBindings(view: Routes.RouteGroupView)(using fw: FrameworkNames) = wireBindings(view, Routes.restOperations(view))
 
 def freshName(base: String, reserved: Set[String]): String =
   Iterator.iterate(base)(_ + "_").find(n => !reserved(n)).get
+
+def builtinTypes = Set("bytes", "str", "int", "float", "bool", "list", "dict", "tuple", "object")
+
+// Rename flattened parameters only. Model fields and HTTP bindings keep their wire names.
+def methodView(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): Routes.RouteGroupView = {
+  val names = routeNames(view, op)
+  val feature = op.meta.feature
+  def used(condition: Boolean, symbols: String*) = if (condition) symbols else Nil
+  val runtime = Set("self") ++
+    used(feature.inputMembers.exists(Routes.internal.isHeaderBinding), "str") ++
+    used(feature.responseBlob.isDefined, "bytes") ++
+    used(feature.inputMembers.exists(Routes.internal.isPathLabelBinding), "_encode_path_label") ++
+    used(feature.inputMembers.exists(Routes.internal.isQueryBinding), "_serialize_query_value") ++
+    used(Routes.clientPassesQueryMapping(op), "tuple") ++
+    // Preserve existing keyword aliases for operations that previously encoded their own query.
+    used(Routes.clientBuildsQuery(op) && !Routes.hasQuerySignature(op), "quote", "urlencode") ++
+    used(Routes.operationUsesAuth(op), "apply_operation_auth", "get_auth_verifier", Routes.operationAuthenticateFunction(op)) ++
+    used(feature.responseBlob.isEmpty, "dispatch_api_response") ++
+    (if (view.openTelemetry.enabled) Set("_client_call", "_prepare_request", "_parse_response", "_client_failure", "_otel_server")
+     else Set("parse_client_response"))
+  val aliases = names.intersect(runtime).map(n => n -> freshName(n, names)).toMap
+  if (aliases.isEmpty) view
+  else view.copy(conventions = new com.jacoby6000.smithplates.codegen.core.strategy.Conventions {
+    export view.conventions.{memberName as _, *}
+    def memberName(name: String): String = {
+      val parameter = view.conventions.memberName(name)
+      aliases.getOrElse(parameter, parameter)
+    }
+  })
+}
+
+def authArgument(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): String = {
+  val names = Routes.internal.flattenedMemberNames(op) ++ Routes.documentBodyInputShape(op)
+  freshName("auth", names.map(Routes.memberName(view, _)).toSet ++ Routes.documentBodyParameter(view, op).map(_._1))
+}
 
 // Exporters and importers must agree even when their local aliases differ.
 def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidation): String = {
@@ -127,12 +172,9 @@ def requestExport[S](view: Models.ModelView[S], validation: HttpRequestValidatio
   freshName("_SmithplatesRequest", reserved.toSet)
 }
 
-def routeNames(view: Routes.RouteGroupView, operations: List[OperationModel[HttpOperationMeta]]): Set[String] =
-  operations.flatMap { op =>
-    Routes.operationMethodName(view, op.id.name) ::
-      (op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)) ++
-        Routes.documentBodyParameter(view, op).map(_._1))
-  }.toSet
+def routeNames(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): Set[String] =
+  op.meta.feature.inputMembers.map(m => Routes.memberName(view, m.name)).toSet ++
+    Routes.documentBodyParameter(view, op).map(_._1) + Routes.operationMethodName(view, op.id.name)
 
 def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], name: String): String = {
   val keyword = Set("True", "False", "None")(name) || (name != "id" && view.conventions.memberName(name) == name + "_")
@@ -144,7 +186,7 @@ def structureAttribute[S](view: Models.ModelView[S], wireNames: Set[String], nam
 def fieldAlias(name: String, wire: String): Option[String] =
   Option.when(name != wire)(s"alias=${io.circe.Json.fromString(wire).noSpaces}")
 
-def fieldArgs(field: Field, default: Option[String], name: String): String =
+def fieldArgs(field: Field, default: Option[String], name: String)(using fw: FrameworkNames): String =
   modelDefault(field, default) + fieldAlias(name, jsonMemberName(field.name, field.traits)).fold("")(", " + _)
 
 def websocketMemberType(name: String, field: Field, tpe: String, default: Option[String] = None)(using fw: FrameworkNames): String = {
@@ -173,12 +215,12 @@ def websocketNeeds(view: Services.ServiceView, target: NeutralType) = {
   }
 }
 
-def collectionFactory(default: Option[String]): Option[String] = default.collect {
-  case "[]" => "default_factory=list"
-  case "{}" => "default_factory=dict"
+def collectionFactory(default: Option[String])(using fw: FrameworkNames): Option[String] = default.collect {
+  case "[]" => "default_factory=" + fw.builtin("list")
+  case "{}" => "default_factory=" + fw.builtin("dict")
 }
 
-def modelDefault(field: Field, default: Option[String]): String =
+def modelDefault(field: Field, default: Option[String])(using fw: FrameworkNames): String =
   collectionFactory(default).getOrElse(default.fold(Models.fieldDefault(field))(v => s"default=$v, validate_default=True"))
 
 def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation, tpe: NeutralType,
@@ -187,15 +229,15 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
   def child(inner: NeutralType, index: Int) = requestType(view, validation, inner, rules.children(index), jsonBody)
   val name = base match {
     case OptionalT(inner) => return requestType(view, validation, inner, rules, jsonBody) + " | None"
-    case ListT(inner) => s"list[${child(inner, 0)}]"
+    case ListT(inner) => s"${fw.builtin("list")}[${child(inner, 0)}]"
     case MapT(k, v) =>
       val key = child(k, 0)
       val value = child(v, 1)
-      if (key.length + value.length > 60) s"dict[\n        $key,\n        $value\n    ]" else s"dict[$key, $value]"
+      fw.builtin("dict") + (if (key.length + value.length > 60) s"[\n        $key,\n        $value\n    ]" else s"[$key, $value]")
     case ModelRef(id) if validation.requestModels(id) =>
       if (Models.internal.subjectModel(view).exists(_.id == id)) requestExport(view, validation)
       else fw.request(view.conventions.className(id))
-    case _ => Models.renderType(base, view)
+    case _ => fw.annotation(Models.renderType(base, view))
   }
   // Pattern validation returns str. Restore the enum before dispatch, including for bound parameters.
   val args = if (bound) Nil else validationArgs(base, rules, jsonBody)
@@ -204,6 +246,7 @@ def requestType[S](view: Models.ModelView[S], validation: HttpRequestValidation,
     lookaround(rules).map(s => s"${fw.validationModule}.python_pattern(${io.circe.Json.fromString(s).noSpaces})") ++
     Option.when(enumPattern)(s"${fw("AfterValidator")}(lambda value: $name(value))") ++
     Option.when(rules.traits.contains("uniqueItems"))(s"${fw.validationModule}.unique_items") ++
+    Option.when(rules.finiteNumbers && base == DocumentT)(s"${fw.validationModule}.document_numbers") ++
     Option.when(jsonBody && rules.strict && base.isInstanceOf[ModelRef])(s"${fw.validationModule}.strict_integer")
   if (annotations.isEmpty) name
   else if (enumPattern || name.length + annotations.mkString.length > 58)
@@ -241,7 +284,8 @@ def validationArgs(base: NeutralType, rules: InputRules, jsonBody: Boolean)(usin
     case StringValue(s) if lookaround(rules).isEmpty => s"pattern=${io.circe.Json.fromString(s).noSpaces}"
   }
   val strict = Option.when(jsonBody && rules.strict && !base.isInstanceOf[ModelRef])("strict=True")
-  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict
+  val finite = Option.when(jsonBody && rules.finiteNumbers && (base == FloatT || base == DoubleT))("allow_inf_nan=False")
+  bounds("length", "min_length", "max_length") ++ bounds("range", "ge", "le") ++ pattern ++ strict ++ finite
 }
 
 def enumBaseClass(base: com.jacoby6000.smithplates.codegen.core.NeutralType): String =

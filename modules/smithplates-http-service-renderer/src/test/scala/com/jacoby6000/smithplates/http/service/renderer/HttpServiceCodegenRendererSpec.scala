@@ -744,6 +744,167 @@ class HttpServiceCodegenRendererSpec extends FunSuite {
     }
   }
 
+  val signedUpload = """$version: "2"
+      |namespace example
+      |use smithplates.codegen.http#httpService
+      |use smithplates.codegen.http#signedBy
+      |@httpService service Files { version: "1", operations: [Upload] }
+      |@tags(["files"]) @http(method: "POST", uri: "/files", code: 200)
+      |operation Upload {
+      |    input := {
+      |        @required @httpQuery("sig") signature: String
+      |        @required @httpPayload @signedBy("signature") data: Blob
+      |    }
+      |}
+      |""".stripMargin
+
+  def assertPayloadRejected(source: String, reason: String): Unit = {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val renderer = new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
+    val clients  = List("httpx", "httpx2").map(lib => clientSettings("python", lib, s"$lib.sync"))
+    (defaultFastApiSettings() :: clients).foreach { settings =>
+      val errors = renderer.render(settings).fold(_.toList, _ => fail(s"${settings.defaultFrameworkKey}: $source"))
+      assert(errors.exists(_.message.contains(reason)), errors.toString)
+    }
+  }
+
+  test("Python rejects ambiguous flattened input names before rendering routes or clients") {
+    val source = signedUpload
+      .replace("""@httpQuery("sig")""", """@httpHeader("X-Proof")""")
+      .replace("signature", "proofValue")
+      .replace("data: Blob", "proof_value: Blob")
+    val reason = "ambiguous Python parameter 'proof_value' on 'Upload' for members proofValue, proof_value"
+    assertPayloadRejected(source, reason)
+    assertPayloadRejected(source.replace("""@signedBy("proofValue")""", ""), reason)
+  }
+
+  test("signed payloads reject non-null defaults without a shared Python representation") {
+    for ((target, value, definition) <- List(
+                                          ("Timestamp", "0", ""),
+                                          ("Instant", "0", "@default(0) timestamp Instant"),
+                                          ("Document", "{}", ""),
+                                          ("Document", "[]", ""),
+                                          ("Bytes", "\"\"", "blob Bytes")
+                                        )) {
+      val source = signedUpload.replace("data: Blob", s"@default($value) data: $target") + definition
+      assertPayloadRejected(source, "Unsupported @default on @signedBy payload 'data'")
+    }
+  }
+
+  test("a null override clears the signed timestamp alias default") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source       = signedUpload.replace("data: Blob", "@default(null) data: Instant") + "@default(0) timestamp Instant"
+    val model        = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val files        = HttpServiceCodegenRenderer.render(model, defaultFastApiSettings()).fold(e => fail(e.toString), identity)
+    val requiredBody = """"requestBody":\s*\{\s*"required": True""".r
+    assert(files.exists(file => requiredBody.findFirstIn(file.content).isDefined))
+  }
+
+  test("signed and binary operations reject URI query literals before rendering routes or clients") {
+    val plain    = signedUpload.replace("""@signedBy("signature")""", "")
+    val download = plain
+      .replace("input := {", "input := {}\n    output := {")
+      .replace("""@required @httpQuery("sig") signature: String""", "")
+    List(
+      signedUpload.replace("Blob", "String") -> "?version=1",
+      signedUpload                           -> "?flag",
+      plain                                  -> "?a=1&b=2",
+      download                               -> "?version=1"
+    ).foreach { case (source, query) =>
+      assertPayloadRejected(source.replace("/files", s"/files$query"), "URI query literals")
+    }
+  }
+
+  test("signed and binary requests reserve media and framing headers even for optional bodies") {
+    val signed   = signedUpload.replace("""@httpQuery("sig")""", """@httpHeader("X-Signature")""")
+    val optional = signed.replace("""@required @httpPayload @signedBy("signature")""", "@httpPayload")
+    List(
+      signed.replace("Blob", "String") -> "Content-Type",
+      signed                           -> "cOnTeNt-TyPe",
+      optional                         -> "content-type",
+      optional                         -> "Content-Length",
+      signed                           -> "Transfer-Encoding"
+    ).foreach { case (source, header) =>
+      val input = source.replace("input := {", s"""input := { @required @httpHeader("$header") media: String""")
+      assertPayloadRejected(input, "transport-controlled")
+    }
+  }
+
+  test("only active header auth reserves payload headers") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    def source(name: String, location: String) = signedUpload.replace(
+      "@httpService",
+      s"""@httpApiKeyAuth(name: "$name", in: "$location") @auth([httpApiKeyAuth]) @httpService"""
+    )
+    for (header <- List("cOnTeNt-TyPe", "Content-Length", "Transfer-Encoding"))
+      assertPayloadRejected(source(header, "header"), "transport-controlled")
+    val optional                               =
+      source("Content-Type", "header").replace("""@required @httpPayload @signedBy("signature")""", "@httpPayload")
+    assertPayloadRejected(optional, "transport-controlled")
+    assertPayloadRejected(source("sig", "query"), "authentication conflicts")
+    for (valid <- List(source("Content-Type", "query"), optional.replace("@tags", "@auth([]) @tags"))) {
+      val model = HttpTestModelLoader.assemble("upload.smithy" -> valid)
+      assert(HttpServiceCodegenRenderer.render(model, clientSettings("python", "httpx")).isValid)
+    }
+  }
+
+  test("signed document aliases exclude null at the OpenAPI request root") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source = signedUpload.replace("data: Blob", "data: Content") + "document Content"
+    val model  = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val files  = HttpServiceCodegenRenderer.render(model, defaultFastApiSettings()).fold(e => fail(e.toString), identity)
+    assert(files.exists(_.content.contains(""""not": {"type": "null"}""")))
+  }
+
+  test("only tracing clients reserve trace context headers for propagation") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val upload                                   = signedUpload.replace("""@signedBy("signature")""", "")
+    val download                                 = upload.replace("@required @httpPayload", "}\n    output := { @required @httpPayload")
+    def apiKey(source: String, location: String) = source.replace(
+      "@httpService",
+      s"""@httpApiKeyAuth(name: "TraceState", in: "$location") @auth([httpApiKeyAuth]) @httpService"""
+    )
+    def renderer(source: String)                 =
+      new HttpServiceCodegenRenderer(HttpTestModelLoader.assemble("upload.smithy" -> source))
+    for (library <- List("httpx", "httpx2")) {
+      val settings  = clientSettings("python", library)
+      val traced    = settings.copy(openTelemetry = settings.openTelemetry.copy(traces = true))
+      val metrics   = settings.copy(openTelemetry = settings.openTelemetry.copy(metrics = true))
+      val proofs    = List("TraceParent", "tRaCeState").map(header =>
+        signedUpload.replace("""@httpQuery("sig")""", s"""@httpHeader("$header")"""))
+      val conflicts = List(signedUpload.replace("Blob", "String"), upload, download).flatMap { source =>
+        List(
+          apiKey(source, "header"),
+          source.replace("input := {", """input := { @httpHeader("TRACEPARENT") context: String"""))
+      }
+      for (source <- proofs ++ conflicts) {
+        val client = renderer(source)
+        assert(client.render(traced).fold(_.exists(_.message.contains("client tracing")), _ => false))
+        assert(client.render(metrics).isValid)
+      }
+      val query     = signedUpload.replace("\"sig\"", "\"traceparent\"")
+      val inactive  = apiKey(signedUpload, "header").replace("@tags", "@auth([]) @tags")
+      for (source <- List(query, inactive, apiKey(signedUpload, "query")))
+        assert(renderer(source).render(traced).isValid)
+    }
+  }
+
+  test("unsupported clients cannot silently send signed or binary requests as JSON") {
+    import HttpServiceCodegenRendererSpec.internal.*
+    val source   = signedUpload
+    val model    = HttpTestModelLoader.assemble("upload.smithy" -> source)
+    val renderer = new HttpServiceCodegenRenderer(model)
+    val client   = clientSettings("python", "httpx")
+    val custom   = client.copy(templateDirectory = "classpath:python/custom-http-templates")
+    for (settings <- List(custom, clientSettings("typescript", "fetch"))) {
+      val errors = renderer.render(settings).fold(_.toList, _ => fail("missing signature support"))
+      assert(errors.exists(_.message.contains("@signedBy")))
+    }
+    val plain    = HttpTestModelLoader.assemble("upload.smithy" -> source.replace("""@signedBy("signature")""", ""))
+    val result   = HttpServiceCodegenRenderer.render(plain, clientSettings("typescript", "axios"))
+    assert(result.fold(_.exists(_.message.contains("blob HTTP payload")), _ => false))
+  }
+
   test("HttpServiceCodegenRenderer rejects unsupported authenticated targets") {
     val authModel     = HttpTestModelLoader.assemble("auth.smithy" -> HttpServiceCodegenRendererSpec.internal.authModel)
     val axiosSettings = HttpServiceCodegenRendererSpec.internal.clientSettings("typescript", "axios")
@@ -924,7 +1085,7 @@ object HttpServiceCodegenRendererSpec {
         |}
         |""".stripMargin
 
-    def clientSettings(language: String, library: String): HttpServiceCodegenSettings = {
+    def clientSettings(language: String, library: String, extraVariants: String*): HttpServiceCodegenSettings = {
       val (clientDirectory, modelsDirectory) = language match {
         case "python"     => PythonClientTemplateDirectory     -> PythonModelsTemplateDirectory
         case "typescript" => TypeScriptClientTemplateDirectory -> TypeScriptModelsTemplateDirectory
@@ -936,8 +1097,9 @@ object HttpServiceCodegenRendererSpec {
         enabledFrameworkKeys = List(library),
         sourceOutputDirectory = Some("src/generated"),
         testOutputDirectory = Some("tests"),
-        artifacts = HttpClientCodegenApiArtifacts.forEnabledLibraries(clientDirectory, List(library)) ++
-          HttpServiceCodegenApiArtifacts.sharedModels(modelsDirectory),
+        artifacts =
+          HttpClientCodegenApiArtifacts.forEnabledLibraries(clientDirectory, library :: extraVariants.toList) ++
+            HttpServiceCodegenApiArtifacts.sharedModels(modelsDirectory),
         rootNamespace = RootNamespace,
         packageNameOverride = None,
         modelsPackageNameOverride = None,

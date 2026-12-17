@@ -168,13 +168,25 @@ object HttpNeutralModelTemplateAttributes {
       types.exists(containsType(_, TimestampT(TimestampFormat.DateTime), resolve))
     }
 
-    def containsType(tpe: NeutralType, target: NeutralType, resolver: TypeResolver[HttpMeta]): Boolean =
-      resolver.underlying(tpe) match {
-        case OptionalT(inner) => containsType(inner, target, resolver)
-        case ListT(element)   => containsType(element, target, resolver)
-        case MapT(key, value) => containsType(key, target, resolver) || containsType(value, target, resolver)
-        case other            => other == target
+    def containsType(
+        tpe: NeutralType,
+        target: NeutralType,
+        resolver: TypeResolver[HttpMeta],
+        nested: Boolean = false): Boolean = {
+      lazy val visited                         = scala.collection.mutable.Set.empty[ModelId]
+      def visit(current: NeutralType): Boolean = resolver.underlying(current) match {
+        case OptionalT(inner)                                                => visit(inner)
+        case ListT(element)                                                  => visit(element)
+        case MapT(key, value)                                                => visit(key) || visit(value)
+        case ref: ModelRef if nested && ref != target && visited.add(ref.id) =>
+          resolver.resolve(ref).exists { model =>
+            model.asStructure.exists(_.fields.exists(f => visit(f.tpe))) ||
+            model.asUnion.exists(_.members.exists(m => visit(m.tpe)))
+          }
+        case other                                                           => other == target
       }
+      visit(tpe)
+    }
 
     def resolver[S](ctx: ModelView[S]): TypeResolver[HttpMeta] =
       TypeResolver.fromModelSet(ModelSet(subjectModel(ctx).toList ++ ctx.usedTypes))

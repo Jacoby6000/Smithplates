@@ -107,8 +107,12 @@ private[http] object HttpResponseVariantResolver {
         case HttpOperationOutputMember(name, _, _, _, _, HttpOutputMemberBinding.Header(headerName)) =>
           (name, headerName)
       }
+      val blob                   =
+        if (errorVariant) None
+        else HttpPayloadExtractor.payload(model, structureShapeId).flatMap(HttpPayloadExtractor.blob(model, _))
+      val mediaType              = blob.map(_.mediaType).orElse(mediaTypeForSerialization(serialization))
       val staticHeaderShapeId    =
-        if (explicitPayloadMembers.size == 1 && headerMembers.isEmpty) {
+        if (blob.isEmpty && explicitPayloadMembers.size == 1 && headerMembers.isEmpty) {
           explicitPayloadMembers.head.targetShape
         } else {
           structureShapeId
@@ -133,7 +137,7 @@ private[http] object HttpResponseVariantResolver {
                 payload.typeName
               },
               statusCode = statusCode,
-              mediaType = mediaTypeForSerialization(serialization),
+              mediaType = mediaType,
               headerBindings = Nil,
               staticHeaders = staticHeaders,
               modelShapeId = if (errorVariant) {
@@ -155,7 +159,7 @@ private[http] object HttpResponseVariantResolver {
             HttpResponseVariant(
               variantTypeName = structureName,
               statusCode = statusCode,
-              mediaType = mediaTypeForSerialization(serialization),
+              mediaType = mediaType,
               headerBindings = headerBindings,
               staticHeaders = staticHeaders,
               modelShapeId = structureShapeId

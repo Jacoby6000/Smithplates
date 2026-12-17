@@ -46,6 +46,12 @@ output shapes so many distinct message types can flow in each direction.
 @trait(selector: "operation")
 structure websocket {}
 
+/// Names the required string sibling carrying the signature of the raw request body.
+/// Bind the sibling with @httpHeader, @httpQuery, or @httpLabel. The payload must not stream.
+@trait(selector: "structure > member[trait|httpPayload][trait|required]")
+@length(min: 1)
+string signedBy
+
 @documentation("""
 Attaches a fixed HTTP response header to an output structure (for example
 `Content-Type: application/problem+json` on an error payload model).

@@ -131,6 +131,8 @@ final case class HttpWebsocketMeta(
     path: String
 )
 
+final case class HttpBlobMeta(mediaType: String, streaming: Boolean)
+
 /** Operation-level HTTP feature metadata. */
 final case class HttpOperationMeta(
     method: String,
@@ -142,5 +144,8 @@ final case class HttpOperationMeta(
     responseVariants: List[HttpResponseVariantMeta] = Nil,
     websocket: Option[HttpWebsocketMeta] = None,
     authAlternatives: List[HttpAuthAlternativeMeta] = Nil,
-    requestStaticHeaders: Map[String, String] = Map.empty
+    requestStaticHeaders: Map[String, String] = Map.empty,
+    signatureMember: Option[String] = None,
+    requestBlob: Option[HttpBlobMeta] = None,
+    responseBlob: Option[HttpBlobMeta] = None
 )

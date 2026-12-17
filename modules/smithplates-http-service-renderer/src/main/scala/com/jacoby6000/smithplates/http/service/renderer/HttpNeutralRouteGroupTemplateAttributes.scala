@@ -153,8 +153,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def routeGroupNeedsDecimalImport(ctx: RouteGroupView): Boolean = {
     val resolver = internal.typeResolver(ctx)
     restOperations(ctx).exists { op =>
-      val feature = op.meta.feature
-      val bound   = (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(op)).map(_.name).toSet
+      val bound = internal.flattenedMemberNames(op).toSet
       internal.inputFields(ctx, op).exists(f => bound(f.name) && containsType(f.tpe, BigDecimalT, resolver))
     }
   }
@@ -172,12 +171,16 @@ object HttpNeutralRouteGroupTemplateAttributes {
   ): List[String] = {
     val knownModelNames       = internal.modelNameSet(ctx)
     val feature               = operation.meta.feature
-    val variantTypes          =
-      feature.responseVariants.map(_.variantTypeName).filterNot(_ == "__empty__")
+    val variantTypes          = feature.responseVariants
+      .filterNot(v => feature.responseBlob.isDefined && v.statusCode == feature.successStatus)
+      .map(_.variantTypeName)
+      .filterNot(_ == "__empty__")
     val inputMemberModelTypes =
-      (feature.inputMembers ++ internal.bodyBindingMembers(feature))
+      feature.inputMembers
+        .filter(m => feature.requestBlob.isEmpty || isRouteParameter(m))
         .flatMap(member => internal.referencedModelNames(member.typeName, knownModelNames))
-    (internal.operationBodyModelNames(feature) ++ variantTypes ++ inputMemberModelTypes).distinct.sorted
+    val bodyTypes             = if (feature.requestBlob.isDefined) Nil else internal.operationBodyModelNames(feature)
+    (bodyTypes ++ variantTypes ++ inputMemberModelTypes).distinct.sorted
   }
 
   def clientOperationImportedModelNames(
@@ -185,7 +188,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
       operation: OperationModel[HttpOperationMeta]
   ): List[String] = {
     val operationModelNames = operationImportedModelNames(ctx, operation)
-    val clientVariantTypes  = clientResponseVariants(ctx, operation).map(_.variantTypeName).filterNot(_ == "__empty__")
+    val clientVariantTypes  = ctx.subject.service.meta.feature.serviceErrors.map(_.responseVariant.variantTypeName)
     (operationModelNames ++ clientVariantTypes).distinct.sorted
   }
 
@@ -245,50 +248,46 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def bodyMemberTypeAnnotation(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
-      member: HttpOperationInputMemberMeta
+      member: HttpOperationInputMemberMeta,
+      streamType: Option[String] = None
   ): String =
-    internal
-      .inputFields(ctx, operation)
-      .find(_.name == member.name)
-      .map { field =>
-        val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
-        internal.renderInputType(ctx, tpe)
-      }
-      .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
+    if (operation.meta.feature.requestBlob.isDefined) {
+      val tpe = streamType.getOrElse("bytes")
+      if (member.required) tpe else s"$tpe | None"
+    } else
+      internal
+        .inputFields(ctx, operation)
+        .find(_.name == member.name)
+        .map { field =>
+          val tpe = if (member.required) HttpNeutralModelTemplateAttributes.valueType(field) else optional(field.tpe)
+          internal.renderInputType(ctx, tpe)
+        }
+        .getOrElse(httpMemberTypeAnnotation(ctx, member, member.required))
 
   def documentBodyRequired(operation: OperationModel[HttpOperationMeta]): Boolean =
     operation.meta.feature.inputMembers.exists(_.required)
 
   def responseTypeName(operation: OperationModel[HttpOperationMeta]): String =
     operation.meta.feature.responseVariants.find(_.statusCode == operation.meta.feature.successStatus) match {
-      case None                                                    => "None"
-      case Some(variant) if variant.variantTypeName == "__empty__" => "None"
-      case Some(variant)                                           => variant.variantTypeName
+      case None                                                     => "None"
+      case Some(_) if operation.meta.feature.responseBlob.isDefined => "bytes"
+      case Some(variant) if variant.variantTypeName == "__empty__"  => "None"
+      case Some(variant)                                            => variant.variantTypeName
     }
 
-  def operationProtocolReturnType(operation: OperationModel[HttpOperationMeta]): String = {
-    val feature         = operation.meta.feature
-    val hasEmptySuccess =
-      feature.responseVariants.exists(variant =>
-        variant.statusCode == feature.successStatus && variant.variantTypeName == "__empty__")
-    val types           =
-      feature.responseVariants.map(_.variantTypeName).filterNot(_ == "__empty__").distinct
-    val allTypes        = if (hasEmptySuccess) types :+ "None" else types
-    if (allTypes.isEmpty) {
-      "None"
-    } else {
-      allTypes.mkString(" | ")
-    }
-  }
+  def operationProtocolReturnType(operation: OperationModel[HttpOperationMeta]): String =
+    internal.returnType(operation.meta.feature, operation.meta.feature.responseVariants, "AsyncIterable[bytes]")
 
   def operationServiceCallExpression(
       ctx: RouteGroupView,
       operation: OperationModel[HttpOperationMeta],
-      payload: Option[String => String] = None
+      payload: Option[String => String] = None,
+      services: String = "services",
+      auth: String = "auth"
   ): String = {
-    val args   = internal.operationCallArgumentList(ctx, operation, payload)
+    val args   = internal.operationCallArgumentList(ctx, operation, payload, auth)
     val target =
-      s"services.${HttpNeutralServiceTemplateAttributes.apiModuleName(tag(ctx))}.${operationMethodName(ctx, operation.id.name)}"
+      s"$services.${HttpNeutralServiceTemplateAttributes.apiModuleName(tag(ctx))}.${operationMethodName(ctx, operation.id.name)}"
     if (args.length <= 2) {
       s"await $target(${args.mkString(", ")})"
     } else {
@@ -298,19 +297,22 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   def clientMethodParameters(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      streamType: Option[String] = None
   ): List[String] = {
     val feature     = operation.meta.feature
     val routeParams =
-      feature.inputMembers.filter(isRouteParameter).map { member =>
-        s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}"
+      feature.inputMembers.filter(isRouteParameter).filterNot(m => feature.signatureMember.contains(m.name)).map {
+        member =>
+          s"${routeParameterName(ctx, member.name)}: ${httpMemberTypeAnnotation(ctx, member, member.required)}"
       }
     val bodyParams  = feature.bodyBinding match {
       case HttpOperationBodyBindingMeta.Document(inputShapeName) =>
         List(s"${routeParameterName(ctx, inputShapeName)}: $inputShapeName")
       case HttpOperationBodyBindingMeta.Members(members)         =>
         members.map { member =>
-          s"${routeParameterName(ctx, member.name)}: ${bodyMemberTypeAnnotation(ctx, operation, member)}"
+          val annotation = bodyMemberTypeAnnotation(ctx, operation, member, streamType)
+          s"${routeParameterName(ctx, member.name)}: $annotation"
         }
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val suffix = if (documentBodyRequired(operation)) "" else " | None = None"
@@ -318,37 +320,34 @@ object HttpNeutralRouteGroupTemplateAttributes {
       case HttpOperationBodyBindingMeta.None                     =>
         Nil
     }
-    routeParams ++ bodyParams
+    routeParams ++ bodyParams ++ feature.signatureMember.map(name =>
+      s"${routeParameterName(ctx, name)}: str | None = None")
   }
 
-  def clientMethodReturnType(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): String = {
-    val variants        = clientResponseVariants(ctx, operation)
-    val hasEmptySuccess = variants.exists(variant =>
-      variant.statusCode == operation.meta.feature.successStatus && variant.variantTypeName == "__empty__")
-    val types           = variants.map(_.variantTypeName).filterNot(_ == "__empty__").distinct
-    val allTypes        = if (hasEmptySuccess) types :+ "None" else types
-    if (allTypes.isEmpty) "None" else allTypes.mkString(" | ")
-  }
+  def clientMethodReturnType(ctx: RouteGroupView, operation: OperationModel[HttpOperationMeta]): String =
+    internal.returnType(operation.meta.feature, clientResponseVariants(ctx, operation), "bytes")
 
   def clientRequestUrlExpression(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      local: String => String = identity
   ): String = {
     val pathMembers     =
       operation.meta.feature.inputMembers.filter(member => internal.isPathLabelBinding(member))
     val interpolatedUri =
       pathMembers.foldLeft(operation.meta.feature.uriPattern) { case (uri, member) =>
-        val parameter = routeParameterName(ctx, member.name)
+        val encoded = "{" + local("_encoded_" + routeParameterName(ctx, member.name)) + "}"
         uri
-          .replace("{" + member.name + "+}", "{_encoded_" + parameter + "}")
-          .replace("{" + member.name + "}", "{_encoded_" + parameter + "}")
+          .replace("{" + member.name + "+}", encoded)
+          .replace("{" + member.name + "}", encoded)
       }
     s"f\"{self._base_url}$interpolatedUri\""
   }
 
   def clientRequestPathLabelsBlock(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      local: String => String = identity
   ): String =
     operation.meta.feature.inputMembers
       .filter(member => internal.isPathLabelBinding(member))
@@ -356,23 +355,49 @@ object HttpNeutralRouteGroupTemplateAttributes {
         val parameter = routeParameterName(ctx, member.name)
         val greedy    = operation.meta.feature.uriPattern.contains("{" + member.name + "+}")
         val argument  = if (greedy) s"$parameter, greedy=True" else parameter
-        s"        _encoded_$parameter = _encode_path_label($argument)"
+        s"        ${local("_encoded_" + parameter)} = _encode_path_label($argument)"
       }
       .mkString("\n")
 
+  def hasQuerySignature(operation: OperationModel[HttpOperationMeta]): Boolean = {
+    val feature = operation.meta.feature
+    feature.inputMembers.exists(m => feature.signatureMember.contains(m.name) && internal.isQueryBinding(m))
+  }
+
+  def clientBuildsQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    operationUsesAuth(operation) || operation.meta.feature.inputMembers.exists(internal.isQueryBinding)
+
+  def clientPassesQueryMapping(operation: OperationModel[HttpOperationMeta]): Boolean = {
+    val feature = operation.meta.feature
+    clientBuildsQuery(operation) &&
+    (feature.signatureMember.isDefined || feature.requestBlob.isDefined || feature.responseBlob.isDefined)
+  }
+
+  def clientEncodesQuery(operation: OperationModel[HttpOperationMeta]): Boolean =
+    clientBuildsQuery(operation) && !clientPassesQueryMapping(operation)
+
   def clientRequestQueryParamsBlock(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      local: String => String = identity
   ): String = {
+    val url          = local("request_url")
+    val urlLine      = s"        $url = ${clientRequestUrlExpression(ctx, operation, local)}"
+    val params       = local("query_params")
+    val mapping      = clientPassesQueryMapping(operation)
+    val authParams   = if (mapping) local("auth_params") else params
+    val query        = local("query_string")
+    val item         = local("value")
     val queryMembers = operation.meta.feature.inputMembers.filter(member => internal.isQueryBinding(member))
-    if (queryMembers.isEmpty && !operationUsesAuth(operation)) {
-      return s"        request_url = ${clientRequestUrlExpression(ctx, operation)}"
+    if (!clientBuildsQuery(operation)) {
+      return urlLine
     }
     val lines        = queryMembers.flatMap { member =>
       val wireName                          = member.binding match {
         case HttpInputMemberBindingMeta.Query(name) => name
         case _                                      => member.name
       }
+      val key                               = io.circe.Json.fromString(wireName).noSpaces
       val parameter                         = routeParameterName(ctx, member.name)
       def serialized(value: String): String = member.timestampFormat match {
         case Some(HttpTimestampFormat.EpochSeconds) =>
@@ -381,15 +406,20 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case _                                      => s"_serialize_query_value($value)"
       }
       val append                            =
-        if (member.typeName.startsWith("List[")) {
+        if (mapping) {
+          val values =
+            if (member.typeName.startsWith("List[")) s"${serialized(item)} for $item in $parameter"
+            else serialized(parameter)
+          List(s"        $params[$key] = [$values]")
+        } else if (member.typeName.startsWith("List[")) {
           List(
-            s"        for value in $parameter:",
-            s"            query_params.append((\"$wireName\", ${serialized("value")}))"
+            s"        for $item in $parameter:",
+            s"            $params.append(($key, ${serialized(item)}))"
           )
         } else {
           List(
-            "        query_params.append(",
-            s"            (\"$wireName\", ${serialized(parameter)})",
+            s"        $params.append(",
+            s"            ($key, ${serialized(parameter)})",
             "        )"
           )
         }
@@ -397,38 +427,46 @@ object HttpNeutralRouteGroupTemplateAttributes {
     }
     val authLines    =
       if (operationUsesAuth(operation)) {
-        List(
+        Option.when(mapping)(s"        $authParams: list[tuple[str, str]] = []").toList ++ List(
           "        apply_operation_auth(",
           s"            OPERATION_AUTH_BINDINGS[\"${operationMethodName(ctx, operation.id.name)}\"],",
           "            self._auth_provider,",
-          "            headers,",
-          "            query_params,",
+          s"            ${local("headers")},",
+          s"            $authParams,",
           "        )"
-        )
+        ) ++ Option.when(mapping) {
+          val key = local("auth_key")
+          s"        for $key, $item in $authParams:\n            $params.setdefault($key, []).append($item)"
+        }
       } else {
         Nil
       }
     (
-      List("        query_params: list[tuple[str, str]] = []") ++
+      List(
+        if (mapping) s"        $params: dict[str, list[str]] = {}"
+        else s"        $params: list[tuple[str, str]] = []") ++
         lines ++
         authLines ++
-        List(
-          "        query_string = urlencode(query_params, quote_via=quote)",
-          s"        request_url = ${clientRequestUrlExpression(ctx, operation)}",
-          "        if query_string:",
-          "            request_url = f\"{request_url}?{query_string}\""
-        )
+        (if (mapping) List(urlLine)
+         else
+           List(
+             s"        $query = urlencode($params, quote_via=quote)",
+             urlLine,
+             s"        if $query:",
+             s"            $url = f\"{$url}?{$query}\""
+           ))
     ).mkString("\n")
   }
 
   def clientRequestHeadersBlock(
       ctx: RouteGroupView,
-      operation: OperationModel[HttpOperationMeta]
+      operation: OperationModel[HttpOperationMeta],
+      headers: String = "headers"
   ): String = {
     val headerMembers =
       operation.meta.feature.inputMembers.filter(member => internal.isHeaderBinding(member))
     if (headerMembers.isEmpty && !operationUsesAuth(operation)) {
-      "        headers: dict[str, str] | None = None"
+      s"        $headers: dict[str, str] | None = None"
     } else {
       val assignmentLines =
         headerMembers.map { member =>
@@ -437,14 +475,15 @@ object HttpNeutralRouteGroupTemplateAttributes {
             case _                                       => member.name
           }
           val paramName  = routeParameterName(ctx, member.name)
+          val key        = io.circe.Json.fromString(headerName).noSpaces
           if (member.required) {
-            s"""        headers["$headerName"] = str($paramName)"""
+            s"        $headers[$key] = str($paramName)"
           } else {
             s"""        if $paramName is not None:
-            |            headers["$headerName"] = str($paramName)""".stripMargin
+            |            $headers[$key] = str($paramName)""".stripMargin
           }
         }
-      ("        headers: dict[str, str] = {}" +: assignmentLines).mkString("\n")
+      (s"        $headers: dict[str, str] = {}" +: assignmentLines).mkString("\n")
     }
   }
 
@@ -491,6 +530,18 @@ object HttpNeutralRouteGroupTemplateAttributes {
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
+    def returnType(feature: HttpOperationMeta, variants: List[HttpResponseVariantMeta], streamType: String): String = {
+      val types = variants
+        .filterNot(_.variantTypeName == "__empty__")
+        .map { variant =>
+          if (variant.statusCode != feature.successStatus) variant.variantTypeName
+          else feature.responseBlob.fold(variant.variantTypeName)(blob => if (blob.streaming) streamType else "bytes")
+        }
+        .distinct
+      val empty = variants.exists(v => v.statusCode == feature.successStatus && v.variantTypeName == "__empty__")
+      (types ++ Option.when(empty || types.isEmpty)("None")).mkString(" | ")
+    }
+
     def renderInputType[S](ctx: TemplateView[S, HttpMeta], tpe: NeutralType): String =
       ctx.typeRenderer.render(tpe, RenderContext(typeResolver(ctx), ctx.conventions))
 
@@ -535,6 +586,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case _                                 => true
       }
 
+    def flattenedMemberNames(op: OperationModel[HttpOperationMeta]): List[String] = {
+      val feature = op.meta.feature
+      (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(feature)).map(_.name)
+    }
+
     def bodyBindingMembers(feature: HttpOperationMeta): List[HttpOperationInputMemberMeta] =
       feature.bodyBinding match {
         case HttpOperationBodyBindingMeta.Members(members) => members
@@ -557,7 +613,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
     def operationCallArgumentList(
         ctx: RouteGroupView,
         operation: OperationModel[HttpOperationMeta],
-        payload: Option[String => String] = None
+        payload: Option[String => String] = None,
+        auth: String = "auth"
     ): List[String] = {
       val feature   = operation.meta.feature
       val routeArgs =
@@ -585,7 +642,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case HttpOperationBodyBindingMeta.None                     =>
           Nil
       }
-      val authArgs  = if (operationUsesAuth(operation)) List("auth=auth") else Nil
+      val authArgs  = if (operationUsesAuth(operation)) List(s"$auth=$auth") else Nil
       authArgs ++ routeArgs ++ bodyArgs
     }
 
