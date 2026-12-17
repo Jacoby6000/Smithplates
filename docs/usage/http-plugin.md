@@ -132,6 +132,10 @@ structure ReceiveInput {
 }
 ```
 
+Bundled Python REST targets reject flattened input members that map to the
+same parameter, such as `proofValue` and `proof_value`. Rename one member
+and update any `@signedBy` reference to it. The wire header can stay the same.
+
 Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
 `async def verify(self, signature: str, payload: bytes) -> bool`. Ordinary
 authentication runs first. Missing, blank, duplicate or rejected signatures

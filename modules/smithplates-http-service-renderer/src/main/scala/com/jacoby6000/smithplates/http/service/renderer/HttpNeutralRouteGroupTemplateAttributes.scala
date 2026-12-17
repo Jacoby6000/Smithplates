@@ -153,8 +153,7 @@ object HttpNeutralRouteGroupTemplateAttributes {
   def routeGroupNeedsDecimalImport(ctx: RouteGroupView): Boolean = {
     val resolver = internal.typeResolver(ctx)
     restOperations(ctx).exists { op =>
-      val feature = op.meta.feature
-      val bound   = (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(op)).map(_.name).toSet
+      val bound = internal.flattenedMemberNames(op).toSet
       internal.inputFields(ctx, op).exists(f => bound(f.name) && containsType(f.tpe, BigDecimalT, resolver))
     }
   }
@@ -612,6 +611,11 @@ object HttpNeutralRouteGroupTemplateAttributes {
         case HttpOperationBodyBindingMeta.None => false
         case _                                 => true
       }
+
+    def flattenedMemberNames(op: OperationModel[HttpOperationMeta]): List[String] = {
+      val feature = op.meta.feature
+      (feature.inputMembers.filter(isRouteParameter) ++ bodyBindingMembers(feature)).map(_.name)
+    }
 
     def bodyBindingMembers(feature: HttpOperationMeta): List[HttpOperationInputMemberMeta] =
       feature.bodyBinding match {

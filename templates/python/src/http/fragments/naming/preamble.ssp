@@ -157,8 +157,7 @@ def methodView(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta
 }
 
 def authArgument(view: Routes.RouteGroupView, op: OperationModel[HttpOperationMeta]): String = {
-  val members = op.meta.feature.inputMembers.filter(Routes.isRouteParameter) ++ Routes.bodyBindingMembers(op)
-  val names = members.map(_.name) ++ Routes.documentBodyInputShape(op)
+  val names = Routes.internal.flattenedMemberNames(op) ++ Routes.documentBodyInputShape(op)
   freshName("auth", names.map(Routes.memberName(view, _)).toSet ++ Routes.documentBodyParameter(view, op).map(_._1))
 }
 
