@@ -58,7 +58,11 @@ keep their recursive definitions under the operation's JSON body schema.
 Exclude null only at the root for `Document` and its aliases.
 An operation-specific JSON Schema `$id` scopes `$defs` references independently
 of router prefixes.
-The client signs one serialization and sends it as content. Pass signed
+Check UTF-8 strings and keys while normalizing `Document` numbers. The
+decimal decoder accepts escaped unpaired surrogates.
+Check nested numbers before `signed_json_bytes` serializes the body:
+non-finite floats otherwise become JSON null. The client signs that one
+serialization and sends it as content. Pass signed
 requests' query values as raw pairs so client defaults cannot replace them.
 For signed and binary operations, check modeled request headers and effective
 auth bindings before generating clients that replace trace context headers.

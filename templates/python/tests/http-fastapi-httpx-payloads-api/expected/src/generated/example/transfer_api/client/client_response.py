@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from decimal import Decimal
+
 import httpx
 from generated.example.failure import Failure
 from generated.example.notice import Notice
@@ -11,6 +14,29 @@ from generated.example.transfer_api.model_validation import validate_api_model
 from pydantic import BaseModel, TypeAdapter
 
 body_adapter = TypeAdapter(object)
+
+
+def _check_finite(value: object) -> None:
+    # JSON serialization would silently replace non-finite floats with null.
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Expected a finite JSON number")
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ValueError("Expected a finite JSON number")
+    if isinstance(value, BaseModel):
+        for _, item in value:
+            _check_finite(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _check_finite(key)
+            _check_finite(item)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for item in value:
+            _check_finite(item)
+
+
+def signed_json_bytes(value: object) -> bytes:
+    _check_finite(value)
+    return body_adapter.dump_json(value, by_alias=True, exclude_none=True)
 
 
 class ClientResponseError(Exception):

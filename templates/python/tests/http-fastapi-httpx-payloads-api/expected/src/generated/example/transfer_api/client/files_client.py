@@ -18,8 +18,8 @@ from generated.example.greeting import Greeting
 from generated.example.notice import Notice
 from generated.example.receipt import Receipt
 from generated.example.transfer_api.client import SignatureSigner
-from generated.example.transfer_api.client.client_response import body_adapter as _body_adapter
 from generated.example.transfer_api.client.client_response import parse_client_response
+from generated.example.transfer_api.client.client_response import signed_json_bytes as _signed_json_bytes
 from generated.example.transfer_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
 
@@ -75,7 +75,7 @@ class FilesApiClient:
         body: Notice,
         signature: str | None = None,
     ) -> Receipt:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = _signed_json_bytes(body)
         if self._signature_signer is not None:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
@@ -104,7 +104,7 @@ class FilesApiClient:
         body: Notice,
         signature: str | None = None,
     ) -> Notice:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = _signed_json_bytes(body)
         if self._signature_signer is not None:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
@@ -134,7 +134,7 @@ class FilesApiClient:
         body: Notice,
         signature: str | None = None,
     ) -> Receipt:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = _signed_json_bytes(body)
         if self._signature_signer is not None:
             signature = self._signature_signer.sign(_payload_bytes)
         if not signature or not signature.strip():
@@ -341,7 +341,7 @@ class FilesApiClient:
         body: Decimal,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -399,7 +399,7 @@ class FilesApiClient:
         body: Code | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -428,7 +428,7 @@ class FilesApiClient:
         body: int | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -457,7 +457,7 @@ class FilesApiClient:
         body: object,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -486,7 +486,7 @@ class FilesApiClient:
         body: bool | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -515,7 +515,7 @@ class FilesApiClient:
         body: Greeting | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -544,7 +544,7 @@ class FilesApiClient:
         body: list[str] | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -573,7 +573,7 @@ class FilesApiClient:
         body: dict[str, str] | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -602,7 +602,7 @@ class FilesApiClient:
         body: float | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
@@ -631,7 +631,7 @@ class FilesApiClient:
         body: str | None,
         proof: str | None = None,
     ) -> Receipt:
-        _payload_bytes = b"" if body is None else _body_adapter.dump_json(body, by_alias=True, exclude_none=True)
+        _payload_bytes = b"" if body is None else _signed_json_bytes(body)
         if self._signature_signer is not None:
             proof = self._signature_signer.sign(_payload_bytes)
         if not proof or not proof.strip():
