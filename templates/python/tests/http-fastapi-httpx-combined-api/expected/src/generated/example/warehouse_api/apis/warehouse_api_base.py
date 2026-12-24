@@ -42,7 +42,7 @@ class WarehouseApiServiceProtocol(Protocol):
         idempotency_key: str | None,
         warehouse_id: str,
         shelf_id: str,
-        limit: int | None,
+        limit: int,
         tags: list[str] | None,
         details: ItemDetails,
     ) -> ShelfItemOutput | Conflict | ServiceUnavailable:
@@ -60,20 +60,20 @@ class WarehouseApiServiceProtocol(Protocol):
         detail: Field | None,
         note: Annotated | None,
         number: Decimal | None,
-        price: _Decimal | None,
+        price: _Decimal,
     ) -> ShelfSkuOutput: ...
     async def record_package(
         self,
         room: int,
-        price: _Decimal | None,
+        price: _Decimal,
         details: SelectionDetails | None,
         count: int,
-        active: bool | None,
+        active: bool,
     ) -> ShelfSkuOutput: ...
     async def reject_null_body(
         self,
         room: int,
-        named: dict[str, PackageDetails] | None,
+        named: dict[str, PackageDetails],
     ) -> ShelfSkuOutput: ...
     async def require_package(
         self,
@@ -93,9 +93,9 @@ class WarehouseApiServiceProtocol(Protocol):
     async def set_count(
         self,
         room: int,
-        size: int | None,
-        condition: Condition | None,
-        count: int | None,
+        size: int,
+        condition: Condition,
+        count: int,
     ) -> ShelfSkuOutput: ...
     async def set_priority(
         self,
@@ -120,7 +120,7 @@ class WarehouseApiServiceProtocol(Protocol):
         self,
         shelf_id: str,
         text: str,
-        item_count: int | None,
+        item_count: int,
     ) -> ShelfSkuOutput: ...
     async def _validation(
         self,

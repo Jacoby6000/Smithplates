@@ -26,6 +26,7 @@ from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.type_adapter import TypeAdapter
 from generated.example.warehouse_api.api_exception_handler import DefaultFallbackApiExceptionHandler
+from generated.example.warehouse_api.apis.warehouse_api_base import WarehouseApiServiceProtocol
 from generated.example.warehouse_api.app_factory import (
     configure_fallback_exception_handlers,
     configure_services,
@@ -46,6 +47,15 @@ def item(**changes: object) -> ItemDetails:
             **changes,
         }
     )
+
+
+def test_defaulted_arguments_are_concrete_after_dispatch() -> None:
+    hints = get_type_hints(WarehouseApiServiceProtocol.set_count)
+    assert hints["condition"] is Condition
+    assert hints["size"] is hints["count"] is int
+    shelf = get_type_hints(WarehouseApiServiceProtocol.create_shelf_item)
+    assert shelf["limit"] is int
+    assert shelf["tags"] == list[str] | None
 
 
 def test_defaults_apply_only_to_missing_fields() -> None:
@@ -174,6 +184,7 @@ async def test_mixed_framework_names_preserve_model_types(warehouse: Warehouse) 
         args = service.put_items.await_args.kwargs
         assert isinstance(args["items"], BaseModel) and args["items"].count == 1
         assert isinstance(args["adapter"], TypeAdapter) and args["adapter"].count == 2
+        assert await client.put_items(**args) == OUTPUT
 
 
 @pytest.mark.asyncio
@@ -249,11 +260,13 @@ def test_explicit_null_uses_validation_handler() -> None:
     service = AsyncMock()
     handler = AsyncMock(wraps=DefaultFallbackApiExceptionHandler())
     client = TestClient(create_app(ApiServices(warehouse_api=service), handler))
-    for body in (b"false", b"null"):
+    for body in (b"false", b"null", b'"private-value"'):
         response = client.post("/counts/7", content=body, headers={"content-type": "application/json"})
         assert response.status_code == 422
         assert response.headers["content-type"] == "application/problem+json"
         assert response.json()["title"] == "Request validation failed"
+        assert response.json()["detail"] == "Invalid request"
+        assert "private-value" not in response.text
         handler.handle_validation_error.assert_awaited_once()
         assert handler.handle_validation_error.await_args.args[1].errors()[0]["loc"] == ("body",)
         handler.reset_mock()

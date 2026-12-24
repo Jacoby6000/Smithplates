@@ -109,8 +109,9 @@ the server default at each depth. Signed request subclasses with allowed extras
 use the `Document` validator on each extra value. When an extra matches a
 Python field name, check the original mapping for the wire alias before
 counting the field as set. Check extras separately from collection defaults.
-Build deferred serializers
-when forwarding these models through signed clients. In-place edits to default
+Build deferred serializers when forwarding request models through signed
+clients or ordinary member-bound JSON bodies. A FastAPI adapter can construct
+a subclass without initializing its own Pydantic serializer. In-place edits to default
 lists and maps leave `model_fields_set` unchanged. During finite-number checks,
 copy only changed paths to mark populated defaults as set. Serialize once with
 `exclude_unset` to retain explicit nulls and extras without adding absent fields.

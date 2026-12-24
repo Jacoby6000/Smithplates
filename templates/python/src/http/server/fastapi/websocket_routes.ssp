@@ -267,11 +267,21 @@ ${indent}try:
 <% if (ctx.openTelemetry.enabled) { %>
                 async for raw in session.frames(socket):
                     with session.incoming(raw) as payload:
-                        message = session.validate(payload, _${methodName}_input_adapter)
+                        try:
+                            message = session.validate(payload, _${methodName}_input_adapter)
+                        except (ValueError, RecursionError):
+                            await socket.close(code=1008)
+                            return
 <% } else { %>
             while True:
-                raw = await websocket.receive_text()
-                message = _${methodName}_input_adapter.validate_python(json.loads(raw))
+                event = await websocket.receive()
+                if event["type"] == "websocket.disconnect":
+                    return
+                try:
+                    message = _${methodName}_input_adapter.validate_python(json.loads(event.get("text") or ""))
+                except (ValueError, RecursionError):
+                    await websocket.close(code=1008)
+                    return
 <% } %>
 <% } %>
 ${dispatchIndent}await handlers.${handler}(

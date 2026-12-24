@@ -98,15 +98,29 @@ def test_allowed_extras_cannot_shadow_frame_members() -> None:
     app.include_router(build_websocket_router(handlers))
     client = TestClient(app)
     for keys in ({"reply_to": ""}, {"reply-to": "ok", "reply_to": 42}):
-        with pytest.raises(ValidationError, match="Extra frame key"), client.websocket_connect("/rooms/abc/send") as ws:
+        with client.websocket_connect("/rooms/abc/send") as ws:
             ws.send_json({"text": "hi", **keys})
-            ws.receive_text()
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_text()
+            assert closed.value.code == 1008
     handlers.handle_send_room_message.assert_not_awaited()
     with client.websocket_connect("/rooms/abc/send") as ws:
         ws.send_json({"text": "hi", "reply-to": "ok", "unknown": 1})
         assert ws.receive_text() == "hi"
     message = handlers.handle_send_room_message.await_args.kwargs["message"]
     assert message["reply_to"] == "ok" and message["unknown"] == 1
+
+
+def test_malformed_frames_close_without_echoing_input() -> None:
+    app = FastAPI()
+    handlers = AsyncMock()
+    app.include_router(build_websocket_router(handlers))
+    client = TestClient(app)
+    for frame in ("private", '{"count":"private"}', "[" * 2000):
+        with client.websocket_connect("/rooms/abc/send") as ws:
+            ws.send_text(frame)
+            assert ws.receive() == {"type": "websocket.close", "code": 1008, "reason": ""}
+    handlers.handle_send_room_message.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FastAPI service signatures reflect defaults applied before dispatch. HTTPX and HTTPX2 clients can forward validated member bodies with deferred serializers.
+- The default FastAPI 422 problem no longer echoes rejected values. Invalid WebSocket messages close with 1008 instead of raising validation errors through ASGI.
+
 - Python WebSocket member frames use `@jsonName` or the original Smithy name on the wire. Client and handler dictionaries keep Python keys.
 - Python HTTP models honor `@jsonName` on structures and union variants, including nested WebSocket messages, mixed REST bodies, nested payload dispatch, and client response header decoding.
 

@@ -82,8 +82,14 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         await websocket.accept()
         try:
             while True:
-                raw = await websocket.receive_text()
-                message = _chat_stream_input_adapter.validate_python(json.loads(raw))
+                event = await websocket.receive()
+                if event["type"] == "websocket.disconnect":
+                    return
+                try:
+                    message = _chat_stream_input_adapter.validate_python(json.loads(event.get("text") or ""))
+                except (ValueError, RecursionError):
+                    await websocket.close(code=1008)
+                    return
                 await handlers.handle_chat_stream(
                     websocket,
                     message=message,
@@ -114,8 +120,14 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         await websocket.accept()
         try:
             while True:
-                raw = await websocket.receive_text()
-                message = _send_room_message_input_adapter.validate_python(json.loads(raw))
+                event = await websocket.receive()
+                if event["type"] == "websocket.disconnect":
+                    return
+                try:
+                    message = _send_room_message_input_adapter.validate_python(json.loads(event.get("text") or ""))
+                except (ValueError, RecursionError):
+                    await websocket.close(code=1008)
+                    return
                 await handlers.handle_send_room_message(
                     websocket,
                     room_id=room_id,

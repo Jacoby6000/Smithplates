@@ -525,8 +525,8 @@ object HttpNeutralRouteGroupTemplateAttributes {
             }
             .mkString("{\n                    ", ",\n                    ", "\n                }")
         }
-        s""", json=$adapter.dump_python(
-            |                $value, mode="json", ${options(value)}
+        s""", json=$adapter(
+            |                $value, ${options(value)}
             |            )""".stripMargin
       case nested: HttpOperationBodyBindingMeta.NestedDocument   =>
         val paramName = routeParameterName(ctx, nested.payloadMemberName)

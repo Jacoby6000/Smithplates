@@ -89,6 +89,12 @@ if every member is optional or defaulted. Explicit `null` on a defaulted body re
 422 through `handle_validation_error`. Optional `@nestedProperties` payloads accept
 both omission and `null` as `None`.
 
+FastAPI service protocols use concrete types for defaulted arguments. Clients
+can still omit them. The generated fallback handler returns a generic 422
+problem without echoing input. Custom handlers receive the original validation
+exception. Invalid JSON or model validation failures on an accepted WebSocket
+close it with code 1008 and no reason.
+
 **Wire format.** With path, header or query bindings, multiple body members form
 one JSON object; a single member stays unwrapped. String payloads accept UTF-8
 `text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted

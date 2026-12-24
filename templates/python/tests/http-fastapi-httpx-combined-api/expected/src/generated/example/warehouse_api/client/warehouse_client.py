@@ -24,7 +24,7 @@ from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
 from generated.example.type_adapter import TypeAdapter
-from generated.example.warehouse_api.client.client_response import body_adapter as _body_adapter_
+from generated.example.warehouse_api.client.client_response import dump_members as _body_adapter_
 from generated.example.warehouse_api.client.client_response import parse_client_response
 from generated.example.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field as _Field  # noqa: F401
@@ -72,7 +72,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(sku, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(sku, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -126,7 +126,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(details, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(details, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -168,7 +168,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(
+            json=_body_adapter_(
                 {
                     "items": items,
                     "adapter": adapter,
@@ -177,7 +177,6 @@ class WarehouseApiClient:
                     "number": number,
                     **({"price": price} if price is not None else {}),
                 },
-                mode="json",
                 by_alias=True,
                 exclude_none=True,
             ),
@@ -208,13 +207,12 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(
+            json=_body_adapter_(
                 {
                     "details": details,
                     **({"count": count} if count is not None else {}),
                     **({"active": active} if active is not None else {}),
                 },
-                mode="json",
                 by_alias=True,
                 exclude_none=True,
             ),
@@ -236,7 +234,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(named, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(named, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -289,9 +287,8 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(
+            json=_body_adapter_(
                 {"from": from_, "_token": _token, "_bodyAdapter": _body_adapter, "field_from": field_from},
-                mode="json",
                 by_alias=True,
                 exclude_none=True,
             ),
@@ -323,7 +320,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(count, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(count, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -342,7 +339,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(priority, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(priority, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -369,7 +366,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(slots, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(slots, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -391,9 +388,8 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(
+            json=_body_adapter_(
                 {"packages": packages, "named": named, "priority": priority, "receipt": receipt},
-                mode="json",
                 by_alias=True,
                 exclude_none=True,
             ),
@@ -416,9 +412,8 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(
+            json=_body_adapter_(
                 {"item-text": text, **({"itemCount": item_count} if item_count is not None else {})},
-                mode="json",
                 by_alias=True,
                 exclude_none=True,
             ),
@@ -440,7 +435,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter_.dump_python(packages, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter_(packages, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
