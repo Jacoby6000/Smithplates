@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-24
+
 ### Added
 
 - Python clients reject undeclared HTTP 204 responses. Declare `@emptySuccess` to allow an alternate empty result.
@@ -34,7 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - FastAPI service signatures reflect defaults applied before dispatch. HTTPX and HTTPX2 clients can forward validated member bodies with deferred serializers.
 - The default FastAPI 422 problem no longer echoes rejected values. Invalid WebSocket messages close with 1008 instead of raising validation errors through ASGI.
-
 - Python WebSocket member frames use `@jsonName` or the original Smithy name on the wire. Client and handler dictionaries keep Python keys.
 - Python HTTP models honor `@jsonName` on structures and union variants, including nested WebSocket messages, mixed REST bodies, nested payload dispatch, and client response header decoding.
 
@@ -384,7 +385,8 @@ WebSockets, and related generated-output fixes.
 Previous stable release before the language-neutral codegen epic.
 See git history `v0.2.5` for the full 0.2.x line.
 
-[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Jacoby6000/Smithplates/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/Jacoby6000/Smithplates/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/Jacoby6000/Smithplates/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Jacoby6000/Smithplates/compare/v0.10.0...v0.11.0
