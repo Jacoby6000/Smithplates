@@ -6,6 +6,30 @@ import munit.FunSuite
 import software.amazon.smithy.model.shapes.ShapeId
 
 final class SqlIrExtractorSpec extends FunSuite {
+  test("named scalars use primitive types inside collections but UUID and enum names survive") {
+    val model                         = SqlTestModelLoader.assemble(
+      "scalars.smithy" ->
+        """
+          |$version: "2.0"
+          |namespace example
+          |use smithplates.codegen.sql#sqlUuid
+          |@range(min: 0)
+          |integer Count
+          |list Counts { member: Count }
+          |map Groups { key: String, value: Counts }
+          |@sqlUuid
+          |string TenantId
+          |enum State { ACTIVE }
+          |""".stripMargin
+    )
+    def resolve(name: String): String =
+      SqlIrTypeNameResolver.resolveShapeTypeName(model, ShapeId.fromParts("example", name))
+
+    assertEquals(resolve("Groups"), "Map[String, List[Integer]]")
+    assertEquals(resolve("TenantId"), "TenantId")
+    assertEquals(resolve("State"), "State")
+  }
+
   test("Extractor - fails when sql table has no primary key") {
     val model = SqlTestModelLoader.assemble(
       "missing-primary-key.smithy" ->

@@ -15,6 +15,11 @@ use smithplates.codegen.sql#DerivedStruct
 use smithy.api#error
 use smithy.api#required
 
+@length(min: 1)
+string Label
+
+timestamp RecordedAt
+
 /// Deepest nested structure: only reachable transitively through the @sqlJson
 /// column. Must still get _dump_/_map_to_ helpers and must surface the
 /// Timestamp mapper (recorded_at) via the JSON structure closure.
@@ -24,14 +29,14 @@ structure GeoCoordinates {
     @required
     lng: Float
     @required
-    recorded_at: Timestamp
+    recorded_at: RecordedAt
 }
 
 /// Intermediate nested structure: referenced by ContactInfo, not a @sqlJson
 /// column itself. Must be emitted with dump/map helpers via the closure.
 structure PostalAddress {
     @required
-    street: String
+    street: Label
     @required
     city: String
     @required
@@ -48,7 +53,7 @@ structure ContactInfo {
 }
 
 list Labels {
-    member: String
+    member: Label
 }
 
 list Contacts {
@@ -71,7 +76,7 @@ structure CollectionOnlyValue {
 }
 
 union NestedChoice {
-    text: String
+    text: Label
     deeper: InnerChoice
 }
 
@@ -94,7 +99,7 @@ structure Customer {
     @sqlAutoUuid
     id: String
     @required
-    name: String
+    name: Label
     @required
     @sqlJson
     contact: ContactInfo

@@ -586,8 +586,6 @@ object SqlNeutralServiceTemplateAttributes {
     def typeName(ctx: ServiceView, tpe: NeutralType): String =
       tpe match {
         case NeutralType.OptionalT(inner) => typeName(ctx, inner)
-        case ref: NeutralType.ModelRef    =>
-          ctx.typeRenderer.render(ref, renderContext(ctx))
         case other                        => renderType(ctx, other)
       }
 
@@ -597,19 +595,19 @@ object SqlNeutralServiceTemplateAttributes {
     def resolver(ctx: ServiceView): TypeResolver[SqlMeta] =
       new TypeResolver[SqlMeta] {
         def resolve(ref: NeutralType.ModelRef): Option[Model[SqlMeta]] =
-          ctx.usedTypes.find(_.id == ref.id)
+          ctx.usedTypes.find(_.id == ref.id).orElse(ctx.resolutionModels.find(_.id == ref.id))
 
         def classify(ref: NeutralType.ModelRef): Option[ModelKind] =
-          ctx.usedTypes.find(_.id == ref.id).map(_.kind)
+          resolve(ref).map(_.kind)
 
         def underlying(tpe: NeutralType): NeutralType =
           tpe match {
-            case ref: NeutralType.ModelRef =>
-              ctx.usedTypes.find(_.id == ref.id) match {
+            case ref: NeutralType.ModelRef if !uuidTypeNames(ctx).contains(ref.id.name) =>
+              resolve(ref) match {
                 case Some(alias: Model.Alias[SqlMeta]) => underlying(alias.underlying)
                 case _                                 => tpe
               }
-            case other                     => other
+            case other                                                                  => other
           }
       }
 
