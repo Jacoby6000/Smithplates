@@ -147,10 +147,9 @@ async def test_server_cleanup(telemetry):
     failures = total(telemetry, "smithplates.http.failures.server", "server")
     with pytest.raises(asyncio.CancelledError):
         await dispatch(app, FRAME)
-    with pytest.raises(ValueError):
-        await dispatch(app, SECRET)
-    with pytest.raises(ValueError):
-        await dispatch(app, "{}")
+    for frame in (SECRET, "{}"):
+        sent = await dispatch(app, frame)
+        assert sent[-1] == {"type": "websocket.close", "code": 1008, "reason": ""}
     await dispatch(app, code=1006)
     assert total(telemetry, WS + "message.size", "server", "count", direction="send") - count == 2
     assert total(telemetry, WS + "message.size", "server", "sum", direction="send") - size == 2

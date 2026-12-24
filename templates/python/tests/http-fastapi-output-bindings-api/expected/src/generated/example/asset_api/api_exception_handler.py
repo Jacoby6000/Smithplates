@@ -72,7 +72,7 @@ class DefaultFallbackApiExceptionHandler:
             HttpProblem(
                 title="Request validation failed",
                 status=422,
-                detail=str(exc.errors()),
+                detail="Invalid request",
             ),
         )
 

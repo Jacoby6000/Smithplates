@@ -20,6 +20,11 @@ import com.jacoby6000.smithplates.http.service.renderer.HttpNeutralServiceTempla
 object PythonClientBindings {
   final case class FilePart(name: String, filenameMember: String, mediaType: String)
 
+  def usesMemberJson(op: OperationModel[HttpOperationMeta]): Boolean =
+    op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isEmpty && Routes
+      .bodyBindingMembers(op)
+      .nonEmpty
+
   def needsNullMask(resolver: TypeResolver[HttpMeta], op: OperationModel[HttpOperationMeta]): Boolean = {
     val visited                        = scala.collection.mutable.Set.empty[ModelId]
     def marked(ref: ModelRef): Boolean =

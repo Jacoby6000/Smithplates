@@ -13,7 +13,7 @@ from generated.example.item_details import ItemDetails
 from generated.example.service_unavailable import ServiceUnavailable
 from generated.example.shelf_item_output import ShelfItemOutput
 from generated.example.shelf_sku_output import ShelfSkuOutput
-from generated.warehouse_api_client.warehouse_api.client.client_response import body_adapter as _body_adapter
+from generated.warehouse_api_client.warehouse_api.client.client_response import dump_members as _body_adapter
 from generated.warehouse_api_client.warehouse_api.client.client_response import parse_client_response
 from generated.warehouse_api_client.warehouse_api.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from pydantic import Field  # noqa: F401
@@ -87,7 +87,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(sku, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter(sku, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -115,7 +115,7 @@ class WarehouseApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=_body_adapter.dump_python(details, mode="json", by_alias=True, exclude_none=True),
+            json=_body_adapter(details, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

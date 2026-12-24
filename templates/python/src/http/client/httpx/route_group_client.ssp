@@ -84,8 +84,8 @@ from ${R.servicePackageName(ctx)}.client.operation_bindings import OPERATION_AUT
 <% for (typeName <- modelNames) { %>
 from ${R.modelTypeImportModule(ctx, typeName)} import ${typeName}
 <% } %>
-<% if (operations.exists(op => op.meta.feature.requestBlob.isEmpty && op.meta.feature.signatureMember.isEmpty && R.bodyBindingMembers(op).nonEmpty)) { %>
-from ${R.servicePackageName(ctx)}.client.client_response import body_adapter as ${adapter}
+<% if (operations.exists(Client.usesMemberJson)) { %>
+from ${R.servicePackageName(ctx)}.client.client_response import dump_members as ${adapter}
 <% } %>
 <% if (masked.nonEmpty) { %>
 from ${R.servicePackageName(ctx)}.client.client_response import body_exclusions as ${mask}

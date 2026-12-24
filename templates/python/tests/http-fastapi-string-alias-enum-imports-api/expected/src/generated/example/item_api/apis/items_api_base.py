@@ -16,5 +16,5 @@ class ItemsApiServiceProtocol(Protocol):
     async def list_items(
         self,
         kind: ItemKind | None,
-        priority: ItemPriority | None,
+        priority: ItemPriority,
     ) -> ItemListOutput: ...
