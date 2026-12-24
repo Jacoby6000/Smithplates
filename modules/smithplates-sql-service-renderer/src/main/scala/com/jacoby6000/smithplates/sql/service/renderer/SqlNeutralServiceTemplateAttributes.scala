@@ -418,17 +418,8 @@ object SqlNeutralServiceTemplateAttributes {
   def unionDiscriminatorKeys(members: List[Variant]): String =
     members.map(member => s"\"${member.name}\"").mkString(", ")
 
-  def renderType(ctx: ServiceView, tpe: NeutralType): String = {
-    val context                                      = internal.renderContext(ctx)
-    def storageType(value: NeutralType): NeutralType = value match {
-      case NeutralType.OptionalT(inner)                                     => NeutralType.OptionalT(storageType(inner))
-      case NeutralType.ListT(inner)                                         => NeutralType.ListT(storageType(inner))
-      case NeutralType.MapT(key, item)                                      => NeutralType.MapT(storageType(key), storageType(item))
-      case NeutralType.ModelRef(id) if uuidTypeNames(ctx).contains(id.name) => value
-      case other                                                            => context.typeResolver.underlying(other)
-    }
-    ctx.typeRenderer.render(storageType(tpe), context)
-  }
+  def renderType(ctx: ServiceView, tpe: NeutralType): String =
+    ctx.typeRenderer.render(tpe, internal.renderContext(ctx))
 
   def renderType(ctx: ServiceView, tpe: Option[NeutralType]): String =
     tpe.map(t => renderType(ctx, t)).getOrElse("None")
@@ -611,12 +602,12 @@ object SqlNeutralServiceTemplateAttributes {
 
         def underlying(tpe: NeutralType): NeutralType =
           tpe match {
-            case ref: NeutralType.ModelRef =>
+            case ref: NeutralType.ModelRef if !uuidTypeNames(ctx).contains(ref.id.name) =>
               resolve(ref) match {
                 case Some(alias: Model.Alias[SqlMeta]) => underlying(alias.underlying)
                 case _                                 => tpe
               }
-            case other                     => other
+            case other                                                                  => other
           }
       }
 

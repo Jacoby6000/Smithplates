@@ -23,35 +23,25 @@ object SqlIrTypeNameResolver {
 
   def resolveTypeName(model: Model, shape: Shape): String =
     shape match {
-      case structure if structure.isStructureShape =>
+      case structure if structure.isStructureShape                                  =>
         structure.asStructureShape.get().getId.getName
-      case enumShape if enumShape.isEnumShape      =>
+      case enumShape if enumShape.isEnumShape                                       =>
         enumShape.asEnumShape.get().getId.getName
-      case intEnum if intEnum.isIntEnumShape       =>
+      case intEnum if intEnum.isIntEnumShape                                        =>
         intEnum.asIntEnumShape.get().getId.getName
-      case union if union.isUnionShape             =>
+      case union if union.isUnionShape                                              =>
         union.asUnionShape.get().getId.getName
-      case listShape if listShape.isListShape      =>
+      case listShape if listShape.isListShape                                       =>
         val memberTarget = listShape.asListShape.get().getMember.getTarget
         s"List[${resolveTypeName(model, model.expectShape(memberTarget))}]"
-      case mapShape if mapShape.isMapShape         =>
+      case mapShape if mapShape.isMapShape                                          =>
         val valueTarget = mapShape.asMapShape.get().getValue.getTarget
         s"Map[String, ${resolveTypeName(model, model.expectShape(valueTarget))}]"
-      case _                                       =>
-        shape.getType match {
-          case ShapeType.STRING if !shape.sqlUuid                   => "String"
-          case ShapeType.BYTE | ShapeType.SHORT | ShapeType.INTEGER => "Integer"
-          case ShapeType.LONG                                       => "Long"
-          case ShapeType.FLOAT                                      => "Float"
-          case ShapeType.DOUBLE                                     => "Double"
-          case ShapeType.BIG_DECIMAL                                => "BigDecimal"
-          case ShapeType.BIG_INTEGER                                => "BigInteger"
-          case ShapeType.BOOLEAN                                    => "Boolean"
-          case ShapeType.BLOB                                       => "Blob"
-          case ShapeType.TIMESTAMP                                  => "Timestamp"
-          case ShapeType.DOCUMENT                                   => "Document"
-          case _                                                    => shape.getId.getName
-        }
+      case _ if shape.sqlUuid                                                       => shape.getId.getName
+      case _ if shape.getType == ShapeType.BYTE || shape.getType == ShapeType.SHORT => "Integer"
+      case _                                                                        =>
+        val primitive = shape.getType.toString.capitalize
+        if (PreludePrimitiveTypeNames(primitive)) primitive else shape.getId.getName
     }
 
   def resolveShapeTypeName(model: Model, shapeId: ShapeId): String =
