@@ -499,6 +499,8 @@ def sharedScaladocAssets: Def.Setting[_] =
     streams.value.log
   )
 
+lazy val stageSmithplatesRun = taskKey[File]("Stage the Smithy run command and its packaged runtime dependencies.")
+
 lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .dependsOn(
     smithplatesCodegenCore,
@@ -518,6 +520,19 @@ lazy val smithplatesPlugin = (project in file("modules/smithplates-plugin"))
   .settings(
     strictScala3Settings,
     name := "smithplates-plugin",
+    stageSmithplatesRun := {
+      val jars = (Runtime / fullClasspathAsJars).value.files
+      val dir = (ThisBuild / baseDirectory).value / "target" / "smithplates-run"
+      val lib = dir / "lib"
+      IO.delete(lib)
+      IO.createDirectory(lib)
+      IO.copy(jars.map(jar => jar -> (lib / jar.getName)))
+      val command = dir / "smithplates-run"
+      IO.copyFile((ThisBuild / baseDirectory).value / "scripts" / "smithplates-run", command)
+      require(command.setExecutable(true), s"Cannot make $command executable")
+      streams.value.log.info(s"Staged $command")
+      dir
+    },
     sharedScaladocAssets,
     languageNamespacedTemplateResources("python", "telemetry"),
     crossPaths := false,
