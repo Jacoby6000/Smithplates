@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate from projected Smithy JSON with [`run::artifact`](docs/usage/run.md) using a JVM launcher or a GraalVM native executable.
 - Python clients reject undeclared HTTP 204 responses. Declare `@emptySuccess` to allow an alternate empty result.
 - Python HTTP models support per-structure validation and required nullable keys. FastAPI services can mount selected route groups and return native responses. HTTPX and HTTPX2 clients support root JSON values, multipart files, omitted fields and alternate HTTP 204 responses.
 - FastAPI routes preserve modeled `request` keywords when injecting a request for authentication.

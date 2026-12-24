@@ -7,6 +7,7 @@ Guides for **consuming** Smithplates plugins in your Smithy project.
 | I want to… | Open |
 |------------|------|
 | Add the plugin and generate something on day one | [Getting started](getting-started.md) |
+| Generate from a projected model in a separate process | [Smithy `run` command](run.md) |
 | Look up a `smithy-build.json` setting | [Configuration](configuration.md) |
 | Model SQL tables / repositories / migrations | [SQL plugin](sql-plugin.md) |
 | Trace Python requests and measure service and repository activity | [Python OpenTelemetry](python-opentelemetry.md) |

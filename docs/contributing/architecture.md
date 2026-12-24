@@ -11,6 +11,17 @@ Smithplates is an SBT multi-module project (**Scala 3.3.9**, strict compiler opt
 
 ## Codegen pipeline
 
+[`SmithplatesRun`](../../modules/smithplates-plugin/src/main/scala/com/jacoby6000/smithplates/plugin/SmithplatesRun.scala)
+adapts Smithy's `run` contract to `SmithplatesBuildPlugin.execute`. It
+assembles only the incoming JSON AST and Smithy prelude. Discovering models
+from the command classpath could restore shapes the projection removed.
+`sbtn smithplatesPlugin/stageSmithplatesRun` uses packaged JARs so Scalate
+can load precompiled templates. The [native builder](../../scripts/build-native-run.py)
+traces a representative invocation, registers bundled template classes and
+resources, and checks every generated path and byte against the JVM before
+installing the executable. Test a new target with its own settings and model;
+see the [command guide](../usage/run.md).
+
 The Mermaid diagram below is generated from [`docs/reusable-components/architecture-pipeline.mmd`](../reusable-components/architecture-pipeline.mmd). Edit that component, then run `scripts/sync_reusable_components.py` to refresh embedded copies in this document and the repository [`README.md`](../../README.md).
 
 At a high level: **Smithy → IR → platform outputs**. The diagram below is the user-facing story; the stages table and sections after it map that story onto modules.
