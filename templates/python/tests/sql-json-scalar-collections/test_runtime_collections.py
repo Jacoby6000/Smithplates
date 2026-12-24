@@ -75,7 +75,7 @@ async def test_sqlite_collection_boundaries() -> None:
 @pytest.mark.integration
 @pytest.mark.postgres
 async def test_postgres_collection_boundaries(postgres_container: PostgresContainer) -> None:
-    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(driver=None)) as connection:
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url()) as connection:
         migration = Path(__file__).parent / "expected/db/migrations/postgres/v1_initial_schema.sql"
         await connection.execute(migration.read_text())
         await connection.commit()
