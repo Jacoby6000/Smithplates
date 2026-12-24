@@ -10,5 +10,5 @@ from testcontainers.postgres import PostgresContainer
 
 @pytest.fixture(scope="module")
 def postgres_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer("postgres:16-alpine") as container:
+    with PostgresContainer("postgres:16-alpine", driver=None) as container:
         yield container
