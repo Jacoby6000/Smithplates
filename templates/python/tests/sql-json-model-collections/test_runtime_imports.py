@@ -71,13 +71,11 @@ async def test_sqlite_collection_imports() -> None:
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.postgres
-async def test_postgres_collection_imports() -> None:
+async def test_postgres_collection_imports(postgres_container: PostgresContainer) -> None:
     assert json.loads(postgres._json_bind_Leaf(Leaf(text="leaf"))) == {"text": "leaf"}
     assert json.loads(postgres._json_bind_Choice(ChoiceBranch(branch=Branch(count=42)))) == {"branch": {"count": 42}}
-    with PostgresContainer("postgres:18-alpine") as container:
-        dsn = container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
-        async with await psycopg.AsyncConnection.connect(dsn) as connection:
-            migration = Path(__file__).parent / "expected/db/migrations/postgres/v1_initial_schema.sql"
-            await connection.execute(migration.read_text())
-            await connection.commit()
-            await exercise(postgres.RecordRepositoryPsycopgService(connection))
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url()) as connection:
+        migration = Path(__file__).parent / "expected/db/migrations/postgres/v1_initial_schema.sql"
+        await connection.execute(migration.read_text())
+        await connection.commit()
+        await exercise(postgres.RecordRepositoryPsycopgService(connection))

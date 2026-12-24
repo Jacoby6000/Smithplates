@@ -63,14 +63,12 @@ object LegacyNeutralTypeEquivalence extends Assertions {
   ): Unit = {
     assertEquals(isOptional(coreType), legacyOptional, s"type name mismatch for optional flag on $legacyTypeName")
     unwrapOptional(coreType) match {
-      case ModelRef(id) if legacyTypeName == id.name  =>
+      case ModelRef(id) if legacyTypeName == id.name =>
         ()
-      case ModelRef(id) if legacyTypeName == "String" =>
-        aliases.find(_.id == id).getOrElse(fail(s"expected string alias for ${id.name}")) match {
-          case alias if alias.underlying == StringT => ()
-          case alias                                => fail(s"expected String alias underlying, got ${alias.underlying}")
-        }
-      case inner                                      =>
+      case ModelRef(id)                              =>
+        val alias = aliases.find(_.id == id).getOrElse(fail(s"expected scalar alias for ${id.name}"))
+        assertEquals(LegacyNeutralTypeEquivalence.legacyTypeName(alias.underlying), legacyTypeName)
+      case inner                                     =>
         assertEquals(LegacyNeutralTypeEquivalence.legacyTypeName(inner), legacyTypeName)
     }
     legacyTimestampFormat.foreach { expectedFormat =>

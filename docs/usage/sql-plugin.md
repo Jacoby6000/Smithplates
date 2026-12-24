@@ -227,6 +227,10 @@ See [Configuration](configuration.md) for the settings matrix and [Integration](
 
 ## Python JSON value mapping
 
+Named scalars use the same Python types and codecs as their Smithy primitives,
+including inside structures, unions, lists and maps. For example, a constrained
+`string Label` maps to `str`. Enums and named UUID columns retain their names.
+
 Python SQL `@sqlJson` lists and maps use native Psycopg JSONB values on PostgreSQL
 and JSON text on SQLite. Nested structures, unions, lists, and maps receive
 transitive dump/read helpers; nullable members and nullable columns retain `None`.

@@ -4,8 +4,11 @@ import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.MemberShape
 import software.amazon.smithy.model.shapes.Shape
 import software.amazon.smithy.model.shapes.ShapeId
+import software.amazon.smithy.model.shapes.ShapeType
 
 object SqlIrTypeNameResolver {
+  import SmithySqlTraitAccess.*
+
   final case class MemberType(
       typeName: String,
       isStructure: Boolean,
@@ -20,22 +23,25 @@ object SqlIrTypeNameResolver {
 
   def resolveTypeName(model: Model, shape: Shape): String =
     shape match {
-      case structure if structure.isStructureShape =>
+      case structure if structure.isStructureShape                                  =>
         structure.asStructureShape.get().getId.getName
-      case enumShape if enumShape.isEnumShape      =>
+      case enumShape if enumShape.isEnumShape                                       =>
         enumShape.asEnumShape.get().getId.getName
-      case intEnum if intEnum.isIntEnumShape       =>
+      case intEnum if intEnum.isIntEnumShape                                        =>
         intEnum.asIntEnumShape.get().getId.getName
-      case union if union.isUnionShape             =>
+      case union if union.isUnionShape                                              =>
         union.asUnionShape.get().getId.getName
-      case listShape if listShape.isListShape      =>
+      case listShape if listShape.isListShape                                       =>
         val memberTarget = listShape.asListShape.get().getMember.getTarget
         s"List[${resolveTypeName(model, model.expectShape(memberTarget))}]"
-      case mapShape if mapShape.isMapShape         =>
+      case mapShape if mapShape.isMapShape                                          =>
         val valueTarget = mapShape.asMapShape.get().getValue.getTarget
         s"Map[String, ${resolveTypeName(model, model.expectShape(valueTarget))}]"
-      case _                                       =>
-        resolvePrimitiveTypeName(shape.toShapeId)
+      case _ if shape.sqlUuid                                                       => shape.getId.getName
+      case _ if shape.getType == ShapeType.BYTE || shape.getType == ShapeType.SHORT => "Integer"
+      case _                                                                        =>
+        val primitive = shape.getType.toString.capitalize
+        if (PreludePrimitiveTypeNames(primitive)) primitive else shape.getId.getName
     }
 
   def resolveShapeTypeName(model: Model, shapeId: ShapeId): String =
@@ -55,28 +61,13 @@ object SqlIrTypeNameResolver {
       }
 
     MemberType(
-      typeName = resolveTypeName(model, targetShape),
+      typeName = if (member.sqlUuid) targetShape.getId.getName else resolveTypeName(model, targetShape),
       isStructure = structureShapeId.isDefined,
       structureShapeId = structureShapeId
     )
   }
 
-  def resolvePrimitiveTypeName(shapeId: ShapeId): String =
-    shapeId.getName match {
-      case "String"     => "String"
-      case "Integer"    => "Integer"
-      case "Long"       => "Long"
-      case "Float"      => "Float"
-      case "Double"     => "Double"
-      case "BigDecimal" => "BigDecimal"
-      case "BigInteger" => "BigInteger"
-      case "Boolean"    => "Boolean"
-      case "Blob"       => "Blob"
-      case "Timestamp"  => "Timestamp"
-      case "Document"   => "Document"
-      case "Unit"       => "Unit"
-      case other        => other
-    }
+  def resolvePrimitiveTypeName(shapeId: ShapeId): String = shapeId.getName
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {
