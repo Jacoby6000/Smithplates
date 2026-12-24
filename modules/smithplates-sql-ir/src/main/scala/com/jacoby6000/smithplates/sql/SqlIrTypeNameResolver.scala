@@ -4,8 +4,11 @@ import software.amazon.smithy.model.Model
 import software.amazon.smithy.model.shapes.MemberShape
 import software.amazon.smithy.model.shapes.Shape
 import software.amazon.smithy.model.shapes.ShapeId
+import software.amazon.smithy.model.shapes.ShapeType
 
 object SqlIrTypeNameResolver {
+  import SmithySqlTraitAccess.*
+
   final case class MemberType(
       typeName: String,
       isStructure: Boolean,
@@ -35,7 +38,20 @@ object SqlIrTypeNameResolver {
         val valueTarget = mapShape.asMapShape.get().getValue.getTarget
         s"Map[String, ${resolveTypeName(model, model.expectShape(valueTarget))}]"
       case _                                       =>
-        resolvePrimitiveTypeName(shape.toShapeId)
+        shape.getType match {
+          case ShapeType.STRING if !shape.sqlUuid                   => "String"
+          case ShapeType.BYTE | ShapeType.SHORT | ShapeType.INTEGER => "Integer"
+          case ShapeType.LONG                                       => "Long"
+          case ShapeType.FLOAT                                      => "Float"
+          case ShapeType.DOUBLE                                     => "Double"
+          case ShapeType.BIG_DECIMAL                                => "BigDecimal"
+          case ShapeType.BIG_INTEGER                                => "BigInteger"
+          case ShapeType.BOOLEAN                                    => "Boolean"
+          case ShapeType.BLOB                                       => "Blob"
+          case ShapeType.TIMESTAMP                                  => "Timestamp"
+          case ShapeType.DOCUMENT                                   => "Document"
+          case _                                                    => shape.getId.getName
+        }
     }
 
   def resolveShapeTypeName(model: Model, shapeId: ShapeId): String =
@@ -55,28 +71,13 @@ object SqlIrTypeNameResolver {
       }
 
     MemberType(
-      typeName = resolveTypeName(model, targetShape),
+      typeName = if (member.sqlUuid) targetShape.getId.getName else resolveTypeName(model, targetShape),
       isStructure = structureShapeId.isDefined,
       structureShapeId = structureShapeId
     )
   }
 
-  def resolvePrimitiveTypeName(shapeId: ShapeId): String =
-    shapeId.getName match {
-      case "String"     => "String"
-      case "Integer"    => "Integer"
-      case "Long"       => "Long"
-      case "Float"      => "Float"
-      case "Double"     => "Double"
-      case "BigDecimal" => "BigDecimal"
-      case "BigInteger" => "BigInteger"
-      case "Boolean"    => "Boolean"
-      case "Blob"       => "Blob"
-      case "Timestamp"  => "Timestamp"
-      case "Document"   => "Document"
-      case "Unit"       => "Unit"
-      case other        => other
-    }
+  def resolvePrimitiveTypeName(shapeId: ShapeId): String = shapeId.getName
 
   /** Internal implementation surface — not part of the stable API; subject to change without notice. */
   object internal {

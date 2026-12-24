@@ -418,8 +418,17 @@ object SqlNeutralServiceTemplateAttributes {
   def unionDiscriminatorKeys(members: List[Variant]): String =
     members.map(member => s"\"${member.name}\"").mkString(", ")
 
-  def renderType(ctx: ServiceView, tpe: NeutralType): String =
-    ctx.typeRenderer.render(tpe, internal.renderContext(ctx))
+  def renderType(ctx: ServiceView, tpe: NeutralType): String = {
+    val context                                      = internal.renderContext(ctx)
+    def storageType(value: NeutralType): NeutralType = value match {
+      case NeutralType.OptionalT(inner)                                     => NeutralType.OptionalT(storageType(inner))
+      case NeutralType.ListT(inner)                                         => NeutralType.ListT(storageType(inner))
+      case NeutralType.MapT(key, item)                                      => NeutralType.MapT(storageType(key), storageType(item))
+      case NeutralType.ModelRef(id) if uuidTypeNames(ctx).contains(id.name) => value
+      case other                                                            => context.typeResolver.underlying(other)
+    }
+    ctx.typeRenderer.render(storageType(tpe), context)
+  }
 
   def renderType(ctx: ServiceView, tpe: Option[NeutralType]): String =
     tpe.map(t => renderType(ctx, t)).getOrElse("None")
@@ -586,8 +595,6 @@ object SqlNeutralServiceTemplateAttributes {
     def typeName(ctx: ServiceView, tpe: NeutralType): String =
       tpe match {
         case NeutralType.OptionalT(inner) => typeName(ctx, inner)
-        case ref: NeutralType.ModelRef    =>
-          ctx.typeRenderer.render(ref, renderContext(ctx))
         case other                        => renderType(ctx, other)
       }
 
@@ -597,15 +604,15 @@ object SqlNeutralServiceTemplateAttributes {
     def resolver(ctx: ServiceView): TypeResolver[SqlMeta] =
       new TypeResolver[SqlMeta] {
         def resolve(ref: NeutralType.ModelRef): Option[Model[SqlMeta]] =
-          ctx.usedTypes.find(_.id == ref.id)
+          ctx.usedTypes.find(_.id == ref.id).orElse(ctx.resolutionModels.find(_.id == ref.id))
 
         def classify(ref: NeutralType.ModelRef): Option[ModelKind] =
-          ctx.usedTypes.find(_.id == ref.id).map(_.kind)
+          resolve(ref).map(_.kind)
 
         def underlying(tpe: NeutralType): NeutralType =
           tpe match {
             case ref: NeutralType.ModelRef =>
-              ctx.usedTypes.find(_.id == ref.id) match {
+              resolve(ref) match {
                 case Some(alias: Model.Alias[SqlMeta]) => underlying(alias.underlying)
                 case _                                 => tpe
               }
