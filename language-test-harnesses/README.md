@@ -13,7 +13,7 @@ and runs the harnesses on fresh output. To focus on one language:
 | `./validate --target` | Checks |
 | --- | --- |
 | `python` | [Ruff, mypy and pytest](python/) for SQL and HTTP, plus [OpenTelemetry](python-otel/) tests with default, HTTPX2, metrics-only and traces-only settings |
-| `typescript` | [TypeScript](typescript/) type checks for fixtures with `tsconfig.json` and `tsx` tests for the fetch client |
+| `typescript` | [TypeScript](typescript/) type checks and `tsx` tests for fetch, Axios and WebSocket clients |
 | `rust` | [Generated reqwest client](rust/): rustfmt, Clippy, locked builds and loopback HTTP tests |
 
 `python/db`, `python/db/sqlite` and `python/db/postgres` compare all SQL

@@ -36,8 +36,9 @@ To reuse a complete report for one language, see
   both signals, HTTPX2, metrics-only and traces-only checks. Verify
   request isolation, WebSocket cleanup and SQL outcomes against the
   [instrument catalog](../usage/python-opentelemetry.md).
-- **TypeScript:** the harness type-checks and runs the fetch authentication
-  fixture. Use [example tests](testing.md#example-tests) for Petstore scenarios.
+- **TypeScript:** the harness type-checks all four clients and runs fetch,
+  Axios and WebSocket tests with controlled transports. Use
+  [example tests](testing.md#example-tests) for Petstore scenarios.
 - **Rust:** the [reqwest harness](rust-http-client.md) tests the generated
   module against a local Tokio server.
 

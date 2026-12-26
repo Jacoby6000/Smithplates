@@ -111,7 +111,9 @@ the tests execute generated code and can start containers.
   clears validation filters and `SMITHPLATES_TEST_POSTGRES_DSN` so database
   tests use disposable containers.
 * `typescript`: npm installs dependencies in the isolated example directory.
-  The existing harness runs `tsc` and `tsx` on the fetch auth fixture.
+  Run `tsc` and `tsx` on all four fixtures: fetch, fetch authentication,
+  Axios and WebSockets. The ten tests exercise the generated clients with
+  injected transports and simulated WebSocket frames.
 * `rust`: rustfmt, Clippy, locked Cargo checks and loopback tests. Both
   the normal and fresh compilation paths use copies of the report's module.
 * `python-otel`: telemetry has no comparator fixture. The staged runner uses

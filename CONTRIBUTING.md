@@ -32,7 +32,7 @@ Review your working tree before and after running it.
 | `python` | SQL and HTTP fixtures, Ruff, mypy, pytest and OpenTelemetry |
 | `python/db` | SQL fixtures and both database harnesses |
 | `python/db/sqlite`, `python/db/postgres` | SQL fixtures and the selected database harness |
-| `typescript` | TypeScript client fixtures, type checking and fetch tests |
+| `typescript` | TypeScript type checking and fetch, Axios and WebSocket tests |
 | `rust` | Generated reqwest client, formatting, Clippy and loopback tests |
 | `examples` | Python, TypeScript and OpenAPI reference examples |
 | `examples/python`, `examples/typescript` | Selected example; Python tests also use the OpenAPI reference client |
