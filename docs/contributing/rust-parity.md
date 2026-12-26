@@ -83,6 +83,51 @@ specific negative case below.
 * Compare TypeScript, SQL and other nonformatted files byte for byte. No
   whitespace, line-ending or path substitutions.
 
+## Execute the Rust generator's output
+
+Pass the `Report:` directory printed by `compare.sh` to
+[`run-harnesses.sh`](../../scripts/rust-parity/run-harnesses.sh). A full
+run needs Node.js and npm, Docker with access to `postgres:16-alpine`,
+and the projection and formatting tools above. No Scala build or local
+plugin publication is required.
+
+```bash
+# Set REPORT to the directory from the comparison.
+scripts/rust-parity/run-harnesses.sh "$REPORT"
+
+# Or select complete language suites.
+scripts/rust-parity/run-harnesses.sh "$REPORT" python typescript rust
+scripts/rust-parity/run-harnesses.sh "$REPORT" python-otel
+```
+
+The runner prints its fresh `rust/target/rust-parity/harness.*/` directory.
+It copies tracked harness code and test inputs there. Only the report's
+`<language>/<fixture>/output/` supplies each staged `expected/` tree.
+The original fixtures and report stay untouched. Run only trusted output:
+the tests execute generated code and can start containers.
+
+* `python`: Ruff, mypy and pytest on HTTP and both SQL dialects. The runner
+  clears validation filters and `SMITHPLATES_TEST_POSTGRES_DSN` so database
+  tests use disposable containers.
+* `typescript`: npm installs dependencies in the isolated example directory.
+  The existing harness runs `tsc` and `tsx` on the fetch auth fixture.
+* `rust`: rustfmt, Clippy, locked Cargo checks and loopback tests. Both
+  the normal and fresh compilation paths use copies of the report's module.
+* `python-otel`: telemetry has no comparator fixture. The staged runner uses
+  [the Rust build script](../../scripts/rust-parity/build-telemetry.sh) to
+  project `example/python-otel/model` with Smithy CLI 1.71.0 and the five
+  `rust/traits/models/` IDLs. It invokes `rust/target/debug/smithplates`
+  for each variant and checks the emitted helpers against the bundled
+  resources before running the API-only and SDK tests. If using a different
+  generator, export `SMITHPLATES_BIN` for both comparison and execution.
+
+Inspect `logs/<language>-run-{linters,tests}.log` in the printed harness
+directory. Each selected language needs its full set of successful generation
+results. Missing inputs, missing derived SQL tests and failed harnesses give
+a nonzero exit. The path-collision case and byte differences are checked by
+`compare.sh`; check both commands' exit codes. The separate Petstore and
+OpenAPI examples are outside these four language suites.
+
 ## Coverage at the pin
 
 55 fixtures: 54 successful trees, 1 expected error, **1,050 tracked files**.
@@ -96,7 +141,7 @@ Consumer cases are included in the Python totals.
 | [Python HTTP](../../templates/python/tests/) | 25 `http-*` cases, 653 files. FastAPI, HTTPX (default async, sync, both), HTTPX2 (both), combined targets, auth, errors, payloads and WebSockets. `src/example/<service>/{apis,client}/`, app and binding modules, namespace models, `src/smithplates/codegen/http/`. | Nine case-level `test_*.py` suites; `mypy-files.txt` selects additional checks. Petstore exercises server and clients together. |
 | [TypeScript](../../templates/typescript/tests/) | Three `http-fetch-*`, one `http-axios-combined-api`, 77 files. `src/example/` models and exports, `<service>/{client,clients}/`, WebSocket and shared `httpProblem.ts`. | Only `http-fetch-auth-client-api` has `tsconfig.json` and a `*.test.ts` at this pin. Run `tsc --noEmit` and `tsx --test` via the scripts below. Other fixtures are render checks. |
 | [Rust reqwest](../../templates/rust/tests/) | One `http-json-client-api`: `src/generated/example/{mod,models,client,runtime,http_problem}.rs`. Async, one selected service, flat JSON models; see [limits](../usage/rust-http-client.md). | `./validate --target rust` checks lint, locked Cargo loopback tests and fresh Scala output under `out/source/smithplates/`. It does not read the comparator report. |
-| Consumer decks | Python `{http,sql}-additional-templates-{append,override,external}`. Check `src/example/{custom_once,middleware,ping_output,bookmark_repository_protocol}.py` as applicable. Classpath decks live in [test resources](../../modules/smithplates-plugin/src/test/resources/additional-templates/); filesystem decks live in the fixture. | Six success cases; a seventh deliberately collides. Preserve the output and override semantics when porting SSP. The comparator passes existing settings unchanged; unavailable legacy templates count as failures. |
+| Consumer decks | Python `{http,sql}-additional-templates-{append,override,external}`. Check `src/example/{custom_once,middleware,ping_output,bookmark_repository_protocol}.py` as applicable. Classpath decks live in [test resources](../../modules/smithplates-plugin/src/test/resources/additional-templates/); filesystem decks live in the fixture. | Six success cases; a seventh deliberately collides. The Rust run selects the ported templates and preserves the output and override semantics. |
 | [Python telemetry](../../example/python-otel/) | `model/{api,db}.smithy` and `smithy-build.json.template`. SQLite, Postgres, FastAPI, HTTPX both modes. Helpers in `src/generated/smithplates/codegen/_otel*.py`, migrations and `tests/` under `language-test-harnesses/python-otel/target*/build/smithy/source/smithplates/`. | Separate generated harness: API-only, both signals, HTTPX2, metrics only, traces only. Compare omitted, disabled and empty signals byte for byte; verify enabled helpers against `templates/python/src/telemetry/` before formatting. |
 | [Petstore](../../example/petstore-smithy-spec/) | `petstore/{api,db}` with `example/{python,typescript}/smithy-build.json.template`. Check `src/generated`, Python `db/migrations`, `tests/conftest.py` and `tests/petstore`. | Python and fetch clients against FastAPI. |
 | [OpenAPI reference](../../example/openapi-reference-python/) | API inputs only. `smithy-build.json.template` applies `applyHttpProblemHttpError`, `applyHttpServiceRestJson1`, `stripSmithplatesHttpCodegenTraits` in order for `petstore.api#Petstore`. `openapi/openapi.json` feeds OpenAPI Generator 7.12.0 → `src/generated/client/petstore_client/`. | Separate asyncio client against FastAPI. No `plugins.smithplates` entry or Rust golden comparison. |
@@ -150,13 +195,18 @@ cargo test --locked
 16 Pydantic `UnsupportedFieldAttributeWarning` messages about ineffective
 aliases. Preserve tested wire behavior; the warning count is informational.
 
-This run used the checked-in Scala outputs. It skipped Scala regeneration,
-fresh-output Rust compilation, telemetry and example regeneration to keep
-the reference checkout unchanged. PostgreSQL and the dialect integration
-tests require a database or containers; the local run used SQLite only.
-TypeScript dependencies were absent. The Rust generator executable was
-unavailable at capture time. The replay establishes the comparison procedure;
-run `compare.sh` with the built binary to measure generator parity.
+The subsequent isolated harness replay used the comparator's reference
+output and existing telemetry output generated with matching model and
+template inputs. Ruff and mypy passed for 33 case/target combinations.
+Pytest passed 184 HTTP, 38 SQLite and 38 PostgreSQL tests. TypeScript
+passed type checking and four fetch auth tests. Rust passed formatting,
+Clippy and 22 loopback tests in each compilation path. Telemetry passed
+the API-only check, then 185 default, 39 HTTPX2, 15 metrics-only and
+15 traces-only tests.
+
+These counts describe the reference run. Run both scripts above to check
+the Rust generator. The replay omitted Scala regeneration, JVM dialect
+integration tests and example regeneration to keep the checkout unchanged.
 
 ## Diagnostic and divergence checks
 

@@ -1,0 +1,12 @@
+{
+  "shared": [
+    {
+      "id": "petstore.routes",
+      "overrides": "python.http.server.apis_init",
+      "artifactKind": "src",
+      "template": "routes.askama",
+      "binding": { "type": "service" },
+      "outputPath": "{{smithyNamespaceDir}}/{{serviceModuleName}}/apis/__init__.py"
+    }
+  ]
+}

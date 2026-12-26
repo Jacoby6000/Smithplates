@@ -1,0 +1,223 @@
+use super::*;
+use crate::Strategy;
+use serde_json::json;
+use std::path::Path;
+
+const SQLITE: &str = "sqlite/tests/service_derived_sql_integration_tests.ssp";
+const POSTGRES: &str = "postgres/tests/service_derived_sql_integration_tests_postgres.ssp";
+
+fn generate(model: &Value, settings: &Value, template: &str) -> String {
+    let operations = model["shapes"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, s)| s["type"] == "operation")
+        .map(|(id, _)| id.clone())
+        .collect::<Vec<_>>();
+    render(&View {
+        model,
+        language: "python",
+        settings,
+        output: &Value::Null,
+        service: "sample.db#RecordStore",
+        operations: &operations,
+        models: &[],
+        subject: None,
+        tag: None,
+        role: "sql",
+        variant: template.split_once('/').unwrap().0,
+        template,
+        id: "",
+        package: "custom.storage",
+        strategy: &Strategy::new("python").unwrap(),
+        root: Path::new("."),
+    })
+    .unwrap()
+}
+
+fn schema() -> Value {
+    json!({"shapes": {
+        "smithy.api#String":{"type":"string"},
+        "smithy.api#Timestamp":{"type":"timestamp"},
+        "sample.db#Record": {
+            "type":"structure",
+            "traits":{(TABLE):{"name":"records"}},
+            "members":{
+                "id":{"target":"smithy.api#String","traits":{
+                    "smithplates.codegen.sql#sqlPrimaryKey":{},
+                    "smithplates.codegen.sql#sqlAutoUuid":{}
+                }}
+            }
+        },
+        "sample.db#SaveRecord":{
+            "type":"operation",
+            "traits":{"smithplates.codegen.sql#sqlDeriveInsert":{"targetTable":"sample.db#Record"}},
+            "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+            "output":{"target":"smithy.api#String"}
+        },
+        "sample.db#ReadRecord":{
+            "type":"operation",
+            "traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{"targetTable":"sample.db#Record"}},
+            "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+            "output":{"target":"sample.db#Record"}
+        }
+    }})
+}
+
+#[test]
+fn skip_missing_context() {
+    let mut model = schema();
+    let migration = "sqlite/migrations_service.ssp";
+    let settings = json!({"sql":{"sqlite":{"migrationLocation":"db/schema"}}});
+    assert!(generate(&model, &Value::Null, migration).is_empty());
+    assert!(generate(&model, &settings, migration).contains("datetime('now')"));
+    model["shapes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sample.db#SaveRecord");
+    assert!(generate(&model, &settings, SQLITE).is_empty());
+    assert!(
+        generate(
+            &model,
+            &settings,
+            "postgres/stubs/testcontainers/postgres.pyi"
+        )
+        .is_empty()
+    );
+    model["shapes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sample.db#Record");
+    assert!(generate(&model, &settings, migration).is_empty());
+}
+
+#[test]
+fn prefers_complete_lifecycle_and_uses_declared_input_fields() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Log"] = shapes["sample.db#Record"].clone();
+    shapes["sample.db#Log"]["traits"][TABLE]["name"] = "logs".into();
+    shapes["sample.db#Append"] = shapes["sample.db#SaveRecord"].clone();
+    shapes["sample.db#Append"]["traits"]["smithplates.codegen.sql#sqlDeriveInsert"]["targetTable"] =
+        "sample.db#Log".into();
+    shapes["sample.db#Append"]["input"]["target"] = "sample.db#LogInput".into();
+    shapes["sample.db#LogInput"] = json!({"type":"structure","members":{
+        "message":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}},
+        "note":{"target":"smithy.api#String"}
+    }});
+    shapes["sample.db#FindLog"] = shapes["sample.db#ReadRecord"].clone();
+    shapes["sample.db#FindLog"]["traits"]["smithplates.codegen.sql#sqlDeriveSelectOne"]["targetTable"] =
+        "sample.db#Log".into();
+    shapes["sample.db#FindLog"]["output"]["target"] = "sample.db#Log".into();
+    shapes["sample.db#RemoveLog"] = json!({"type":"operation",
+        "traits":{"smithplates.codegen.sql#sqlDeriveDelete":{"targetTable":"sample.db#Log"}},
+        "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+        "output":{"target":"smithy.api#Boolean"}});
+    let text = generate(&model, &Value::Null, SQLITE);
+    assert!(text.contains("append(message=\"integration-message\", note=None)"));
+    assert!(text.contains("find_log(id=entity_id)"));
+    assert!(text.contains("remove_log(id=entity_id)"));
+    assert!(!text.contains("save_record"));
+}
+
+#[test]
+fn telemetry_inherits_each_signal_and_uses_root_namespace() {
+    let model = schema();
+    let mut settings = json!({
+        "openTelemetry":{"enabled":true,"metrics":false},
+        "sql":{"rootNamespace":"app.internal","openTelemetry":{"metrics":true,"traces":false}}
+    });
+    for template in [
+        "sqlite/sqlite_transaction_run.ssp",
+        "postgres/psycopg_transaction_run.ssp",
+    ] {
+        let text = generate(&model, &settings, template);
+        assert!(text.contains("from app.internal.smithplates.codegen import _otel_db"));
+        assert!(text.contains("traces=False, metrics=True"));
+        assert!(text.contains("grouped=True"));
+        assert!(!text.contains("RecordStore"));
+    }
+    settings["sql"]["openTelemetry"]["metrics"] = false.into();
+    assert!(
+        !generate(&model, &settings, "postgres/psycopg_transaction_run.ssp").contains("_otel_db")
+    );
+}
+
+#[test]
+fn nested_samples_and_wrapped_outputs() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Status"] = json!({"type":"enum","members":{"WAITING":{},"DONE":{}}});
+    shapes["sample.db#Info"] = json!({"type":"structure","members":{
+        "time":{"target":"smithy.api#Timestamp"},
+        "status":{"target":"sample.db#Status","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["sample.db#CreateResult"] =
+        json!({"type":"structure","members":{"id":{"target":"smithy.api#String"}}});
+    shapes["sample.db#SaveRecord"]["output"]["target"] = "sample.db#CreateResult".into();
+    shapes["sample.db#Record"]["members"]["info"] = json!({"target":"sample.db#Info",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["sample.db#ModifyRecord"] = json!({"type":"operation",
+        "traits":{"smithplates.codegen.sql#sqlDeriveUpdate":{"targetTable":"sample.db#Record"}},
+        "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+        "output":{"target":"sample.db#Updated"}});
+    shapes["sample.db#Updated"] =
+        json!({"type":"structure","members":{"changed":{"target":"smithy.api#Boolean"}}});
+    let text = generate(
+        &model,
+        &json!({"sql":{"postgres":{"migrationLocation":"migrations/history/"}}}),
+        POSTGRES,
+    );
+    assert!(text.contains("parents[4] / \"migrations\" / \"history\""));
+    assert!(text.contains("from custom.storage.status import Status"));
+    assert!(text.contains("entity_id = entity_id_result.id"));
+    assert!(text.contains("save_record(info=Info(time=None, status=Status.DONE), transaction=tx)"));
+    assert!(text.contains("assert updated.changed is True"));
+    assert!(text.contains(
+        "assert fetched_after_update.info.time == datetime(2024, 1, 2, tzinfo=timezone.utc)"
+    ));
+    assert!(text.contains("assert fetched_after_commit.info.status == Status.DONE"));
+}
+
+#[test]
+fn seeds_foreign_keys_in_dependency_order_and_omits_optional_references() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    let mut team = shapes["sample.db#Record"].clone();
+    team["traits"][TABLE]["name"] = "teams".into();
+    team["members"]["id"]["traits"]["smithplates.codegen.sql#sqlColumn"] = json!({"name":"pk"});
+    team["members"]["group_id"] = json!({"target":"smithy.api#String","traits":{
+        "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Group"}
+    }});
+    shapes["sample.db#Group"] = shapes["sample.db#Record"].clone();
+    shapes["sample.db#Group"]["traits"][TABLE]["name"] = "groups".into();
+    shapes["sample.db#Team"] = team;
+    let members = &mut shapes["sample.db#Record"]["members"];
+    members["team_id"] = json!({"target":"smithy.api#String","traits":{
+        "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Team","column":"pk"}
+    }});
+    members["parent_id"] = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Record"}
+    }});
+    let text = generate(&model, &Value::Null, SQLITE);
+    assert_eq!(text.matches("INSERT INTO").count(), 4);
+    assert!(text.find("INSERT INTO groups").unwrap() < text.find("INSERT INTO teams").unwrap());
+    assert!(text.contains(
+        "INSERT INTO teams (pk, group_id) VALUES ('059b6195-4068-3d6f-a1b8-977e0dd90fd1'"
+    ));
+    assert!(text.contains("team_id=\"059b6195-4068-3d6f-a1b8-977e0dd90fd1\", parent_id=None"));
+    assert!(text.contains("0d75cd92-65a8-356a-b5fb-64c29bb4b931"));
+    assert_eq!(
+        uuid::sample(&"a".repeat(80)),
+        "3c069d82-2c45-34a2-a7c1-6465d6cd0335"
+    );
+}
+
+#[test]
+fn generated_only_insert_has_no_leading_comma_in_transactions() {
+    let model = schema();
+    assert!(
+        generate(&model, &Value::Null, SQLITE).contains(".save_record(transaction=connection)")
+    );
+    assert!(generate(&model, &Value::Null, POSTGRES).contains(".save_record(transaction=tx)"));
+}

@@ -1,0 +1,140 @@
+# Benchmark fresh Petstore generation
+
+The [benchmark](../../scripts/rust-benchmark/benchmark.py) compares the published
+Scala plugin `com.jacoby6000:smithplates-plugin:0.12.1` with a packaged Rust
+release through Java Smithy 1.71.0. It reads the Python Petstore build settings,
+API, database, trait models and Ruff config from Git at
+[`v0.12.1` (`e0093bbb`)](https://github.com/Jacoby6000/Smithplates/tree/e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1).
+
+## Reproduce
+
+Use Linux with readable `/proc`, Python 3.11.4+, Git with the pinned commit,
+JDK 17 (`java`), Coursier (`cs`) and Maven Central access. Run from the
+repository root. Each invocation creates `rust/target/benchmark/run.*/`.
+
+```bash
+python3 scripts/rust-benchmark/benchmark.py --scala-only --samples 3
+```
+
+For the paired run, also install GNU tar, gzip, Ruff 0.15.16 and the workspace
+Rust toolchain. Build the release once outside the timed samples. Use only a
+trusted archive: the benchmark extracts and executes its binary.
+
+```bash
+python3 -B scripts/rust-benchmark/test_benchmark.py
+python3 scripts/rust-dist/package.py
+host=$(cd rust && rustc --print host-tuple)
+python3 scripts/rust-benchmark/benchmark.py --samples 3 \
+  --archive "rust/target/dist/smithplates-0.1.0-$host.tar.gz"
+```
+
+`results.json` records the platform, versions, distribution sizes, per-sample
+measurements and min/median/max. Each sample directory contains its build
+configuration, `build.log`, raw outputs and a SHA-256 manifest. See
+`scala/smithy-lock.json` for the resolved plugin graph. Use a quiet machine
+and compare both targets in the same run. There is no performance threshold.
+
+## Measurement boundaries
+
+- **Cases:** `http` selects `petstore/api` with FastAPI and async HTTPX;
+  `sql` selects `petstore/db` with SQLite and PostgreSQL; `combined` includes
+  both settings and source directories. All use the original output roots.
+- **Host:** Coursier resolves the shared Java Smithy CLI classpath once,
+  outside the timer. Each sample starts `java` directly. The `host` control
+  imports the five trait IDLs and runs just Smithy's `model` plugin. This
+  estimates JVM startup, assembly, validation and JSON serialization costs.
+  It writes a file; the Rust workflow sends JSON over stdin. Do not subtract
+  control timings from generator timings.
+- **Install:** `smithy lock` resolves the published graph into an empty private
+  Maven cache. Both renderer JARs must contain precompiled Scalate classes.
+  Download bytes count JARs, POMs and checksum files, excluding transport
+  overhead. Installed bytes count all cache files, including resolver metadata.
+  Host JAR duplicates are identified by name and SHA-256. Rust download size
+  is the compressed archive; installation measures local extraction, including
+  the executable, IDLs and licenses. No Rust network transfer is timed.
+  These one-time timings cover different work. Sizes use file lengths.
+- **Generation:** every sample gets a fresh JVM, project and output directory.
+  Scala loads its installed plugin via the lock file. Rust imports the packaged
+  IDLs and launches a fresh `run::smithplates` child. Both select only
+  `--plugin smithplates`. Target order rotates each round; filesystem caches
+  stay warm. Wall time runs from process launch to observed exit, including
+  serialization, plugin initialization and output writes. Packaging,
+  formatting, comparisons and downstream application tests are outside it.
+- **Memory:** the Python driver samples Linux `VmRSS` across the JVM and its
+  descendants, enumerating children of every thread with 2 ms between scans.
+  `tree_kib` is the largest sum observed in one scan. `host_kib` and
+  `children_kib` are independent maxima. Short peaks can be missed, shared
+  pages counted twice and scans delayed by load. The driver, Coursier, compiler
+  and package builder are outside the generation process tree.
+- **Equivalence:** failed, empty or inconsistent repeated outputs receive no
+  summary. The paired run compares all paths and bytes on copies of the first
+  stable outputs after `ruff check --fix-only` and `ruff format`. Safe fixes
+  can remove unused imports. SQL stays byte-exact. Differences or failed
+  samples produce a nonzero exit. Inspect `comparison`, `normalized/` and
+  `ruff.log`. This checks generated text; see [parity](rust-parity.md) for
+  execution tests.
+
+Use a fresh Scala tree as the comparison reference. The pinned Python example
+checks in 103 files under `src/generated`, `db/migrations`, `tests/petstore`
+and `tests/conftest.py`. The published plugin also emits `bindings.py`,
+`body_validation.py`, `client_auth.py` and `server_auth.py` under
+`src/generated/smithplates/codegen/http/`.
+
+## Recorded Scala baseline, 2026-12-26
+
+`--scala-only --samples 3` ran on Linux 6.18.67 x86-64, 16 logical CPUs,
+OpenJDK 17.0.15+6, Smithy 1.71.0, Coursier 2.1.14 and Python 3.14.10. The
+machine had concurrent build activity. Each sample shows wall milliseconds /
+sampled peak RSS in KiB. The last column gives the two independent medians.
+All 18 invocations succeeded. Repeated raw manifests matched within each row.
+
+| Case | Files / bytes | Sample 1 | Sample 2 | Sample 3 | Median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HTTP host | 1 / 80,830 | 1917.22 / 141808 | 1986.78 / 138696 | 2351.31 / 122380 | 1986.78 / 138696 |
+| HTTP Scala | 77 / 79,031 | 5533.74 / 272532 | 7189.83 / 280748 | 9539.88 / 269360 | 7189.83 / 272532 |
+| SQL host | 1 / 65,496 | 1502.30 / 119404 | 2529.97 / 115400 | 2061.88 / 131904 | 2061.88 / 119404 |
+| SQL Scala | 30 / 109,287 | 6260.43 / 284240 | 8428.02 / 285608 | 9132.20 / 279880 | 8428.02 / 284240 |
+| Combined host | 1 / 106,369 | 2012.48 / 138720 | 2787.19 / 133236 | 2326.83 / 136912 | 2326.83 / 136912 |
+| Combined Scala | 107 / 188,318 | 12971.33 / 289868 | 12308.87 / 293456 | 10001.94 / 315680 | 12308.87 / 293456 |
+
+The empty-cache install took 27,858.12 ms and peaked at 165,748 KiB. Maven
+downloaded 250 files (55,309,178 bytes); the installed cache held 321 files
+(55,326,091 bytes). Cache count and size stayed constant through generation.
+
+| Component | Files | Bytes |
+| --- | ---: | ---: |
+| Shared JDK tree, including symlink targets at each file path | 445 | 543,428,977 |
+| Shared Smithy CLI classpath | 6 | 6,518,878 |
+| Scala resolved JARs | 54 | 55,040,315 |
+| Of those, duplicates on the shared classpath | 4 | 1,788,801 |
+| Plugin JARs beyond the host | 50 | 53,251,514 |
+
+The HTTP and SQL renderers contained 284 and 166 precompiled classes,
+respectively. The generated `smithy-lock.json` SHA-256 was
+`30a7e83b21164e0a0b3df67c21a6c2b2db3d950433ba466dc6c211cb71f859d9`.
+
+## Paired run, 2026-12-26
+
+Three fresh Java Smithy builds per cell, Linux x86-64, 16 available CPUs,
+JDK 25.0.5.1, Rust 1.100.1. All manifest hashes were stable across samples.
+Ruff-normalized output matched in all three comparisons: 77 HTTP files,
+30 SQL files and 107 combined files. No missing or extra files.
+
+| Case | Host only | Scala | Rust via `run::` | Scala / Rust time |
+| --- | ---: | ---: | ---: | ---: |
+| HTTP | 3094 / 302668 | 11997 / 369732 | 2793 / 367924 | 4.3× |
+| SQL | 2353 / 315312 | 12898 / 396868 | 2648 / 305864 | 4.9× |
+| Combined | 2691 / 341304 | 16331 / 387848 | 2588 / 341824 | 6.3× |
+
+Cells show median milliseconds / median peak process-tree KiB. The Java
+process dominates memory usage for `run::`; the combined Rust child peaked
+at 8,152 KiB in the median sample. Other builds ran concurrently and a
+session restart interrupted round three. We retained completed observations
+and ran only the remaining samples after restart. Host-only timings show
+the noise at this scale; avoid subtracting them from generator timings.
+
+The Scala Maven cache occupied 55,326,091 bytes after a 21.33 s cold
+install. Unpacking the local 2,256,801-byte Linux archive took 0.10 s
+and installed 7,564,126 bytes. Only the Maven measurement includes network
+transfer. The measured archive's SHA-256 was
+`37f5b5afd4069a612bea41c3e89d34b1d6561bac451ebb6040eb8220972fea17`.

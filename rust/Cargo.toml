@@ -1,0 +1,6 @@
+[workspace]
+members = ["generator", "traits"]
+resolver = "3"
+
+[profile.dev]
+debug = 0

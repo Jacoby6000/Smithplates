@@ -1,0 +1,84 @@
+# Bundled postgres transaction helper for sql-service-codegen. Do not edit by hand.
+from __future__ import annotations
+
+{% if otel.enabled %}from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+{% else %}from collections.abc import Awaitable, Callable
+{% endif %}from typing import TypeVar{% if otel.enabled %}, cast{% endif %}
+
+import psycopg
+{% if otel.enabled %}from psycopg.pq import TransactionStatus
+from {{ otel.module }} import _otel_db
+{% endif %}
+T = TypeVar("T")
+
+
+{% if otel.enabled %}def _status(connection: psycopg.AsyncConnection) -> TransactionStatus:
+    try:
+        if not connection.closed and not connection.broken:
+            return connection.info.transaction_status
+    except Exception:
+        pass
+    return TransactionStatus.UNKNOWN
+
+
+@asynccontextmanager
+async def _use_transaction(
+    connection: psycopg.AsyncConnection, *, grouped: bool = False,
+) -> AsyncIterator[psycopg.AsyncTransaction]:
+    with _otel_db.transaction(
+        "postgresql", grouped=grouped,
+        traces={{ otel.traces }}, metrics={{ otel.metrics }},
+    ) as state:
+        state.outcome = "begin_failed"
+        body_error: BaseException | None = None
+        before = TransactionStatus.UNKNOWN
+        try:
+            async with connection.transaction() as tx:
+                state.outcome = "savepoint" if tx.savepoint_name else "unknown"
+                try:
+                    yield tx
+                except BaseException as error:
+                    body_error = error
+                    raise
+                finally:
+                    before = _status(connection)
+        except BaseException as error:
+            if state.outcome == "unknown" and error is not body_error:
+                state.outcome = "commit_failed" if body_error is None else "rollback_failed"
+            raise
+        finally:
+            # Psycopg may swallow rollback errors. Only count a proven outer transition.
+            if state.outcome == "unknown" and _status(connection) == TransactionStatus.IDLE:
+                if before == TransactionStatus.INERROR or (
+                    body_error is not None and before == TransactionStatus.INTRANS
+                ):
+                    state.rolled_back = True
+                    state.outcome = "rolled_back"
+                elif before == TransactionStatus.INTRANS:
+                    state.committed = True
+                    state.outcome = "committed"
+
+
+@asynccontextmanager
+async def transaction(connection: psycopg.AsyncConnection) -> AsyncIterator[psycopg.AsyncTransaction]:
+    async with _use_transaction(connection, grouped=True) as tx:
+        yield tx
+
+
+{% endif %}async def run(
+    connection: psycopg.AsyncConnection,
+    transaction: psycopg.AsyncTransaction | None,
+    execute: Callable[[], Awaitable[T]],
+) -> T:
+{% if otel.enabled %}    if transaction is not None:
+        return await execute()
+    async with _use_transaction(connection):
+        return await execute()
+    # A suppressed psycopg.Rollback must not replay the callback.
+    return cast(T, None)
+{% else %}    if transaction is None:
+        async with connection.transaction():
+            return await execute()
+    return await execute()
+{% endif %}

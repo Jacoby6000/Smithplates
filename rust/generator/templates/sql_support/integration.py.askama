@@ -1,0 +1,107 @@
+# Generated from {{ service }} by sql-service-codegen. Do not edit by hand.
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+{% for line in extra_imports %}{{ line }}
+{% endfor %}
+import {% if dialect == "postgres" %}psycopg{% else %}aiosqlite{% endif %}
+import pytest
+import pytest_asyncio
+
+{{ imports }}
+from {{ migration_module }} import {{ migration_class }}
+
+MIGRATIONS_DIRECTORY = {{ directory }}
+
+
+@pytest_asyncio.fixture
+async def {{ fixture }}({% if dialect == "postgres" %}
+    postgres_dsn: str,
+{% endif %}) -> AsyncIterator[{{ class }}]:
+    connection = await {% if dialect == "postgres" %}psycopg.AsyncConnection.connect(postgres_dsn){% else %}aiosqlite.connect(":memory:"){% endif %}
+    migration_service = {{ migration_class }}(connection, migrations_directory=MIGRATIONS_DIRECTORY)
+    await migration_service.migrate_all()
+{% for statement in setup %}    await connection.execute("""{{ statement }}""")
+{% endfor %}    await connection.commit()
+    try:
+        yield {{ class }}(connection)
+    finally:
+        await connection.close()
+
+
+@pytest.mark.integration
+@pytest.mark.{{ dialect }}
+@pytest.mark.asyncio
+async def test_derived_sql_methods_lifecycle({{ fixture }}: {{ class }}) -> None:
+    entity_id_result = await {{ fixture }}.{{ insert.method }}({{ insert.args }})
+    entity_id = entity_id_result{{ insert.accessor }}
+    assert isinstance(entity_id, str)
+    assert entity_id
+
+    fetched = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert isinstance(fetched, {{ result }})
+{% for line in assertions %}    {{ line }}
+{% endfor %}{% if let Some(call) = update %}
+    updated = await {{ fixture }}.{{ call.method }}({{ call.args }})
+    assert updated{{ call.accessor }} is True
+
+    fetched_after_update = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert isinstance(fetched_after_update, {{ result }})
+{% for line in updated_assertions %}    {{ line }}
+{% endfor %}{% endif %}{% if let Some(call) = delete %}
+    deleted = await {{ fixture }}.{{ call.method }}({{ call.args }})
+    assert deleted{{ call.accessor }} is True
+
+    missing = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert missing is None
+{% endif %}
+
+@pytest.mark.integration
+@pytest.mark.{{ dialect }}
+@pytest.mark.asyncio
+async def test_derived_sql_methods_transaction_commit({{ fixture }}: {{ class }}) -> None:
+    connection = {{ fixture }}._connection
+{% if dialect == "postgres" %}    async with connection.transaction() as tx:
+{% else %}    await connection.execute("BEGIN")
+    try:
+{% endif %}        entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction={% if dialect == "postgres" %}tx{% else %}connection{% endif %})
+        entity_id = entity_id_result{{ insert.accessor }}
+        assert isinstance(entity_id, str)
+        assert entity_id
+
+        fetched = await {{ fixture }}.{{ select }}(id=entity_id, transaction={% if dialect == "postgres" %}tx{% else %}connection{% endif %})
+        assert isinstance(fetched, {{ result }})
+{% for line in assertions %}        {{ line }}
+{% endfor %}{% if dialect == "sqlite" %}        await connection.commit()
+    except BaseException:
+        await connection.rollback()
+        raise
+{% endif %}
+    fetched_after_commit = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert isinstance(fetched_after_commit, {{ result }})
+{% for line in committed_assertions %}    {{ line }}
+{% endfor %}
+
+@pytest.mark.integration
+@pytest.mark.{{ dialect }}
+@pytest.mark.asyncio
+async def test_derived_sql_methods_transaction_rollback({{ fixture }}: {{ class }}) -> None:
+    connection = {{ fixture }}._connection
+{% if dialect == "postgres" %}    entity_id: str | None = None
+    with pytest.raises(RuntimeError, match="rollback probe"):
+        async with connection.transaction() as tx:
+            entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction=tx)
+            entity_id = entity_id_result{{ insert.accessor }}
+            raise RuntimeError("rollback probe")
+
+    assert entity_id is not None
+{% else %}    await connection.execute("BEGIN")
+    entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction=connection)
+    entity_id = entity_id_result{{ insert.accessor }}
+    assert isinstance(entity_id, str)
+    assert entity_id
+    await connection.rollback()
+
+{% endif %}    missing = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert missing is None

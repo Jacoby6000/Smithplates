@@ -1,0 +1,37 @@
+    @override
+    async def {{ name }}(
+        self,
+{% for c in q.params %}        {{ c.member }}: {{ c.ty.python() }}{% if c.optional %} | None{% endif %},
+{% endfor %}        *,
+        transaction: {{ transaction }} | None = None,
+    ) -> {{ q.response }}:
+        async def execute({% if !postgres %}conn: aiosqlite.Connection{% endif %}) -> {{ q.response }}:
+{% if !factory.is_empty() %}            async with self._connection.cursor(row_factory={{ factory }}) as cur:
+                await cur.execute(
+{% else if postgres %}            cur = await self._connection.execute(
+{% else %}            cursor = await conn.execute(
+{% endif %}{{ indent }}    """{{ q.statement }}""",
+{{ indent }}    ({{ arguments }}),
+{{ indent }})
+{% if postgres && q.class_row() && !otel.metrics %}                return await cur.fetchone()
+{% else %}{% if q.aggregate() %}            rows = {% if postgres %}await cur.fetchall(){% else %}list(await cursor.fetchall()){% endif %}
+{% if otel.metrics %}            otel_operation.returned = len(rows)
+{% endif %}            if not rows:
+                return None
+            row = rows[0]
+{% else %}{% if !q.rowcount %}{{ indent }}row = await {{ cur }}.fetchone()
+{% if otel.metrics %}{{ indent }}otel_operation.returned = int(row is not None)
+{% endif %}{% endif %}{% if !select && otel.metrics %}{{ indent }}otel_operation.affected = {{ cur }}.rowcount
+{% endif %}{% if insert %}{{ indent }}if row is None:
+{{ indent }}    raise RuntimeError("INSERT RETURNING produced no row")
+{% else if select && !(postgres && q.class_row()) %}{{ indent }}if row is None:
+{{ indent }}    return None
+{% endif %}{% endif %}{{ indent }}{{ result }}
+{% endif %}
+{% if otel.enabled() %}        with _otel_db.operation(
+            "{% if postgres %}postgresql{% else %}sqlite{% endif %}", "{{ service }}", "{{ q.operation }}",
+            traces={% if otel.traces %}True{% else %}False{% endif %}, metrics={% if otel.metrics %}True{% else %}False{% endif %},
+        ) as otel_operation:
+            return await run(self._connection, transaction, execute)
+{% else %}        return await run(self._connection, transaction, execute)
+{% endif %}

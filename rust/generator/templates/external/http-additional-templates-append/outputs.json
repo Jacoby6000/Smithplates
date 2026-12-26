@@ -1,0 +1,11 @@
+{
+  "shared": [
+    {
+      "id": "custom.http.server.once",
+      "artifactKind": "src",
+      "template": "custom_once.askama",
+      "outputPath": "{{smithyNamespaceDir}}/custom_once.py",
+      "binding": { "type": "once" }
+    }
+  ]
+}

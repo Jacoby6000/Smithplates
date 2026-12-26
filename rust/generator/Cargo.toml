@@ -1,0 +1,17 @@
+[package]
+name = "smithplates"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+smithplates-traits = { path = "../traits", version = "0.1.0" }
+askama_parser = "=0.16.1"
+askama = { version = "=0.16.1", default-features = false, features = ["derive", "std"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"

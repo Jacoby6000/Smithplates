@@ -1,0 +1,48 @@
+# Rust generator architecture
+
+The Cargo workspace lives under `rust/`. Run these commands there:
+
+```sh
+cargo test --workspace --locked
+cargo run --locked -p smithplates --example embed
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
+```
+
+The default tests consume in-memory projections. Java Smithy is an optional
+test host. See [the compatibility baseline](rust-parity.md) for projection,
+reference files and language-specific formatting. To compare the two Rust
+entry points after projecting the fixtures, run from `rust/`:
+
+```sh
+cargo test --locked --test embedding -- --ignored
+SMITHY_BIN=smithy cargo test --locked --test cli -- --ignored
+```
+
+## Stage boundaries
+
+| Owner | Input and responsibility |
+| --- | --- |
+| `traits` | Provides the [data-only trait models](rust-traits.md) for assembly and supplemental provider checks. |
+| `generator/src/main.rs` | Parses process arguments, reads a projection from stdin, selects the project root and publishes validated artifacts. |
+| `generator/src/lib.rs` | Exposes the [in-process API](../usage/rust-embedding.md) and typed renderer view. Hosts choose their own artifact sink. |
+| `settings` | Checks language configuration, selectors and dialects. Resolves telemetry defaults separately for each target. |
+| `model` | Normalizes projected shapes, supplies missing prelude types, walks nested resources, selects services and computes model reachability. |
+| `neutral` | Lowers the selected shapes into ordered fields, named types, traits, aliases and operations. Validates references and collects direct type uses. |
+| `http_validate`, `ddl` | Check HTTP contracts and SQL table structure. DDL uses dependency order before writing dialect-specific statements. |
+| `strategy`, `deck`, `planner` | Load naming and type rules, compose `outputs.json`, expand bindings, check relative destinations and coalesce identical files across passes. |
+| Language renderers | Receive an artifact view with operation, model or tag selection. Use typed Rust logic and Askama templates. Several renderers still read binding facts directly from the projected shapes. |
+| `external` | Parses source templates with `askama_parser`, checks expressions and includes against the binding, and executes the checked program. No build step or executable template code is supplied by users. |
+| `openapi` | Transforms a separate copy for the [staged Java OpenAPI export](rust-openapi.md). |
+
+`generator/build.rs` embeds base configurations, decks and verbatim assets.
+It reads the source checkout's `templates/` tree or the source distribution's
+`generator/resources/` tree. Bundled `.ssp` names in decks are compatibility
+identifiers dispatched to Rust renderers. The executable does not read SSP
+source. Keep consumer template ports in the test corpus separate from the
+bundled assets.
+
+Runtime errors return through `Diagnostic`. Only the CLI inspects Smithy
+environment variables or selects an output directory. Keep generation
+independent of process state so two hosts can render different projections
+in the same process.

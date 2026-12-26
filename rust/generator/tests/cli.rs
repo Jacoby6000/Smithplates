@@ -1,0 +1,478 @@
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use tempfile::tempdir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_smithplates");
+const MODEL: &str = r##"{"smithy":"2.0","shapes":{
+    "catalog#Catalog":{"type":"service","version":"1",
+        "operations":[{"target":"catalog#Read"}],"traits":{"smithplates.codegen.http#httpService":{}}},
+    "catalog#Read":{"type":"operation","input":{"target":"smithy.api#Unit"},
+        "output":{"target":"catalog#Item"},"traits":{"smithy.api#readonly":{},
+        "smithy.api#tags":["items"],"smithy.api#http":{"method":"GET","uri":"/items","code":200}}},
+    "catalog#Item":{"type":"structure","members":{
+        "title":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}},
+        "count":{"target":"smithy.api#Integer"}}}
+}}"##;
+
+fn settings(source: &str) -> Value {
+    json!({"typescript":{"http":{"client":{"httpLibrary":"fetch"},"outputs":[{
+        "services":["catalog#Catalog"], "sourceOutputDir":source, "testOutputDir":"tests"
+    }]}}})
+}
+
+fn command(cwd: &Path) -> Command {
+    let mut command = Command::new(BIN);
+    command.current_dir(cwd);
+    for key in [
+        "SMITHY_ROOT_DIR",
+        "SMITHY_PLUGIN_DIR",
+        "SMITHY_INCLUDES_PRELUDE",
+    ] {
+        command.env_remove(key);
+    }
+    command
+}
+
+fn pipe(command: &mut Command, input: &str) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if !input.is_empty() {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.stdout.is_empty(), "{output:?}");
+    output
+}
+
+fn success(output: Output) {
+    assert!(output.status.success(), "{output:?}");
+}
+
+fn failure(output: Output, context: &str) {
+    let diagnostic = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "unexpected success: {diagnostic}");
+    assert!(
+        diagnostic.starts_with("smithplates:") && diagnostic.contains(context),
+        "{diagnostic}"
+    );
+    assert!(!diagnostic.contains("panicked"), "{diagnostic}");
+}
+
+fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut result = BTreeMap::new();
+    for entry in fs::read_dir(root).unwrap() {
+        let entry = entry.unwrap();
+        let name = PathBuf::from(entry.file_name());
+        assert!(!name.to_string_lossy().starts_with(".smithplates-"));
+        if entry.file_type().unwrap().is_dir() {
+            for (child, bytes) in files(&entry.path()) {
+                result.insert(name.join(child), bytes);
+            }
+        } else {
+            assert!(entry.file_type().unwrap().is_file());
+            result.insert(name, fs::read(entry.path()).unwrap());
+        }
+    }
+    result
+}
+
+#[test]
+fn inspect_uses_the_planned_view_without_publishing_or_evaluating() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut config = settings("src");
+    config["typescript"]["enableExternalTemplates"] = true.into();
+    config["typescript"]["http"]["client"]["additionalTemplatesDirectory"] = "views".into();
+    fs::write(root.join("config.json"), config.to_string()).unwrap();
+    fs::create_dir(root.join("views")).unwrap();
+    fs::write(
+        root.join("views/outputs.json"),
+        json!({"shared":[{
+            "id":"example","artifactKind":"src","binding":{"type":"operation"},
+            "template":"example.txt","outputPath":"{{operationName}}.txt"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(root.join("views/example.txt"), "{{ operation.unknown }}").unwrap();
+    fs::write(root.join("input.json"), MODEL).unwrap();
+    let output = command(root)
+        .args(["config.json", "--inspect", "src/Read.txt"])
+        .stdin(fs::File::open(root.join("input.json")).unwrap())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let context = &result[0];
+    assert_eq!(context["types"]["operation"], "Operation");
+    assert_eq!(
+        context["values"]["operation"]["output"]["fields"][0]["name"],
+        "title"
+    );
+    assert_eq!(context["values"]["service"]["name"], "Catalog");
+    assert_eq!(context["values"]["operation"]["tags"], json!(["items"]));
+    assert!(context["values"].get("model").is_none());
+    failure(
+        pipe(
+            command(root).args(["config.json", "--inspect", "missing"]),
+            MODEL,
+        ),
+        "no template",
+    );
+    failure(pipe(command(root).arg("config.json"), MODEL), "unknown");
+    assert!(!root.join("src").exists());
+}
+
+#[test]
+fn settings_follow_project_root_and_explicit_output_follows_cwd() {
+    let tmp = tempdir().unwrap();
+    let project = tmp.path();
+    let cwd = project.join("work");
+    fs::create_dir(&cwd).unwrap();
+    let config = settings("src");
+    fs::write(project.join("client settings.json"), config.to_string()).unwrap();
+    let model = serde_json::from_str(MODEL).unwrap();
+    let expected = smithplates::generate(&model, &config, project)
+        .unwrap()
+        .artifacts;
+    assert!(!expected.is_empty());
+    let mut cmd = command(&cwd);
+    cmd.env("SMITHY_ROOT_DIR", project).args([
+        "--settings",
+        "client settings.json",
+        "--output",
+        "out/generated",
+    ]);
+    success(pipe(&mut cmd, MODEL));
+    let path = cwd.join("out/generated");
+    assert_eq!(files(&path), expected);
+    assert!(!project.join("out").exists());
+    let first = path.join(expected.keys().next().unwrap());
+    fs::write(&first, "old").unwrap();
+    fs::hard_link(&first, cwd.join("unrelated")).unwrap();
+    fs::write(path.join("keep"), "keep").unwrap();
+    success(pipe(&mut cmd, MODEL));
+    assert_eq!(fs::read(cwd.join("unrelated")).unwrap(), b"old");
+    let mut actual = files(&path);
+    assert_eq!(actual.remove(Path::new("keep")).unwrap(), b"keep");
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn relative_plugin_directory_is_resolved_once_per_alias() {
+    let tmp = tempdir().unwrap();
+    let project = tmp.path();
+    let model: Value = serde_json::from_str(MODEL).unwrap();
+    for name in ["one", "two"] {
+        let config = settings(name);
+        let path = Path::new("build/public").join(name);
+        let cwd = project.join(&path);
+        fs::create_dir_all(&cwd).unwrap();
+        let filename = format!("{name}.json");
+        fs::write(project.join(&filename), config.to_string()).unwrap();
+        success(pipe(
+            command(&cwd)
+                .env("SMITHY_ROOT_DIR", project)
+                .env("SMITHY_PLUGIN_DIR", &path)
+                .arg(filename),
+            MODEL,
+        ));
+        let expected = smithplates::generate(&model, &config, project).unwrap();
+        assert!(!expected.artifacts.is_empty());
+        assert_eq!(files(&cwd), expected.artifacts);
+        assert!(!cwd.join("build").exists());
+    }
+}
+
+#[test]
+fn rejects_bad_invocations_and_empty_selections_before_publication() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    failure(pipe(&mut command(root), ""), "usage:");
+    failure(pipe(command(root).arg("--settings"), ""), "--settings");
+    failure(pipe(command(root).arg("--unknown"), ""), "--unknown");
+    let mut cmd = command(root);
+    cmd.args(["--settings", "config.json", "--output", "out"]);
+    failure(pipe(&mut cmd, ""), "config.json");
+    let config = root.join("config.json");
+    for invalid in ["{", "[]", r#"{"plugins":{"smithplates":{}}}"#] {
+        fs::write(&config, invalid).unwrap();
+        failure(pipe(&mut cmd, ""), "config.json");
+    }
+    fs::write(&config, settings("src").to_string()).unwrap();
+    for invalid in ["", "[", "{}", "null", r#"{"smithy":"2.0","shapes":{}} {}"#] {
+        failure(pipe(&mut cmd, invalid), "stdin");
+    }
+    let empty = pipe(&mut cmd, r#"{"smithy":"2.0","shapes":{}}"#);
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("warning:"));
+    failure(empty, "No files generated");
+    fs::write(&config, r#"{"unknown":{}}"#).unwrap();
+    failure(pipe(&mut cmd, MODEL), "unknown");
+    assert!(!root.join("out").exists());
+}
+
+#[test]
+fn unsafe_output_settings_cannot_escape() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let outside = root.join("outside");
+    for source in [
+        "../outside",
+        "src/../../outside",
+        outside.to_str().unwrap(),
+        r"..\outside",
+        r"C:\outside",
+    ] {
+        fs::write(root.join("config.json"), settings(source).to_string()).unwrap();
+        failure(
+            pipe(
+                command(root).args(["config.json", "--output", "out"]),
+                MODEL,
+            ),
+            "unsafe",
+        );
+        assert!(!outside.exists() && !root.join("out").exists(), "{source}");
+    }
+}
+
+#[test]
+fn openapi_preserves_node_values_and_member_order_and_reports_failed_writes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let input = MODEL.replace(
+        "\"shapes\":",
+        r#""metadata":{"x":12345678901234567890.123456789},"shapes":"#,
+    );
+    let mut cmd = command(root);
+    cmd.args(["--openapi", "--output", "stage"]);
+    success(pipe(&mut cmd, &input));
+    let path = root.join("stage/model.json");
+    let actual = fs::read_to_string(&path).unwrap();
+    assert!(actual.contains("12345678901234567890.123456789"));
+    assert!(actual.find("\"title\"").unwrap() < actual.find("\"count\"").unwrap());
+    let ast: Value = serde_json::from_str(&actual).unwrap();
+    assert_eq!(
+        ast["shapes"]["catalog#Catalog"]["traits"],
+        json!({"aws.protocols#restJson1":{}})
+    );
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    failure(pipe(&mut cmd, MODEL), "model.json");
+    assert!(files(&root.join("stage")).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_symlinks_in_settings_output_ancestors_and_artifacts() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let outside = root.join("outside");
+    let out = root.join("out");
+    fs::create_dir(&outside).unwrap();
+    fs::write(root.join("config.json"), settings("src").to_string()).unwrap();
+    symlink(root.join("config.json"), root.join("link.json")).unwrap();
+    failure(pipe(command(root).arg("link.json"), ""), "symbolic link");
+    symlink(&outside, &out).unwrap();
+    for path in ["out", "out/nested"] {
+        failure(
+            pipe(command(root).args(["--openapi", "--output", path]), MODEL),
+            "symbolic link",
+        );
+    }
+    fs::remove_file(&out).unwrap();
+    fs::create_dir(&out).unwrap();
+    symlink(&outside, out.join("src")).unwrap();
+    failure(
+        pipe(
+            command(root).args(["config.json", "--output", "out"]),
+            MODEL,
+        ),
+        "symbolic link",
+    );
+    fs::remove_file(out.join("src")).unwrap();
+    symlink(outside.join("absent"), out.join("model.json")).unwrap();
+    failure(
+        pipe(command(root).args(["--openapi", "--output", "out"]), MODEL),
+        "symbolic link",
+    );
+    assert!(out.join("model.json").is_symlink());
+    assert!(files(&outside).is_empty());
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+}
+
+#[test]
+#[ignore = "requires Java Smithy CLI 1.71.0 (set SMITHY_BIN or put smithy on PATH)"]
+fn java_run_aliases_match_standalone_and_in_process_for_each_projection() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let traits = Path::new(env!("CARGO_MANIFEST_DIR")).join("../traits/models");
+    fs::write(
+        root.join("catalog.smithy"),
+        r#"$version: "2.0"
+namespace catalog
+use smithplates.codegen.http#httpService
+@httpService service Catalog { version: "1", operations: [Read, Inspect] }
+@readonly @tags(["items"]) @http(method: "GET", uri: "/items", code: 200)
+operation Read { output: Item }
+structure Item { @required name: String }
+@readonly @tags(["private"]) @http(method: "GET", uri: "/inventory", code: 200)
+operation Inspect { output: Inventory }
+structure Inventory { @required count: Integer }
+"#,
+    )
+    .unwrap();
+    for name in ["one", "two"] {
+        fs::write(
+            root.join(format!("{name}.json")),
+            settings(name).to_string(),
+        )
+        .unwrap();
+    }
+    let build = json!({
+        "version":"1.0", "sources":["catalog.smithy"], "imports":[traits],
+        "projections":{"public":{"transforms":[{"name":"excludeShapesByTag","args":{"tags":["private"]}}]}},
+        "plugins":{
+            "model":{},
+            "run::first":{"command":[BIN, "--settings", "one.json"]},
+            "run::second":{"command":[BIN, "two.json"], "sendPrelude":true}
+        }
+    });
+    fs::write(root.join("smithy-build.json"), build.to_string()).unwrap();
+    let smithy = std::env::var_os("SMITHY_BIN").unwrap_or_else(|| "smithy".into());
+    success(
+        Command::new(smithy)
+            .current_dir(root)
+            .args(["build", "--output", "build"])
+            .output()
+            .unwrap(),
+    );
+    for projection in ["source", "public"] {
+        let dir = root.join("build").join(projection);
+        let input = fs::read_to_string(dir.join("model/model.json")).unwrap();
+        let ast: Value = serde_json::from_str(&input).unwrap();
+        assert_eq!(
+            ast["shapes"].get("catalog#Inspect").is_some(),
+            projection == "source"
+        );
+        for (alias, name) in [("first", "one"), ("second", "two")] {
+            let expected = smithplates::generate(&ast, &settings(name), root)
+                .unwrap()
+                .artifacts;
+            assert!(!expected.is_empty());
+            assert_eq!(files(&dir.join(alias)), expected);
+            let output = root.join("direct").join(projection).join(alias);
+            success(pipe(
+                command(root)
+                    .arg("--settings")
+                    .arg(format!("{name}.json"))
+                    .arg("--output")
+                    .arg(&output),
+                &input,
+            ));
+            assert_eq!(files(&output), expected);
+        }
+    }
+    assert_ne!(
+        files(&root.join("build/public/first")),
+        files(&root.join("build/source/first"))
+    );
+}
+
+#[test]
+#[ignore = "requires Java Smithy CLI 1.71.0 (set SMITHY_BIN or put smithy on PATH)"]
+fn java_and_native_recheck_external_overrides() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let views = root.join("my views");
+    fs::create_dir(&views).unwrap();
+    let traits = Path::new(env!("CARGO_MANIFEST_DIR")).join("../traits/models");
+    let build = json!({"version":"1.0","sources":["model.json"],"imports":[traits],
+        "plugins":{"model":{},"run::api":{"command":[BIN,"--settings","views.json"]}}});
+    fs::write(root.join("smithy-build.json"), build.to_string()).unwrap();
+    fs::write(root.join("model.json"), MODEL).unwrap();
+    let mut config = settings("src");
+    config["typescript"]["enableExternalTemplates"] = true.into();
+    config["typescript"]["http"]["client"]["additionalTemplatesDirectory"] = "my views".into();
+    fs::write(root.join("views.json"), config.to_string()).unwrap();
+    fs::write(
+        views.join("outputs.json"),
+        json!({"shared":[{
+            "id":"custom.index","overrides":"typescript.http.client.clients_index",
+            "artifactKind":"src","template":"index.txt","binding":{"type":"service"},
+            "outputPath":"{{smithyNamespaceDir}}/{{serviceModuleName}}/clients/index.ts"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(views.join("index.txt"), "// {% include \"label.txt\" %}").unwrap();
+    let fragment = views.join("label.txt");
+    let host = smithplates::Generator::new(&config, root).unwrap();
+    let smithy = std::env::var_os("SMITHY_BIN").unwrap_or_else(|| "smithy".into());
+    let run = |dir: &str| {
+        Command::new(&smithy)
+            .current_dir(root)
+            .args(["build", "--output", dir])
+            .output()
+            .unwrap()
+    };
+    let mut original = None;
+    for (dir, text, expected) in [
+        ("first", "API {{ service.name }}", "// API Catalog"),
+        ("again", "API {{ service.name }}", "// API Catalog"),
+        ("edit", "SDK {{ service.name }}", "// SDK Catalog"),
+        ("broken", "{% if false %}{{ class(true) }}{% endif %}", ""),
+        ("fixed", "API {{ service.name }}", "// API Catalog"),
+    ] {
+        if dir != "again" {
+            fs::write(&fragment, text).unwrap()
+        }
+        let result = run(dir);
+        let source = root.join(dir).join("source");
+        let tree = source.join("api");
+        if dir == "broken" {
+            assert!(!result.status.success());
+            let native = host
+                .generate(&serde_json::from_str(MODEL).unwrap())
+                .unwrap_err();
+            let log = format!(
+                "{}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            for phrase in ["label.txt:1:", "expected Text", "Bool"] {
+                assert!(native.message.contains(phrase), "{native}");
+                assert!(log.contains(phrase), "{log}");
+            }
+            assert!(!tree.exists() || files(&tree).is_empty());
+            continue;
+        }
+        success(result);
+        let projection =
+            serde_json::from_slice(&fs::read(source.join("model/model.json")).unwrap()).unwrap();
+        let generated = host.generate(&projection).unwrap().artifacts;
+        assert_eq!(files(&tree), generated);
+        assert_eq!(
+            generated[Path::new("src/catalog/catalog/clients/index.ts")],
+            expected.as_bytes()
+        );
+        if dir == "first" {
+            original = Some(generated)
+        } else if dir != "edit" {
+            assert_eq!(original.as_ref(), Some(&generated))
+        }
+    }
+}

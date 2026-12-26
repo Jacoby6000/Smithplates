@@ -1,0 +1,168 @@
+# Install the Smithplates CLI
+
+The preview targets Linux with glibc. The CLI reads a projected
+Smithy 2.0 JSON model from standard input and writes generated files under
+`--output`. Generation works offline, including on the first run and after
+edits to external templates. It needs no Rust installation, JVM or checkout.
+
+## Verify and unpack
+
+Use a trusted build of the [distribution archives](#build-and-verify-distributions)
+and matching `.sha256` files. For
+version `0.1.0` on x86-64 Linux with glibc:
+
+```sh
+dist=smithplates-0.1.0-x86_64-unknown-linux-gnu
+sha256sum -c "$dist.tar.gz.sha256"
+tar -xzf "$dist.tar.gz"
+export PATH="$PWD/$dist/bin:$PATH"
+smithplates --version
+```
+
+The executable contains the default templates, output definitions and
+language settings. You can move `bin/smithplates` to any directory on your
+search path. Keep the license and dependency notices with redistributed
+copies. The CLI uses the system dynamic loader, glibc, `libgcc_s` and
+`/proc/self/fd`. Use a build compatible with your system libraries.
+
+## Generate a client
+
+If you already have a projected `model.json`, skip assembly. Otherwise,
+import the unpacked `models/` directory into your Smithy build so the
+assembler can resolve Smithplates traits. For example, from the directory
+where you unpacked the archive, use this `smithy-build.json` with application
+sources in `model/`:
+
+```json
+{
+  "version": "1.0",
+  "imports": ["smithplates-0.1.0-x86_64-unknown-linux-gnu/models"],
+  "sources": ["model"],
+  "plugins": {"model": {}}
+}
+```
+
+Run `smithy build --plugin model -c smithy-build.json` with your Smithy CLI.
+The default projection writes `build/smithy/source/model/model.json`.
+Assembly and any downloads it requires are separate from generation.
+
+Save the value of `plugins.smithplates` as `settings.json`, omitting the
+outer `plugins` and `smithplates` keys. For a TypeScript Fetch client for
+the model's `@httpService` services:
+
+```json
+{
+  "typescript": {
+    "http": {
+      "client": {"httpLibrary": "fetch"},
+      "outputs": [{"sourceOutputDir": "src", "testOutputDir": "tests"}]
+    }
+  }
+}
+```
+
+```sh
+smithplates --settings settings.json --output generated \
+  < build/smithy/source/model/model.json
+```
+
+Look under `generated/src/`. Relative settings and template paths start at
+`SMITHY_ROOT_DIR` if set, otherwise at the working directory. An explicit
+`--output` is relative to the working directory. Use regular files and
+directories for settings and output; the CLI rejects symbolic links there.
+See [Run the Rust generator](rust-run.md) for projection and plugin options.
+
+## Add a source template
+
+External `.txt` templates use a checked subset of Askama. In the example
+settings, set `typescript.enableExternalTemplates` to `true` and
+`typescript.http.client.additionalTemplatesDirectory` to `"custom"`.
+Create `custom/outputs.json`:
+
+```json
+{
+  "shared": [{
+    "id": "summary",
+    "artifactKind": "src",
+    "template": "summary.txt",
+    "binding": {"type": "service"},
+    "outputPath": "{{serviceName}}.txt"
+  }]
+}
+```
+
+Save `API {{ service.id }}` in `custom/summary.txt` and rerun the command.
+A service named `Inventory` produces `generated/src/Inventory.txt`.
+Edit the template or an included file and run it again. The CLI checks the
+sources in memory, including inactive branches. There is no persistent
+template cache to clear. A template error leaves the previous output in
+place; check the exit status.
+
+## Embed the generator
+
+Use the `smithplates-0.1.0-src.tar.gz` workspace for Rust applications.
+It contains the generator and traits crates, the lockfile, the pinned
+toolchain configuration and the generator's resources. Keep both crates
+together. The archive excludes third-party crate sources.
+
+```sh
+sha256sum -c smithplates-0.1.0-src.tar.gz.sha256
+tar -xzf smithplates-0.1.0-src.tar.gz
+cd smithplates-0.1.0-src
+cargo build --release --locked
+cargo run --release --locked -p smithplates --example embed
+```
+
+Use `--frozen` for an offline build after fetching the locked dependencies
+and installing the pinned toolchain. For an application beside the extracted
+workspace, add these entries to its `Cargo.toml`:
+
+```toml
+[dependencies]
+smithplates = { path = "../smithplates-0.1.0-src/generator" }
+smithplates-traits = { path = "../smithplates-0.1.0-src/traits" }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+```
+
+Register `smithplates_traits::MODELS` with your assembler as imports.
+Pass the projected model and unwrapped settings as `&serde_json::Value`
+and the project root as `&Path` to `smithplates::generate`. On success,
+inspect `warnings` and publish `artifacts` (relative paths to bytes).
+The embedding application controls its own dependency lockfile and writes.
+See [Embed the generator in Rust](rust-embedding.md) for reusable settings
+and publication callbacks.
+
+## Build and verify distributions
+
+From a checkout with symlinks intact, use the pinned Rust toolchain,
+Python 3.11.4 or newer, and a native Linux GNU build environment:
+
+```sh
+python3 scripts/rust-dist/package.py --verify
+```
+
+The packager writes both archives and their SHA-256 files to
+`rust/target/dist/`. It builds the executable from the unpacked source
+archive. The first build may fetch dependencies. `--verify` requires
+Bubblewrap (`bwrap`, user namespaces enabled). Before publishing it:
+
+1. Checks that the source includes the output decks and their static
+   resources. It rebuilds offline in a fresh directory, runs the embedding
+   example and compares both archives byte for byte. It checks the unpacked
+   file lists and contents against the packaging inputs.
+2. Builds a separate Rust application offline with path dependencies on
+   the unpacked generator and traits crates. The application has its own
+   workspace and target directory. It starts with a copy of the source
+   lockfile and uses the local dependency cache.
+3. Requires matching CLI, generator and traits versions. It compares the
+   shipped `models/` files with every IDL string embedded in the traits crate.
+4. Runs the unpacked CLI and the Rust application separately with the same
+   model, settings and template files. Each process runs without network,
+   checkout or compiler access, starting with an empty home. The test
+   compares every generated path and byte, including a binary file, on
+   first use, repeat runs, include edits and recovery after a template
+   error. It also checks the CLI diagnostic and preserves the last good
+   output on failure.
+
+Omit `--verify` to package once. For byte comparisons, use identical source
+files, target, Rust toolchain, system linker and compression tools.

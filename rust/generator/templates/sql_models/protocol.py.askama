@@ -1,0 +1,13 @@
+{% include "sql_models/imports.py.askama" %}{% for model in results %}{% include "sql_models/dataclass.py.askama" %}{% endfor %}{% if !results.is_empty() %}
+{% endif %}
+T = TypeVar("T", contravariant=True)
+
+
+class {{ service }}ServiceProtocol(Protocol[T]):
+{% for operation in operations %}    async def {{ operation.name }}(
+        self,
+{% for parameter in operation.parameters %}        {{ parameter.name }}: {{ parameter.ty }},
+{% endfor %}        *,
+        transaction: T | None = None,
+    ) -> {{ operation.response }}: ...
+{% endfor %}

@@ -1,0 +1,10 @@
+def _timestamp_bind_{% if epoch %}epoch_seconds{% else %}datetime{% endif %}(value: datetime) -> {% if !epoch %}str{% else if postgres %}Decimal{% else %}float{% endif %}:
+    if value.tzinfo is None:
+        normalized = value.replace(tzinfo=timezone.utc)
+    else:
+        normalized = value.astimezone(timezone.utc)
+{% if !epoch %}    text = normalized.isoformat(timespec="milliseconds")
+    return text.replace("+00:00", "Z")
+{% else if postgres %}    return Decimal(str(round(normalized.timestamp(), 3)))
+{% else %}    return normalized.timestamp()
+{% endif %}
