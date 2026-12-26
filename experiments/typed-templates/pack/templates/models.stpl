@@ -1,0 +1,5 @@
+#[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct <%- self.model.name %> {
+<% for field in self.model.fields { %>    #[serde(rename = <%- crate::quote(field.wire) %><% if field.optional { %>, default, skip_serializing_if = "Option::is_none"<% } %>)]
+    pub <%- field.name %>: <%- field.ty %>,
+<% } %>}

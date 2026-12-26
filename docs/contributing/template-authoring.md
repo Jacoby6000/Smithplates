@@ -2,6 +2,9 @@
 
 Smithplates target-language output is rendered with Scalate SSP templates. Template authors usually work in `templates/`, golden fixtures, and language harnesses.
 
+For the Rust migration, [try a type-checked Askama override](../../experiments/typed-templates/README.md).
+The experiment runs separately from the released plugin.
+
 ## Layout
 
 ```text

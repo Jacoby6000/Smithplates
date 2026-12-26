@@ -1,0 +1,2 @@
+pub const SERVICE_ID: &str = {{ crate::quote(&service.id) }};
+{% include "version.txt" %}
