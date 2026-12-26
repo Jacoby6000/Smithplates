@@ -1,0 +1,1 @@
+../../../modules/smithplates-sql-service-ir/src/main/resources/META-INF/smithy/smithplates.codegen.sql.service.smithy

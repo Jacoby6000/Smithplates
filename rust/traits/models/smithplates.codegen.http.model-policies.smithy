@@ -1,0 +1,1 @@
+../../../modules/smithplates-http-ir/src/main/resources/META-INF/smithy/smithplates.codegen.http.model-policies.smithy
