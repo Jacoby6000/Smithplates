@@ -17,7 +17,7 @@ const SDK: &[(&str, &[u8])] = &[
     ("src/lib.rs", include_bytes!("../../pack/src/lib.rs")),
 ];
 const TARGET: &str = "wasm32-unknown-unknown";
-const TOOLCHAIN: &str = "nightly-2026-12-22";
+const TOOLCHAIN: &str = include_str!("../../compiler-channel");
 #[cfg(feature = "askama")]
 const ENGINE: (&str, &str) = ("txt", "askama,askama/nightly-spans");
 #[cfg(feature = "sailfish")]
@@ -91,48 +91,56 @@ fn compile(root: &Path, files: Templates, cache: &Path) -> Result<Vec<u8>> {
         fs::write(templates.join(name), bytes)?;
     }
 
+    let compiler = env::current_exe()?.with_file_name("compiler");
+    if fs::read_to_string(compiler.join("compiler-channel"))
+        .as_deref()
+        .ok()
+        != Some(TOOLCHAIN)
+    {
+        return Err("missing or mismatched template compiler; reinstall the full bundle".into());
+    }
+    let bin = compiler.join("bin");
     let target = cache.join("target");
-    let run = |args: &[&str]| -> Result<()> {
-        let output = Command::new("rustup")
-            .current_dir(dir)
-            .args(args)
-            .env("CARGO_TARGET_DIR", &target)
-            .output()
-            .map_err(|err| format!("could not start rustup for template compilation: {err}"))?;
-        if !output.status.success() {
-            let message = String::from_utf8_lossy(&output.stderr).replace(
-                templates.to_string_lossy().as_ref(),
-                &root.to_string_lossy(),
-            );
-            return Err(message.into());
-        }
-        Ok(())
-    };
-    run(&[
-        "toolchain",
-        "install",
-        TOOLCHAIN,
-        "--profile",
-        "minimal",
-        "--target",
-        TARGET,
-        "--no-update",
-        "--no-self-update",
-    ])?;
-    run(&[
-        "run",
-        TOOLCHAIN,
-        "cargo",
-        "build",
-        "--locked",
-        "--quiet",
-        "--release",
-        "--target",
-        TARGET,
-        "--no-default-features",
-        "--features",
-        ENGINE.1,
-    ])?;
+    let output = Command::new(bin.join("cargo"))
+        // Keep user and checkout Cargo configuration out of the build.
+        .current_dir("/")
+        .env_clear()
+        .env("HOME", dir)
+        .env("TMPDIR", dir)
+        .env("CARGO_HOME", dir.join(".cargo"))
+        .env("CARGO_TARGET_DIR", &target)
+        .env("PATH", &bin)
+        .env("RUSTC", bin.join("rustc"))
+        .env(
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
+            "/usr/bin/cc",
+        )
+        .arg("--config")
+        .arg(compiler.join("config/vendor.toml"))
+        .args([
+            "build",
+            "--frozen",
+            "--quiet",
+            "--release",
+            "--manifest-path",
+        ])
+        .arg(dir.join("Cargo.toml"))
+        .args([
+            "--target",
+            TARGET,
+            "--no-default-features",
+            "--features",
+            ENGINE.1,
+        ])
+        .output()
+        .map_err(|err| format!("could not start bundled template compiler: {err}"))?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).replace(
+            templates.to_string_lossy().as_ref(),
+            &root.to_string_lossy(),
+        );
+        return Err(message.into());
+    }
     Ok(fs::read(
         target.join(TARGET).join("release/template_pack.wasm"),
     )?)

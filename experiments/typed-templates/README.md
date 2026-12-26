@@ -16,14 +16,17 @@ one fixture; it does not read Smithy models or `outputs.json`.
 Use `template-probe --templates DIRECTORY`. The only required file in that
 directory is `client.txt`. You can include other `.txt` files alongside it.
 
-This prototype uses Linux and rustup. If building the probe from source,
-run these commands once from the repository root:
+Use the complete Askama distribution on x86-64 Linux with glibc, zlib and
+the system GCC linker toolchain (`/usr/bin/cc`, including development
+libraries). Keep `template-probe` and its `compiler/` directory together.
+From the unpacked directory, add it to your search path:
 
 ```bash
-cd experiments/typed-templates
-cargo build --locked --release --manifest-path host/Cargo.toml --target-dir host/target
-export PATH="$PWD/host/target/release:$PATH"
+export PATH="$PWD:$PATH"
 ```
+
+The first run works offline with an empty cache. No Rust installation or
+source checkout is required. To build a distribution, see [Reproduce](#reproduce).
 
 Create a client template and an include in a new directory:
 
@@ -67,18 +70,20 @@ and rerun `template-probe --templates "$author"`.
 ## Automatic compilation
 
 The [host compiler](host/src/compiler.rs) snapshots the template files and
-uses its own embedded Rust sources, manifest and lockfile. On a cache miss
-it asks rustup for `nightly-2026-12-22` and `wasm32-unknown-unknown`, then
-builds the override in a temporary directory. Askama's `nightly-spans`
-maps type errors back to the original template. First use can download
-the compiler, target and dependencies. [#137](https://github.com/Jacoby6000/Smithplates/issues/137)
-tracks shipping the required tools for offline use.
+uses embedded Rust sources, manifest and lockfile. On a cache miss it finds
+the private compiler beside the executable, clears the build environment and
+runs `cargo build --frozen` against the bundled sources in a temporary
+project. The system linker handles native build scripts and procedural
+macros. The bundled linker produces the override module. Askama's
+`nightly-spans` maps type errors back to the original template.
 
 The cache lives under `$XDG_CACHE_HOME/smithplates/template-probe` (default
 `~/.cache/smithplates/template-probe`). Its key includes template names and
 contents, the embedded sources, dependencies, engine, target, toolchain
 and probe version. Unchanged templates reuse the compiled module without
 starting a compiler. Each invocation still renders the current input.
+The cache must allow executing build scripts. It has no eviction policy;
+remove the directory between runs to reclaim space.
 
 ## What gets checked
 
@@ -116,15 +121,38 @@ artifact writes.
 
 ## Reproduce
 
-Run `./lint.sh` and `./verify.sh` here. The latter compares both engines
-against the [Rust golden](../../templates/rust/tests/http-json-client-api/expected/src/generated/example),
-then runs a copy of the host against a source-only directory, edits an include
-and checks the host hash. It exercises cache hits with an empty search path,
-missing includes, wrong bindings, invalid optional access, helper errors in
-a skipped branch and recovery after a fix. Only trailing whitespace at the
-end of each fragment is normalized.
+From `experiments/typed-templates` on an x86-64 Linux build machine with
+rustup, run `./bundle.sh`. This builds the host with [the stable
+pin](rust-toolchain.toml), installs [the dated nightly](compiler-channel)
+and `wasm32-unknown-unknown` at packaging time, and copies the compiler,
+host and target libraries, linkers and notices from the actual sysroot.
+`cargo vendor --locked` supplies dependencies from `pack/Cargo.lock` and
+the relative source configuration. Packaging may download missing inputs.
+Distribute the entire `target/askama/` directory. `./bundle.sh sailfish`
+builds the comparison distribution in `target/sailfish/`.
+
+Run `./lint.sh` and `./verify.sh` here. Verification requires Bubblewrap
+(`bwrap`) with unprivileged user namespaces. It builds both distributions
+and compares their output with the [Rust golden](../../templates/rust/tests/http-json-client-api/expected/src/generated/example).
+Only trailing whitespace at the end of each fragment is normalized.
+
+The [test harness](run-isolated.sh) mounts each bundle read-only at a new
+path, exposes the system libraries and `/usr/bin/cc`, and starts with a
+clean home, empty cache, unusable search path, isolated network and no
+checkout or host Rust tools. It tests source-only edits, missing includes,
+wrong bindings, invalid optional access, and recovery after a fix. A second
+fresh home exercises the exact Askama include diagnostic. Hiding `compiler/`
+checks that cache hits work and edits fail without stale output.
 
 ### Measurements
+
+On x86-64 Linux, `du -sh` reported **690 MiB** per uncompressed
+distribution, including 602 MiB of compiler libraries and targets, 37 MiB
+of compiler executables, 32 MiB of vendored sources and 18 MiB of notices.
+The first override used **56 MiB** of cache for Askama or **39 MiB** for
+Sailfish. These figures exclude the packaging machine's downloads and build
+directories. The prototype has no cross-platform packaging, binary signing
+or update mechanism.
 
 Initial engine comparison at `0ebe5ed4`, before adding automatic compilation:
 Linux x86-64, Core Ultra 9 285H, Rust 1.100.1, locked dependencies, cached
