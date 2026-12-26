@@ -22,13 +22,18 @@ jobs:
           java-version: 17
       - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3
         with:
-          apps: coursier
+          apps: ''
+          requireChecksum: true
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install test dependencies
         run: |
+          # Use the verified launcher directly. No app catalog or second launcher.
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$(command -v cs)" "$RUNNER_TEMP/bin/coursier"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y bubblewrap
           if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
