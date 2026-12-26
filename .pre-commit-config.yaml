@@ -5,6 +5,12 @@ default_install_hook_types: [pre-commit]
 repos:
   - repo: local
     hooks:
+      - id: typed-template-probe
+        name: Typed template experiment rustfmt and clippy
+        entry: experiments/typed-templates/lint.sh
+        language: script
+        files: '^experiments/typed-templates/'
+        pass_filenames: false
       - id: rust-client-harness
         name: Rust client rustfmt and clippy
         entry: language-test-harnesses/rust/run-linters.sh

@@ -1,0 +1,28 @@
+name: Typed templates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/typed-templates/**'
+      - '.github/workflows/typed-templates.yml'
+      - 'templates/rust/tests/http-json-client-api/expected/**'
+  pull_request:
+    paths:
+      - 'experiments/typed-templates/**'
+      - '.github/workflows/typed-templates.yml'
+      - 'templates/rust/tests/http-json-client-api/expected/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: experiments/typed-templates
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./lint.sh
+      - run: ./verify.sh
