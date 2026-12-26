@@ -5,7 +5,19 @@ enums/unions/aliases and wire names; labels, repeated queries and request header
 static/dynamic response headers; document/nested JSON payloads; empty success;
 service errors and bearer/header/cookie auth alternatives.
 
-Refresh with `sbtn 'generateGoldenTemplatesFor rust http-json-client-api'`.
-The shared golden suite compares formatted generated output, and
-`language-test-harnesses/rust` compiles it and runs loopback HTTP tests.
-`./validate --target rust` also compiles fresh generated output with the same lockfile.
+The [expected module](http-json-client-api/expected/src/generated/example/)
+includes `mod.rs`, `client.rs`, `models.rs`, `http_problem.rs` and `runtime.rs`.
+The [harness](../../../language-test-harnesses/rust/) supplies the crate,
+lockfile and toolchain.
+
+Run from the repository root:
+
+```bash
+./scripts/run-template-golden-tests.sh 'rust/http-json-client-api'
+./validate --target rust
+```
+
+The first command compares rustfmt-formatted output with `expected/`.
+The second also runs formatting checks, Clippy and loopback HTTP tests on
+fresh output. Use `./validate --target plugin` for the generator workspace.
+See [how to update goldens](../../README.md#compare-and-update-goldens).

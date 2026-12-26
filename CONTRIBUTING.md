@@ -1,230 +1,117 @@
 # Contributing to Smithplates
 
-User-facing plugin docs live under [`docs/usage/`](docs/usage/). Deeper architecture notes live under [`docs/contributing/`](docs/contributing/). This guide focuses on **running tests** and **where to work** depending on your role.
+## Validate a change
 
-## Quick validate
-
-From the repository root, run linters and tests with Nix when available, otherwise Docker:
+Run from the repository root. `./validate` uses tools on your `PATH` by default.
+Start with the Rust workspace for generator changes:
 
 ```bash
-./validate                 # lint + test (default)
-./validate build           # lint and compile only
-./validate test            # tests only
-./validate lint --target python/db/sqlite
-./validate test --target plugin
-./validate lint,test --target python/db/postgres
+./validate --target plugin
 ```
 
-Optional `--target` scopes lint and test to a subset:
+Install [rustup](https://rustup.rs/) and a C linker. Run Cargo from `rust/` so
+rustup reads the [workspace toolchain](rust/rust-toolchain.toml). The `plugin`
+target runs these checks:
 
-| Target | Lint | Test |
-|--------|------|------|
-| *(default)* | Scala + all template harnesses | `sbtn test` + all pytest |
-| `plugin` | Scala only | `sbtn test` excluding template golden suite |
-| `python` | All Python service types | Template golden tests + all pytest |
-| `python/db` | `db` service type | Golden tests + pytest for `db` |
-| `python/db/sqlite` | Shared `db` + sqlite | Golden tests (sqlite variants) + pytest sqlite |
-| `python/db/postgres` | Shared `db` + postgres | Golden tests (postgres variants) + pytest postgres |
-| `examples` | All example harness linters | All example harness tests |
-| `examples/python` | Python petstore reference (ruff, mypy) | pytest (API + sqlite + postgres) + shared HTTP tests |
-| `examples/typescript` | TypeScript petstore client (`tsc`) | Shared HTTP tests (`typescript` → `python` server) |
+```bash
+cd rust
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
 
-The default and `python` targets also regenerate the [OpenTelemetry fixture](example/python-otel/model/)
-and run its isolated API-only and SDK tests. To run just that suite from the
-development shell, use `language-test-harnesses/python-otel/run-tests.sh`.
-It publishes the plugin to the local Maven cache and tests both HTTP clients,
-both SQL dialects, WebSockets and independent signal selection.
+For full validation, return to the repository root and run `./validate`.
+This includes generated-code tests and regenerates files under `example/`.
+Review your working tree before and after running it.
 
-On Windows (PowerShell):
+| Target | Coverage |
+| --- | --- |
+| `all` (default) | Rust workspace, templates and examples |
+| `plugin` or `generator` | Rust workspace only |
+| `templates` | All golden fixtures and language harnesses |
+| `python` | SQL and HTTP fixtures, Ruff, mypy, pytest and OpenTelemetry |
+| `python/db` | SQL fixtures and both database harnesses |
+| `python/db/sqlite`, `python/db/postgres` | SQL fixtures and the selected database harness |
+| `typescript` | TypeScript client fixtures, type checking and fetch tests |
+| `rust` | Generated reqwest client, formatting, Clippy and loopback tests |
+| `examples` | Python, TypeScript and OpenAPI reference examples |
+| `examples/python`, `examples/typescript` | Selected example; Python tests also use the OpenAPI reference client |
+
+`lint` (alias `build`) checks formatting, Clippy, checked-in language fixtures
+and regenerated examples within the target. `test` runs the selected tests.
+The full language harnesses include linting on fresh output, so `lint,test`
+(the default) runs those linters once.
+
+```bash
+./validate --help
+./validate lint --target python/db/sqlite
+./validate test --target typescript
+./validate --target rust
+./validate --target examples/python
+```
+
+PowerShell uses the same Bash scripts. Run it in an environment with Bash
+and the tools below available, such as Linux or WSL.
 
 ```powershell
-.\validate.ps1
-.\validate.ps1 build
-.\validate.ps1 test
-.\validate.ps1 lint -Target python/db/sqlite
-.\validate.ps1 test -Target plugin
+.\validate.ps1 -Target plugin
+.\validate.ps1 test -Target typescript
 ```
 
-## Linters and compilers
+### Tools by target
 
-Run Scala and template-language static checks through [`scripts/run-linters.sh`](scripts/run-linters.sh):
+- Use Bash 4+, Git and GNU command-line tools (`find`, `tar`, `realpath`).
+- Golden tests use JDK 17, Coursier (`coursier`) and `jq` to project Smithy
+  fixtures. The projection step processes all models even for a single language.
+- Python uses `uv`. PostgreSQL and telemetry tests need a running Docker
+  daemon. `python/db/sqlite` works without Docker.
+- TypeScript uses Node.js and npm. The Rust client harness uses its
+  [own pinned toolchain](language-test-harnesses/rust/rust-toolchain.toml).
+- Examples use Java Smithy CLI 1.71.0 (`smithy` or `SMITHY_BIN`, with
+  Coursier as a fallback). OpenAPI generation also uses `curl` to download
+  the generator on first use.
 
-| Subcommand | Runs |
-|------------|------|
-| `all` (default) | Scala scalafmt/scalafix/compile plus every `language-test-harnesses/*/run-linters.sh` |
-| `scala` | `sbtn scalafmtCheckAll`, `sbtn scalafixAll --check`, `sbtn compile` |
-| `templates` | Per-language harness linters (Python: ruff check, ruff format --check, strict mypy) |
+## Generator and template changes
+
+- [Rust generator](docs/contributing/rust-generator.md): workspace layout,
+  rendering stages and integration tests. Code lives in
+  [`rust/generator/src/`](rust/generator/src/), typed templates in
+  [`rust/generator/templates/`](rust/generator/templates/), and Smithy
+  trait models in [`rust/traits/models/`](rust/traits/models/).
+- [`templates/<language>/`](templates/) holds naming and type settings,
+  `outputs.json` decks, verbatim assets and `tests/<fixture>/`. Each fixture
+  supplies `smithy/`, `smithy-build.json` and, for successful generation,
+  an `expected/` tree.
+- [Language harnesses](language-test-harnesses/) check generated code.
+  [Example harnesses](example-harnesses/) exercise complete projects.
+
+To check output without running language tests, pass a quoted fixture glob
+or omit it to compare every fixture:
 
 ```bash
-./scripts/run-linters.sh
-nix run .#run-linters
+./scripts/run-template-golden-tests.sh 'python/sql-enums'
+./scripts/run-template-golden-tests.sh
 ```
 
-CI runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) in parallel jobs on Linux with Nix: plugin build (`./validate --target plugin`), Python template validation (`./validate --target python`; TypeScript goldens under `templates/typescript/tests/` run via `CodegenTemplateTestSuite` inside full/`plugin` SBT tests, not a separate `./validate --target typescript`), and example harnesses (`examples` / `examples/python` / `examples/typescript`). A Docker smoke job ([`scripts/ci-docker-validate.sh`](scripts/ci-docker-validate.sh)) checks flake dev-shell parity between host Nix and the test image and that `./validate` selects Docker when Nix is unavailable. Jobs restore Nix, sbt/coursier, uv, and Docker test-image caches where applicable.
+The script builds the local CLI, runs [projection](scripts/rust-parity/project.sh)
+and [comparison](scripts/rust-parity/compare.sh), and prints `Report:`.
+Inspect `<report>/<language>/<fixture>/diff`, `stderr` and `output/`.
+The comparison checks paths and contents against tracked files. Review
+intentional changes to `expected/` and stage new paths before rerunning.
 
-### Docker dev-shell parity (CI)
+`./validate test --target templates` passes that run's report to
+[`run-harnesses.sh`](scripts/rust-parity/run-harnesses.sh). It stages fresh
+output under `rust/target/rust-parity/` and prints the harness directory.
+Check `logs/` there for failures. Database targets compare all Python SQL
+fixtures, then run the filtered Python harness on the matching checked-in
+files. See [fixture parity](docs/contributing/rust-parity.md) for details.
 
-The `validate-docker` job compares sorted output from [`scripts/lib/dev-shell-fingerprint.sh`](scripts/lib/dev-shell-fingerprint.sh) on the host (`nix develop`) and inside `smithystache-test:local` (bind-mounted sources, same flake). The fingerprint must stay aligned with `devShells.default` in [`flake.nix`](flake.nix).
+## Hooks and documentation
 
-When you add build systems, language targets, or other dev-shell tooling to the flake, update the fingerprint in the same change (or a follow-up that lands before CI fails):
+Run `pre-commit install` to enable the [local hooks](.pre-commit-config.yaml).
+They check Rust formatting and Clippy, the Rust client harness, golden
+fixtures and documentation according to the files changed.
 
-1. Add each new executable to the `for cmd in ...` presence loop.
-2. Add a `*-version=` line when the tool exposes a stable `--version` (or equivalent) output worth comparing across host and container.
-
-Do not fingerprint the Nix CLI version: the Docker image pins `nixos/nix` while CI installs Nix via `cachix/install-nix-action`; dev-shell **packages** from `flake.lock` are what must match.
-
-Run the smoke checks locally:
-
-```bash
-./scripts/ci-docker-validate.sh
-```
-
-## Running tests
-
-[`scripts/run-tests.sh`](scripts/run-tests.sh) runs **tests only** (no linters):
-
-| Subcommand | Runs |
-|------------|------|
-| `all` (default) | Aggregated `sbtn test` plus Python template pytest suites |
-| `scala` | All SBT aggregated module tests (Docker required for `*RendererIt` and postgres harness variants) |
-| `plugin` | All SBT tests except `CodegenTemplateTestSuite` |
-| `templates` | Scala template golden tests plus Python pytest under `templates/python/tests/` |
-
-**Docker** must be installed and running for:
-
-- `smithplatesSqlDdlRendererPostgresIt` / `smithplatesSqlDdlRendererSqliteIt` (testcontainers-scala)
-- Postgres variants of the Python template harness (testcontainers Python)
-
-### With Nix (recommended)
-
-Install [Nix](https://nixos.org/download/) with flakes enabled, then from the repository root:
-
-```bash
-nix develop . --accept-flake-config
-./scripts/run-tests.sh
-```
-
-One-shot without entering the shell:
-
-```bash
-nix develop . --accept-flake-config --command ./scripts/run-tests.sh
-```
-
-Flake app equivalent:
-
-```bash
-nix run .#run-tests
-```
-
-The dev shell provides **Java 17**, **sbtn**, **Smithy CLI**, **uv**, **Node/npm** (TypeScript example typecheck), and the **docker** client. It does not start a Docker daemon — use your host Docker service.
-
-### With Docker (no Nix on the host)
-
-When Nix is not installed, `./validate` auto-detects a running Docker daemon and uses the same commands as above:
-
-```bash
-./validate
-./validate build
-```
-
-On Windows: `.\validate.ps1` (uses Docker when Nix is not installed).
-
-The Docker path builds `smithystache-test:local` (override with `SMITHYSTACHE_TEST_IMAGE`) when the Dockerfile or flake inputs change, bind-mounts the repository, and mounts `/var/run/docker.sock` for testcontainers during tests.
-
-### Manual setup
-
-If you prefer installing tools yourself, see [`docs/contributing/getting-started.md`](docs/contributing/getting-started.md). You need **sbtn**, **Java 17**, **Smithy CLI**, **uv**, and **Docker** (for integration tests). Node.js + npm are required for `./validate --target examples/typescript`.
-
-### Lint before pushing
-
-```bash
-./validate build
-```
-
-Or run linters directly: `./scripts/run-linters.sh` / `nix run .#run-linters`
-
----
-
-## Plugin authors (Scala)
-
-Work on the Smithy build plugin, SQL IR, query renderers, schema DDL, and codegen **orchestration** in Scala under `modules/`.
-
-| Area | Directory | Typical tests |
-|------|-----------|---------------|
-| Language-neutral codegen core | `modules/smithplates-codegen-core/` | `sbtn smithplatesCodegenCore/test` |
-| Smithy → neutral lowering | `modules/smithplates-smithy-neutral/` | `sbtn smithplatesSmithyNeutral/test` |
-| Schema IR | `modules/smithplates-sql-ir/` | `sbtn smithplatesSqlIr/test` |
-| Shared DDL rendering | `modules/smithplates-sql-ddl-renderer-common/` | (covered by dialect renderer tests) |
-| Service/query IR | `modules/smithplates-sql-service-ir/` | `sbtn smithplatesSqlServiceIr/test` |
-| Query rendering | `modules/smithplates-sql-service-query-renderer*` | `sbtn smithplatesSqlServiceQueryRenderer/test`, … |
-| DDL rendering | `modules/smithplates-sql-ddl-renderer-*/` | `sbtn smithplatesSqlDdlRendererPostgres/test`, … |
-| SSP rendering engine | `modules/smithplates-sql-service-renderer/` | `sbtn smithplatesSqlServiceRenderer/test` |
-| HTTP IR and transforms | `modules/smithplates-http-ir/` | `sbtn smithplatesHttpIr/test` |
-| HTTP SSP rendering | `modules/smithplates-http-service-renderer/` | `sbtn smithplatesHttpServiceRenderer/test` |
-| Template precompilation | `modules/smithplates-scalate-precompiler/` | covered by renderer compile/test tasks |
-| Published plugin | `modules/smithplates-plugin/` | `sbtn smithplatesPlugin/test` |
-| Dialect IT | `modules/smithplates-sql-ddl-renderer-*-it/` | `sbtn smithplatesSqlDdlRendererPostgresIt/test`, … |
-
-**Conventions:** see [`AGENTS.md`](AGENTS.md) and [`.cursor/rules/smithplates-build.mdc`](.cursor/rules/smithplates-build.mdc) (Scala toolchain, `sbtn`, `ValidatedNel`, pre-commit hooks).
-
-**Typical loop:**
-
-1. `./scripts/run-tests.sh scala` (or the specific module test above).
-2. For SQL rendering changes, ensure Docker IT modules pass.
-3. `sbtn publishM2` and validate in a consumer `smithy build` when plugin wiring changes.
-
-Template **content** (Scalate SSP output for target languages) is maintained separately under `templates/` — see below.
-
----
-
-## Template authors (codegen output)
-
-Work on **target-language artifacts** produced from `@sqlService` models: SSP templates, golden expected outputs, and language test harnesses.
-
-### Layout
-
-```
-templates/
-  <language>/                 # e.g. python, typescript
-    base_config.json          # naming + type-renderer strategy
-    src/<feature>/            # SSP sources + outputs.json deck (bundled into renderer JARs)
-    tests/
-      <test-case>/
-        smithy/smithy-files.smithy
-        smithy-build.json
-        expected/             # golden render (+ execution fixtures when a harness exists)
-language-test-harnesses/
-  <language>/                 # optional: ruff/mypy/pytest (or equivalent) for golden expected/ trees
-```
-
-Bundled Python DB templates live under [`templates/python/src/db/`](templates/python/src/db/) (`outputs.json` beside the templates). TypeScript HTTP client templates live under [`templates/typescript/src/http/`](templates/typescript/src/http/). Golden render comparisons use [`templates/<language>/tests/`](templates/) (`expected/` under each case). Python execution checks use [`language-test-harnesses/python/`](language-test-harnesses/python/); TypeScript typechecks today via the [`example/typescript/`](example/typescript/) petstore client (`./validate --target examples/typescript`), not a golden harness.
-
-### Updating bundled Python templates
-
-1. Edit SSP under `templates/python/src/db/` or `templates/python/src/http/` (and `fragments/`), and update the nearby `outputs.json` deck when adding/removing artifacts.
-2. Run `./scripts/run-template-golden-tests.sh` — runs the full `CodegenTemplateTestSuite` (Python **and** TypeScript golden cases by default) and compares rendered output to golden files under `tests/<case>/expected/`. The script's `--target` flag is Python-oriented for harness scoping; for TypeScript-only iteration prefer `sbtn 'smithplatesPlugin/testOnly *CodegenTemplateTestSuite*'`.
-3. Refresh goldens when output changes intentionally: `sbtn 'generateGoldenTemplatesFor python <case-name> [<case-name> ...]'` (see [`templates/python/tests/README.md`](templates/python/tests/README.md)). For TypeScript: `sbtn 'generateGoldenTemplatesFor typescript <case-name> ...'`.
-4. For Python, run `./language-test-harnesses/python/run-linters.sh` then `./language-test-harnesses/python/run-tests.sh` (or `./scripts/run-linters.sh templates` / `./scripts/run-tests.sh templates`). For TypeScript, typecheck via `./validate --target examples/typescript` (example harness), not a golden execution harness.
-
-Wire template resources in root [`build.sbt`](build.sbt) (`Compile` / `Test` `unmanagedResourceDirectories`).
-
-### Adding a new language
-
-1. Add `templates/<language>/src/<feature>/` with SSP templates and an `outputs.json` deck (see [`.ai-doc-reference/codegen-output-deck.md`](.ai-doc-reference/codegen-output-deck.md)). Deck composers such as [`SqlServiceCodegenDbArtifacts`](modules/smithplates-sql-service-renderer/src/main/scala/com/jacoby6000/smithplates/sql/service/renderer/SqlServiceCodegenDbArtifacts.scala) load that JSON — they do not hardcode per-language artifact lists.
-2. Add `templates/<language>/base_config.json` for naming/type-renderer strategy.
-3. Register bundled templates in the plugin if publishing built-in support (`LanguageTargetTemplateValidator`, `build.sbt` resources).
-4. Add golden cases under `templates/<language>/tests/<test-case>/`.
-5. Optionally add a harness under `language-test-harnesses/<language>/` with `run-linters.sh` and `run-tests.sh` ([`scripts/run-linters.sh`](scripts/run-linters.sh) / [`scripts/run-tests.sh`](scripts/run-tests.sh) pick up new languages automatically). TypeScript currently typechecks via the example project instead.
-6. Add the new language's [`CodegenTemplateVariant`](modules/smithplates-sql-service-renderer/src/test/scala/com/jacoby6000/smithplates/sql/service/renderer/codegentest/CodegenTemplateVariant.scala)s to [`CodegenTemplateTestSuite`](modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/CodegenTemplateTestSuite.scala) (discovery, build, and comparison registration are grouped by `languageId`).
-
-Consumers can also point `smithplates.<language>.{sql,http.server,http.client}.templateDirectory` at their own template tree (must ship `outputs.json`); bundled languages use default `classpath:` (see [`docs/usage/custom-templates.md`](docs/usage/custom-templates.md)).
-
-### Postgres mypy stubs
-
-Generated postgres integration tests import `testcontainers`. Bundled stubs ship at `<testOutputDir>/<smithy namespace path>/postgres/stubs/testcontainers/postgres.pyi`; add that stubs directory to `mypy_path` in consumer projects.
-
----
-
-## Documentation and reusable components
-
-Markdown under `docs/reusable-components/` is embedded into other docs via [`scripts/sync_reusable_components.py`](scripts/sync_reusable_components.py). After editing a component, run the sync script and re-stage affected Markdown files.
+Update [usage docs](docs/usage/) and [contributor docs](docs/contributing/)
+with behavior changes. After editing [reusable Markdown](docs/reusable-components/),
+run `python3 scripts/sync_reusable_components.py` and review the affected files.

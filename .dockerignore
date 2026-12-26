@@ -1,6 +1,6 @@
-# Docker build only copies dev-shell inputs; sources are bind-mounted at run time.
+# Docker build only copies tooling inputs; sources are bind-mounted at run time.
 *
 
 !flake.nix
 !flake.lock
-!build.sbt
+!rust/rust-toolchain.toml

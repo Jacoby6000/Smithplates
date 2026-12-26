@@ -1,7 +1,7 @@
 # Rust generator compatibility baseline
 
 The reference is [Scala `e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1`](https://github.com/Jacoby6000/Smithplates/tree/e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1)
-on `origin/main`. Use that revision for every model, deck, setting, golden and
+at `v0.12.1`. Use that revision for every model, deck, setting, golden and
 language harness below. [PR #108](https://github.com/Jacoby6000/Smithplates/pull/108)
 proposes JVM stdin support; it is outside this baseline.
 
@@ -22,10 +22,11 @@ helper=templates/python/tests/http-fastapi-routing-api/expected/src/generated/sm
 git show "$pin:templates/python/src/http/server/request_validation.py" | cmp - "$helper"
 git ls-tree -r --name-only "$pin" modules | grep '/src/main/resources/META-INF/smithy/.*\.smithy$' |
   while read -r path; do git show "$pin:$path" | cmp - "rust/traits/models/${path##*/}" || exit 1; done
-git diff --exit-code "$pin" -- 'templates/*/tests/*/smithy' \
-  'templates/*/tests/*/expected' example/petstore-smithy-spec ":!$helper"
+git diff --exit-code "$pin" -- 'templates/*/tests/*/smithy/*' \
+  'templates/*/tests/*/smithy-build.json' 'templates/*/tests/*/expected/*' \
+  'example/petstore-smithy-spec/*.smithy' ":!$helper"
 scripts/rust-parity/project.sh
-cargo build --manifest-path rust/Cargo.toml --bin smithplates
+(cd rust && cargo build --locked --bin smithplates)
 scripts/rust-parity/compare.sh
 ```
 
@@ -208,12 +209,31 @@ These counts describe the reference run. Run both scripts above to check
 the Rust generator. The replay omitted Scala regeneration, JVM dialect
 integration tests and example regeneration to keep the checkout unchanged.
 
+## Rust cutover results
+
+The [installed CLI](rust-distribution.md) passed all 55 cases in isolated
+processes without network access, a JDK, Rust tools or a source checkout.
+The comparison covered 1,050 files and the expected path collision.
+The library and stdin interface produced identical bytes on every successful
+projection before formatting. [Java Smithy](rust-java.md) passed 29 builds,
+rejected the collision and rejected 25 models during assembly as expected.
+
+The fresh Python, TypeScript, Rust and telemetry harnesses passed. The
+[Petstore comparison](rust-benchmark.md) matched all 107 combined Python
+files after Ruff. The older checked-in Petstore example lacked four shared
+HTTP helpers and used the previous inline bindings. Regeneration also
+reordered the TypeScript operation table; all 20 keyed entries were unchanged.
+The [upgrade test](rust-upgrade.md) verifies the consumer override and rollback.
+
 ## Diagnostic and divergence checks
 
 * **Preserve:** `python/http-additional-templates-path-collision` appends a
   second `app_factory.py` at the same resolved path. `ConsumerCodegenBuildSpec`
   requires `Duplicate resolved output path`. Require nonzero exit, that
   substring on stderr and no files. An unrelated template error fails.
+* **Intentional change:** SQLite epoch defaults use
+  `DEFAULT (unixepoch('subsec'))`. SQLite rejects the unparenthesized
+  expression produced by the Scala renderer.
 * **Intentional change:** [Scala's path tracker](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/main/scala/com/jacoby6000/smithplates/plugin/SmithplatesBuildPlugin.scala#L48-L70)
   writes each artifact immediately. Reproduce with `sbtn 'smithplatesPlugin/testOnly *OpenTelemetrySpec'`:
   the shared tracker test writes `shared` twice at `smithplates/codegen/_otel.py`,

@@ -1,6 +1,7 @@
 # Limitations
 
-This page separates current shipped behavior from roadmap work.
+See the [support matrix](support.md) for bundled targets and the
+[migration guide](rust-migration.md) for changes from v0.12.1.
 
 ## Common pitfalls
 
@@ -11,18 +12,20 @@ See [Getting started — Common pitfalls](getting-started.md#common-pitfalls) fo
 - Bundled SQL service templates are Python-only.
 - Bundled HTTP **server** templates are Python/FastAPI-only (including `@websocket` route wiring).
 - Bundled HTTP **client** templates: Python/HTTPX or HTTPX2 and TypeScript (axios or fetch), including WebSocket clients when the service declares `@websocket` operations.
-- Non-bundled languages and frameworks require an explicit `templateDirectory` that ships its own `outputs.json` deck.
+- Rust supports a [bounded async reqwest client](rust-http-client.md) without WebSockets.
+- New languages need a `templateDirectory` with `outputs.json` and `base_config.json`. See [custom templates](rust-custom-templates.md).
 
 ## Migrations
 
 Smithplates currently generates:
 
 - build-time initial schema migration files such as `v1_initial_schema.sql`;
-- Python SQLite and Postgres migration services that apply ordered migration files and track `_smithplates_migrations`.
+- Python SQLite and Postgres migration services that apply the generated migration and track `_smithplates_migrations`.
 
-Diff-based incremental migrations from Smithy model changes are roadmap work. Do not assume Smithplates will generate a full migration history from model diffs today.
-
-The generated migration service applies migration files you provide in order. Today Smithplates generates the initial schema migration file for enabled dialects; future migrations still need an explicit workflow until diff-based generation exists.
+The [migration runner](../../rust/generator/templates/sql_support/migrations.py.askama)
+lists only `v1_initial_schema.sql` in `MIGRATION_SPECS`. Adding a file to
+the directory does not register it. Manage later migrations separately;
+Smithplates does not compute schema diffs.
 
 ## SQL service generation
 
@@ -42,22 +45,32 @@ HTTP service generation targets server-side Python/FastAPI wiring (REST route gr
 
 ## HTTP client generation
 
-HTTP client generation mirrors server-side route groups and wire bindings. Configure `smithplates.<language>.http.client` alongside or instead of `server`:
+Configure `<language>.http.client` in [settings.json](configuration.md):
 
 - Python: `httpLibrary: "httpx"` (default) or `"httpx2"`, with REST `mode: "async"`, `"sync"`, or `"both"` (default `"async"`). WebSocket clients remain asynchronous.
 - TypeScript: `httpLibrary: "fetch"` or `"axios"`.
+- Rust: `httpLibrary: "reqwest"`, async JSON only. Select one service per
+  output and include the generated `mod.rs` in an existing crate.
 
 OpenAPI Generator remains useful for external consumers and languages without a bundled Smithplates client.
 
 ## OpenAPI coordination
 
-Smithplates HTTP codegen reads Smithy directly. OpenAPI Generator remains useful for client generation and consumer-specific workflows, but it is not the source of truth for Smithplates server generation.
+Generate code from the original model. `smithplates --openapi` writes a
+separate `model.json`; a sibling plugin still receives the original model.
+Use a [second Smithy build](../contributing/rust-openapi.md) for export.
 
 ## Codegen extension residuals
 
-- Consumer-deck `CodegenStaticOutput` / filesystem static copy from `additionalTemplatesDirectory` is not wired yet. See [Custom templates](custom-templates.md) and [Configuration — Custom codegen outputs](configuration.md#custom-codegen-outputs).
-- Bundled Python SQL `enum` / `intEnum` files are still emitted via a Scala side path (`string_enum` / `int_enum`), not via `outputs.json` model bindings.
+- External templates support a [checked subset of Askama](rust-custom-templates.md#expressions-and-control-flow).
+  For literal files, including binary data, use [static entries](custom-templates.md#output-objects).
+- Bundled Python SQL `enum` and `intEnum` generation runs separately from
+  the deck. [Replacement decks](custom-templates.md#sql-enum-side-path) must provide any required enum outputs.
+- The CLI preserves stale files in existing output directories. [Run in a clean directory](rust-run.md#output-and-errors)
+  and publish only after successful generation.
 
 ## Project naming
 
-The repository path and some scripts may still use `SmithyStache` / `smithystache` (Docker image names, validate env vars, example-test schema ids); the product, plugin key, and Maven artifact are documented as Smithplates / `smithplates` / `com.jacoby6000:smithplates-plugin`.
+The executable is `smithplates`. In `run::smithplates`, the suffix is a
+Smithy alias. Changing it changes the artifact directory. The `rust` key
+in `settings.json` selects the generated client language.

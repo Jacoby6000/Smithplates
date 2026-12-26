@@ -22,11 +22,11 @@ class PetAttributeValueVaccinated(BaseModel):
 PetAttributeValue = PetAttributeValueColor | PetAttributeValueWeight_kg | PetAttributeValueVaccinated
 
 
-class _InputPetAttributeValueWeight_kg(PetAttributeValueWeight_kg, extra="ignore"):
+class _InputPetAttributeValueWeight_kg(PetAttributeValueWeight_kg, extra="ignore", defer_build=True):
     weight_kg: Annotated[float, Field(strict=True)]
 
 
-class _InputPetAttributeValueVaccinated(PetAttributeValueVaccinated, extra="ignore"):
+class _InputPetAttributeValueVaccinated(PetAttributeValueVaccinated, extra="ignore", defer_build=True):
     vaccinated: Annotated[bool, Field(strict=True)]
 
 

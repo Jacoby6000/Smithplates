@@ -27,33 +27,9 @@ alwaysApply: true
   `_`-prefixed name, a `#[doc(hidden)]`/`@internal`/`@unstable` marker, or an
   "internal — not part of the public API; subject to change" note).
 
-## Scala: nested `internal` object (Smithplates)
+## Rust interfaces
 
-In this repository, move implementation helpers out of `private` into a public
-nested `object internal` on the enclosing companion:
-
-```scala
-object SqlIrExtractor {
-  def extract(model: Model): SqlValidated[SqlSchema] =
-    model.getStructureShapes.asScala.toList
-      .filter(_.sqlTable.isDefined)
-      .traverse(internal.extractTable(_, model))
-      .map(internal.buildSchema)
-
-  /** Internal implementation surface — not part of the stable API; subject to change without notice. */
-  object internal {
-    def extractTable(...): SqlValidated[SqlTable] = ...
-    def buildSchema(...): SqlSchema = ...
-  }
-}
-```
-
-| Current shape | Target |
-|---------------|--------|
-| `private def/val` in companion `object Foo` | `object Foo { object internal { ... } }`; callers use `internal.x` |
-| Top-level `private object Helper` | Nest under the nearest public owner's `internal` |
-| `private object` inside a method/class | Move to the enclosing type's `internal` object |
-| `private[this]` | Same as plain `private` |
-| `private[package]` (e.g. `private[sql]`) | **Leave unchanged** — intentional package-scoped surface |
-
-Every `object internal` gets the Scaladoc banner shown above.
+Keep host integration in the [public library](../../rust/generator/src/lib.rs)
+and process arguments, environment variables and filesystem publication in
+the [CLI](../../rust/generator/src/main.rs). Use `pub(crate)` for helpers
+shared between internal modules. Document the stability of exported APIs.

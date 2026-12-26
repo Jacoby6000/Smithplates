@@ -138,3 +138,17 @@ install. Unpacking the local 2,256,801-byte Linux archive took 0.10 s
 and installed 7,564,126 bytes. Only the Maven measurement includes network
 transfer. The measured archive's SHA-256 was
 `37f5b5afd4069a612bea41c3e89d34b1d6561bac451ebb6040eb8220972fea17`.
+
+Raw samples in run order, milliseconds / peak process-tree KiB:
+
+| Case | First | Second | Third |
+| --- | ---: | ---: | ---: |
+| HTTP host | 3950.55 / 302668 | 3094.12 / 294916 | 988.50 / 342260 |
+| HTTP Scala | 15345.89 / 357312 | 10863.01 / 373720 | 11997.13 / 369732 |
+| HTTP Rust | 3878.95 / 367924 | 2793.24 / 320068 | 1774.20 / 382132 |
+| SQL host | 2527.12 / 319336 | 2131.64 / 295668 | 2353.04 / 315312 |
+| SQL Scala | 20326.58 / 373196 | 11971.22 / 472692 | 12898.21 / 396868 |
+| SQL Rust | 3841.23 / 256904 | 2647.93 / 306828 | 2312.61 / 305864 |
+| Combined host | 2691.32 / 341304 | 1754.72 / 358200 | 3690.52 / 330464 |
+| Combined Scala | 18233.94 / 381284 | 12621.17 / 487632 | 16331.37 / 387848 |
+| Combined Rust | 2587.65 / 334976 | 2313.45 / 341824 | 3797.30 / 343068 |

@@ -1,12 +1,18 @@
 # Shared reference HTTP tests
 
-Language-neutral HTTP scenarios for Smithystache reference implementations. Each
+Language-neutral HTTP scenarios for Smithplates reference implementations. Each
 case file describes one or more request/response steps that any language target
 can execute against a running server.
 
 ## Running tests
 
-From this directory:
+The runner uses existing generated code. After changing the shared model,
+run `./scripts/run-example-build.sh all` from the repository root. After
+generator changes, [rebuild the Rust CLI](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+first. Install `uv` for the Python server and clients. For TypeScript,
+run `npm install` in `example/typescript/`.
+
+From `example/tests/`:
 
 ```bash
 ./run-tests.sh <client-language-target> <server-language-target> [case-name ...]
@@ -17,6 +23,7 @@ Examples:
 ```bash
 ./run-tests.sh python python
 ./run-tests.sh openapi-reference-python python
+./run-tests.sh typescript python
 ./run-tests.sh python python health-check
 ```
 
@@ -58,7 +65,7 @@ Each step has:
 - `request` — required `operationId`, `method`, `path`; optional `pathParameters`,
   `headers`, `json`, raw `body`, or `transport` (`client` default, `raw` for direct HTTP)
 - `expect` — required `status`; optional `headers`, `json`, or `body`
-- `capture` — optional map of variable name → JSON Pointer (`$.field.nested`)
+- `capture` — optional map of variable names to response paths (`$.field.nested`)
 
 `operationId` is the Smithy/OpenAPI operation name (e.g. `GetPet`). Typed-client
 runners (like the Python target) dispatch on it and read `pathParameters` (keyed
@@ -123,8 +130,11 @@ responses, and exit non-zero on failure.
 Optional `target.json` documents the target for tooling.
 
 The Python target (`targets/python/`) boots the FastAPI server via `uvicorn` and
-executes cases through the generated Smithplates httpx client (`generated.petstore.api.client` with
+executes cases through the generated Smithplates HTTPX client (`generated.petstore.api.petstore.client` with
 `parse_client_response` and `OPERATION_HTTP_BINDINGS`).
+
+The TypeScript target (`targets/typescript/`) uses fetch with the generated
+operation bindings and response parser.
 
 The OpenAPI reference target (`targets/openapi-reference-python/`) is client-only:
 it runs the same cases through OpenAPI Generator's `petstore_client.DefaultApi`

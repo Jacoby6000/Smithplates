@@ -1,6 +1,8 @@
 # Examples
 
-Reference projects live under [`example/`](../../example/).
+Reference projects live under [`example/`](../../example/). To use the
+same generator in your project, [install the CLI](rust-install.md) and
+[configure Java Smithy or run directly](rust-run.md).
 
 | Directory | Role |
 |-----------|------|
@@ -18,6 +20,7 @@ Shared Smithy models live under [`example/petstore-smithy-spec/`](../../example/
 | SQL schema + derived repositories (SQLite/Postgres) | Python | `templates/python/tests/` (`db-*`) |
 | FastAPI server + httpx client | Python | `templates/python/tests/http-*` |
 | TypeScript axios/fetch clients | TypeScript (`fetch`) | `templates/typescript/tests/http-*` |
+| Rust async reqwest client | Separate catalog service | [Rust fixture](../../templates/rust/tests/http-json-client-api/) and [client guide](rust-http-client.md) |
 | Shared `HttpProblem` | Python + TypeScript | HTTP goldens |
 | `@websocket` | Python petstore (`PetEvents`) + generated TS client module | Python + TypeScript HTTP goldens; how-to: [HTTP plugin — WebSockets](http-plugin.md#websockets) |
 | `@sqlAutoIncrement` | Python (`OrderLine.id`) | Python DB goldens |
@@ -30,7 +33,7 @@ Prefer the petstore examples for end-to-end consumer layout. Prefer golden fixtu
 
 Demonstrates:
 
-- a consumer `smithy-build.json` using only `com.jacoby6000:smithplates-plugin`;
+- a `run::smithplates` command with separate SQL and HTTP settings under `python`;
 - SQL schema DDL generation for SQLite and Postgres;
 - Python DB model (dataclasses), repository protocol, dialect implementation, migration service, and generated test output under namespace-aware paths;
 - Python/FastAPI HTTP route and service protocol generation;
@@ -44,7 +47,9 @@ Demonstrates a client-only `typescript` language entry with `httpLibrary: "fetch
 
 ## Regenerate artifacts
 
-From the repository root:
+From the repository root, use Java Smithy CLI 1.71.0, Python with `uv`
+and the Rust workspace toolchain. To use an existing CLI, set
+`SMITHPLATES_BIN` to its absolute path.
 
 ```bash
 ./scripts/run-example-build.sh all
@@ -56,7 +61,13 @@ Or from an example directory:
 ./build-generated.sh
 ```
 
-The build script runs `publishM2`, renders `smithy-build.json`, runs Smithy build, syncs Smithplates-generated output, and formats the Python petstore reference with `uv run ruff format`. OpenAPI export and the OpenAPI Generator reference client live under `example/openapi-reference-python/`; that generated client is build-only validation collateral and is not linted.
+The script builds the debug CLI if missing. For the Python and TypeScript
+Petstore projects, it renders `smithy-build.json`, writes language settings
+to `build/smithy/settings.json`, imports the trait models and runs Smithy.
+It replaces generated source trees, syncs tests and migrations, and formats
+Python with Ruff. Use `python` or `typescript` in place of `all` to regenerate
+one project. The OpenAPI reference uses a [separate staging build](../contributing/rust-openapi.md)
+and OpenAPI Generator.
 
 ## Runtime shape (Python)
 
@@ -74,10 +85,9 @@ Use this as the reference pattern for combining SQL and HTTP codegen in one appl
 
 | File | Purpose |
 |------|---------|
-| `example/python/smithy-build.json.template` | Source template for the Smithplates SQL and HTTP plugin config. |
-| `example/typescript/smithy-build.json.template` | TypeScript client-only plugin config. |
-| `example/python/smithy-build.json` | Rendered config with the current local or published plugin version. |
-| `example/typescript/smithy-build.json` | Rendered TypeScript client config. |
+| `example/python/smithy-build.json.template` | Input to the renderer with Python SQL and HTTP settings. |
+| `example/typescript/smithy-build.json.template` | Input with TypeScript client settings. |
+| `scripts/render-smithy-build.sh` | Writes `smithy-build.json` and `build/smithy/settings.json` in each Petstore project. |
 | `example/openapi-reference-python/` | OpenAPI export + OpenAPI Generator reference client. |
 | `scripts/run-example-build.sh` | End-to-end regeneration for example reference projects. |
 | `example/python/build-generated.sh` | Thin wrapper for the Python petstore reference. |
@@ -87,11 +97,22 @@ Use this as the reference pattern for combining SQL and HTTP codegen in one appl
 
 ## Typical workflow
 
-When changing Smithplates itself:
+To verify both [getting started](getting-started.md) tutorials from a
+checkout with a built debug CLI, run:
+
+```sh
+python3 scripts/rust-java/tutorials.py
+```
+
+The script reads the guide, runs Java Smithy 1.71.0 in clean projects under
+`rust/target/`, then checks SQLite CRUD and `GET /health` with the locked
+Python harness. It uses `smithy` and `rust/target/debug/smithplates` by
+default. Override them with `SMITHY_BIN` and `SMITHPLATES_BIN`.
+
+After changing the generator, rebuild it before regenerating the examples:
 
 ```bash
-sbtn publishM2
-bash scripts/render-smithy-build.sh all
+(cd rust && cargo build --locked --bin smithplates --target-dir target)
 bash scripts/run-example-build.sh all
 ```
 
@@ -104,11 +125,12 @@ uv run pytest tests/test_api.py
 uv run pytest tests/petstore/db/sqlite -m "integration and sqlite"
 ```
 
-Postgres generated tests require Docker.
+For PostgreSQL tests, use Docker or a dedicated test server via
+[`SMITHPLATES_TEST_POSTGRES_DSN`](sql-plugin.md).
 
 ## Pattern to copy
 
-Copy the architecture, not necessarily every script:
+For your own [combined SQL and HTTP build](integration.md):
 
 - Keep generated code in a predictable generated tree.
 - Keep hand-written code in a separate application tree.

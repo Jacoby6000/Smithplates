@@ -1,6 +1,6 @@
 # Smithplates
 
-Smithy codegen plugin for SQL schema/migration and HTTP service/client output.
+Rust generator for Smithy SQL schema/migration and HTTP service/client output.
 Bundled templates today: **Python** (SQL + FastAPI server + HTTPX/HTTPX2 client) and
 **TypeScript** (HTTP client via axios or fetch), plus bounded **Rust** async reqwest JSON clients.
 
@@ -12,11 +12,11 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 
 ## Reference docs (fetch on demand)
 
-* [`module-layout.md`](.ai-doc-reference/module-layout.md) — `modules/` responsibilities, precompilation summary, template roots; read when adding or moving code
+* [`module-layout.md`](.ai-doc-reference/module-layout.md) — Rust workspace responsibilities and template roots; read when adding or moving code
 * [`golden-template-tests.md`](.ai-doc-reference/golden-template-tests.md) — golden fixture layout, variant registration, refresh commands; read when changing codegen output or template tests
-* [`plugin-consumer-config.md`](.ai-doc-reference/plugin-consumer-config.md) — `smithy-build.json` language-first config; read when wiring consumers or plugin settings
+* [`plugin-consumer-config.md`](.ai-doc-reference/plugin-consumer-config.md) — language-first settings and Java `run::` configuration; read when wiring consumers
 * [`codegen-output-deck.md`](.ai-doc-reference/codegen-output-deck.md) — `outputs.json` artifact-deck JSON contract (schema, bindings, path placeholders, verbatim-copy rule); read when adding/editing bundled artifacts or a new language's deck
-* [`codegen-core.md`](.ai-doc-reference/codegen-core.md) — neutral IR, planner, strategies, and template `TemplateView` adapters; read when changing `smithplates-codegen-core` or renderer code
+* [`codegen-core.md`](.ai-doc-reference/codegen-core.md) — neutral IR, planner, strategies and typed views; read when changing generator or renderer code
 * [`cad-contract.md`](.ai-doc-reference/cad-contract.md) — Conceptual Architecture Document schema for architecture skills
 
 ## Human docs
@@ -25,13 +25,36 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 * [`docs/contributing/`](docs/contributing/) — validate commands, CI, architecture ([`CONTRIBUTING.md`](CONTRIBUTING.md) for `./validate` targets)
 * [`CHANGELOG.md`](CHANGELOG.md) — release history and migration notes (keep current with user-visible changes)
 
+## Rust cutover
+
+* Run `./validate` at the repository root or `./validate --target plugin`
+  for the Rust workspace. Run Cargo commands from `rust/`.
+* `rust/traits/models` owns the five canonical IDLs. Java Smithy loads them
+  as imports and runs the CLI via stdin. Rust hosts call `Generator` directly.
+* Keep effective applied traits and exact numeric values in the neutral model.
+  Consumers interpret their own traits in templates.
+* Bundled `.ssp` deck entries are stable dispatch keys. The Rust renderers
+  use typed helpers and Askama derives. Check consumer `.askama`, `.j2`
+  and `.txt` sources and includes in process, including unvisited branches.
+  See [custom templates](docs/usage/rust-custom-templates.md).
+* Check all output paths and validate before publishing. Preserve identical
+  cross-pass artifacts, report conflicting writes and skip self-referential
+  foreign keys in DDL dependency ordering.
+* Use the [parity guide](docs/contributing/rust-parity.md) for the pinned
+  Scala baseline and [distribution guide](docs/contributing/rust-distribution.md)
+  for protected Rust tags and offline verification.
+
 ## Decisions log
 
 * **Python OpenTelemetry:** resolve `openTelemetry` per signal before planning SQL, HTTP server and HTTP client output. Enabled targets append verbatim helpers from `templates/python/src/telemetry/outputs.json` under `smithplates/codegen/` relative to the source output directory. Keep helper bytes independent of target settings; pass flags at generated call sites. Applications own providers. Verify enabled output with `language-test-harnesses/python-otel/run-tests.sh` and disabled compatibility with the existing goldens. See [the instrument catalog](docs/usage/python-opentelemetry.md).
 
-* **Rust HTTP clients:** bundled under `templates/rust`, async reqwest only, one selected service per output entry and flat grouped models (duplicate names rejected). Original reachable recursion is rejected before legacy extraction; `RustHttpCapabilities` gates unsupported shapes/traits before rendering. Syntax remains in SSP/verbatim resources. The consumer includes `mod.rs` in an existing crate; no Cargo scaffolding is generated. `./validate --target rust` compares shared goldens, executes a locked Rust 1.93 loopback harness, and compiles fresh output. See [`docs/usage/rust-http-client.md`](docs/usage/rust-http-client.md) and [`docs/contributing/rust-http-client.md`](docs/contributing/rust-http-client.md).
+* **Rust HTTP clients:** async reqwest only, one selected service per output entry and flat grouped models. Reject recursion, duplicate names and unsupported bindings. Consumers include `mod.rs` in an existing crate. `./validate --target rust` compares goldens, compiles fresh output and runs the locked loopback harness. See [usage](docs/usage/rust-http-client.md) and [development](docs/contributing/rust-http-client.md).
 
-* `SqlTableTree` skips self-referential `@sqlForeignKey` edges when computing DDL render order so a table can reference itself inline in `CREATE TABLE`
+### Historical Scala implementation (through v0.12.1)
+
+The following records describe the retired modules and SSP renderer at
+[the reference tag](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1).
+Use the Rust guides above for current interfaces and commands.
 * **Language-neutral codegen epic (`#34`, closed via `#35`–`#42`):** `smithplates-codegen-core` owns `NeutralType` / `Model` / `ModelSet` / `ServiceModel` / `OperationModel`, `TypeUsageAnalyzer`, declarative `NamingStrategy` → `Conventions`, `TypeRenderer`, and `CodegenPlanner` over `outputs.json` decks. Feature extractors (`HttpCoreModelExtractor`, `SqlCoreModelExtractor`) lower Smithy into parametric feature metadata; `SystemValidator` is the holistic post-extraction gate (model-set + service validators, duplicate ids, cyclic aliases, unresolved operation refs).
 * **Domain-neutral applied traits:** neutral metadata carries every effective Smithy trait on represented services, operations, models, fields, union variants, and enum values as `AppliedTrait` / recursive `SmithyNodeValue`. Populate it with `Shape.getAllTraits`; consumer-specific trait interpretation stays in consumer SSP, never in Smithplates.
 * **HTTP core extraction (`#36`):** `HttpCoreModelExtractor.extract` always runs `SystemValidator` (including `HttpCoreMetaValidator` for response status codes and `@websocket` shape rules). Operation-bound shapes get `HttpRequestMeta` / `HttpResponseMeta` from legacy HTTP binding IR via `HttpCoreMetaBuilder`; nested shapes get `HttpNestedField`.
@@ -40,17 +63,16 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 * **HTTP cutover (`#40` / `#42`):** HTTP server/client/route-group expansion uses `CodegenOutput` decks and `CodegenPlanner`; all bundled HTTP SSP templates render through neutral `TemplateView` with `HttpNeutralModelTemplateAttributes`, `HttpNeutralServiceTemplateAttributes`, or `HttpNeutralRouteGroupTemplateAttributes`. `TemplateView` carries `typeRenderer: TypeRenderer` wired from `base_config.json` via `ConfigurableTypeRenderer`. The legacy HTTP bridge (`HttpCodegenTemplateView`, `HttpModelTypeNames`, package-name helpers) is removed.
 * **Consumer-declarable outputs (`#41`, closed):** `additionalTemplatesDirectory` on `smithplates.<lang>.{sql,http.server,http.client}` loads a consumer `outputs.json` deck appended to bundled defaults; `overrides` replaces bundled outputs by id; `enableExternalTemplates` gates filesystem template directories. Consumer-deck static file copy (`CodegenStaticOutput`) and filesystem static copy are not wired yet. Duplicate resolved output paths are detected at codegen (plan/render) time.
 * **Artifact decks are JSON, not Scala (HTTP and SQL service artifacts):** every bundled output deck is an `outputs.json` resource sitting beside that language's templates (`templates/python/src/http/{server,client,models}/outputs.json`, `templates/python/src/db/outputs.json`, `templates/typescript/src/http/**/outputs.json`), decoded by `planning/config/CodegenOutputDecoders` + `CodegenOutputDeck` in codegen-core. Deck composers load JSON rather than hardcoding per-language artifact tables; `CodegenOutputDeckLoader.load(templateDirectory, classLoader)` derives the resource path from the (language-encoding) template directory (`<dir>/outputs.json`), and the default template dir comes from `languageId`. A missing deck is a validation error ("missing codegen output deck: …"); a present deck whose referenced `.ssp` templates are absent is a separate "missing required templates" error. Copy-verbatim resources are identified language-neutrally by *not* ending in `.ssp`. A custom `templateDirectory` must ship its own `outputs.json` deck. **Caveat:** SQL string/int enum files remain outside the deck (see SQL cutover note above).
+
+### Generated code contracts
+
 * **HTTP `@httpProblem` base model:** smithplates emits one shared `HttpProblem` model under `{rootNamespace}/smithplates/codegen/http/` (Python `http_problem.py`, TypeScript `httpProblem.ts`; Smithy namespace `smithplates.codegen.http`, aligned with the trait). `@httpProblem` error structures extend it; consumer structures named `Problem` are allowed when unrelated.
 * **TypeScript HTTP clients:** bundled under `templates/typescript/` with `httpLibrary` `fetch` or `axios`. Client-only — no bundled TypeScript SQL or HTTP server. See `example/typescript/` and golden cases under `templates/typescript/tests/`.
 * **Python HTTP clients:** emit registries, route-group clients, WebSocket clients, and transport helpers together in each service's `client/` package. Bundled `httpLibrary` values are `httpx` (default) and `httpx2`; both support `async`, `sync`, and `both` modes. Templates render the selected package name directly, so client, response, exception, and transport objects must come from the same library.
 * **WebSockets (`@websocket`):** bidirectional endpoints on `@httpService` operations (requires `@http` URI + `@tags`). Python FastAPI emits `websocket_routes.py`; Python and TypeScript clients emit websocket client modules. REST route/client generation skips `@websocket` operations.
 * **`@sqlAutoIncrement`:** Integer table members map to SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` / Postgres `GENERATED ALWAYS AS IDENTITY`; omitted from derived inserts; synthesized PRIMARY KEY clauses skip columns that already declare PK inline.
 * **`@nestedProperties` body binding:** a single `@httpPayload` member with Smithy `@nestedProperties` becomes `HttpOperationBodyBinding.NestedDocument` — wire body is the payload target; the outer input shape is reconstructed for service dispatch.
-* Implementation helpers live in public nested `object internal` companions, not `private` (see `code-design.mdc`). Some legacy `private` helpers remain in codegen-core and related modules; prefer `object internal` for new code.
-* **Toolchain:** Scala/Java target **JDK 17** (`flake.nix` supplies `jdk17_headless`).
 * **Example SQL fixtures:** `sync_smithplates_output` copies the generated root
   `tests/conftest.py` along with generated namespace tests. The root SQL fixture
   is generator-owned; example HTTP fixtures belong in their own test modules.
-* **PR snapshot publishing:** invoke `sbtn ci-release` with the same PGP and Sonatype secrets as tagged releases. Direct `publish` bypasses `sbt-ci-release`'s secure credential setup and does not publish the root aggregate's complete transitive module graph. Test changes to `issue_comment` workflows with `workflow_dispatch` on the PR branch; comment events always load the workflow definition from the default branch.
-* **`resolve-smithy-build-versions.sh`:** parse `sbtn print smithplatesPlugin/version` as a whole-line dynver string, including bare release semvers (`0.4.2` on an exact tag). Do not require a `-`/`+` suffix — that filter broke example CI whenever main landed on a release tag.
 * **`{{serviceModuleName}}` in service-scoped paths (v0.5.0):** service-scoped artifacts (`app_factory`, `app_services`, `apis/`, `clients/`, etc.) use `{{serviceModuleName}}/` in their output path, producing a per-service subdirectory under the namespace dir. This eliminates the need for per-service `packageName` overrides in `smithy-build.json` or post-generation directory merging — a single output entry with no `services` filter produces the correct layout naturally. Model artifacts (shared across services) stay at `{{smithyNamespaceDir}}` (no `serviceModuleName`) via `binding: { type: "model" }`. Template helpers `servicePackageName(ctx)` / `serviceModuleDir(ctx)` wrap the service-scoped package/module logic; `packageSeparator` on `Conventions` delegates to `strategy.packageSeparator`.

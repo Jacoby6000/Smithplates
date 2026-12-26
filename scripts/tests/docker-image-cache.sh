@@ -6,7 +6,9 @@ temporary="$(mktemp -d)"
 trap 'rm -rf "$temporary"' EXIT
 ROOT="$temporary/repo"
 mkdir -p "$ROOT/scripts/lib" "$temporary/bin" "$temporary/state" "$temporary/cache" "$temporary/saved"
-cp "$SOURCE_ROOT"/{Dockerfile,.dockerignore,flake.nix,flake.lock,build.sbt} "$ROOT/"
+cp "$SOURCE_ROOT"/{Dockerfile,.dockerignore,flake.nix,flake.lock} "$ROOT/"
+mkdir "$ROOT/rust"
+cp "$SOURCE_ROOT/rust/rust-toolchain.toml" "$ROOT/rust/"
 cp "$SOURCE_ROOT/scripts/lib/docker-image.sh" "$ROOT/scripts/lib/"
 cp "$SOURCE_ROOT/scripts/ci-docker-"{export,load}"-image.sh" "$ROOT/scripts/"
 export FAKE_STATE="$temporary/state" SMITHYSTACHE_DOCKER_EXPORT_DIR="$temporary/cache"
@@ -134,11 +136,7 @@ for scenario in absent corrupt invalid-gzip symlink-archive symlink-metadata wro
   assert_rebuild "$scenario"
 done
 
-fresh_consumer
-echo '# changed input' >> build.sbt
-assert_rebuild 'changed producer input'
-cp "$SOURCE_ROOT/build.sbt" build.sbt
-for input in Dockerfile .dockerignore flake.nix flake.lock \
+for input in Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml \
   scripts/lib/docker-image.sh scripts/ci-docker-export-image.sh scripts/ci-docker-load-image.sh; do
   fresh_consumer
   echo '# changed producer input' >> "$input"
