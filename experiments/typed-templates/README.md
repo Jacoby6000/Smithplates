@@ -1,9 +1,9 @@
 # Type-checked templates for the Rust generator
 
 **Decision for [#122](https://github.com/Jacoby6000/Smithplates/issues/122): use
-Askama with a checked subset for bundled and external templates.** Compile
-bundled templates into Rust. Compile a consumer's override into a separate
-WebAssembly module so they can replace it without rebuilding the generator.
+Askama with a checked subset for bundled and external templates.** Give
+the generator a directory of template sources. It validates, compiles and
+loads them automatically. Edit a file and run the same command again.
 
 This experiment renders the service constants from [client.ssp](../../templates/rust/src/http/client/client.ssp)
 and `GetItemInput` from [models.ssp](../../templates/rust/src/http/models/models.ssp).
@@ -13,48 +13,40 @@ one fixture; it does not read Smithy models or `outputs.json`.
 
 ## Try your own Askama template
 
-Use Bash on Linux with rustup. The [toolchain file](rust-toolchain.toml)
-selects Rust 1.100.1 and `wasm32-unknown-unknown`. From the repository root,
-build the host once and copy the standalone pack scaffolding into a new directory:
+Use `template-probe --templates DIRECTORY`. The only required file in that
+directory is `client.txt`. You can include other `.txt` files alongside it.
+
+This prototype uses Linux and rustup. If building the probe from source,
+run these commands once from the repository root:
 
 ```bash
 cd experiments/typed-templates
-unset CARGO_TARGET_DIR
-cargo build --locked --release --manifest-path host/Cargo.toml
-author=$(mktemp -d)
-cp -R pack/{src,build.rs,Cargo.toml,Cargo.lock} "$author"
-mkdir "$author/templates"
+cargo build --locked --release --manifest-path host/Cargo.toml --target-dir host/target
+export PATH="$PWD/host/target/release:$PATH"
 ```
 
-Write two files. `client.txt` is the entry point. The include name is yours.
+Create a client template and an include in a new directory:
 
 ```bash
-cat > "$author/templates/client.txt" <<'EOF'
+author=$(mktemp -d)
+cat > "$author/client.txt" <<'EOF'
 {% include "header.txt" %}
 pub const SERVICE_ID: &str = {{ crate::quote(&service.id) }};
 EOF
-echo '// Client for {{ service.id }}' > "$author/templates/header.txt"
-./render.sh "$author"
+echo '// Client for {{ service.id }}' > "$author/header.txt"
+template-probe --templates "$author"
 ```
 
 The first line should read `// Client for example#Catalog`. Edit just the
 include and change the input:
 
 ```bash
-echo '// SDK for {{ service.id }}' > "$author/templates/header.txt"
-SERVICE_ID='example#Orders' ./render.sh "$author"
+echo '// SDK for {{ service.id }}' > "$author/header.txt"
+SERVICE_ID='example#Orders' template-probe --templates "$author"
 ```
 
 You should see `// SDK for example#Orders`, a quoted `SERVICE_ID`, then the
-unchanged model. `render.sh` builds only the pack. It stops on a compile
-error instead of running the last successful build. To distribute a prebuilt
-override, copy `template_pack.wasm`; the host needs neither Cargo nor a
-separate Wasm runtime to load it:
-
-```bash
-host/target/release/template-probe \
-  "$author/target/wasm32-unknown-unknown/release/template_pack.wasm"
-```
+unchanged model. Omitting `--templates` uses the built-in templates.
 
 ### Catch an error before rendering
 
@@ -63,23 +55,30 @@ for missing versions:
 
 ```bash
 echo '{% if service.version.is_none() %}{{ crate::quote(42) }}{% endif %}' \
-  >> "$author/templates/header.txt"
-./render.sh "$author"
+  >> "$author/header.txt"
+template-probe --templates "$author"
 ```
 
 Expect `E0308`: `quote` takes `&str`, not an integer. Compilation fails
-without writing either fragment. Stable Rust reports the derive site for
-this type error. For the template filename, line and offending argument,
-use Askama's optional `nightly-spans` diagnostics:
+without writing either fragment or falling back to the last successful build.
+The diagnostic points to `header.txt:2:51`. Replace `42` with `"unknown"`
+and rerun `template-probe --templates "$author"`.
 
-```bash
-rustup toolchain install nightly-2026-12-22 --profile minimal --target wasm32-unknown-unknown
-cargo +nightly-2026-12-22 check --locked --manifest-path "$author/Cargo.toml" \
-  --target wasm32-unknown-unknown --features askama/nightly-spans
-```
+## Automatic compilation
 
-This points to `templates/header.txt:2:51`. Replace `42` with `"unknown"`
-and rerun `./render.sh "$author"`.
+The [host compiler](host/src/compiler.rs) snapshots the template files and
+uses its own embedded Rust sources, manifest and lockfile. On a cache miss
+it asks rustup for `nightly-2026-12-22` and `wasm32-unknown-unknown`, then
+builds the override in a temporary directory. Askama's `nightly-spans`
+maps type errors back to the original template. First use can download
+the compiler, target and dependencies. [#137](https://github.com/Jacoby6000/Smithplates/issues/137)
+tracks shipping the required tools for offline use.
+
+The cache lives under `$XDG_CACHE_HOME/smithplates/template-probe` (default
+`~/.cache/smithplates/template-probe`). Its key includes template names and
+contents, the embedded sources, dependencies, engine, target, toolchain
+and probe version. Unchanged templates reuse the compiled module without
+starting a compiler. Each invocation still renders the current input.
 
 ## What gets checked
 
@@ -96,37 +95,38 @@ and rerun `./render.sh "$author"`.
 - The [host](host/src/main.rs) uses Wasmi 2.0.6 in process with no imports.
   It requires a `render_service_v1` export, sends a Postcard 1.2.0 service
   value and reads a bounds-checked UTF-8 result. Each render uses a fresh
-  instance with a memory limit and fuel budget. Building a pack runs Cargo
-  on the author's machine; only build source you trust.
+  instance with a memory limit and fuel budget. Use trusted template sources:
+  isolation during rendering does not sandbox the build.
 
 ## Why Askama
 
 [Sailfish](pack/templates/client.stpl) also passed the type checks and
 lets SSP authors write familiar Rust statements. [Askama](pack/templates/client.txt)
 keeps loops, conditional output and includes in the template while moving
-helper implementations into ordinary Rust. Its optional source diagnostics
+helper implementations into ordinary Rust. Its source diagnostics
 identified the exact expression in an included file. That matters when an
-author has only the pack and a compiler error. Keep the pruning check;
+author sees only a template and a compiler error. Keep the pruning check;
 unrestricted Askama alone did not meet the requirement.
 
 Before shipping, [#123](https://github.com/Jacoby6000/Smithplates/issues/123)
 needs full binding types, source diagnostics and checks for any additional
 syntax. [#124](https://github.com/Jacoby6000/Smithplates/issues/124) needs
-deck selection, a contract fingerprint for stale packs (an export name alone
-cannot detect all schema changes), and all-or-nothing artifact writes.
+deck selection, cache invalidation across deck changes and all-or-nothing
+artifact writes.
 
 ## Reproduce
 
 Run `./lint.sh` and `./verify.sh` here. The latter compares both engines
 against the [Rust golden](../../templates/rust/tests/http-json-client-api/expected/src/generated/example),
-then builds an independent client pack, edits its include and checks the
-host hash. It exercises a new Askama entry point and include, invalid fields,
-wrong bindings, invalid optional access, helper errors in a skipped branch,
-renamed view fields and a stale module export. Only trailing whitespace at
-the end of each fragment is normalized.
+then runs a copy of the host against a source-only directory, edits an include
+and checks the host hash. It exercises cache hits with an empty search path,
+missing includes, wrong bindings, invalid optional access, helper errors in
+a skipped branch and recovery after a fix. Only trailing whitespace at the
+end of each fragment is normalized.
 
 ### Measurements
 
+Initial engine comparison at `0ebe5ed4`, before adding automatic compilation:
 Linux x86-64, Core Ultra 9 285H, Rust 1.100.1, locked dependencies, cached
 crate downloads and fresh target directories for each clean build:
 

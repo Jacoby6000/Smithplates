@@ -13,15 +13,18 @@ golden=../../templates/rust/tests/http-json-client-api/expected/src/generated/ex
          { prev=$0 }' "$golden/models.rs"
 } > "$work/expected"
 
-probe=host/target/release/template-probe
-wasm=wasm32-unknown-unknown
-pack="$work/consumer"
-mkdir -p "$pack/templates"
-cp -R pack/{src,build.rs,Cargo.toml,Cargo.lock} "$pack"
+probe="$work/generate"
+templates="$work/user templates"
+export XDG_CACHE_HOME="$PWD/target/verify-cache"
+mkdir "$templates"
+
+generate() {
+    "$probe" --templates "$templates"
+}
 
 expect_failure() {
     local error=$1
-    if ./render.sh "$pack" "$engine" > "$work/out" 2> "$work/error" ||
+    if generate > "$work/out" 2> "$work/error" ||
         [[ -s $work/out ]] || ! grep -Fq "$error" "$work/error"; then
         cat "$work/error" >&2
         echo "Expected $error and no output" >&2
@@ -31,41 +34,50 @@ expect_failure() {
 
 reject() {
     local file=$1 expression=$2 error=$3
-    cp "pack/templates/$file" "$pack/templates/$file"
-    echo "$expression" >> "$pack/templates/$file"
+    cp "pack/templates/$file" "$templates/$file"
+    echo "$expression" >> "$templates/$file"
     expect_failure "$error"
+    if [[ $engine = askama && $error = E0308 ]]; then
+        grep -F "$templates/$file:2:" "$work/error"
+        grep -F 'crate::quote(42)' "$work/error"
+    fi
     echo "Rejected $file: $expression ($error)"
-    cp "pack/templates/$file" "$pack/templates/$file"
+    cp "pack/templates/$file" "$templates/$file"
 }
 
 for engine in askama sailfish; do
     echo "Checking $engine"
     flags=(--locked --no-default-features --features "$engine")
     cargo build --release --manifest-path host/Cargo.toml "${flags[@]}"
-    "$probe" > "$work/out"
+    cp host/target/release/template-probe "$probe"
+    PATH=/nonexistent "$probe" > "$work/out"
     diff -u "$work/expected" "$work/out"
     sha256sum "$probe" > "$work/host.sha"
     ext=txt
     if [[ $engine = sailfish ]]; then ext=stpl; fi
-    cp pack/templates/{client,version}."$ext" "$pack/templates/"
-    export CARGO_TARGET_DIR="$PWD/target/consumer"
-    ./render.sh "$pack" "$engine" > "$work/out"
+    expect_failure "missing client.$ext"
+    cp pack/templates/{client,version}."$ext" "$templates/"
+    generate > "$work/out"
     diff -u "$work/expected" "$work/out"
-    cargo check --quiet --manifest-path "$pack/Cargo.toml" --target "$wasm" "${flags[@]}"
-    sed -i 's/SERVICE_VERSION/CONSUMER_VERSION/' "$pack/templates/version.$ext"
-    time cargo check --quiet --manifest-path "$pack/Cargo.toml" --target "$wasm" "${flags[@]}"
-    SERVICE_ID='example#Other' ./render.sh "$pack" "$engine" > "$work/out"
+    PATH=/nonexistent generate > "$work/out"
+    diff -u "$work/expected" "$work/out"
+    sed -i 's/SERVICE_VERSION/CONSUMER_VERSION/' "$templates/version.$ext"
+    SERVICE_ID='example#Other' generate > "$work/out"
     sed -e 's/SERVICE_VERSION/CONSUMER_VERSION/' -e 's/example#Catalog/example#Other/' \
         "$work/expected" > "$work/edited"
     diff -u "$work/edited" "$work/out"
-    wc -c "$probe" "$CARGO_TARGET_DIR/$wasm/release/template_pack.wasm"
+    [[ $(find "$templates" -mindepth 1 | wc -l) = 2 ]]
+    rm "$templates/version.$ext"
+    expect_failure "version.$ext"
+    cp "pack/templates/version.$ext" "$templates/"
     "$probe" --bench
     if [[ $engine = askama ]]; then
-        echo '{% include "brand.txt" %}' > "$pack/templates/client.txt"
-        echo '// {{ service.id }}' > "$pack/templates/brand.txt"
-        ./render.sh "$pack" > "$work/out"
+        echo '{% include "brand.txt" %}' > "$templates/client.txt"
+        echo '// {{ service.id }}' > "$templates/brand.txt"
+        generate > "$work/out"
         sed '1,2c // example#Catalog' "$work/expected" > "$work/branded"
         diff -u "$work/branded" "$work/out"
+        rm "$templates/brand.txt"
         reject client.txt '{{ service.typo }}' E0609
         reject client.txt '{{ service.fields.len() }}' E0609
         reject client.txt '{{ service.version.as_str() }}' E0599
@@ -78,11 +90,8 @@ for engine in askama sailfish; do
         reject client.stpl '<%- self.service.version.as_str() %>' E0599
         reject version.stpl '<% if self.service.version.is_none() { %><%- crate::quote(42) %><% } %>' E0308
     fi
-    sed -i 's/pub id: String/pub identifier: String/' "$pack/src/lib.rs"
-    expect_failure E0609
-    sed 's/render_service_v1/render_service_v0/' pack/src/lib.rs > "$pack/src/lib.rs"
-    expect_failure render_service_v1
-    cp pack/src/lib.rs "$pack/src/lib.rs"
+    PATH=/nonexistent generate > "$work/out"
+    diff -u "$work/expected" "$work/out"
+    rm "$templates/"*."$ext"
     sha256sum --check "$work/host.sha"
-    unset CARGO_TARGET_DIR
 done

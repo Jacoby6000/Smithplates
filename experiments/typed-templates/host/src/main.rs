@@ -1,12 +1,14 @@
-use std::{env, error::Error, fs, hint::black_box, path::Path, time::Instant};
+mod compiler;
+
+use std::{env, error::Error, hint::black_box, path::Path, time::Instant};
 use template_pack::{Field, Model, Service, client, models};
 use wasmi::{Config, Engine, Linker, Module, Store, StoreLimitsBuilder};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-fn external(path: &Path, service: &Service) -> Result<String> {
+fn external(bytes: &[u8], service: &Service) -> Result<String> {
     let engine = Engine::new(Config::default().consume_fuel(true));
-    let module = Module::new(&engine, fs::read(path)?)?;
+    let module = Module::new(&engine, bytes)?;
     let limits = StoreLimitsBuilder::new()
         .memory_size(8 << 20)
         .memories(1)
@@ -37,7 +39,17 @@ fn external(path: &Path, service: &Service) -> Result<String> {
     Ok(std::str::from_utf8(output)?.to_owned())
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
+    match generate() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn generate() -> Result<()> {
     let service = Service {
         id: env::var("SERVICE_ID").unwrap_or_else(|_| "example#Catalog".into()),
         version: Some("2026-10-09".into()),
@@ -66,12 +78,8 @@ fn main() -> Result<()> {
         ],
     };
     let mut args = env::args_os().skip(1);
-    let arg = args.next();
-    if args.next().is_some() {
-        return Err("usage: template-probe [client.wasm | --bench]".into());
-    }
-    let rendered = match arg {
-        Some(flag) if flag == "--bench" => {
+    let rendered = match (args.next(), args.next(), args.next()) {
+        (Some(flag), None, None) if flag == "--bench" => {
             const PAIRS: u32 = 100_000;
             let start = Instant::now();
             for _ in 0..PAIRS {
@@ -81,8 +89,14 @@ fn main() -> Result<()> {
             println!("{:?}/pair", start.elapsed() / PAIRS);
             return Ok(());
         }
-        Some(path) => external(Path::new(&path), &service)?,
-        None => client(&service),
+        (Some(flag), Some(dir), None) if flag == "--templates" => {
+            let root = Path::new(&dir);
+            let bytes = compiler::module(root)
+                .map_err(|err| format!("templates in {}: {err}", root.display()))?;
+            external(&bytes, &service)?
+        }
+        (None, None, None) => client(&service),
+        _ => return Err("usage: template-probe [--templates DIRECTORY | --bench]".into()),
     };
     println!("{}\n\n{}", rendered.trim_end(), models(&model).trim_end());
     Ok(())

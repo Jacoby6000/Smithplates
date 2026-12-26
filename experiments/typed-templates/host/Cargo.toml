@@ -10,6 +10,8 @@ askama = ["template-pack/askama"]
 sailfish = ["template-pack/sailfish"]
 
 [dependencies]
+sha2 = "0.10"
+tempfile = "3"
 template-pack = { path = "../pack", default-features = false }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 wasmi = { version = "=2.0.6", default-features = false, features = ["std", "stable", "validate"] }
