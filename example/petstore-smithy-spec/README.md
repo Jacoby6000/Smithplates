@@ -17,15 +17,11 @@ From the repository root, with the [example tools](../../CONTRIBUTING.md#tools-b
 ```
 
 The script uses Java Smithy CLI 1.71.0 (`SMITHY_BIN`, `smithy` on `PATH`,
-or Coursier) and the Rust CLI at `rust/target/debug/smithplates`. It builds
-the Rust binary if missing. Set `SMITHPLATES_BIN` to use another build.
-After changing the generator or bundled templates, rebuild before regenerating:
+or Coursier). By default Cargo rebuilds the local generator as needed.
+To use the [installed CLI](../../docs/usage/rust-install.md) without Cargo:
 
 ```bash
-cd rust
-cargo build --locked --bin smithplates --target-dir target
-cd ..
-./scripts/run-example-build.sh all
+SMITHPLATES_BIN="$(command -v smithplates)" ./scripts/run-example-build.sh all
 ```
 
 For Python and TypeScript, edit each project's `smithy-build.json.template`.

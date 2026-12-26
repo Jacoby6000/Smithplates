@@ -24,8 +24,8 @@ From the repository root with the [example tools](../../CONTRIBUTING.md#tools-by
 ```
 
 Or run `./build-generated.sh` from `example/openapi-reference-python/`.
-The build reuses the local Rust CLI if present. [Rebuild it](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
-after generator changes.
+Set [`SMITHPLATES_BIN`](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+to use an installed CLI. Otherwise Cargo builds the local generator.
 
 1. Java Smithy flattens mixins and invokes `smithplates --openapi` on the
    petstore API. The Rust CLI writes the transformed `model.json`.

@@ -47,11 +47,11 @@ Demonstrates a client-only `typescript` language entry with `httpLibrary: "fetch
 
 ## Regenerate artifacts
 
-From the repository root, use Java Smithy CLI 1.71.0, Python with `uv`
-and the Rust workspace toolchain. To use an existing CLI, set
-`SMITHPLATES_BIN` to its absolute path.
+From the repository root, use Java Smithy CLI 1.71.0 and Python with `uv`.
+To use the [installed CLI](rust-install.md) without Rust tools:
 
 ```bash
+export SMITHPLATES_BIN="$(command -v smithplates)"
 ./scripts/run-example-build.sh all
 ```
 
@@ -61,7 +61,8 @@ Or from an example directory:
 ./build-generated.sh
 ```
 
-The script builds the debug CLI if missing. For the Python and TypeScript
+Without `SMITHPLATES_BIN`, the script uses Cargo to build the checkout.
+For the Python and TypeScript
 Petstore projects, it renders `smithy-build.json`, writes language settings
 to `build/smithy/settings.json`, imports the trait models and runs Smithy.
 It replaces generated source trees, syncs tests and migrations, and formats
@@ -108,13 +109,6 @@ The script reads the guide, runs Java Smithy 1.71.0 in clean projects under
 `rust/target/`, then checks SQLite CRUD and `GET /health` with the locked
 Python harness. It uses `smithy` and `rust/target/debug/smithplates` by
 default. Override them with `SMITHY_BIN` and `SMITHPLATES_BIN`.
-
-After changing the generator, rebuild it before regenerating the examples:
-
-```bash
-(cd rust && cargo build --locked --bin smithplates --target-dir target)
-bash scripts/run-example-build.sh all
-```
 
 When inspecting only the generated Python consumer project:
 

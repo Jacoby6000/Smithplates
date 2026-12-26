@@ -21,9 +21,9 @@ From the repository root with the [example tools](../../CONTRIBUTING.md#tools-by
 Or run `./build-generated.sh` from `example/typescript/`. The script renders
 `smithy-build.json` and `build/smithy/settings.json` from the template.
 Java Smithy invokes the Rust CLI through `run::smithplates`, then the script
-replaces `src/generated/` with the output. It reuses the local binary if
-present. [Rebuild it](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
-after changing the generator or bundled templates.
+replaces `src/generated/` with the output. Set
+[`SMITHPLATES_BIN`](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+to use an installed CLI. Otherwise Cargo builds the local generator.
 
 ## Typecheck
 

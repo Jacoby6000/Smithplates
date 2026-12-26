@@ -20,6 +20,7 @@ result
 metals.sbt
 
 example/**/smithy-build.json
+example/openapi-reference-python/out/
 **/build/smithy
 example/typescript/node_modules/
 example/typescript/package-lock.json

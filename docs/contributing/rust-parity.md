@@ -257,6 +257,6 @@ The [upgrade test](rust-upgrade.md) verifies the consumer override and rollback.
   is unwired in Scala; any new support is an extension. Preserve bundled
   verbatim resources and SQL enum files (`sql-enums`), even though Scala
   emits enums outside the deck.
-* **Stale example:** `diff -u example/openapi-reference-python/{out/openapi/openapi/Petstore.openapi.json,openapi/openapi.json}`
-  shows the tracked `out/` export lacks `/pets/events`. Use the latter
-  document and a fresh export. Do not carry the stale output forward.
+* **Stale example:** at `v0.12.1`, `diff -u example/openapi-reference-python/{out/openapi/openapi/Petstore.openapi.json,openapi/openapi.json}`
+  shows the old `out/` export lacks `/pets/events`. The Rust build drops
+  this stale directory. Compare fresh exports with `openapi/openapi.json`.

@@ -1,18 +1,18 @@
 # Two services, one trace
 
-Use rustup, a C linker, JDK 17, Java Smithy CLI 1.71.0 or Coursier, uv,
-Python 3.12+, Docker and curl. Start at the repository root:
+Use the [installed CLI](../../docs/usage/rust-install.md), JDK 17, Java
+Smithy CLI 1.71.0 or Coursier, uv, Python 3.12+, Docker and curl.
+Start at the repository root:
 
 ```bash
-./scripts/run-example-build.sh python-otel
+SMITHPLATES_BIN="$(command -v smithplates)" ./scripts/run-example-build.sh python-otel
 cd example/python-otel
 uv sync --locked
 ```
 
 The script renders [`smithy-build.json.template`](smithy-build.json.template)
-and runs the Rust CLI through Java Smithy's `run::smithplates`. It builds the
-local binary if missing. After generator or bundled template changes, rebuild
-with `cargo build --locked --bin smithplates --target-dir target` in `rust/`.
+and runs the Rust CLI through Java Smithy's `run::smithplates`.
+Omit `SMITHPLATES_BIN` to build the local generator with Cargo.
 Generated files stay in `build/smithy/source/smithplates/`.
 
 Run the remaining commands from `example/python-otel/` in each terminal.

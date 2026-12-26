@@ -6,10 +6,9 @@ can execute against a running server.
 
 ## Running tests
 
-The runner uses existing generated code. After changing the shared model,
-run `./scripts/run-example-build.sh all` from the repository root. After
-generator changes, [rebuild the Rust CLI](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
-first. Install `uv` for the Python server and clients. For TypeScript,
+The runner uses existing generated code. After changing the shared model
+or generator, run `./scripts/run-example-build.sh all` from the repository
+root. Install `uv` for the Python server and clients. For TypeScript,
 run `npm install` in `example/typescript/`.
 
 From `example/tests/`:
