@@ -1,0 +1,103 @@
+name: Rust generator
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3
+        with:
+          apps: ''
+          requireChecksum: true
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install test dependencies
+        run: |
+          # Use the verified launcher directly. No app catalog or second launcher.
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$(command -v cs)" "$RUNNER_TEMP/bin/coursier"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+          python3 scripts/sync_reusable_components.py --check
+          python3 scripts/check-doc-links.py
+      - name: Check the workspace and all bundled templates
+        working-directory: rust
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo build --locked --bin smithplates
+          cargo run --locked -p smithplates --example embed
+      - name: Check native and stdin results against Scala goldens
+        shell: bash
+        run: |
+          scripts/rust-parity/project.sh
+          scripts/rust-parity/compare.sh | tee rust/target/comparison.log
+          report=$(sed -n 's/^Report: //p' rust/target/comparison.log)
+          echo "REPORT=$report" >> "$GITHUB_ENV"
+          cd rust
+          cargo test --locked --test embedding -- --ignored
+      - name: Exercise Java Smithy projections and edited overrides
+        working-directory: rust
+        run: |
+          CLASSPATH=$(coursier fetch --classpath software.amazon.smithy:smithy-cli:1.71.0)
+          export CLASSPATH
+          export SMITHY_BIN="$PWD/target/smithy-java"
+          cat > "$SMITHY_BIN" <<'SH'
+          #!/bin/sh
+          exec java -cp "$CLASSPATH" software.amazon.smithy.cli.SmithyCli "$@"
+          SH
+          chmod +x "$SMITHY_BIN"
+          cargo test --locked --test cli -- --ignored
+          cd ..
+          scripts/rust-java/smoke.py
+          python3 scripts/rust-java/tutorials.py
+      - name: Execute freshly generated Python, telemetry, TypeScript and Rust
+        run: scripts/rust-parity/run-harnesses.sh "$REPORT"
+      - name: Verify installation, template edits and all projections offline
+        run: |
+          python3 scripts/rust-dist/package.py --verify
+          scripts/rust-dist/check-fixtures.sh
+      - name: Regenerate and test Petstore with the packaged executable
+        run: |
+          install=$(mktemp -d)
+          tar -xzf rust/target/dist/*-x86_64-unknown-linux-gnu.tar.gz --strip-components=1 -C "$install"
+          export SMITHPLATES_BIN="$install/bin/smithplates"
+          scripts/run-example-build.sh all
+          git diff --exit-code -- example
+          scripts/run-example-linters.sh all
+          SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 scripts/run-example-tests.sh all
+          (cd example/tests && ./run-tests.sh typescript python)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smithplates-linux-x86_64-${{ github.sha }}
+          if-no-files-found: error
+          compression-level: 0
+          path: rust/target/dist/*.tar.gz*

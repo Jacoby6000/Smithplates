@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Backend selection and validate actions for validate / validate.ps1.
 # Requires ROOT (repository root) and set -euo pipefail in the caller.
 
@@ -6,18 +7,15 @@ source "${ROOT}/scripts/lib/validate-target.sh"
 
 smithystache_validate_usage() {
   cat <<'EOF' >&2
-usage: ./validate [lint,test|build|test|...] [--target TARGET]
+usage: ./validate [lint,test|build|lint|test] [--target TARGET]
 
 Actions (comma-separated):
-  build, lint   linters and compile (Scala + template harnesses + example regeneration/lint)
-  test          test suites (Scala + template harnesses + example tests)
+  build, lint   Cargo fmt and Clippy, language linters, example builds and lint
+  test          Cargo tests, golden comparisons, language harnesses and example tests
 
 Default: lint,test
 
-Optional --target scopes lint/test to plugin, python, rust, a dialect path, or example projects.
-Uses Nix when available (preferred), otherwise Docker. Override with SMITHYSTACHE_VALIDATE_BACKEND=nix|docker.
-When multiple actions are requested, Nix/Docker is entered once for the full run.
-Example projects are regenerated once per validate invocation before example lint/test.
+Uses local tools. Override with SMITHYSTACHE_VALIDATE_BACKEND=local|nix|docker.
 EOF
   smithystache_validate_target_usage
 }
@@ -38,42 +36,14 @@ smithystache_validate_actions_need_docker_socket() {
 }
 
 smithystache_validate_detect_backend() {
-  if [[ -n "${SMITHYSTACHE_VALIDATE_BACKEND:-}" ]]; then
-    case "${SMITHYSTACHE_VALIDATE_BACKEND}" in
-      nix|docker) echo "${SMITHYSTACHE_VALIDATE_BACKEND}"; return 0 ;;
-      *)
-        echo "error: SMITHYSTACHE_VALIDATE_BACKEND must be nix or docker" >&2
-        return 2
-        ;;
-    esac
-  fi
-
-  if command -v nix >/dev/null 2>&1 && [[ -f "${ROOT}/flake.nix" ]]; then
-    if nix flake metadata "${ROOT}" >/dev/null 2>&1; then
-      echo nix
-      return 0
-    fi
-  fi
-
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    echo docker
-    return 0
-  fi
-
-  echo none
-}
-
-smithystache_validate_docker_env_args() {
-  local -a env_args=(
-    -e "SMITHYSTACHE_VALIDATE_TARGET=${SMITHYSTACHE_VALIDATE_TARGET:-all}"
-  )
-  if [[ -n "${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-}" ]]; then
-    env_args+=(-e "SMITHYSTACHE_PYTHON_SERVICE_TYPE=${SMITHYSTACHE_PYTHON_SERVICE_TYPE}")
-  fi
-  if [[ -n "${SMITHYSTACHE_PYTHON_IMPL:-}" ]]; then
-    env_args+=(-e "SMITHYSTACHE_PYTHON_IMPL=${SMITHYSTACHE_PYTHON_IMPL}")
-  fi
-  printf '%s\0' "${env_args[@]}"
+  local backend="${SMITHYSTACHE_VALIDATE_BACKEND:-local}"
+  case "$backend" in
+    local|nix|docker) echo "$backend" ;;
+    *)
+      echo "error: SMITHYSTACHE_VALIDATE_BACKEND must be local, nix or docker" >&2
+      return 2
+      ;;
+  esac
 }
 
 smithystache_validate_run_actions_with_backend() {
@@ -81,16 +51,13 @@ smithystache_validate_run_actions_with_backend() {
   shift
 
   case "${backend}" in
+    local) ./scripts/run-validate-actions.sh "$@" ;;
     nix)
       if smithystache_validate_in_nix_shell; then
-        # shellcheck source=scripts/lib/validate-actions.sh
-        source "${ROOT}/scripts/lib/validate-actions.sh"
-        smithystache_validate_run_actions "$@"
+        ./scripts/run-validate-actions.sh "$@"
       else
         nix develop "${ROOT}" --accept-flake-config --command env \
           SMITHYSTACHE_VALIDATE_TARGET="${SMITHYSTACHE_VALIDATE_TARGET:-all}" \
-          ${SMITHYSTACHE_PYTHON_SERVICE_TYPE:+SMITHYSTACHE_PYTHON_SERVICE_TYPE="${SMITHYSTACHE_PYTHON_SERVICE_TYPE}"} \
-          ${SMITHYSTACHE_PYTHON_IMPL:+SMITHYSTACHE_PYTHON_IMPL="${SMITHYSTACHE_PYTHON_IMPL}"} \
           ./scripts/run-validate-actions.sh "$@"
       fi
       ;;
@@ -98,32 +65,11 @@ smithystache_validate_run_actions_with_backend() {
       # shellcheck source=scripts/lib/docker-image.sh
       source "${ROOT}/scripts/lib/docker-image.sh"
       smithystache_ensure_docker_image
-      local -a docker_env_args=()
-      docker_env_args+=(-e "SMITHYSTACHE_VALIDATE_TARGET=${SMITHYSTACHE_VALIDATE_TARGET:-all}")
-      if [[ -n "${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-}" ]]; then
-        docker_env_args+=(-e "SMITHYSTACHE_PYTHON_SERVICE_TYPE=${SMITHYSTACHE_PYTHON_SERVICE_TYPE}")
-      fi
-      if [[ -n "${SMITHYSTACHE_PYTHON_IMPL:-}" ]]; then
-        docker_env_args+=(-e "SMITHYSTACHE_PYTHON_IMPL=${SMITHYSTACHE_PYTHON_IMPL}")
-      fi
+      local -a docker_env_args=(-e "SMITHYSTACHE_VALIDATE_TARGET=${SMITHYSTACHE_VALIDATE_TARGET:-all}")
       if smithystache_validate_actions_need_docker_socket "$@"; then
-        smithystache_docker_run \
-          "${docker_env_args[@]}" \
-          -v /var/run/docker.sock:/var/run/docker.sock \
-          -- \
-          ./scripts/run-validate-actions.sh "$@"
-      else
-        smithystache_docker_run \
-          "${docker_env_args[@]}" \
-          -- \
-          ./scripts/run-validate-actions.sh "$@"
+        docker_env_args+=(-v /var/run/docker.sock:/var/run/docker.sock)
       fi
-      ;;
-    *)
-      echo "error: need Nix (flakes) or a running Docker daemon to validate" >&2
-      echo "  Nix: https://nixos.org/download/" >&2
-      echo "  Docker: https://docs.docker.com/get-docker/" >&2
-      return 1
+      smithystache_docker_run "${docker_env_args[@]}" -- ./scripts/run-validate-actions.sh "$@"
       ;;
   esac
 }
@@ -143,13 +89,17 @@ smithystache_validate_normalize_action() {
 }
 
 smithystache_validate_parse_args() {
+  local target="all" have_spec=0
   VALIDATE_ACTION_SPEC="lint,test"
-  local target="all"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      -h|--help)
+        smithystache_validate_usage 2>&1
+        exit 0
+        ;;
       --target)
-        if [[ $# -lt 2 ]]; then
+        if [[ $# -lt 2 || -z "$2" ]]; then
           echo "error: --target requires a value" >&2
           smithystache_validate_usage
           return 2
@@ -157,12 +107,21 @@ smithystache_validate_parse_args() {
         target="$2"
         shift 2
         ;;
-      --target=*)
+      --target=?*)
         target="${1#--target=}"
         shift
         ;;
+      -*)
+        smithystache_validate_usage
+        return 2
+        ;;
       *)
+        if (( have_spec )); then
+          smithystache_validate_usage
+          return 2
+        fi
         VALIDATE_ACTION_SPEC="$1"
+        have_spec=1
         shift
         ;;
     esac
@@ -170,7 +129,6 @@ smithystache_validate_parse_args() {
 
   target="$(smithystache_validate_normalize_target "${target}")" || return $?
   export SMITHYSTACHE_VALIDATE_TARGET="${target}"
-  smithystache_validate_apply_python_target_env "${target}"
 }
 
 smithystache_validate_main() {
@@ -183,26 +141,14 @@ smithystache_validate_main() {
   local target="${SMITHYSTACHE_VALIDATE_TARGET:-all}"
   echo "==> validate (${spec}, target=${target}) via ${backend}"
 
-  local -a seen=()
-  local -a actions=()
+  local -a actions=() raw_parts
   local part normalized
 
   IFS=',' read -r -a raw_parts <<< "${spec// /}"
   for part in "${raw_parts[@]}"; do
     [[ -z "${part}" ]] && continue
     normalized="$(smithystache_validate_normalize_action "${part}")" || return $?
-    local already=0
-    if [[ ${#seen[@]} -gt 0 ]]; then
-      local seen_action
-      for seen_action in "${seen[@]}"; do
-        if [[ "${seen_action}" == "${normalized}" ]]; then
-          already=1
-          break
-        fi
-      done
-    fi
-    if [[ ${already} -eq 0 ]]; then
-      seen+=("${normalized}")
+    if [[ " ${actions[*]} " != *" ${normalized} "* ]]; then
       actions+=("${normalized}")
     fi
   done

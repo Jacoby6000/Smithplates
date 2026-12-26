@@ -1,0 +1,32 @@
+# Generated from {{ service.id }} by sql-service-codegen. Do not edit by hand.
+from __future__ import annotations
+
+# custom protocol override
+{% let protocol = sql_protocol -%}
+{% if !protocol.results.is_empty() %}from dataclasses import dataclass
+{% endif %}{% if protocol.datetime %}from datetime import datetime
+{% endif %}{% if protocol.decimal %}from decimal import Decimal
+{% endif %}from typing import Protocol, TypeVar
+{% if !protocol.imports.is_empty() %}
+{% for item in protocol.imports %}from {{ item.module }} import {% if item.grouped %}(
+{% for class in item.names %}    {{ class }},
+{% endfor %}){% else %}{% for class in item.names %}{{ class }}{% endfor %}{% endif %}
+{% endfor %}{% endif %}{% for result in protocol.results %}
+
+@dataclass
+class {{ result.name }}:
+{% for field in result.fields %}    {{ field.name }}: {{ field.ty }}
+{% else %}    pass
+{% endfor %}{% endfor %}{% if !protocol.results.is_empty() %}
+{% endif %}
+T = TypeVar("T", contravariant=True)
+
+
+class {{ service.name }}ServiceProtocol(Protocol[T]):
+{% for method in protocol.operations %}    async def {{ method.name }}(
+        self,
+{% for parameter in method.parameters %}        {{ parameter.name }}: {{ parameter.ty }},
+{% endfor %}        *,
+        transaction: T | None = None,
+    ) -> {{ method.response }}: ...
+{% endfor -%}

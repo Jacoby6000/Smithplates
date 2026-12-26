@@ -1,0 +1,88 @@
+name: Rust distribution
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['rust-v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the revision and distribution version
+        id: release
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("rust/generator/Cargo.toml").read_text())["package"]["version"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Expected a numeric X.Y.Z generator version")
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              if os.environ["GITHUB_REF"] != f"refs/tags/rust-v{version}":
+                  raise SystemExit(f"Expected rust-v{version} for this checkout")
+              if os.environ["GITHUB_REF_PROTECTED"] != "true":
+                  raise SystemExit("Protect rust-v* tags with a repository ruleset before tagging")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"base=smithplates-{version}", file=output)
+          PY
+
+      - name: Install the workspace toolchain
+        working-directory: rust
+        run: |
+          rustup toolchain install --no-self-update
+          rustc -Vv
+          test "$(rustc --print host-tuple)" = x86_64-unknown-linux-gnu
+
+      - name: Check Bubblewrap user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
+            # Ubuntu can restrict user namespaces. Grant access only to the packaged bwrap.
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            bwrap --unshare-all --ro-bind / / -- /usr/bin/true
+          fi
+
+      - name: Build and verify both archives
+        run: python3 scripts/rust-dist/package.py --verify
+
+      - name: Verify archive names and SHA-256 digests
+        shell: bash
+        working-directory: rust/target/dist
+        env:
+          BASE: ${{ steps.release.outputs.base }}
+        run: |
+          for archive in "$BASE-x86_64-unknown-linux-gnu.tar.gz" "$BASE-src.tar.gz"; do
+            sha256sum "$archive" | diff -u "$archive.sha256" -
+            cat "$archive.sha256"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.release.outputs.base }}-linux-x86_64-${{ github.sha }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            rust/target/dist/${{ steps.release.outputs.base }}-x86_64-unknown-linux-gnu.tar.gz
+            rust/target/dist/${{ steps.release.outputs.base }}-x86_64-unknown-linux-gnu.tar.gz.sha256
+            rust/target/dist/${{ steps.release.outputs.base }}-src.tar.gz
+            rust/target/dist/${{ steps.release.outputs.base }}-src.tar.gz.sha256

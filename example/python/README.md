@@ -8,8 +8,9 @@ Reference consumer project for Smithplates **SQL** and **HTTP** codegen with thi
 example/
   petstore-smithy-spec/    Shared Smithy model (`petstore/api/`, `petstore/db/`)
   python/                  Python reference implementation (codegen + server)
-    smithy-build.json.template  Smithplates plugin config (render to smithy-build.json; CI commits version bumps)
-    smithy-build.json           Rendered plugin config (do not edit; run scripts/render-smithy-build.sh)
+    smithy-build.json.template  Edit model sources and generation settings here
+    smithy-build.json           Generated Smithy config with run::smithplates
+    build/smithy/settings.json  Generated settings for the Rust CLI
     build-generated.sh       Wrapper for scripts/run-example-build.sh python
     db/migrations/           Versioned schema DDL (generated)
     src/
@@ -19,12 +20,11 @@ example/
           db/                  Generated repository services
       server/                Protocol adapters + app wiring
     tests/
+      conftest.py              Generated SQL fixtures
       petstore/db/           Generated repository integration tests
       test_api.py            Hand-written API smoke tests
   tests/                   Cross-language HTTP scenario suite
 ```
-
-Smithy models live under [`../petstore-smithy-spec/`](../petstore-smithy-spec/) (not inside `python/`). Regeneration still writes into this tree via `smithy-build.json` `sourceOutputDir` / `testOutputDir` settings.
 
 ## Features demonstrated
 
@@ -53,43 +53,41 @@ For an OpenAPI Generator reference client (comparison / regression checks), see 
 
 See [Integration — HTTP and SQL model separation](../../docs/usage/integration.md#http-and-sql-model-separation) for the convention this example follows.
 
-## Regenerate codegen
+## Regenerate
 
-This project is a **consumer** reference: the Smithy CLI resolves `smithplates-plugin` and its dependencies from Maven (`publishM2` locally, or Central for releases). Golden template fixtures under `templates/python/tests/` omit `maven` because they run the plugin from the sbt test classpath instead.
-
-From the Smithplates repository root (after plugin source changes):
+From the repository root, with `uv` and the [example tools](../../CONTRIBUTING.md#tools-by-target):
 
 ```bash
 ./scripts/run-example-build.sh python
 ```
 
-Or from this directory:
+Or run `./build-generated.sh` from `example/python/`. Set
+[`SMITHPLATES_BIN`](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+to use an installed CLI. Otherwise Cargo builds the local generator.
 
-```bash
-./build-generated.sh
-```
-
-That runs `publishM2`, renders `smithy-build.json`, runs `smithy build`, syncs generated output, and formats Python with `uv run ruff format` from this project's `pyproject.toml`. Edit the `.template` files for config changes. CI and `./validate` regenerate before example lint/test.
-
-To render configs only (for example before a manual `smithy build`):
-
-```bash
-sbtn publishM2
-./scripts/render-smithy-build.sh example/python
-cd example/python && smithy build
-```
+Java Smithy invokes the Rust CLI with settings from
+[`smithy-build.json.template`](smithy-build.json.template). The script
+replaces `src/generated/` and `tests/petstore/`, copies `tests/conftest.py`
+and migrations, then runs Ruff on generated source and tests. Keep HTTP
+fixtures in their own test modules so regeneration preserves them.
 
 ## Run the server
 
 ```bash
 cd example/python
 uv sync
-uv run petstore-server
+PYTHONPATH=src uv run python -m server.app
 ```
 
 The server applies SQLite migrations on startup, seeds a demo store/category, and listens on `http://127.0.0.1:8080`.
 
 ## Tests
+
+From the repository root, `./validate --target examples/python` rebuilds
+the generator, regenerates this project and the OpenAPI client, and runs
+the example checks. PostgreSQL tests require Docker.
+
+For a smaller run from the repository root:
 
 ```bash
 cd example/python
@@ -104,8 +102,6 @@ Cross-language HTTP scenarios live under [`../tests/`](../tests/). Run the Pytho
 ```
 
 The shared runner sets `PETSTORE_DATABASE_PATH` for an isolated SQLite file during each run.
-
-Postgres generated tests require Docker (`tests/petstore/db/postgres`).
 
 ## Client example
 

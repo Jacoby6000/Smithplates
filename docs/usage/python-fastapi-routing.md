@@ -1,6 +1,8 @@
 # Python FastAPI routing
 
-Apply either service trait independently or combine them:
+Set `python.http.server.webFramework` to `fastapi` in
+[`settings.json`](http-plugin.md#configuration). [Import the trait models](rust-run.md#run-with-java-smithy)
+and apply either service trait independently or combine them:
 
 ```smithy
 use smithplates.codegen.http#httpService

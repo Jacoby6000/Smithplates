@@ -1,3 +1,0 @@
-<%@ val typeName: String %>
-<%@ val optional: Boolean = false %>
-<% render("fragments/types/type_annotation", Map("typeName" -> typeName, "optional" -> optional)) %>

@@ -1,0 +1,155 @@
+//! Bundled async reqwest client and its flat serde models.
+use crate::{View, name};
+use askama::Template;
+use serde_json::Value;
+use std::collections::HashSet;
+
+mod auth;
+mod capabilities;
+mod client;
+#[cfg(test)]
+mod tests;
+
+const PROBLEM: &str = "smithplates.codegen.http#httpProblem";
+const UNIT: &str = "smithy.api#Unit";
+
+pub fn render(v: &View<'_>) -> Result<String, String> {
+    render_checked(v).map_err(|e| format!("bundled Rust client: {e}"))
+}
+
+fn render_checked(v: &View<'_>) -> Result<String, String> {
+    // Both decks must reject an unsupported service, regardless of planning order.
+    capabilities::validate(v)?;
+    let client = client::build(v)?;
+    match v.template {
+        "client.ssp" => client.render(),
+        "models/models.ssp" => models(v)?.render(),
+        template => return Err(format!("unsupported template '{template}'")),
+    }
+    .map_err(|e| e.to_string())
+}
+
+fn members(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    shape["members"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, m)| (k.as_str(), m))
+}
+
+fn has(shape: &Value, id: &str) -> bool {
+    shape["traits"].get(id).is_some()
+}
+
+fn wire<'a>(key: &'a str, member: &'a Value) -> &'a str {
+    member["traits"]["smithy.api#jsonName"]
+        .as_str()
+        .unwrap_or(key)
+}
+
+fn target(reference: &Value) -> Result<&str, String> {
+    reference["target"]
+        .as_str()
+        .ok_or_else(|| "missing Smithy target".into())
+}
+
+fn errors(shape: &Value) -> impl Iterator<Item = &Value> {
+    shape["errors"].as_array().into_iter().flatten()
+}
+
+mod filters {
+    use std::fmt::Write;
+
+    #[askama::filter_fn]
+    pub(super) fn quote(value: impl AsRef<str>, _: &dyn askama::Values) -> askama::Result<String> {
+        let mut literal = String::from("\"");
+        for c in value.as_ref().chars() {
+            match c {
+                '"' => literal.push_str("\\\""),
+                '\\' => literal.push_str("\\\\"),
+                '\n' => literal.push_str("\\n"),
+                '\r' => literal.push_str("\\r"),
+                '\t' => literal.push_str("\\t"),
+                c if c.is_control() => write!(literal, "\\u{{{:x}}}", c as u32)?,
+                c => literal.push(c),
+            }
+        }
+        literal.push('"');
+        Ok(literal)
+    }
+}
+
+#[derive(Template)]
+#[template(path = "reqwest/models.rs.askama", escape = "none")]
+struct Models<'a> {
+    models: Vec<Model<'a>>,
+}
+
+struct Model<'a> {
+    name: String,
+    structure: bool,
+    problem: bool,
+    fields: Vec<Field<'a>>,
+}
+
+struct Field<'a> {
+    name: String,
+    wire: &'a str,
+    optional: bool,
+    ty: Option<String>,
+}
+
+fn models<'a>(v: &'a View<'_>) -> Result<Models<'a>, String> {
+    let error_ids = std::iter::once(v.service)
+        .chain(v.operations.iter().map(String::as_str))
+        .flat_map(|id| errors(v.shape(id)))
+        .map(target)
+        .collect::<Result<HashSet<_>, _>>()?;
+    let mut models = Vec::new();
+    for id in v.models {
+        let shape = v.shape(id);
+        let structure = shape["type"] == "structure";
+        let enumeration = shape["type"] == "enum";
+        let mut entries: Vec<_> = members(shape).collect();
+        if enumeration {
+            entries.sort_by_key(|(key, _)| *key);
+        }
+        let mut fields = Vec::new();
+        for (key, member) in entries {
+            let optional = structure && !has(member, "smithy.api#required");
+            let (wire, ty) = if enumeration {
+                (
+                    member["traits"]["smithy.api#enumValue"]
+                        .as_str()
+                        .unwrap_or(key),
+                    None,
+                )
+            } else {
+                let id = target(member)?;
+                // The neutral type resolver treats Unit-valued data members as strings.
+                let id = if id == UNIT { "smithy.api#String" } else { id };
+                (
+                    wire(key, member),
+                    Some(v.strategy.render_type(v.model, id, optional)),
+                )
+            };
+            fields.push(Field {
+                name: if structure {
+                    v.strategy.member(key)
+                } else {
+                    v.strategy.class(key)
+                },
+                wire,
+                optional,
+                ty,
+            });
+        }
+        models.push(Model {
+            name: v.strategy.class(name(id)),
+            structure,
+            problem: error_ids.contains(id.as_str()) && has(shape, PROBLEM),
+            fields,
+        });
+    }
+    Ok(Models { models })
+}

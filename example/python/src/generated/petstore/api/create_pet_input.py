@@ -28,7 +28,8 @@ class CreatePetInput(BaseModel):
     adopted_at: datetime | None = Field(default=None)
 
 
-class _SmithplatesRequest(CreatePetInput, extra="ignore"):
+class _SmithplatesRequest(CreatePetInput, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "CreatePetInput"
     species: Annotated[PetSpecies, _validation.strict_integer] = Field(...)
     tag_count: Annotated[int, Field(strict=True)] = Field(...)
     attributes: Annotated[list[PetAttribute], _validation.as_request(list[_InputPetAttribute])] = Field(...)

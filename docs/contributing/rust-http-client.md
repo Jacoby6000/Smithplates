@@ -1,60 +1,47 @@
 # Rust client templates and tests
 
-Rust resources live under `templates/rust/`, are copied to the HTTP renderer
-classpath, and SSP models/client templates are ahead-of-time compiled and
-packaged in its jar. Naming/type syntax lives in `base_config.json`; artifacts
-are declared in the ordinary JSON decks. Grouped model subjects use the shared
-planner dispatch, not a parallel Rust generator.
+The bundled Rust target emits an async reqwest JSON client for one selected
+service per output entry. Consumers include `mod.rs` in an existing crate.
+See [Rust async HTTP clients](../usage/rust-http-client.md) for dependencies,
+credentials, wire behavior and exclusions.
 
-`RustHttpCapabilities` beside the renderer checks selected-service cardinality,
-flat name collisions, supported neutral types and original reachable Smithy
-traits. Original recursion is checked before legacy HTTP extraction so recursive
-collection aliases cannot overflow its resolver. Rust syntax stays in SSP and
-verbatim runtime resources, not Scala string renderers.
+## Renderer
 
-Run the standard entry point:
+- The [client deck](../../templates/rust/src/http/client/outputs.json) selects
+  `client.rs` per service and copies `mod.rs` and `runtime.rs`. The
+  [models deck](../../templates/rust/src/http/models/outputs.json) groups all
+  models into `models.rs` and copies `http_problem.rs`.
+- [Capability checks](../../rust/generator/src/reqwest/capabilities.rs) walk
+  original references, including collection aliases. Both render paths
+  reject recursion, unsupported traits and collisions after naming. Flat
+  model names must be unique across namespaces.
+- [`reqwest.rs`](../../rust/generator/src/reqwest.rs) and its
+  [client builder](../../rust/generator/src/reqwest/client.rs) supply the
+  [Askama templates](../../rust/generator/templates/reqwest/). Naming and
+  type rules live in [base_config.json](../../templates/rust/base_config.json).
+
+## Tests
+
+Run `cargo test --locked -p smithplates --lib reqwest::` from `rust/` for
+[renderer tests](../../rust/generator/src/reqwest/tests.rs). From the
+repository root:
 
 ```bash
-./validate
+./scripts/run-template-golden-tests.sh 'rust/http-json-client-api'
 ./validate --target rust
 ```
 
-The Rust target runs the shared golden suite, then Cargo tests against committed
-goldens and `cargo check --locked` plus the same wire tests against the freshly
-generated module. Its
-lockfile pins the complete dependency graph, and `rust-toolchain.toml` pins Rust
-1.93 with rustfmt/clippy. The dev shell supplies rustup (which installs that
-toolchain on first use); no Nix lockfile-wide Rust package upgrade is required.
-Cargo uses `target/language-test-harnesses/rust`, outside golden fixtures.
+The first command compares only the [client fixture](../../templates/rust/tests/http-json-client-api/).
+The second includes comparison and runs rustfmt, Clippy, locked Cargo
+checks and [Tokio loopback tests](../../language-test-harnesses/rust/tests/client.rs)
+on staged output. The [client toolchain](../../language-test-harnesses/rust/rust-toolchain.toml)
+is pinned separately from the [generator toolchain](../../rust/rust-toolchain.toml).
 
-The test-only Smithy build runner applies rustfmt to generated Rust, just as it
-applies ruff to Python. Consumers do not need rustfmt to generate code. The
-language harness checks rustfmt and clippy with warnings denied and uses a
-Tokio loopback HTTP server rather than external services. CI discovers the Rust
-harness, and pre-commit checks Rust fixtures/harness changes.
+For a new binding, add rejection cases and a wire test. Preserve static
+request headers when the input shape also serves as output. Check success
+and error payload wrappers, service-error headers, scalar aliases and
+optional nested bodies. Static response headers require exactly one
+matching value; missing, mismatched, repeated and comma-folded values
+must yield redacted `InvalidBinding` diagnostics.
 
-Refresh only the intended case:
-
-```bash
-sbtn 'generateGoldenTemplatesFor rust http-json-client-api'
-```
-
-Keep protocol additions fail-closed until both generator negative tests and
-executable wire tests cover them. See [usage/limitations](../usage/rust-http-client.md)
-for the actual supported subset. Do not claim other targets' full parity.
-
-`TemplateView.resolutionModels` provides the complete planner resolution set for
-response models and recursive alias lookup; `usedTypes` remains the direct import
-set. The wire fixture covers service-error headers, named scalar response headers,
-optional nested bodies, and operation names that collide with runtime error names.
-
-Operation metadata retains `requestStaticHeaders` independently of a reused
-structure's request/response classification. The loopback fixture exercises the
-same structure as both input and output. Payload-wrapper rejection inspects
-effective response members, not variant IDs; validated plugin tests assert no
-artifact writes for success and error wrappers with headers.
-
-The wire harness checks static response header cardinality for custom success
-headers and modeled problem content types: one matching value succeeds, while
-missing, mismatched, repeated (including identical), and comma-folded values
-fail with redacted `InvalidBinding` diagnostics.
+For the previous renderer, see [v0.12.1 Rust client tests](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/rust-http-client.md).

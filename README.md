@@ -2,43 +2,49 @@
 
 Pulling the AI Slop Machine lever to non-deterministically generate deterministic code-generators.
 
-This project was inspired by OpenAPI Generator and some of my work at Disney. Outputs are built from smithy specifications, rendered with Scalate SSP templates.
+Smithplates generates Python SQL repositories, PostgreSQL and SQLite migrations,
+FastAPI servers and HTTP clients for Python, TypeScript and Rust from Smithy models.
 
-> **Heavy construction.** Smithplates is early and actively evolving. APIs, plugin configuration, generated output, module layout, and documentation are all subject to frequent change — sometimes without a long deprecation window. If you try it today, expect churn: breaking changes, moving docs, and shifting golden-test expectations are normal for now. Pin versions if you experiment, and treat anything outside the documented quick-start paths as provisional.
+**This checkout uses the Rust generator.** It hasn't been released yet.
+See the [support matrix](docs/usage/support.md) for bundled targets and limits.
+Using the Scala plugin? Follow the [v0.12.1 docs](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
+or [compare your build and migrate](docs/usage/rust-migration.md).
 
-## Architecture
+> **Heavy construction.** Smithplates is early and actively evolving. APIs, generator settings, generated output, module layout, and documentation are all subject to frequent change — sometimes without a long deprecation window. If you try it today, expect churn: breaking changes, moving docs, and shifting golden-test expectations are normal for now. Pin versions if you experiment, and treat anything outside the documented quick-start paths as provisional.
 
-You author a Smithy model. The `smithplates` plugin extracts an intermediate representation (SQL + HTTP IR), then renders platform-specific artifacts from that IR: schema migrations, SQL repositories, HTTP servers, and HTTP clients.
+## Quick start
 
-<!-- architecture-pipeline.mmd:start -->
-```mermaid
-%%{init: {"flowchart": {"curve": "basis"}}}%%
-flowchart LR
-    Smithy["Smithy model<br/>you author"]
-    Plugin["smithplates plugin"]
-    IR["Intermediate representation<br/>SQL IR · HTTP IR · shared types"]
+On x86-64 Linux with glibc, [download and verify the CLI](docs/usage/rust-install.md)
+from a trusted build. The executable includes the generator and bundled
+templates. You can edit your own templates without installing Rust or rustup.
 
-    subgraph python["Python"]
-        PyMigrations["Schema migrations<br/>Postgres · SQLite"]
-        PySql["SQL repositories"]
-        PyServer["HTTP server<br/>FastAPI"]
-        PyClient["HTTP client<br/>httpx"]
-    end
+<details>
+<summary>Build from a checkout and try the Rust embedding example</summary>
 
-    subgraph typescript["TypeScript"]
-        TsClient["HTTP client<br/>fetch · axios"]
-    end
-
-    Smithy --> Plugin --> IR
-    IR --> PyMigrations
-    IR --> PySql
-    IR --> PyServer
-    IR --> PyClient
-    IR --> TsClient
+```sh
+cd rust
+cargo build --locked --release --bin smithplates
+cargo run --locked --release -p smithplates --example embed
+export PATH="$PWD/target/release:$PATH"
 ```
-<!-- architecture-pipeline.mmd:end -->
 
-See [contributing architecture](docs/contributing/architecture.md) for module layout and implementation detail.
+The [example](rust/generator/examples/embed.rs) prints the files it would
+generate for a small catalog service. The CLI is at `target/release/smithplates`.
+
+</details>
+
+For your own model, import the [Smithplates traits](rust/traits/models/) into
+your Smithy assembler. Pass the projected Smithy 2.0 JSON model to the CLI
+with a [settings file](docs/usage/configuration.md). From your project directory:
+
+```sh
+smithplates --settings settings.json --output out < model.json
+```
+
+See [Getting started](docs/usage/getting-started.md) for a first project,
+[Run with Java Smithy](docs/usage/rust-run.md#run-with-java-smithy) for
+`run::` configuration or [Embed in Rust](docs/usage/rust-embedding.md) to
+generate files in memory.
 
 ## AI Generated
 
@@ -47,80 +53,35 @@ demonstrably true for so long that code generation pipelines continue to be one 
 interactions that are reliable. This project will test how far we can push the AI to generate generators that provide
 higher quality output than the AI would output on its own.
 
-## What works today
+## Architecture
 
-The `smithplates` plugin (`com.jacoby6000:smithplates-plugin`) is a Smithy build plugin. From a given Smithy specification it emits schema, SQL service, and HTTP service artifacts (see [Architecture](#architecture)):
+You author a Smithy model. Your Smithy host assembles and projects it.
+Smithplates checks the SQL and HTTP contracts, works out which files to
+generate from `outputs.json`, then renders them. The CLI and Rust library
+share the [same generator](docs/contributing/rust-generator.md).
 
-| Path | Output | Supported today |
-|------|--------|-----------------|
-| **Schema and migrations** | Dialect-specific DDL (`.sql` migration files) | Postgres, SQLite |
-| **SQL database service codegen** | Query models, repository interfaces, dialect-specific implementations, migration runners, and derived-query integration tests | Python |
-| **HTTP service codegen** | FastAPI route modules, service protocols, app wiring, WebSocket routes (`@websocket`), response helpers, and problem+json errors | Python |
-| **HTTP client codegen** | Route-group clients, registries, operation bindings, WebSocket clients | Python (httpx); TypeScript (axios or fetch) |
-| **Rust HTTP client codegen** | Async reqwest JSON client, serde models, typed errors | [Bounded Rust subset](docs/usage/rust-http-client.md), no WebSockets |
-
-**New consumer?** Start with [Getting started](docs/usage/getting-started.md).
-
-WebSockets: annotate an `@httpService` operation with `@websocket` (plus `@http` URI and `@tags`). See [HTTP plugin — WebSockets](docs/usage/http-plugin.md#websockets).
-
-
-All generated output is intended to be stand-alone and separate from your production code.  The Database Access Layer
-generates an interface and automatically implements any derived queries, allowing you to provide your own alternative
-implementations without overwriting any generated outputs.  These tools never output stubs that must be overwritten
+Keep generated files separate from your application code. The database
+access layer generates an interface and implements derived queries. You can
+provide your own implementation without overwriting generated output.
+There are no stubs you have to edit every time you regenerate.
 
 ## Where it is headed
 
-- **Broader language coverage** — TypeScript HTTP clients ship today; SQL and HTTP *server* templates beyond Python, and additional client libraries, are still roadmap work
+- **Broader language coverage** — SQL and HTTP *server* templates beyond Python, and additional client libraries
 - **More database backends and access patterns** (sync/async drivers, connection pooling conventions, alternate placeholder styles)
 - **Diff-based incremental migrations** beyond the current generated initial schema files and runtime migration runners
-- **Custom language templates** — non-bundled languages can ship their own `templateDirectory` + `outputs.json` deck; contribute useful bundles upstream when you can
-
 
 ## Documentation
 
 | Audience | Index |
 |----------|-------|
-| **Users** (consume plugins in your Smithy project) | [`docs/usage/`](docs/usage/) |
+| **Users** (generate code in your Smithy project) | [`docs/usage/`](docs/usage/) |
 | **Contributors** (develop Smithplates) | [`docs/contributing/`](docs/contributing/) |
 
-**Usage:** [Getting started](docs/usage/getting-started.md) · [Configuration](docs/usage/configuration.md) · [SQL plugin](docs/usage/sql-plugin.md) · [HTTP plugin](docs/usage/http-plugin.md) · [Custom templates](docs/usage/custom-templates.md) · [Examples](docs/usage/examples.md) · [Limitations](docs/usage/limitations.md) · [Changelog](CHANGELOG.md)
+**Usage:** [SQL](docs/usage/sql-plugin.md) · [HTTP](docs/usage/http-plugin.md) · [Custom templates](docs/usage/rust-custom-templates.md) · [Examples](docs/usage/examples.md)
 
-**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · [Getting started](docs/contributing/getting-started.md) · [Architecture](docs/contributing/architecture.md) · [Testing](docs/contributing/testing.md) · [Template authoring](docs/contributing/template-authoring.md)
+**Contributing:** [Build and test](CONTRIBUTING.md) · [Compatibility checks](docs/contributing/rust-parity.md) · [Packaging](docs/contributing/rust-distribution.md)
 
 **Release history:** [`CHANGELOG.md`](CHANGELOG.md) (notable changes since v0.2.5, including the v0.3.0 migration notes)
 
-Conventions: [`AGENTS.md`](AGENTS.md) and [`.cursor/rules/`](.cursor/rules/)
-
-## Quick start
-
-Requires [sbtn](https://www.scala-sbt.org/) on `PATH` (`coursier install sbtn`) and **JDK 17**.
-
-```bash
-./validate                 # lint + test (preferred)
-sbtn publishM2             # local Maven install for consumer smithy build
-sbtn smithplatesPlugin/test
-```
-
-TypeScript HTTP client example: [`example/typescript/`](example/typescript/) (`./validate --target examples/typescript`).
-
-Pre-commit hooks (optional; `pre-commit install`):
-
-```bash
-pre-commit run --all-files
-```
-
-Runs `scalafmtAll`, `scalafixAll`, and `compile` on staged Scala/SBT changes, and checks reusable documentation components when applicable. See [Getting started](docs/contributing/getting-started.md#pre-commit-hooks).
-
-Lint and format (also run in [CI](.github/workflows/ci.yml)):
-
-```bash
-sbtn scalafmtCheckAll
-sbtn 'scalafixAll --check'
-```
-
-Docker-backed dialect tests:
-
-```bash
-sbtn smithplatesSqlDdlRendererPostgresIt/test
-sbtn smithplatesSqlDdlRendererSqliteIt/test
-```
+Conventions: [`AGENTS.md`](AGENTS.md)

@@ -1,15 +1,14 @@
-# Run one or more validate actions (lint, test) in the current environment.
-# Used by validate.ps1 when entering nix develop or Docker once for all actions.
+# Run normalized actions in the current environment.
 param(
-  [Parameter(Mandatory = $true, Position = 0)]
+  [Parameter(Mandatory = $true, Position = 0, ValueFromRemainingArguments = $true)]
   [string[]]$Action
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $PSScriptRoot
-Set-Location -LiteralPath $Root
-
-. (Join-Path $Root 'scripts/lib/Validate-Target.ps1')
-. (Join-Path $Root 'scripts/lib/Validate-Actions.ps1')
-
-Invoke-SmithplatesValidateActions -Actions $Action
+Push-Location -LiteralPath $PSScriptRoot
+try {
+  & bash ./run-validate-actions.sh @Action
+  exit $LASTEXITCODE
+} finally {
+  Pop-Location
+}

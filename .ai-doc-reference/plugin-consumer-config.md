@@ -1,81 +1,66 @@
-# Plugin Consumer Configuration
+# Consumer settings and host integration
 
-Read this when wiring `smithy-build.json` for consumers, adding language targets,
-or validating plugin config in tests.
+Use the [configuration reference](../docs/usage/configuration.md) for complete
+examples and the [support matrix](../docs/usage/support.md) for target limits.
 
-Full user documentation:
-[`docs/usage/configuration.md`](../docs/usage/configuration.md). HTTP-specific
-config: [`docs/usage/http-plugin.md`](../docs/usage/http-plugin.md). Trait
-reference: [`modules/smithplates-plugin/README.md`](../modules/smithplates-plugin/README.md).
+## Which object goes where
 
-## Maven coordinates
+- **CLI:** `smithplates --settings settings.json --output out < model.json`
+  reads a projected Smithy 2.0 JSON AST. `settings.json` starts with language
+  keys. When [migrating](../docs/usage/rust-migration.md), extract the value
+  of `plugins.smithplates` and omit both wrappers.
+- **Java Smithy:** import the [trait models](../rust/traits/models/) during
+  assembly. Configure `plugins["run::smithplates"].command` in
+  `smithy-build.json` to invoke the CLI with `--settings`. Omit `--output`
+  to use the host's plugin directory. See [run with Java Smithy](../docs/usage/rust-run.md#run-with-java-smithy).
+- **Rust host:** register `smithplates_traits::MODELS`, pass the same settings
+  value and project root to `Generator::new`, then call `generate` with the
+  projection. The host publishes the returned artifacts. See [embedding](../docs/usage/rust-embedding.md).
 
-Published plugin JARs are consumed by `smithy build` via Maven coordinates in
-consumer `smithy-build.json` files.
+The CLI resolves relative settings and template paths from `SMITHY_ROOT_DIR`
+or the working directory. An explicit relative `--output` starts at the
+working directory. Use a clean [output root](../docs/usage/configuration.md#output-root);
+obsolete files can survive a rerun.
 
-## Language-first `smithplates` key
+## Settings scope
 
-Configuration under the `smithplates` plugin key is language-first: each top-level
-key is a language id such as `python`, with optional `sql` and `http` blocks.
-Output directories (`sourceOutputDir`, `testOutputDir`) are **not** set at the
-language level — they are required fields inside each `sql.outputs[]` and
-`http.outputs[]` entry. Each target's `outputs` array must have at least one
-entry.
+[`settings::normalize`](../rust/generator/src/settings.rs) collects configuration
+errors before model and deck loading. Diagnostic paths retain the `smithplates.`
+prefix. Use exact field spellings.
 
-### SQL
+| Scope | Checks and defaults |
+| --- | --- |
+| Language | Configure `sql`, `http` or both. Set `enableExternalTemplates` here for filesystem decks. Python `openTelemetry` defaults resolve per field at `sql`, `http.server` and `http.client`; [signals and helpers](../docs/usage/python-opentelemetry.md). |
+| `sql` | Python models and protocols work without a dialect. Set `sqlite.enable` or `postgres.enable` and a `migrationLocation` directory for each enabled dialect. Languages enabling the same dialect must agree on its location. [SQL settings](../docs/usage/configuration.md#sql-settings) |
+| `http` | Configure `server`, `client` or both. Python `namespacePackages: true` omits the namespace initializer. `modelsPackageName` controls model imports. [HTTP settings](../docs/usage/configuration.md#http-settings) |
+| `http.server` | Bundled Python defaults to `webFramework: "fastapi"`. See [validation policies](../docs/usage/python-model-policies.md). |
+| `http.client` | Python defaults to `httpx` and `async`; also supports `httpx2`, `sync` and `both`. TypeScript requires `httpLibrary: "fetch"` or `"axios"`. [Rust](../docs/usage/rust-http-client.md) defaults to async reqwest and needs one selected service per entry. |
 
-SQL dialect keys (`sqlite`, `postgres`) live under `smithplates.<language>.sql`
-and take `enable` (default `false`) and `migrationLocation`. SQL blocks accept
-optional `templateDirectory`, `rootNamespace`, and `packageName`.
+## Output selection
 
-Configure SQL outputs in `smithplates.<language>.sql.outputs[]` (required).
-Each entry takes `sourceOutputDir`, `testOutputDir`, optional `services` filter
-(accepts full shape IDs `com.example#MyService` or bare names `MyService`; empty
-list = generate all), and optional `packageName`. A warning is logged when a
-`services` filter matches no `@sqlService` in the model.
+Each feature owns a nonempty `outputs` array. HTTP sides share `http.outputs`.
+See [entry validation](../rust/generator/src/settings/outputs.rs) and
+[split HTTP output](../docs/usage/http-plugin.md#split-http-output).
 
-Consumers can append bundled outputs via `additionalTemplatesDirectory` on the `sql`
-block (and `enableExternalTemplates` on the language entry). See
-[`docs/usage/configuration.md`](../docs/usage/configuration.md#custom-codegen-outputs).
+- Set `sourceOutputDir` and `testOutputDir` per entry. Explicit HTTP `targets`
+  allow `testOutputDir` to default to `tests`. `packageName` on the entry
+  overrides the SQL or HTTP side's package. `rootNamespace` belongs on `sql`
+  or `http` and defaults to `generated` for bundled languages.
+- Omitted or empty `services` selects all. Use absolute IDs to disambiguate
+  bare names. An unmatched service filter alone produces a warning. A `tags`
+  filter selects operations by their first tag and can skip an entry. The
+  CLI fails if generation produces no files.
+- HTTP `targets` selects `client`, `server`, `models` or `runtime`. Configure
+  each requested side. Exact `namespaces` requires `targets: ["models"]`.
+  Each supplied selector must contain at least one nonblank string.
+- Selection follows feature validation. SQL migrations cover all projected
+  tables and use paths relative to the output root.
 
-### HTTP
+## Custom outputs
 
-HTTP configuration uses `smithplates.<language>.http.server` and/or
-`smithplates.<language>.http.client`.
-
-Configure HTTP server/client outputs in
-`smithplates.<language>.http.outputs[]` (required). Each entry takes
-`sourceOutputDir`, `testOutputDir`, optional `services` filter (same semantics
-as SQL), and optional `packageName`.
-HTTP entries can select `targets` (`client`, `server`, `models`, `runtime`), route `tags`, and exact `namespaces` for models-only entries. With explicit `targets`, `testOutputDir` defaults to `tests`. Python `http.namespacePackages` omits the namespace initializer.
-
-Consumers can also append bundled outputs via `additionalTemplatesDirectory` on each
-`sql` / `http.server` / `http.client` block (and `enableExternalTemplates` on the
-language entry). See
-[`docs/usage/configuration.md`](../docs/usage/configuration.md#custom-codegen-outputs).
-
-Path collision detection for merged decks runs at codegen time (after the Smithy model
-is loaded), not during plugin config validation. Consumer-deck static file copy
-(`CodegenStaticOutput`) is not wired yet.
-
-### Templates
-
-Bundled languages (default `classpath:`):
-
-- **Python** — [`templates/python/src/db/`](../templates/python/src/db/) and
-  [`templates/python/src/http/`](../templates/python/src/http/) (`server/`,
-  `client/`, `models/`).
-- **TypeScript** — [`templates/typescript/src/http/`](../templates/typescript/src/http/)
-  (client + models only; `httpLibrary` `fetch` or `axios`).
-- **Rust** — [`templates/rust/src/http/`](../templates/rust/src/http/) (async reqwest
-  client + flat models only; exactly one selected service per output entry).
-  See [`docs/usage/rust-http-client.md`](../docs/usage/rust-http-client.md) for capability exclusions.
-
-Other languages require an explicit `templateDirectory` whose classpath
-contains every required template and an `outputs.json` deck.
-
-Bundled codegen templates are inferred from enabled dialects/frameworks — do
-not require per-artifact `artifacts` entries in `smithplates`.
-
-Plugin config validation checks top-level templates required by enabled
-dialects/frameworks.
+On `sql`, `http.server` or `http.client`, set `additionalTemplatesDirectory`
+to append or override entries, or `templateDirectory` to replace the deck.
+`classpath:` identifies embedded resources. A new language needs matching
+`base_config.json` files beside its replacement decks. See the
+[deck contract](codegen-output-deck.md), [external template guide](../docs/usage/rust-custom-templates.md)
+and [authentication restrictions](../docs/usage/http-plugin.md#authentication).

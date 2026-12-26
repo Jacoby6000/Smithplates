@@ -1,15 +1,15 @@
 # OpenAPI reference client (Python)
 
-Reference **client-only** implementation for the petstore HTTP contract. Smithy exports OpenAPI with Smithplates projection transforms; [OpenAPI Generator](https://openapi-generator.tech/) produces an asyncio Python client. Use this alongside the Smithplates httpx client in [`../python/`](../python/) to compare behavior and catch regressions — the generated OpenAPI client is more hardened for edge cases.
-
-This project does **not** include a server. Shared HTTP tests run it against the FastAPI server from [`../python/`](../python/).
+Compare this asyncio client with the [Smithplates HTTPX client](../python/)
+using the same FastAPI server and [shared HTTP cases](../tests/).
 
 ## Layout
 
 ```
 openapi-reference-python/
-  smithy-build.json.template   OpenAPI export projection config
-  smithy-build.json              Rendered config (CI may commit version bumps)
+  smithy-build.json.template     Smithy OpenAPI export settings
+  smithy-build.json              Rendered OpenAPI config
+  build/smithy/stage/project/model.json  Transformed model for export
   build-generated.sh             Wrapper for scripts/run-example-build.sh openapi-reference-python
   openapi/openapi.json           Exported OpenAPI document
   src/generated/client/          OpenAPI Generator asyncio client (`petstore_client`)
@@ -17,21 +17,28 @@ openapi-reference-python/
 
 ## Regenerate
 
-From the Smithplates repository root:
+From the repository root with the [example tools](../../CONTRIBUTING.md#tools-by-target):
 
 ```bash
 ./scripts/run-example-build.sh openapi-reference-python
 ```
 
-Or from this directory:
+Or run `./build-generated.sh` from `example/openapi-reference-python/`.
+Set [`SMITHPLATES_BIN`](../petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+to use an installed CLI. Otherwise Cargo builds the local generator.
 
-```bash
-./build-generated.sh
-```
+1. Java Smithy flattens mixins and invokes `smithplates --openapi` on the
+   petstore API. The Rust CLI writes the transformed `model.json`.
+2. A second Smithy build reads that model and the rendered
+   [OpenAPI config](smithy-build.json.template). The script copies the
+   exported document to `openapi/openapi.json`.
+3. [OpenAPI Generator](https://openapi-generator.tech/) 7.12.0 replaces
+   `src/generated/client/`. The script downloads the JAR with `curl` on first use.
 
 ## Run shared HTTP tests
 
-Boot the Python reference server and exercise this client:
+From the repository root, use `uv` and the generated [Python project](../python/).
+The runner starts the server:
 
 ```bash
 cd example/tests

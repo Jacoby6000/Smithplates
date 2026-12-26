@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "typeRoots": ["../../example/typescript/node_modules/@types"],
+    "paths": {
+      "generated/*": ["generated/*"],
+      "axios": ["../../../../../../example/typescript/node_modules/axios"]
+    }
+  }
+}

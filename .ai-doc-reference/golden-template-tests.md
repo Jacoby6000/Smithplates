@@ -1,92 +1,65 @@
-# Golden Template Tests
+# Golden template tests
 
-Read this when adding or updating SSP codegen golden fixtures, refreshing
-expected output, or extending Python DB backend test coverage.
-
-## Layout
-
-SSP codegen template golden tests live under
-`templates/<language>/tests/<test-name>/`:
-
-* `smithy/smithy-files.smithy`
-* `smithy-build.json`
-* Golden files under `expected/` (paths follow each language's `sourceOutputDir` /
-  `testOutputDir` and deck output templates)
-* Optional skip marker:
-  `expected/src/generated/<…>/<implementation>/unsupported.md`
-
-Languages today:
-
-* [`templates/python/tests/`](../templates/python/tests/) — SQL DB + FastAPI server +
-  HTTPX/HTTPX2 client (+ WebSockets, consumer decks). See the case table in
-  [`templates/python/tests/README.md`](../templates/python/tests/README.md).
-* [`templates/typescript/tests/`](../templates/typescript/tests/) — HTTP client only
-  (fetch/axios + WebSocket client). See
-  [`templates/typescript/tests/README.md`](../templates/typescript/tests/README.md).
-* [`templates/rust/tests/`](../templates/rust/tests/) — bounded async reqwest HTTP clients;
-  locked loopback/compile harness under `language-test-harnesses/rust`.
-  `./validate --target rust` also compiles fresh generated output.
-
-## Test suite
-
-The single concrete
-[`CodegenTemplateTestSuite`](../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/CodegenTemplateTestSuite.scala)
-covers every variant. Add a
-[`CodegenTemplateVariant`](../modules/smithplates-sql-service-renderer/src/test/scala/com/jacoby6000/smithplates/sql/service/renderer/codegentest/CodegenTemplateVariant.scala)
-(grouped by `languageId`) to extend coverage rather than subclassing.
-
-Renderer golden tests compare rendered output only via `CodegenTemplateTestSuite`.
-There is no `./validate --target typescript`; TypeScript goldens run inside the
-shared suite (full / plugin SBT tests). Example typecheck is
-`./validate --target examples/typescript`.
-
-## Refresh golden files
+Run from the repository root. The [wrapper](../scripts/run-template-golden-tests.sh)
+accepts one quoted `language/case` glob. Omit it to compare all cases.
+See [tool prerequisites](../CONTRIBUTING.md#tools-by-target).
 
 ```bash
-sbtn 'generateGoldenTemplatesFor python <case-name> ...'
-sbtn 'generateGoldenTemplatesFor typescript <case-name> ...'
+./scripts/run-template-golden-tests.sh 'python/sql-enums'
+./scripts/run-template-golden-tests.sh 'typescript/http-*'
+./scripts/run-template-golden-tests.sh
 ```
 
-Generator:
-[`SmithplatesGenerators`](../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/generators/SmithplatesGenerators.scala)
-on `smithplatesPlugin`.
+## Discovery and projection
 
-## Python integration tests
+1. Add a case under [Python](../templates/python/tests/),
+   [TypeScript](../templates/typescript/tests/) or [Rust](../templates/rust/tests/).
+   Both scripts discover `tests/<case>/smithy/`. A new language requires
+   updating both language lists.
+2. Put the Smithy sources in `smithy/`. Alongside it, `smithy-build.json`
+   must have `"sources": ["smithy"]` and a `plugins.smithplates` object.
+   [Project.java](../scripts/rust-parity/Project.java) extracts that value and
+   assembles the fixture with the [trait models](../rust/traits/models/).
+   It disables model validation for compatibility. Use the [Java Smithy checks](../docs/contributing/rust-java.md)
+   to exercise host validation and `run::` integration.
+3. The wrapper builds the CLI and [projects all cases](../scripts/rust-parity/project.sh)
+   before filtering comparisons. Inspect `rust/target/fixtures/<language>/<case>/{model,settings}.json`.
+   For each [external deck fixture](../rust/generator/templates/external/),
+   the script rewrites the matching Python case's settings to enable filesystem
+   templates and point `additionalTemplatesDirectory` at that deck.
 
-Execute generated integration tests (ruff, mypy, pytest) from
-`templates/python/tests/<case>/expected/` via
-[`language-test-harnesses/python/`](../language-test-harnesses/python/). Pytest temp
-output lives under `target/language-test-harnesses/`.
+## Compare and refresh
 
-There is no TypeScript golden harness yet; typecheck the petstore client under
-[`example/typescript/`](../example/typescript/).
+The [comparator](../scripts/rust-parity/compare.sh) generates each case in a
+fresh directory. Under the printed `Report:` path, open `<language>/<case>/`:
 
-### `@sqlService` Python DB backends
+- `status`, `stdout`, `stderr`: CLI result. `python/http-additional-templates-path-collision`
+  must fail with `Duplicate resolved output path` and leave no files.
+- `expected.paths`, `actual.paths`, `diff`: tracked paths under `expected/`
+  versus the complete output tree, then content differences. Successful
+  fixtures require at least one tracked file. An unmatched glob fails.
+- `format.log`, `output/`: Python runs locked Ruff fix and format; Rust runs
+  `rustfmt --edition 2024` from its harness. Other files, including TypeScript
+  and migration SQL, compare as generated.
 
-Golden fixtures use namespace-aware paths under `expected/` (for example
-`expected/src/generated/example/models/*_models.py` and
-`expected/src/generated/example/*_protocol.py` once per service namespace), plus
-per-implementation `*_aiosqlite.py` / `*_psycopg.py` and
-`test_*_derived_sql.py` under `expected/test/<namespace>/sqlite|postgres/` when
-derived insert + select-one exist. SQL enum files land beside the protocol as
-`expected/src/generated/<namespace>/<EnumFile>.py` (Scala side path, not
-`outputs.json`). See [`templates/python/tests/README.md`](../templates/python/tests/README.md).
+For an intentional change, review `output/`, copy the affected files into
+`expected/`, remove obsolete paths and stage new paths before rerunning.
+For a new case, the first comparison can fail while still producing `output/`;
+check `status` and `format.log` before using it. Keep hand-written tests
+outside `expected/`. Include shared helpers, migrations, SQL enum files and
+the root `testOutputDir/conftest.py` when generated. See the
+[fixture workflow](../docs/contributing/template-authoring.md#adding-or-updating-a-golden-case).
 
-* Bundled `*_psycopg.py` uses per-cursor `row_factory`
-* Bundled `*_aiosqlite.py` uses mapper-style row mapping
-  (`_Type_row_factory(cursor, row)` / `_as_sqlite_named_row(cursor, row)`) and
-  does **not** assign `connection.row_factory` (see
-  [`docs/usage/sql-plugin.md`](../docs/usage/sql-plugin.md))
-* Every generated service method takes an optional keyword-only
-  `transaction: T | None = None` on the generic
-  `{{serviceClassName}}ServiceProtocol[T]`; dialect implementations bind `T`
-  (`psycopg.AsyncTransaction`, `aiosqlite.Connection`)
-* Bundled `sqlite_transaction_run.py` / `psycopg_transaction_run.py` expose
-  `run(connection, transaction, execute)` so service methods only supply an
-  `execute` lambda
-* Generated `test_*_derived_sql.py` integration tests include
-  `test_derived_sql_methods_transaction_commit` and
-  `test_derived_sql_methods_transaction_rollback` (caller-managed `transaction=`
-  handle) in addition to the CRUD lifecycle test
-* Generated `conftest.py` is emitted once under `testOutputDir` (deck id
-  `python.sql.db.tests.conftest`)
+## Execute generated code
+
+[`scripts/run-tests.sh`](../scripts/run-tests.sh) passes complete comparison
+reports to the [isolated harness runner](../scripts/rust-parity/run-harnesses.sh).
+Use `./validate --target templates` for all suites, or select `python`,
+`typescript` or `rust`. Python includes a separate OpenTelemetry build.
+The harness directory's `logs/` contains lint and execution results.
+
+`python/db`, `python/db/sqlite` and `python/db/postgres` compare all Python
+SQL fixtures, then run the filtered Python harness on checked-in output.
+For derived tests, include insert and select-one operations and check CRUD,
+commit and rollback. See [database integration tests](../docs/contributing/integration-tests.md)
+and [example tests](../docs/contributing/testing.md#example-tests).

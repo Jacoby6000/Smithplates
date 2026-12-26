@@ -2,7 +2,7 @@
 # CI smoke checks for the Docker validate path:
 #   1. flake dev shell inside the test image matches the host nix develop shell
 #      (see scripts/lib/dev-shell-fingerprint.sh and CONTRIBUTING.md)
-#   2. ./validate selects docker when nix is unavailable
+#   2. ./validate uses local tools by default and honors the Docker override
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,24 +38,7 @@ if ! diff -u "${host_fp}" "${container_fp}"; then
 fi
 echo "==> dev shell fingerprints match"
 
-echo "==> validate backend auto-detection without nix"
-docker_bin="$(command -v docker)"
-test_bin="${tmpdir}/validate-detect-bin"
-mkdir -p "${test_bin}"
-ln -sf "${docker_bin}" "${test_bin}/docker"
-detected="$(
-  env -u SMITHYSTACHE_VALIDATE_BACKEND \
-    PATH="${test_bin}" \
-    "$(command -v bash)" --noprofile --norc -c "
-      set -euo pipefail
-      ROOT='${ROOT}'
-      # shellcheck source=scripts/lib/validate-backend.sh
-      source \"\${ROOT}/scripts/lib/validate-backend.sh\"
-      smithystache_validate_detect_backend
-    "
-)"
-if [[ "${detected}" != "docker" ]]; then
-  echo "error: expected docker backend without nix, got: ${detected}" >&2
-  exit 1
-fi
-echo "==> validate selects docker when nix is unavailable"
+echo "==> check local default and Docker override"
+unset SMITHYSTACHE_VALIDATE_BACKEND
+[[ $(smithystache_validate_detect_backend) == local ]]
+[[ $(SMITHYSTACHE_VALIDATE_BACKEND=docker smithystache_validate_detect_backend) == docker ]]

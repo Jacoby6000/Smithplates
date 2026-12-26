@@ -1,7 +1,0 @@
-com.jacoby6000.smithplates.sql.service.traits.SqlDeriveInsertTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlDeriveUpdateTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlDeriveDeleteTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlDeriveSelectOneTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlDeriveSelectTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlUpdateTrait$Provider
-com.jacoby6000.smithplates.sql.service.traits.SqlServiceTrait$Provider

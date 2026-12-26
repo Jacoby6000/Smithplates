@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../language-test-harnesses/typescript/tsconfig.json",
+  "compilerOptions": { "baseUrl": "expected/src" },
+  "include": ["expected/src", "*.test.ts"]
+}

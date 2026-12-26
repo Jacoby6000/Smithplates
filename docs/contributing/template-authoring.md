@@ -1,146 +1,97 @@
 # Template authoring
 
-Smithplates target-language output is rendered with Scalate SSP templates. Template authors usually work in `templates/`, golden fixtures, and language harnesses.
+This guide covers bundled output. For a consumer-owned deck, see
+[custom templates](../usage/rust-custom-templates.md) and
+[inspecting a planned file](../usage/rust-inspect.md).
 
 ## Layout
 
-```text
-templates/
-  python/
-    base_config.json
-    src/
-      db/
-      http/
-    tests/
-  typescript/
-    base_config.json
-    src/
-      http/
-    tests/
-language-test-harnesses/
-  python/         # ruff/mypy/pytest against golden expected/ trees
-  # no typescript harness yet — typecheck via example/typescript
-```
+| To change | Edit |
+| --- | --- |
+| Naming and type syntax | `templates/<language>/base_config.json` |
+| Files, paths, bindings and variants | `templates/<language>/src/<feature>/outputs.json` |
+| Shared runtime files copied verbatim | Assets beside the deck under `templates/<language>/src/` |
+| Data and decisions for a rendered file | [Rust renderer](../../rust/generator/src/) and its tests |
+| Generated text | [Bundled Askama templates](../../rust/generator/templates/) |
+| Consumer deck examples used in tests | [External template fixtures](../../rust/generator/templates/external/) |
 
+## Template precompilation
 
-Bundled templates are packaged as compile resources and precompiled into renderer jars. Each template root needs an `outputs.json` deck beside the templates.
+The [build script](../../rust/generator/build.rs) embeds decks, base
+configurations and verbatim assets. Askama compiles bundled templates with
+their typed Rust views. A bundled deck's `.ssp` name is a compatibility
+identifier. Follow it through [`planner::render`](../../rust/generator/src/planner.rs)
+and the renderer's `#[template(path = ...)]` to find the editable source.
+For example, `client.ssp` in the [Rust client deck](../../templates/rust/src/http/client/outputs.json)
+selects [client.rs.askama](../../rust/generator/templates/reqwest/client.rs.askama).
+
+External decks use a checked subset of Askama at runtime. They can append,
+override or replace outputs and copy static files. See the
+[override example](../usage/rust-custom-templates.md#override-or-replace).
 
 ## SQL templates
 
-Bundled SQL service templates live under:
-
-```text
-templates/python/src/db/
-```
-
-Shared DB artifacts include model and protocol templates. Dialect-specific trees add SQLite and Postgres implementations, migration services, transaction helpers, generated tests, and stubs where needed.
-
-When no SQL dialect is enabled, shared-only rendering is dialect-free and requires only shared model/protocol templates.
-
-| Artifact area | Template responsibility |
-|---------------|-------------------------|
-| `model/models.ssp` | Dataclasses and union aliases for table, input, output, and error shapes. |
-| `service_protocol.ssp` | Generic repository `Protocol[T]` interface with optional `transaction` parameter. |
-| `sqlite/service_aiosqlite.ssp` | `aiosqlite` implementation using mapper-style row mapping. |
-| `postgres/service_psycopg.ssp` | `psycopg` implementation using per-cursor row factories. |
-| `<dialect>/migrations_service.ssp` | Runtime migration service for ordered SQL files and `_smithplates_migrations`. |
-| `<dialect>/tests/...ssp` | Generated pytest lifecycle and transaction coverage for derived SQL methods. |
+The [Python database deck](../../templates/python/src/db/outputs.json) shares
+models and repository protocols across dialects. Select a dialect variant
+for driver code, migrations, transaction helpers and generated tests.
+See [SQL architecture](sql-architecture.md) for query planning, standalone
+enum files and DDL.
 
 ## HTTP templates
 
 ### Python
 
-Bundled HTTP templates live under:
-
-```text
-templates/python/src/http/
-```
-
-These render FastAPI route modules (including WebSocket routers), protocol base classes, app wiring, response helpers, problem-detail helpers, HTTPX/HTTPX2 clients, and model artifacts.
-
-| Artifact area | Template responsibility |
-|---------------|-------------------------|
-| `app_factory` / `app_services` | App construction and service implementation registry. |
-| `operation_bindings` | Request parsing, response dispatch, and operation binding helpers. |
-| `api_response` | Generated response wrapper types. |
-| `api_exceptions` / handler templates | Problem+json exception classes and FastAPI handlers. |
-| `apis/<route_group>` | FastAPI route modules and route-group protocol base classes. |
-| `websocket_routes` | `@websocket` handler protocol and router factory. |
-| `client/*` | HTTPX/HTTPX2 route-group clients, registries, bindings, response helpers, and WebSocket client. |
-| `models` | Python API payload model artifacts. |
+The [Python decks](../../templates/python/src/http/) separate shared Pydantic
+models, FastAPI routes and protocols, and HTTPX or HTTPX2 clients. Keep
+operation bindings consistent across transports. Check both sync and async
+clients when changing response handling.
 
 ### TypeScript
 
-Bundled TypeScript HTTP **client** templates live under:
+The [TypeScript decks](../../templates/typescript/src/http/) select fetch
+or axios clients and shared models. Include WebSocket fixtures when changing
+path handling or model serialization.
 
-```text
-templates/typescript/src/http/
-```
+### Rust
 
-Select `httpLibrary: "fetch"` or `"axios"`. There is no bundled TypeScript HTTP server or SQL set today.
-
-## Fragments
-
-Bundled Python templates organize reusable snippets under `fragments/`. Include or render fragments with Scalate calls such as:
-
-```ssp
-<% include("fragments/...") %>
-<% render("fragments/...", Map(...)) %>
-```
-
-Keep shared formatting, naming, imports, and type rendering in fragments when multiple templates need the same behavior.
-
-Avoid duplicating dialect-specific behavior across templates. Put reusable naming, import, bind, row-reader, and JSON helpers in fragments so golden diffs stay focused when behavior changes.
+The [reqwest client](rust-http-client.md) groups models into a flat module.
+Test name collisions across Smithy namespaces.
 
 ## Validation workflow
 
-1. Edit SSP templates or fragments.
-2. Run golden render tests.
-3. Refresh expected files if output changed intentionally.
-4. Run language harness linters and tests.
-
-```bash
-./scripts/run-template-golden-tests.sh
-sbtn 'generateGoldenTemplatesFor python <case-name>'
-sbtn 'generateGoldenTemplatesFor typescript <case-name>'
-./language-test-harnesses/python/run-linters.sh
-./language-test-harnesses/python/run-tests.sh
-```
+1. Run `./validate --target generator` to compile the views and test the
+   Rust implementation.
+2. Compare the affected [golden cases](testing.md#golden-render-tests).
+3. Review expected changes, then run the affected [language harness](testing.md#choosing-what-to-run).
 
 ## Adding or updating a golden case
 
-Golden cases live under `templates/<language>/tests/<case-name>/` (Python and TypeScript today).
+Use a small model in `templates/<language>/tests/<case>/smithy/` and a
+`smithy-build.json` alongside that directory. The fixture projector reads
+`plugins.smithplates` as the settings object. Successful cases have an
+`expected/` tree containing all generated files.
 
-Each case contains:
-
-```text
-smithy/smithy-files.smithy
-smithy-build.json
-expected/
-```
-
-Use a case when you need to prove a generated-output contract, not just a Scala helper. Prefer a small Smithy model that isolates the behavior under test.
-
-After changing the expected output intentionally:
+For example, run this from the repository root:
 
 ```bash
-sbtn 'generateGoldenTemplatesFor <language> <case-name>'
-./scripts/run-template-golden-tests.sh
+./scripts/run-template-golden-tests.sh 'python/sql-enums'
 ```
 
-Then run the language harness (Python) or example typecheck (TypeScript) if the generated files should type-check or execute.
+Inspect `python/sql-enums/diff` under the printed report directory.
+For intentional changes, copy the reviewed files from that case's `output/`
+into `expected/`, remove obsolete files and stage new paths. The comparator
+uses Git's tracked file list. Rerun the comparison and check the complete
+diff, including shared helpers, migrations and tests.
 
 ## Adding a new bundled language or framework
 
-1. Add templates under `templates/<language>/src/<feature>/` with an `outputs.json` deck beside them (see [`.ai-doc-reference/codegen-output-deck.md`](../../.ai-doc-reference/codegen-output-deck.md)).
-2. Add `templates/<language>/base_config.json` for naming and type-renderer strategy.
-3. Register deck loading / template-directory validation for bundled support (renderers compose decks; they do not hardcode per-language artifact lists in Scala).
-4. Add golden cases under `templates/<language>/tests/`.
-5. Add or extend a language harness if generated code can be linted or executed (optional — TypeScript currently typechecks via `example/typescript`).
-6. Update user docs for the new public configuration and limitations.
+1. Define the supported settings and reject unsupported combinations.
+2. Add the deck, naming rules, assets and renderer. Check build-script
+   resource discovery and [distribution packaging](rust-distribution.md).
+3. Add generator tests, fixtures and a harness that compiles or runs the
+   output. Check fixture discovery in the [projection](../../scripts/rust-parity/project.sh)
+   and [comparison](../../scripts/rust-parity/compare.sh) scripts.
+4. Update the [support matrix](../usage/support.md), configuration and examples.
 
-## Template precompilation
-
-Bundled templates are ahead-of-time compiled into JVM classes during the renderer build. Runtime template engines use the same package prefix so consumer `smithy build` runs load precompiled template classes instead of invoking the Scala compiler.
-
-See [Architecture](architecture.md#template-precompilation) for the full build-time and runtime design.
+See [v0.12.1 template authoring](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/template-authoring.md)
+for the previous template engine.

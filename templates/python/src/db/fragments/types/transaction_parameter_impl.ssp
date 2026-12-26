@@ -1,3 +1,0 @@
-<%@ val dialectKey: String %>
-        *,
-        transaction: ${transactionTypeName(dialectKey)} | None = None,

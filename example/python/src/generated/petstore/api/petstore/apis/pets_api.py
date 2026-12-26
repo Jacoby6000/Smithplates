@@ -33,6 +33,7 @@ router = APIRouter()
 )
 async def create_pet(
     services: Annotated[ApiServices, Depends(get_api_services)],
+    *,
     create_pet_input: _InputCreatePetInput = Body(...),
 ) -> CreatePetOutput:
     return cast(
@@ -54,7 +55,8 @@ async def create_pet(
 )
 async def delete_pet(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    pet_id: str = Path(..., alias="petId"),
+    *,
+    pet_id: Annotated[str, Path(alias="petId")],
 ) -> None:
     return cast(
         None,
@@ -75,7 +77,8 @@ async def delete_pet(
 )
 async def get_pet(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    pet_id: str = Path(..., alias="petId"),
+    *,
+    pet_id: Annotated[str, Path(alias="petId")],
 ) -> GetPetOutput:
     return cast(
         GetPetOutput,
@@ -96,7 +99,8 @@ async def get_pet(
 )
 async def resolve_pet_location(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    pet_id: str = Path(..., alias="petId"),
+    *,
+    pet_id: Annotated[str, Path(alias="petId")],
 ) -> PetLocationRedirect:
     return cast(
         PetLocationRedirect,
@@ -118,8 +122,9 @@ async def resolve_pet_location(
 )
 async def update_pet(
     services: Annotated[ApiServices, Depends(get_api_services)],
-    pet_id: str = Path(..., alias="petId"),
-    body: _InputUpdatePetBody = Body(...),
+    *,
+    pet_id: Annotated[str, Path(alias="petId")],
+    body: Annotated[_InputUpdatePetBody, Body()],
 ) -> UpdatePetOutput:
     return cast(
         UpdatePetOutput,
