@@ -41,11 +41,11 @@ For this file, `types.model` is `Model`. `values.model.id` is
 to `str` and `optional` set to `false`. A `null` optional has no value.
 Static copies and DDL have no template context.
 
-The [old deck](../../modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/outputs.json)
+The [old deck](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/outputs.json)
 selects structures with `binding.type: "model"` and
 `filters: [{"kind":"structure"}]`. Keep the ID, `overrides`, path and binding.
 Change `custom_structure.ssp` to `custom_structure.askama`.
-The [SSP declaration](../../modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/custom_structure.ssp)
+The [SSP declaration](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/custom_structure.ssp)
 types `ctx.subject` as a structure. The new binding makes `model` available
 directly. Replace `ctx.conventions.className(ctx.subject.id)` with
 `class(model.name)`. Put reusable fragments in the same deck:

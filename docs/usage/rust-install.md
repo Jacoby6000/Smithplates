@@ -7,9 +7,12 @@ edits to external templates. It needs no Rust installation, JVM or checkout.
 
 ## Verify and unpack
 
-Use a trusted build of the [distribution archives](#build-and-verify-distributions)
-and matching `.sha256` files. For
-version `0.1.0` on x86-64 Linux with glibc:
+For a preview, open **Actions → Rust generator** on GitHub. Choose a
+successful build of a revision you trust. Check the repository and commit
+before running any binary, especially on pull requests. Sign in and download
+`smithplates-linux-x86_64-<commit SHA>` under **Artifacts**. Extract the ZIP.
+Compare the SHA-256 with the digest in the build's verification log.
+For version `0.1.0` on x86-64 Linux with glibc, run in the extracted directory:
 
 ```sh
 dist=smithplates-0.1.0-x86_64-unknown-linux-gnu
@@ -134,7 +137,7 @@ and publication callbacks.
 
 ## Build and verify distributions
 
-From a checkout with symlinks intact, use the pinned Rust toolchain,
+From a checkout, use the pinned Rust toolchain,
 Python 3.11.4 or newer, and a native Linux GNU build environment:
 
 ```sh

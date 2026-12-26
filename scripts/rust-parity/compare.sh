@@ -92,6 +92,10 @@ for source in templates/{python,rust,typescript}/tests/*/smithy; do
     echo "PASS $key"
   else
     echo "FAIL $key (see $key/diff)"
+    head -n 40 "$report/$key/diff"
+    for log in stderr format.log; do
+      if [[ -s "$report/$key/$log" ]]; then head -n 12 "$report/$key/$log"; fi
+    done
     failed=$((failed + 1))
   fi
 done

@@ -11,18 +11,12 @@ ROOT = CRATE.parents[1]
 
 def assets() -> dict[str, bytes]:
     files = {"LICENSE": (ROOT / "LICENSE").read_bytes()}
-    for manifest in sorted(ROOT.glob("modules/*/src/main/resources/META-INF/smithy/manifest")):
-        for name in manifest.read_text(encoding="utf-8").splitlines():
-            path = manifest.parent / name
-            key = f"models/{name}"
-            if path.name != name or path.suffix != ".smithy" or key in files:
-                raise ValueError(f"{manifest}: invalid or duplicate entry {name!r}")
-            if not (CRATE / key).samefile(path):
-                raise ValueError(f"{key} must link to {path}")
-            files[key] = path.read_bytes()
-    models = {f"models/{model.name}" for model in (CRATE / "models").iterdir()}
-    if not models or models != files.keys() - {"LICENSE"}:
-        raise ValueError("Trait models and Smithy manifests disagree")
+    for model in sorted((CRATE / "models").iterdir()):
+        if model.is_symlink() or not model.is_file() or model.suffix != ".smithy":
+            raise ValueError(f"Expected a regular Smithy IDL file: {model}")
+        files[f"models/{model.name}"] = model.read_bytes()
+    if len(files) == 1:
+        raise ValueError("Missing Smithplates trait definitions")
     return files
 
 

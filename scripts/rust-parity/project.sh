@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C
 
-traits=(modules/*/src/main/resources/META-INF/smithy/*.smithy)
+traits=(rust/traits/models/*.smithy)
 fixtures=(templates/{python,rust,typescript}/tests/*/smithy)
 classpath=$(coursier fetch --classpath software.amazon.smithy:smithy-model:1.71.0)
 java -cp "$classpath" scripts/rust-parity/Project.java "${traits[@]}" -- "${fixtures[@]}"

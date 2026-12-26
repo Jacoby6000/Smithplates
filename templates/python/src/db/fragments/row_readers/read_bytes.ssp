@@ -1,3 +1,0 @@
-<%@ val dialectKey: String %>
-def _read_bytes(row: ${rowTypeName(dialectKey)}, index: int) -> bytes:
-    return cast(bytes, row[index])

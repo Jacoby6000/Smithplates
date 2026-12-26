@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Rust generator's [in-process API](docs/usage/rust-embedding.md)
+  and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
+  projected-model API. The generator embeds bundled resources and checks
+  consumer Askama sources in process. Existing Scala SSP sources need porting.
+- [Inspect template bindings](docs/usage/rust-inspect.md) with `--inspect`.
+  The Linux command works offline with no Rust installation.
+
+### Changed
+
+- Replaced the Scala build, Scalate runtime and Maven publishing workflows.
+  Use the [migration guide](docs/usage/rust-migration.md) to import the
+  standalone trait definitions and switch to `run::`.
+- Parenthesized SQLite epoch timestamp defaults so generated DDL executes
+  on SQLite.
+
 ## [0.12.1] - 2026-12-24
 
 ### Added

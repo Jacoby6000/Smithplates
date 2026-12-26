@@ -3,20 +3,14 @@ use smithplates_traits::{MODELS, validate_trait};
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[test]
-fn sdk_embeds_every_manifest_entry_verbatim() {
+fn sdk_embeds_every_trait_file_verbatim() {
     let mut expected = BTreeMap::new();
-    for module in fs::read_dir("../../modules").unwrap() {
-        let root = module
-            .unwrap()
-            .path()
-            .join("src/main/resources/META-INF/smithy");
-        let manifest = root.join("manifest");
-        if manifest.exists() {
-            for name in fs::read_to_string(manifest).unwrap().lines() {
-                let idl = fs::read_to_string(root.join(name)).unwrap();
-                assert!(expected.insert(name.to_owned(), idl).is_none());
-            }
-        }
+    for entry in fs::read_dir("models").unwrap() {
+        let entry = entry.unwrap();
+        assert!(entry.file_type().unwrap().is_file());
+        let name = entry.file_name().into_string().unwrap();
+        let idl = fs::read_to_string(entry.path()).unwrap();
+        assert!(expected.insert(name, idl).is_none());
     }
     assert_eq!(MODELS.len(), expected.len());
     for &(name, idl) in MODELS {

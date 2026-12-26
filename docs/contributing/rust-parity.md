@@ -20,10 +20,10 @@ matches the released plugin and its verbatim server resource (SHA-256
 pin=e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1
 helper=templates/python/tests/http-fastapi-routing-api/expected/src/generated/smithplates/codegen/http/request_validation.py
 git show "$pin:templates/python/src/http/server/request_validation.py" | cmp - "$helper"
-git diff --exit-code "$pin" -- 'templates/*/tests' \
-  'modules/*/src/main/resources/META-INF/smithy' \
-  modules/smithplates-plugin/src/test/resources/additional-templates \
-  language-test-harnesses example ":!$helper"
+git ls-tree -r --name-only "$pin" modules | grep '/src/main/resources/META-INF/smithy/.*\.smithy$' |
+  while read -r path; do git show "$pin:$path" | cmp - "rust/traits/models/${path##*/}" || exit 1; done
+git diff --exit-code "$pin" -- 'templates/*/tests/*/smithy' \
+  'templates/*/tests/*/expected' example/petstore-smithy-spec ":!$helper"
 scripts/rust-parity/project.sh
 cargo build --manifest-path rust/Cargo.toml --bin smithplates
 scripts/rust-parity/compare.sh
@@ -48,20 +48,20 @@ SMITHY_ROOT_DIR="$PWD" rust/target/debug/smithplates \
 ```
 
 The [projector](../../scripts/rust-parity/Project.java) uses Smithy Model
-1.71.0, the version in `build.sbt`. Each source projection assembles one
+1.71.0, the version at the pin. Each source projection assembles one
 `templates/<language>/tests/<fixture>/smithy/` with all five IDLs under
-`modules/*/src/main/resources/META-INF/smithy/`: SQL, SQL service, HTTP,
+`rust/traits/models/`: SQL, SQL service, HTTP,
 HTTP client bindings and HTTP model policies. No projection transforms or
 prelude expansion are needed for these fixtures.
 
 **Test-only validation exception.** Stock `smithy ast --no-config` accepts
-30 of 55 fixtures. The [Scala runner](../../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/SmithyBuildTemplateRunner.scala)
+30 of 55 fixtures. The [Scala runner](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/SmithyBuildTemplateRunner.scala)
 disables model validation. Match it for all 55 so primitive SQL results,
 WebSocket union inputs/outputs, two HTTP 302 responses and two invalid trait
 targets reach codegen. To reproduce a stock `Target` failure:
 
 ```bash
-smithy ast --no-config modules/*/src/main/resources/META-INF/smithy/*.smithy \
+smithy ast --no-config rust/traits/models/*.smithy \
   templates/python/tests/sql-boolean-column/smithy
 ```
 
@@ -141,7 +141,7 @@ Consumer cases are included in the Python totals.
 | [Python HTTP](../../templates/python/tests/) | 25 `http-*` cases, 653 files. FastAPI, HTTPX (default async, sync, both), HTTPX2 (both), combined targets, auth, errors, payloads and WebSockets. `src/example/<service>/{apis,client}/`, app and binding modules, namespace models, `src/smithplates/codegen/http/`. | Nine case-level `test_*.py` suites; `mypy-files.txt` selects additional checks. Petstore exercises server and clients together. |
 | [TypeScript](../../templates/typescript/tests/) | Three `http-fetch-*`, one `http-axios-combined-api`, 77 files. `src/example/` models and exports, `<service>/{client,clients}/`, WebSocket and shared `httpProblem.ts`. | Only `http-fetch-auth-client-api` has `tsconfig.json` and a `*.test.ts` at this pin. Run `tsc --noEmit` and `tsx --test` via the scripts below. Other fixtures are render checks. |
 | [Rust reqwest](../../templates/rust/tests/) | One `http-json-client-api`: `src/generated/example/{mod,models,client,runtime,http_problem}.rs`. Async, one selected service, flat JSON models; see [limits](../usage/rust-http-client.md). | `./validate --target rust` checks lint, locked Cargo loopback tests and fresh Scala output under `out/source/smithplates/`. It does not read the comparator report. |
-| Consumer decks | Python `{http,sql}-additional-templates-{append,override,external}`. Check `src/example/{custom_once,middleware,ping_output,bookmark_repository_protocol}.py` as applicable. Classpath decks live in [test resources](../../modules/smithplates-plugin/src/test/resources/additional-templates/); filesystem decks live in the fixture. | Six success cases; a seventh deliberately collides. The Rust run selects the ported templates and preserves the output and override semantics. |
+| Consumer decks | Python `{http,sql}-additional-templates-{append,override,external}`. Check `src/example/{custom_once,middleware,ping_output,bookmark_repository_protocol}.py` as applicable. Classpath decks live in [test resources](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/); filesystem decks live in the fixture. | Six success cases; a seventh deliberately collides. The Rust run selects the ported templates and preserves the output and override semantics. |
 | [Python telemetry](../../example/python-otel/) | `model/{api,db}.smithy` and `smithy-build.json.template`. SQLite, Postgres, FastAPI, HTTPX both modes. Helpers in `src/generated/smithplates/codegen/_otel*.py`, migrations and `tests/` under `language-test-harnesses/python-otel/target*/build/smithy/source/smithplates/`. | Separate generated harness: API-only, both signals, HTTPX2, metrics only, traces only. Compare omitted, disabled and empty signals byte for byte; verify enabled helpers against `templates/python/src/telemetry/` before formatting. |
 | [Petstore](../../example/petstore-smithy-spec/) | `petstore/{api,db}` with `example/{python,typescript}/smithy-build.json.template`. Check `src/generated`, Python `db/migrations`, `tests/conftest.py` and `tests/petstore`. | Python and fetch clients against FastAPI. |
 | [OpenAPI reference](../../example/openapi-reference-python/) | API inputs only. `smithy-build.json.template` applies `applyHttpProblemHttpError`, `applyHttpServiceRestJson1`, `stripSmithplatesHttpCodegenTraits` in order for `petstore.api#Petstore`. `openapi/openapi.json` feeds OpenAPI Generator 7.12.0 → `src/generated/client/petstore_client/`. | Separate asyncio client against FastAPI. No `plugins.smithplates` entry or Rust golden comparison. |
@@ -214,7 +214,7 @@ integration tests and example regeneration to keep the checkout unchanged.
   second `app_factory.py` at the same resolved path. `ConsumerCodegenBuildSpec`
   requires `Duplicate resolved output path`. Require nonzero exit, that
   substring on stderr and no files. An unrelated template error fails.
-* **Intentional change:** [Scala's path tracker](../../modules/smithplates-plugin/src/main/scala/com/jacoby6000/smithplates/plugin/SmithplatesBuildPlugin.scala#L48-L70)
+* **Intentional change:** [Scala's path tracker](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/main/scala/com/jacoby6000/smithplates/plugin/SmithplatesBuildPlugin.scala#L48-L70)
   writes each artifact immediately. Reproduce with `sbtn 'smithplatesPlugin/testOnly *OpenTelemetrySpec'`:
   the shared tracker test writes `shared` twice at `smithplates/codegen/_otel.py`,
   then `other`. The exception contains `smithplates plugin path collision`;

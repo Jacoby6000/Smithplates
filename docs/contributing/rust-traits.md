@@ -8,8 +8,7 @@ engine is required.
 
 ## Build and inspect the distribution
 
-From the repository root, with Python 3.11+ and a checkout that preserves
-symbolic links:
+From the repository root, with Python 3.11+:
 
 ```sh
 python3 rust/traits/package.py
@@ -19,12 +18,9 @@ python3 -m zipfile -e target/smithplates-traits-0.1.0.zip target
 
 The [packager](../../rust/traits/package.py) reads the version from
 `rust/traits/Cargo.toml`. It checks the archive's complete file list and
-compares the contents byte for byte with the originals. The canonical IDL is
-listed in the [HTTP, model policy and client binding](../../modules/smithplates-http-ir/src/main/resources/META-INF/smithy/manifest),
-[SQL schema](../../modules/smithplates-sql-ir/src/main/resources/META-INF/smithy/manifest)
-and [SQL service](../../modules/smithplates-sql-service-ir/src/main/resources/META-INF/smithy/manifest)
-manifests. Edit those sources. For a new file, add its manifest entry, a
-relative symlink in `rust/traits/models` and an entry in `MODELS`. Both the ZIP
+compares the contents byte for byte with the originals. Edit the canonical
+[trait definitions](../../rust/traits/models/). Add each new file to
+`MODELS` in [the SDK](../../rust/traits/src/lib.rs). Both the ZIP
 and `cargo package` ship regular files, so consumers need no links or checkout.
 
 ## Java Smithy

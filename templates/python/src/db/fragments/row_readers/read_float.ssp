@@ -1,3 +1,0 @@
-<%@ val dialectKey: String %>
-def _read_float(row: ${rowTypeName(dialectKey)}, index: int) -> float:
-    return cast(float, row[index])
