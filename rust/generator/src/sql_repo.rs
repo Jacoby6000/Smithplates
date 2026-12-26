@@ -95,7 +95,8 @@ impl Usage {
         let mut usage = Self::default();
         for q in queries {
             usage.class |= q.class_row();
-            usage.dict |= q.dict();
+            usage.dict |= q.dict;
+            usage.models.extend(q.errors.iter().cloned());
             if !q.nested.is_empty() {
                 usage.protocol.insert(q.output.clone());
                 usage
@@ -107,10 +108,8 @@ impl Usage {
             for c in &q.params {
                 usage.binds.extend(c.timestamp_bind(postgres));
             }
-            for c in q.params.iter().chain(q.results()) {
-                if postgres && q.class_row() && !q.params.iter().any(|p| p.member == c.member) {
-                    continue;
-                }
+            let explicit = !(postgres && q.class_row());
+            for c in q.params.iter().chain(q.results().filter(|_| explicit)) {
                 usage.reference(v, &c.ty, c.json)?;
                 if c.json {
                     usage.json.insert(c.ty.sql_name(), c.ty.clone());
@@ -124,7 +123,7 @@ impl Usage {
             }
             for c in q.results() {
                 if c.json {
-                    if q.dict() {
+                    if q.dict {
                         usage.json_columns.insert(c.ty.sql_name());
                         if !postgres
                             && matches!(c.ty.leaf(), Type::Model(_) | Type::Scalar("Document"))
@@ -132,9 +131,9 @@ impl Usage {
                             usage.columns.insert("str");
                         }
                     }
-                } else if q.dict() {
+                } else if q.dict {
                     usage.columns.insert(c.reader);
-                } else if !(postgres && q.class_row()) {
+                } else if explicit {
                     usage.readers.insert(c.reader);
                 }
             }

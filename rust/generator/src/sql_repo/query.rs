@@ -29,24 +29,18 @@ pub(super) struct Query {
     pub statement: String,
     pub output: String,
     pub response: String,
+    pub errors: Vec<String>,
     pub fields: Vec<Column>,
     pub nested: Vec<Nested>,
     pub scalar: bool,
     pub bool_member: Option<String>,
     pub rowcount: bool,
+    pub dict: bool,
 }
 
 impl Query {
-    pub fn dict(&self) -> bool {
-        match self.kind {
-            Kind::Insert => !self.scalar,
-            Kind::Select => self.nested.is_empty() && self.fields.iter().any(|c| c.json),
-            _ => false,
-        }
-    }
-
     pub fn class_row(&self) -> bool {
-        self.kind == Kind::Select && self.nested.is_empty() && !self.dict()
+        self.kind == Kind::Select && self.nested.is_empty() && !self.dict
     }
 
     pub fn aggregate(&self) -> bool {
@@ -141,6 +135,7 @@ fn derive(
         kind,
         output: name(output).into(),
         response: String::new(),
+        errors: Vec::new(),
         params: Vec::new(),
         statement: String::new(),
         fields: Vec::new(),
@@ -148,6 +143,7 @@ fn derive(
         scalar: false,
         bool_member: None,
         rowcount: false,
+        dict: false,
     };
     let mut returning = Vec::new();
     if matches!(kind, Kind::Update | Kind::Delete) {
@@ -174,12 +170,17 @@ fn derive(
     match kind {
         Kind::Insert => {
             q.params = table.columns.iter().filter(|c| !c.auto).cloned().collect();
-            let values = vec![placeholder; q.params.len()].join(", ");
-            q.statement = format!(
-                "INSERT INTO {table_name} ({}) VALUES ({values})",
-                names(&q.params)
-            );
+            q.statement = if q.params.is_empty() {
+                format!("INSERT INTO {table_name} DEFAULT VALUES")
+            } else {
+                let values = vec![placeholder; q.params.len()].join(", ");
+                format!(
+                    "INSERT INTO {table_name} ({}) VALUES ({values})",
+                    names(&q.params)
+                )
+            };
             if output_shape["type"] == "structure" && output != "smithy.api#Unit" {
+                q.dict = true;
                 for (field, _) in members(output_shape) {
                     let c = table
                         .columns
@@ -256,6 +257,13 @@ fn derive(
                 q.output = format!("{}Result", q.operation);
                 write!(from, " AS {table_name}").unwrap();
                 q.nested = join_tables(v, &table, joins, &mut projection, &mut from)?;
+            } else {
+                // psycopg class_row passes column names directly to the constructor.
+                // Renamed fields and numeric timestamps need explicit conversion.
+                q.dict = table
+                    .columns
+                    .iter()
+                    .any(|c| c.json || postgres && (c.column != c.member || c.epoch));
             }
             q.statement = format!("SELECT {}\nFROM {from}\n", projection.join(", "));
             q.fields = table.columns;
@@ -284,7 +292,9 @@ fn derive(
         q.response.push_str(" | None");
     } else {
         for error in v.shape(id)["errors"].as_array().into_iter().flatten() {
-            write!(q.response, " | {}", name(target(error)?)).unwrap();
+            let class = name(target(error)?);
+            write!(q.response, " | {class}").unwrap();
+            q.errors.push(class.into());
         }
     }
     Ok(q)

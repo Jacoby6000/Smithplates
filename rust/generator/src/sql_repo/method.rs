@@ -1,7 +1,7 @@
 use super::{
     Telemetry,
     query::{Kind, Query},
-    types::Column,
+    types::{Column, Type},
 };
 use crate::{View, name};
 use askama::Template;
@@ -11,7 +11,12 @@ impl Column {
     fn bind(&self, postgres: bool) -> String {
         let key = &self.member;
         if self.json {
-            format!("_json_bind_{}({key})", self.ty.helper())
+            let bind = format!("_json_bind_{}({key})", self.ty.helper());
+            if self.optional && matches!(self.ty, Type::Model(_)) {
+                format!("None if {key} is None else {bind}")
+            } else {
+                bind
+            }
         } else if let Some(bind) = self.timestamp_bind(postgres) {
             let guard = if self.optional {
                 format!("None if {key} is None else ")
@@ -125,7 +130,7 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         };
     }
     let mut out = String::new();
-    let row = if !postgres && q.dict() {
+    let row = if !postgres && q.dict {
         out.push_str("named_row = _as_sqlite_named_row(cursor, row)\n");
         "named_row"
     } else {
@@ -148,7 +153,7 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         out.push_str("            )\n        )\n");
     }
     writeln!(out, "return {class}(").unwrap();
-    assignments(&mut out, &q.fields, row, 0, "    ", q.dict());
+    assignments(&mut out, &q.fields, row, 0, "    ", q.dict);
     for n in q.nested.iter().filter(|n| !n.collection) {
         let guard = if n.optional {
             format!("None\n    if row[{}] is None\n    else ", n.offset)
@@ -194,7 +199,7 @@ pub(super) fn render(
     let cur = if postgres { "cur" } else { "cursor" };
     let factory = if postgres && q.class_row() {
         format!("class_row({})", q.output)
-    } else if postgres && q.dict() {
+    } else if postgres && q.dict {
         "dict_row".into()
     } else {
         String::new()
