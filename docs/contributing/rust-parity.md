@@ -9,14 +9,21 @@ proposes JVM stdin support; it is outside this baseline.
 
 Run from the repository root with Bash, Git, GNU findutils, JDK 17, Coursier,
 jq, uv and rustup. The port checkout provides the scripts and Rust crate. Verify
-its reference inputs against the pin before attributing a difference to Rust:
+its reference inputs against the pin before attributing a difference to Rust.
+One checked-in routing helper was stale at the pin. Regenerating
+`python/http-fastapi-routing-api` with the published `0.12.1` plugin reproduced
+21 of its 22 files after Ruff. The remaining `request_validation.py` now
+matches the released plugin and its verbatim server resource (SHA-256
+`8a0e4c7a6b53eb8c8f883671cd9baf16f4b3597753e003267a949af2296bd86a`).
 
 ```bash
 pin=e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1
+helper=templates/python/tests/http-fastapi-routing-api/expected/src/generated/smithplates/codegen/http/request_validation.py
+git show "$pin:templates/python/src/http/server/request_validation.py" | cmp - "$helper"
 git diff --exit-code "$pin" -- 'templates/*/tests' \
   'modules/*/src/main/resources/META-INF/smithy' \
   modules/smithplates-plugin/src/test/resources/additional-templates \
-  language-test-harnesses example
+  language-test-harnesses example ":!$helper"
 scripts/rust-parity/project.sh
 cargo build --manifest-path rust/Cargo.toml --bin smithplates
 scripts/rust-parity/compare.sh
