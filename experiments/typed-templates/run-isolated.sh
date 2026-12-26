@@ -8,6 +8,10 @@ mounts=(--ro-bind "$bundle" "$install")
 if [[ ${HOST_ONLY:-} = 1 ]]; then
     mounts=(--ro-bind "$bundle/template-probe" "$install/template-probe")
 fi
+if [[ -d /usr/libexec/gcc ]]; then
+    # Recent Ubuntu releases install collect2 and liblto_plugin.so here.
+    mounts+=(--ro-bind /usr/libexec/gcc /usr/libexec/gcc)
+fi
 
 # Some distributions put extra Rust tools in /usr/lib as well as /usr/bin.
 for dir in /usr/lib/{rust*,cargo*}; do
