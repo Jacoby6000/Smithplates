@@ -54,6 +54,7 @@ struct Usage {
     json: BTreeMap<String, Type>,
     json_columns: BTreeSet<String>,
     closure: BTreeSet<String>,
+    json_builtins: BTreeSet<String>,
     datetime: bool,
     decimal: bool,
     json_timestamp: bool,
@@ -63,6 +64,30 @@ struct Usage {
 }
 
 impl Usage {
+    fn json_dependencies(&mut self, v: &View<'_>, ty: &Type) {
+        match ty {
+            Type::List(item) | Type::Map(item) => {
+                let builtin = if matches!(ty, Type::List(_)) {
+                    "list"
+                } else {
+                    "dict"
+                };
+                self.json_builtins.insert(builtin.into());
+                self.json_dependencies(v, item);
+            }
+            Type::Optional(item) => self.json_dependencies(v, item),
+            Type::Model(id)
+                if matches!(v.shape(id)["type"].as_str(), Some("union" | "structure")) =>
+            {
+                self.json_builtins.insert("dict".into());
+            }
+            Type::Scalar("Unit") | Type::Model(_) => {}
+            Type::Scalar(_) => {
+                self.json_builtins.insert(ty.python());
+            }
+        }
+    }
+
     fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
         match ty.leaf() {
             Type::Scalar("EpochSeconds") => {
@@ -89,7 +114,9 @@ impl Usage {
                             if shape["type"] == "union" {
                                 self.models.insert(variant(class, key));
                             }
-                            self.reference(v, &Type::json_member(v, id, member)?, true)?;
+                            let ty = Type::json_member(v, id, member)?;
+                            self.json_dependencies(v, &ty);
+                            self.reference(v, &ty, true)?;
                         }
                     }
                 }

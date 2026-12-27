@@ -1,12 +1,12 @@
-def {{ mapper }}(data: {% if validate %}_Mapping{% else %}dict{% endif %}[str, object]) -> {{ class }}:
-{% if union %}    present = [key for key in [{{ keys }}] if key in data]
-    if len(present) != 1:
-        raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
-{% for field in fields %}    if "{{ field.key }}" in data:
+def {{ mapper }}({{ parameter }}: {% if validate %}_Mapping{% else %}dict{% endif %}[str, object]) -> {{ class }}:
+{% if union %}    {{ discriminator }} = [key for key in [{{ keys }}] if key in {{ parameter }}]
+    if len({{ discriminator }}) != 1:
+        raise ValueError(f"unknown {{ class }} discriminator: {sorted({{ parameter }}.keys())}")
+{% for field in fields %}    if "{{ field.key }}" in {{ parameter }}:
         return {{ field.variant }}(
             {{ field.key }}={{ field.map }},
         )
-{% endfor %}    raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
+{% endfor %}    raise ValueError(f"unknown {{ class }} discriminator: {sorted({{ parameter }}.keys())}")
 {% else %}    return {{ class }}(
 {% for field in fields %}        {{ field.key }}={{ field.map }},
 {% endfor %}    )

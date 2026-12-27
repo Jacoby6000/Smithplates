@@ -82,6 +82,41 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
 }
 
 #[test]
+fn union_validator_locals_allow_lowercase_model_names() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#data","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#data":{"type":"union","members":{"state":{"target":"demo.db#present"}}},
+        "demo.db#present":{"type":"enum","members":{"PENDING":{}}}
+    }});
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &[])
+        };
+        Cache::new(model)
+            .render(&v, &mut Programs::default())
+            .unwrap()
+    };
+    let page = render(&model);
+    assert!(page.contains("def validate_data(data: _Mapping[str, object]) -> data:"));
+    assert!(page.contains("if len(present_) != 1:"));
+    assert!(page.contains("state=present(data[\"state\"])"));
+    model["shapes"]["demo.db#bytes"] = model["shapes"]["demo.db#data"].clone();
+    model["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#bytes");
+    assert!(render(&model).contains("def validate_bytes("));
+    model["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#Action");
+    model["shapes"]["demo.db#Action"] =
+        json!({"type":"union","members":{"copy":{"target":"demo.db#data"}}});
+    model["shapes"]["demo.db#data"]["type"] = json!("structure");
+    let page = render(&model);
+    assert!(page.contains("def _map_to_data(data_: _Mapping[str, object]) -> data:"));
+    assert!(page.contains("return data("));
+    assert!(page.contains("present(data_[\"state\"])"));
+}
+
+#[test]
 fn union_payloads_keep_sparse_values_and_check_enum_availability() {
     let strategy = Strategy::new("python").unwrap();
     let mut model = json!({"shapes":{

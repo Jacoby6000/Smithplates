@@ -132,13 +132,15 @@ struct Member<'a> {
 struct Model<'a> {
     class: &'a str,
     mapper: String,
+    parameter: String,
+    discriminator: String,
     validate: bool,
     union: bool,
     keys: String,
     fields: Vec<Member<'a>>,
 }
 
-crate::expose!(Model<'_> { class, mapper, validate, union, keys, fields });
+crate::expose!(Model<'_> { class, mapper, parameter, discriminator, validate, union, keys, fields });
 crate::expose!(Member<'_> { key, variant, map, dump });
 
 fn mapper(
@@ -150,21 +152,27 @@ fn mapper(
     let shape = v.shape(id);
     let class = name(id);
     let union = shape["type"] == "union";
-    let mut fields = Vec::new();
-    for (key, member) in members(shape) {
-        let ty = Type::json_member(v, id, member)?;
-        if union
-            && let Type::Model(target) = ty.leaf()
-            && name(target) == "present"
-            && !matches!(
-                v.shape(target)["type"].as_str(),
-                Some("structure" | "union")
-            )
+    let typed = members(shape)
+        .map(|(key, member)| Ok((key, member, Type::json_member(v, id, member)?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    // Union aliases appear only in annotations. Structure constructors and
+    // payload types used in casts or enum conversions need a global lookup.
+    let local = |base: &str| {
+        let mut symbol = base.to_owned();
+        while (!union && symbol == class)
+            || typed.iter().any(|(_, _, ty)| {
+                matches!(ty.leaf(), Type::Model(target) if name(target) == symbol
+                    && !matches!(v.shape(target)["type"].as_str(), Some("structure" | "union")))
+            })
         {
-            return Err(format!(
-                "SQL union {id} discriminator shadows payload type {target}"
-            ));
+            symbol.push('_');
         }
+        symbol
+    };
+    let parameter = local("data");
+    let discriminator = local("present");
+    let mut fields = Vec::new();
+    for (key, member, ty) in typed {
         let convert = |value: String, conversion| {
             let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
@@ -187,7 +195,7 @@ fn mapper(
         fields.push(Member {
             key,
             variant: variant(class, key),
-            map: convert(format!("data[\"{key}\"]"), read),
+            map: convert(format!("{parameter}[\"{key}\"]"), read),
             dump: convert(format!("value.{key}"), Conversion::Dump),
         });
     }
@@ -199,6 +207,8 @@ fn mapper(
     let page = Model {
         class,
         mapper: read.mapper(v, id),
+        parameter,
+        discriminator,
         validate: read == Conversion::Validate,
         union,
         keys,
@@ -262,15 +272,10 @@ pub(crate) fn union_validators(
         "ValueError",
         "len",
         "sorted",
-        "dict",
-        "list",
         "object",
-        "bytes",
         "str",
-        "int",
-        "float",
-        "bool",
     ];
+    dependencies.extend(usage.json_builtins.iter().map(String::as_str));
     if usage.datetime {
         dependencies.extend(["datetime", "isinstance"]);
     }
@@ -278,10 +283,7 @@ pub(crate) fn union_validators(
         dependencies.push("_map_json_timestamp");
     }
     if usage.json_epoch {
-        dependencies.extend(["_map_json_epoch_seconds", "timezone"]);
-    }
-    if usage.decimal {
-        dependencies.push("Decimal");
+        dependencies.extend(["_map_json_epoch_seconds", "int"]);
     }
     for dependency in dependencies {
         if exports.contains(dependency) {
@@ -289,9 +291,6 @@ pub(crate) fn union_validators(
                 "SQL model shadows union validator dependency {dependency}"
             ));
         }
-    }
-    if usage.models.contains("data") || usage.enums.contains("data") {
-        return Err("SQL union validator parameter shadows model data".into());
     }
     let mut helpers = Vec::new();
     model_mappings(v, &usage, Conversion::Validate, &mut helpers, programs)?;
