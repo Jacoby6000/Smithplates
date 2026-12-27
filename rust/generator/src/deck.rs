@@ -326,6 +326,15 @@ fn resolve(
         if overridden.contains(&a.id) {
             continue;
         }
+        if a.overrides.is_some()
+            && current.id == "java.sql.entity"
+            && matches!(current.source, Source::Bundled)
+        {
+            return Err(format!(
+                "{}: overriding java.sql.entity is unsupported; entity jobs require a table context",
+                a.id
+            ));
+        }
         a.binding.validate(&a.id)?;
         if (targets.is_empty() || targets.contains(current.owner.as_str()))
             && !(namespace_packages && current.id == "python.http.models.init")

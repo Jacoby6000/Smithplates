@@ -30,6 +30,11 @@ An output entry's `packageName` takes precedence. Omit `services` for
 table-only models. A service filter must match to enable the entry; an
 enabled entry always includes the full schema.
 
+The bundled `java.sql.entity` uses a table context. Service templates in
+`additionalTemplatesDirectory` cannot override it. A complete filesystem
+replacement via `templateDirectory` uses the custom Java deck's
+`base_config.json` and requires a service as before.
+
 ## Use the entities
 
 Use Java 17+, `jakarta.persistence:jakarta.persistence-api:3.2.0`, a
@@ -75,7 +80,8 @@ SQL output settings still require `testOutputDir`.
   must be a single primary or unique column. No inverse collections or
   cascades are generated.
 - UUIDs use `java.util.UUID`. `@PrePersist` fills non-ID auto UUIDs and
-  managed timestamps. `@PreUpdate` refreshes `@sqlUpdatedTimestamp`. These
+  managed timestamps. Creation timestamps and non-ID auto UUIDs are
+  insert-only. `@PreUpdate` refreshes `@sqlUpdatedTimestamp`. These
   callbacks use the application clock. Timestamps use `Instant`, or
   `BigDecimal` seconds for `epoch-seconds`.
 - `Document` and `@sqlJson` use serialized JSON strings. Supply valid JSON;

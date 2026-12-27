@@ -102,6 +102,17 @@ public class Account {
         this.metadata = value;
     }
 
+    @jakarta.persistence.Column(name = "jakarta", nullable = true)
+    private java.lang.String jakarta_;
+
+    public java.lang.String getJakarta_() {
+        return this.jakarta_;
+    }
+
+    public void setJakarta_(java.lang.String value) {
+        this.jakarta_ = value;
+    }
+
     @jakarta.persistence.Column(name = "preferences", nullable = true, columnDefinition = "jsonb")
     private java.lang.String preferences;
 
@@ -113,15 +124,11 @@ public class Account {
         this.preferences = value;
     }
 
-    @jakarta.persistence.Column(name = "created", nullable = false)
+    @jakarta.persistence.Column(name = "created", nullable = false, updatable = false)
     private java.time.Instant created;
 
     public java.time.Instant getCreated() {
         return this.created;
-    }
-
-    public void setCreated(java.time.Instant value) {
-        this.created = value;
     }
 
     @jakarta.persistence.Column(name = "updated", nullable = false)

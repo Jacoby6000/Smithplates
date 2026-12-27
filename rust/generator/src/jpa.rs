@@ -36,6 +36,7 @@ struct Field {
     nullable: bool,
     primary: bool,
     generator: Option<&'static str>,
+    insert_only: bool,
     length: Option<i32>,
     definition: Option<String>,
     enumeration: Option<Enumeration>,
@@ -207,7 +208,7 @@ pub(crate) fn entities<'a>(
             }
         }
         for field in &entity.fields {
-            if !identifier(&field.name) || !names.insert(&field.name) || field.name == "java" {
+            if !identifier(&field.name) || !names.insert(&field.name) {
                 return Err(format!(
                     "{id}: invalid or duplicate Java field '{}'",
                     field.name
@@ -261,6 +262,7 @@ impl Entity<'_> {
                 field.generator = Some("UUID");
             }
             (Generation::Uuid, ColumnType::Uuid) if !field.primary => {
+                field.insert_only = true;
                 self.insert.push(Assignment {
                     field: field.name.clone(),
                     uuid: true,
@@ -280,6 +282,8 @@ impl Entity<'_> {
                     .is_some()
                 {
                     self.update.push(assignment.clone());
+                } else {
+                    field.insert_only = true;
                 }
                 self.insert.push(assignment);
             }
@@ -296,10 +300,14 @@ impl Entity<'_> {
 
 impl Field {
     fn writable(&self) -> bool {
-        !self.join.as_ref().is_some_and(|join| join.read_only)
+        !self.insert_only && !self.join.as_ref().is_some_and(|join| join.read_only)
     }
 
-    fn new(name: String, column: &Column<'_>) -> Self {
+    fn new(mut name: String, column: &Column<'_>) -> Self {
+        // A field can shadow a qualified name in annotation and callback expressions.
+        if matches!(name.as_str(), "java" | "jakarta") {
+            name.push('_');
+        }
         let mut accessor = name.clone();
         if let Some(first) = accessor.get_mut(..1) {
             first.make_ascii_uppercase();
@@ -312,6 +320,7 @@ impl Field {
             nullable: column.nullable,
             primary: column.primary,
             generator: None,
+            insert_only: false,
             length: None,
             definition: None,
             enumeration: None,

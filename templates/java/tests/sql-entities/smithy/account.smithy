@@ -46,6 +46,7 @@ structure Account {
     status: Status
     tier: Tier
     metadata: Document
+    jakarta: String
 
     @sqlJson
     preferences: Preferences

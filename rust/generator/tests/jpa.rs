@@ -81,6 +81,28 @@ fn invalid_packages_decks_and_unsupported_targets_fail() {
 }
 
 #[test]
+fn a_service_template_cannot_silently_replace_the_entity_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = settings();
+    config["java"]["enableExternalTemplates"] = true.into();
+    config["java"]["sql"]["additionalTemplatesDirectory"] = ".".into();
+    let deck = json!({"shared":[{
+        "id":"replacement", "overrides":"java.sql.entity", "artifactKind":"src",
+        "template":"entity.txt", "binding":{"type":"model"},
+        "outputPath":"{{packageDir}}/{{modelFileName}}"
+    }]});
+    std::fs::write(dir.path().join("outputs.json"), deck.to_string()).unwrap();
+    std::fs::write(dir.path().join("entity.txt"), "replacement").unwrap();
+    let error = generate(&model(), &config, dir.path()).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("overriding java.sql.entity is unsupported"),
+        "{error}"
+    );
+}
+
+#[test]
 fn reject_ambiguous_fields_invalid_joins_and_nonportable_generated_keys() {
     for (key, traits, error) in [
         ("ID", json!({}), "duplicate Java field"),

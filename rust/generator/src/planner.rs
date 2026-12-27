@@ -105,8 +105,10 @@ pub fn generate(
                 .enumerate()
             {
                 let selected = model::select(model, &available, entry);
-                let allow_without_service =
-                    sql && language == "java" && selector(entry, "services").is_empty();
+                let allow_without_service = sql
+                    && language == "java"
+                    && crate::settings::java_entities(settings)
+                    && selector(entry, "services").is_empty();
                 if selected.is_empty() && !allow_without_service {
                     if !selector(entry, "services").is_empty() && selector(entry, "tags").is_empty()
                     {

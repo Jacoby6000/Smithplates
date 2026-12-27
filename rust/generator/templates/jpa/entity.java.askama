@@ -26,7 +26,7 @@ package {{ package }};
 {% endif %}{% if let Some(join) = field.join %}    @jakarta.persistence.{% if join.unique %}OneToOne{% else %}ManyToOne{% endif %}(fetch = jakarta.persistence.FetchType.LAZY, optional = {{ field.nullable }})
     @jakarta.persistence.JoinColumn(name = {{ field.column }}, referencedColumnName = {{ join.referenced }}, nullable = {{ field.nullable }}{% if join.unique %}, unique = true{% endif %}{% if join.read_only %}, insertable = false, updatable = false{% endif %})
 {% else %}{% if let Some(enumeration) = field.enumeration %}    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.{% if enumeration.integer %}ORDINAL{% else %}STRING{% endif %})
-{% endif %}    @jakarta.persistence.Column(name = {{ field.column }}, nullable = {{ field.nullable }}{% if let Some(length) = field.length %}, length = {{ length }}{% endif %}{% if let Some(definition) = field.definition %}, columnDefinition = {{ definition }}{% endif %})
+{% endif %}    @jakarta.persistence.Column(name = {{ field.column }}, nullable = {{ field.nullable }}{% if field.insert_only %}, updatable = false{% endif %}{% if let Some(length) = field.length %}, length = {{ length }}{% endif %}{% if let Some(definition) = field.definition %}, columnDefinition = {{ definition }}{% endif %})
 {% endif %}    private {{ field.ty }} {{ field.name }};
 
     public {{ field.ty }} get{{ field.accessor }}() {

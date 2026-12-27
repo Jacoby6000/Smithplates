@@ -8,6 +8,15 @@ mod tests;
 
 const DIALECTS: [&str; 2] = ["sqlite", "postgres"];
 
+/// Java was previously a custom language. Filesystem replacement decks
+/// retain their own base configuration and namespace defaults.
+pub(crate) fn java_entities(settings: &Value) -> bool {
+    settings["sql"].is_object()
+        && settings["sql"]["templateDirectory"]
+            .as_str()
+            .is_none_or(|dir| dir.starts_with("classpath:"))
+}
+
 /// Keep explicit package overrides at their original scope for the planner.
 pub fn normalize(settings: &Value) -> Result<Value, String> {
     let mut normalized = settings.clone();
@@ -201,6 +210,7 @@ impl Language<'_> {
             config["enableExternalTemplates"] = self.external.into();
         }
         self.telemetry(&path, config, false);
+        let default_root = self.bundled() && (self.id != "java" || java_entities(config));
         for feature in ["sql", "http"] {
             if let Some(target) = config.get_mut(feature) {
                 let path = format!("{path}.{feature}");
@@ -213,7 +223,7 @@ impl Language<'_> {
                 } else {
                     self.http(&path, target);
                 }
-                if self.bundled() && target["rootNamespace"].is_null() {
+                if default_root && target["rootNamespace"].is_null() {
                     target["rootNamespace"] = "generated".into();
                 }
             }

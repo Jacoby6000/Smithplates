@@ -2,6 +2,7 @@ package generated.example.accounts;
 
 import generated.example.profiles.Membership;
 import generated.example.profiles.Profile;
+import jakarta.persistence.Column;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
@@ -14,6 +15,9 @@ public class Check {
         account.beforeInsert();
         var created = account.getCreated();
         assert created != null && account.getUpdated().scale() == 3;
+        assert !Account.class.getDeclaredField("created").getAnnotation(Column.class).updatable();
+        account.setJakarta_("test");
+        assert account.getJakarta_().equals("test");
         account.setUpdated(BigDecimal.ZERO);
         account.beforeUpdate();
         assert account.getUpdated().signum() > 0 && account.getCreated().equals(created);

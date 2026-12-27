@@ -9,6 +9,7 @@ CREATE TABLE accounts (
     status example_accounts_status,
     tier INTEGER CHECK(tier IN (10, 50)),
     metadata JSONB,
+    jakarta TEXT,
     preferences JSONB,
     created TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated DECIMAL(13, 3) NOT NULL DEFAULT ROUND(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)::numeric, 3),
