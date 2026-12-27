@@ -75,6 +75,11 @@ pub fn generate(
                 for (path, content) in ddl.migrations(section)? {
                     result.insert(&path, content.into_bytes())?;
                 }
+                if section.get("migrationDiff").is_some() {
+                    for (path, content) in ddl.incremental(model, section, root)? {
+                        result.insert(&path, content.into_bytes())?;
+                    }
+                }
             } else {
                 for service in &available {
                     let (service_warnings, protected) = crate::http_validate::validate(

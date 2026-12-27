@@ -17,6 +17,73 @@ fn rejected(config: Value, expected: &[&str]) {
 }
 
 #[test]
+fn migration_engine_requires_python_sql_and_an_enabled_dialect() {
+    let settings =
+        |engine: Value| json!({"python":{"sql":{"outputs":outputs(),"migrationEngine":engine}}});
+    for invalid in [
+        Value::Null,
+        json!(true),
+        json!({"enabled":1}),
+        json!({"enable":true}),
+    ] {
+        rejected(settings(invalid), &["python.sql.migrationEngine"]);
+    }
+    normalize(&settings(json!({"enabled":false}))).unwrap();
+    let mut config = settings(json!({"enabled":true}));
+    rejected(config.clone(), &["requires an enabled SQL dialect"]);
+    config["python"]["sql"]["sqlite"] = json!({"enable":true,"migrationLocation":"db"});
+    normalize(&config).unwrap();
+    config["python"]["sql"]["templateDirectory"] = "classpath:custom".into();
+    rejected(config.clone(), &["requires the bundled Python SQL deck"]);
+    rejected(
+        json!({"other":config["python"]}),
+        &["supported only for python"],
+    );
+}
+
+#[test]
+fn migration_engine_replaces_only_enabled_runners() {
+    use crate::deck::{Source, compose};
+    use std::path::Path;
+
+    for (dialect, runner) in [
+        ("sqlite", "sqlite_migrations.py"),
+        ("postgres", "psycopg_migrations.py"),
+    ] {
+        let mut config = json!({"python":{"sql":{
+            "outputs":outputs(), (dialect):{"enable":true,"migrationLocation":"db"}
+        }}});
+        for enabled in [false, true] {
+            config["python"]["sql"]["migrationEngine"] = json!({"enabled":enabled});
+            let settings = normalize(&config).unwrap();
+            let python = &settings["python"];
+            let artifacts = compose(
+                "python",
+                python,
+                &python["sql"]["outputs"][0],
+                "sql",
+                Path::new("."),
+                true,
+            )
+            .unwrap();
+            let names = artifacts
+                .iter()
+                .filter(|a| a.id.contains("migration"))
+                .map(|a| {
+                    assert_eq!(matches!(a.source, Source::Copy(_)), enabled);
+                    a.template.as_str()
+                })
+                .collect::<Vec<_>>();
+            if enabled {
+                assert_eq!(names, ["_migration_engine.py", runner]);
+            } else {
+                assert_eq!(names, [format!("{dialect}/migrations_service.ssp")]);
+            }
+        }
+    }
+}
+
+#[test]
 fn defaults_and_overrides_stay_at_their_original_scope() {
     let settings = json!({
         "python": {

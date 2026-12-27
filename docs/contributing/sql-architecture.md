@@ -7,8 +7,8 @@ See the [SQL guide](../usage/sql-plugin.md) for the modeling contract.
 ## Pipeline
 
 For each configured SQL language, [the planner](../../rust/generator/src/planner.rs)
-validates services and derived queries with `sql_ir::extract`, then calls
-`ddl::migrations` on the normalized projection. Both steps precede service
+validates services and derived queries with `sql_ir::extract_with_ddl`, then calls
+`ddl::Schema::migrations` on the normalized projection. Both steps precede service
 selection. Filtering an output to one repository does not restrict the
 schema to that repository's tables.
 
@@ -45,7 +45,7 @@ for string and integer enums and checks their paths against planned files.
 
 ## DDL renderers
 
-[`ddl::migrations`](../../rust/generator/src/ddl.rs) requires a directory
+[`ddl::Schema::migrations`](../../rust/generator/src/ddl.rs) requires a directory
 in each enabled dialect's `migrationLocation`. With tables present it writes
 `v1_initial_schema.sql` there. It does not diff an existing database.
 
@@ -57,6 +57,21 @@ in each enabled dialect's `migrationLocation`. With tables present it writes
 - `@sqlAutoIncrement` uses SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` or
   PostgreSQL identity syntax. Omit the column from derived inserts and
   avoid repeating its inline primary key in the table constraint.
+
+### Forward migrations
+
+With [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations),
+[`Schema::incremental`](../../rust/generator/src/ddl/diff.rs) loads the old
+AST relative to the project root and runs the same normalization and physical
+schema extraction as the current projection. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
+matches absolute table IDs and member names, including resolved column types,
+foreign keys and composite key order. Reuse the snapshot renderer for each
+DDL fragment. For new SQL features, test both additions and unsafe changes
+in [the diff tests](../../rust/generator/src/ddl/tests/diff.rs).
+
+The SQL IDL and `validate_trait` check the manual recipe's shape. The planner
+checks its version and changed table set before accepting any dialect script.
+All files go through the same relative path and collision checks as snapshots.
 
 ## Query renderers
 
@@ -80,6 +95,19 @@ renders `validate_<union>` in each service models module. Collect nested
 helpers from the unions themselves so validation works without a configured
 dialect or a derived select. Both drivers use the same discriminator template
 and conversion expressions. Keep binding and dump helpers in the repositories.
+
+`python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
+before override resolution. Its verbatim Python sources replace the two
+default runner entries by ID for enabled variants. The shared module orders
+files and validates history. SQLite uses `BEGIN IMMEDIATE` and SQLite's
+statement completion parser. PostgreSQL takes a transaction advisory lock
+and runs each script through PL/pgSQL `EXECUTE`. Each driver reads its own
+catalog inside the transaction. Exercise both with the
+[migration fixture](../../templates/python/tests/sql-migration-engine/) and
+`./validate --target python/db`. The fixture invokes the CLI for three
+revisions, then applies the original snapshot, an inferred upgrade and a
+manual rename with a backfill. A replacement SQL deck supplies its own
+runners through `templateDirectory`.
 
 ## Change map
 

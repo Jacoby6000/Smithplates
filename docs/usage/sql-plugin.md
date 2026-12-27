@@ -39,6 +39,7 @@ generation; they do not limit the tables in the migration.
 | Path | `settings.json` config | Generated artifacts |
 |------|---------------------------|---------------------|
 | **Schema and migrations** | `python.sql.<dialect>` with `enable: true` | `v1_initial_schema.sql` under `migrationLocation` and a migration service for the dialect |
+| **Forward migrations** | `python.sql.migrationDiff` | [One incremental SQL file per enabled dialect](#forward-migrations) when the schema changes |
 | **SQL database service codegen** | `python.sql` | Query models, repository interfaces, dialect-specific implementations and derived-query integration tests |
 
 See [generator architecture](../contributing/rust-generator.md) and [configuration](configuration.md).
@@ -48,6 +49,7 @@ See [generator architecture](../contributing/rust-generator.md) and [configurati
 | Trait / shape | Apply to | Purpose |
 |---------------|----------|---------|
 | `@sqlTable` | structure | Marks a persistence table |
+| `@sqlManualMigration` | structure | Supplies a revision's SQL or records completed work per dialect |
 | `@sqlPrimaryKey` | member | Primary key column |
 | `@sqlAutoUuid` | string member | DB-generated UUID PK (omit from inserts) |
 | `@sqlAutoIncrement` | `Integer` member | Serial PK (SQLite `AUTOINCREMENT` / Postgres `IDENTITY`; omit from inserts) |
@@ -129,6 +131,100 @@ service FooRepository {
     operations: [CreateFoo]
 }
 ```
+
+## Forward migrations
+
+Save the **previous release's projected Smithy 2.0 JSON model** as
+`schema/previous.json` under the project root. For example, take
+`build/smithy/source/model/model.json` from the previous Smithy build.
+Use the same projection and imports for both revisions. Include the old
+model only as a baseline file, outside the current Smithy sources.
+
+```json
+{
+  "python": {
+    "sql": {
+      "sqlite": {"enable": true, "migrationLocation": "bootstrap/sqlite"},
+      "postgres": {"enable": true, "migrationLocation": "bootstrap/postgres"},
+      "migrationDiff": {
+        "baseline": "schema/previous.json",
+        "version": 2,
+        "outputDirectory": "upgrades"
+      },
+      "outputs": [{"sourceOutputDir": "src", "testOutputDir": "tests"}]
+    }
+  }
+}
+```
+
+Run `smithplates --settings settings.json --output out < current.json`
+with the new projection. Start with a clean output root. Adding an optional
+`label: String` to `@sqlTable(name: "items")` produces
+`ALTER TABLE items ADD COLUMN label TEXT;` in each of:
+
+- `out/upgrades/sqlite/v0000000002_model_diff.sql`
+- `out/upgrades/postgres/v0000000002_model_diff.sql`
+
+Review and commit each dialect's flat directory of revisions. Preserve prior
+files. Use increasing integer versions (2 through 2147483647); the generator
+reads no migration history. After release, replace the baseline with the
+new projection and increment `version`. Unchanged SQL schemas emit no delta.
+Use the full `bootstrap/<dialect>/v1_initial_schema.sql` snapshot only for
+fresh databases. Applying this updated snapshot and its delta together
+would duplicate changes. See [runner limits](limitations.md#migrations).
+
+The generator matches tables and members by Smithy ID across the two models.
+It creates new tables with indexes and foreign keys, appends nullable columns
+without foreign keys and creates ordinary indexes. Use named column lists:
+appended columns may occupy different positions in a fresh snapshot.
+Reordering existing columns requires a manual revision. A new unique index is
+automatic only on a new table or new nullable column. PostgreSQL creates
+new string enum types once; SQLite uses inline checks. Use unquoted SQL
+identifiers containing ASCII letters, digits and underscores, starting with
+a letter or underscore. Avoid reserved words. With PostgreSQL enabled,
+keep enum labels and names within 63 bytes, including generated names for primary indexes,
+foreign keys and identity sequences. For chained foreign keys, explicitly
+match SQL types at each link. Spell an explicit foreign key `column` exactly
+as declared to inherit its SQL type. A case-only match keeps the source
+member's type for snapshot compatibility. Review locking and deployment
+order before applying SQL.
+
+### Manual revisions
+
+Removals, renames, required column additions, changes to types, stored JSON
+shapes, enum values, nullability, generation, keys or indexes, and unique indexes over existing
+data require review. Generation fails before publishing files. Diagnostics
+identify the dialect, table or member, reason and required annotation.
+For example, to rename `label` to `title`:
+
+```smithy
+$version: "2.0"
+namespace inventory
+
+use smithplates.codegen.sql#sqlManualMigration
+
+@sqlManualMigration(
+    version: 2
+    tables: ["inventory#Item"]
+    sqlite: {up: "ALTER TABLE items RENAME COLUMN label TO title;"}
+    postgres: {performed: "Renamed items.label to title in all PostgreSQL databases."}
+)
+structure RenameItemLabel {}
+```
+
+- Put one annotation for this version on a structure in the current
+  projection. A dedicated structure also works when a table has been
+  deleted. List **all** changed table IDs, including additions and removals.
+- Supply one action per affected dialect. `up` replaces the **entire**
+  forward script for that dialect, including otherwise automatic changes.
+  Include backfills and dependent objects in execution order. SQL is copied
+  verbatim. Review it as executable code; Smithplates cannot verify its effect.
+- `performed` requires a description and suppresses that dialect's delta.
+  It neither updates migration history nor clears a drift check. Use it
+  only if the change and any history reconciliation are already complete.
+  An omitted dialect still requires a safe automatic plan.
+- Keep historical annotations at their original versions. Split unrelated
+  changes into separate revisions if they need independent rollout.
 
 ## SQL database service codegen
 
@@ -224,9 +320,95 @@ To package `ServerDb` and `RunnerDb` separately, use these
 
 Both repositories share the initial schema. [Run `SqliteMigrationService`](getting-started.md#minimal-sql-wiring-python)
 with the directory containing `v1_initial_schema.sql`.
-[Manage later migrations separately](limitations.md#migrations).
+The default service applies only the initial migration.
 
 See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
+
+## Ordered migrations
+
+Set `"migrationEngine": {"enabled": true}` under `python.sql` with the bundled
+deck. For each selected `@sqlService` namespace, Smithplates copies
+`_migration_engine.py` and replaces each enabled dialect's runner at its usual
+import path. Keep these files together. The setting leaves generated DDL unchanged.
+
+1. Start with an empty SQLite database or an empty PostgreSQL schema. The
+   default runner's three-column history is incompatible. For an existing
+   installation, keep the default runner or migrate data to a freshly
+   initialized database after testing the transfer.
+2. Copy the first release's `v1_initial_schema.sql` from each
+   `migrationLocation` into a dedicated, version-controlled directory per
+   dialect. Keep that copy unchanged when rebuilding the full schema. Add
+   forward SQL files such as `v2_add_label.sql` and `v10_index_label.sql`,
+   or copy each [model diff](#forward-migrations) from `upgrades/<dialect>/`.
+3. Deploy the entire directory. At startup, before repository calls, pass
+   its path to `migrate_all()` on a dedicated idle connection. For example,
+   with Smithy namespace `records` and the default root:
+
+```python
+from pathlib import Path
+
+import aiosqlite
+import psycopg
+from generated.records.sqlite.sqlite_migrations import SqliteMigrationService
+from generated.records.postgres.psycopg_migrations import PsycopgMigrationService
+
+
+async def migrate_sqlite(database: Path) -> None:
+    async with aiosqlite.connect(database) as db:
+        await SqliteMigrationService(db, Path("migrations/sqlite")).migrate_all()
+
+
+async def migrate_postgres(dsn: str) -> None:
+    async with await psycopg.AsyncConnection.connect(dsn) as db:
+        await PsycopgMigrationService(db, Path("migrations/postgres")).migrate_all()
+```
+
+To use both features, add `"migrationEngine": {"enabled": true}` beside
+`migrationDiff` in the [forward migration example](#forward-migrations).
+For revision 2, deploy `migrations/sqlite/v1_initial_schema.sql` from the
+first release and copy `out/upgrades/sqlite/v0000000002_model_diff.sql`
+into `migrations/sqlite/`. Do the same for PostgreSQL. On a new database,
+the runner executes both files. On a database initialized with the first
+file, it applies only the second. A manual `up` recipe follows the same
+path. `performed` emits no file and cannot authorize a live schema change;
+use `up` for revisions the engine must apply or replay.
+
+Use `aiosqlite>=0.22` with SQLite 3.33+ or Psycopg 3 with PL/pgSQL.
+Use default tuple rows. SQLite uses `main`, enables foreign keys during
+migrations and installs a temporary authorizer; use a connection without
+an existing authorizer. PostgreSQL uses `current_schema()` and standard
+conforming strings. Each transaction uses UTC, ISO/MDY dates, `postgres`
+interval style, hex byte strings, `extra_float_digits = 3` and default
+identifier quoting to keep catalog text stable across connections.
+Keep all DDL in that schema. Only deploy trusted, transactional UTF-8 SQL;
+omit transaction commands, session changes and client directives.
+
+`list_migration_files()` selects top-level `.sql` files (extension case
+insensitive), ignoring subdirectories and other extensions. The initial
+schema runs first when present. Remaining names sort case-sensitively with
+digit runs compared numerically and the exact name breaking ties. Empty or
+missing directories fail. `migrate_next()` applies one file and returns
+`True`, or `False` when current.
+
+Each step locks out other runners, checks the applied prefix, and compares
+the live schema with the last recorded SHA-256 hash, even on a no-op run.
+The file and its `_smithplates_migrations` row commit together. Rows store
+position, filename (`version`), SHA-256 of the original bytes, resulting
+schema hash and application time. If a step fails, earlier steps stay
+committed. Fix the pending file and retry. Missing, changed or reordered
+applied files and schema drift raise `ValueError`. Restore the original files
+or investigate and reverse the out-of-band DDL before retrying.
+
+The expected schema comes from executing the baseline and subsequent files.
+The engine hashes sorted catalog records, excluding its history table:
+
+- SQLite: stored SQL for tables, indexes, views and triggers.
+- PostgreSQL: relations, partitions, columns, defaults, constraints, indexes, views,
+  triggers, sequence definitions and owning columns, and enum labels in the selected schema.
+
+Row data, current sequence values, grants and function bodies are outside
+the check. Restrict writes to history and prevent concurrent manual DDL.
+Catalog text can change across database upgrades; verify on a copy first.
 
 ## Python JSON value mapping
 

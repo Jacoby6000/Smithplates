@@ -6,6 +6,48 @@ and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs,
 `smithplates-assets.json` and the dry-run executable manifest `rusty-smithy.json`.
 It has read-only repository access and publishes no release or crates.
 
+## Native package dry runs
+
+The [PR workflow](../../.github/workflows/rust-native.yml) checks changes
+to packaging, the Rust workspace and bundled resources on same-repository
+pull requests. It uses [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+with their installed Python and rustup. Each job builds once from the
+unpacked source archive with the pinned toolchain and locked dependencies.
+
+| Runner | Required native host | Standalone file |
+| --- | --- | --- |
+| `ubuntu-24.04` | `x86_64-unknown-linux-gnu` | `smithplates-x86_64-unknown-linux-gnu` |
+| `ubuntu-24.04-arm` | `aarch64-unknown-linux-gnu` | `smithplates-aarch64-unknown-linux-gnu` |
+| `macos-15-intel` | `x86_64-apple-darwin` | `smithplates-x86_64-apple-darwin` |
+| `macos-15` | `aarch64-apple-darwin` | `smithplates-aarch64-apple-darwin` |
+| `windows-2025` | `x86_64-pc-windows-msvc` | `smithplates-x86_64-pc-windows-msvc.exe` |
+
+To test one host locally, substitute its exact tuple below. Use Python
+3.11.4+ (`python` on Windows). The tuple must match `rustc --print host-tuple`
+in `rust/` and the runner architecture in CI.
+
+```sh
+python3 scripts/rust-dist/package.py --smoke aarch64-apple-darwin
+```
+
+The test checks all six standalone files against the inventory (version,
+target, names, sizes and SHA-256) and the unpacked archive. It runs both
+the standalone file and `bin/smithplates` (`bin/smithplates.exe` on Windows)
+by absolute path with no toolchain on `PATH`. It checks `--version`, pipes
+a projected model to stdin, and checks a bundled client and an edited
+custom include. Executable, settings, template and output paths contain
+spaces. The job discards the temporary package and uploads nothing.
+
+Only x86-64 Linux has the full offline and reproducibility checks below.
+Both upload workflows run the smoke test on those exact bytes during
+`--verify`. The manifest permits only that tuple. Linux ARM64 still needs
+the full offline job. macOS and Windows need alternatives to Linux
+Bubblewrap and ELF dependency discovery. Defer other ABIs and architectures
+until native runners and tests are available. A skipped, missing or failed
+job provides no support evidence. Before adding any target to the
+[support table](../usage/rust-install.md#platform-support), require the
+full native checks on the files selected for upload.
+
 ## Start a build
 
 - **Manual build:** Once the workflow is on the default branch, open

@@ -1,4 +1,4 @@
-"""Stage or verify the flat Linux CLI and Smithy IDLs without unpacking an archive."""
+"""Stage or verify the native CLI and Smithy IDLs without unpacking an archive."""
 
 import argparse
 import hashlib
@@ -8,6 +8,14 @@ from pathlib import Path
 
 INVENTORY = "smithplates-assets.json"
 MANIFEST = "rusty-smithy.json"
+BASELINE = "x86_64-unknown-linux-gnu"
+NATIVE_TARGETS = (
+    BASELINE,
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+)
 MODELS = (
     "smithplates.codegen.http.client-bindings.smithy",
     "smithplates.codegen.http.model-policies.smithy",
@@ -17,11 +25,19 @@ MODELS = (
 )
 
 
+def executable(target: str) -> str:
+    if target not in NATIVE_TARGETS:
+        raise ValueError(f"unsupported native target: {target}")
+    return "smithplates.exe" if target.endswith("-windows-msvc") else "smithplates"
+
+
+def standalone(target: str) -> str:
+    return f"smithplates-{target}{Path(executable(target)).suffix}"
+
+
 def members(target: str) -> dict[str, str]:
-    """Map the six supported filenames to their binary archive members."""
-    if not target.endswith("-linux-gnu") or Path(target).name != target:
-        raise ValueError(f"expected a Linux GNU target, got {target}")
-    return {f"smithplates-{target}": "bin/smithplates"} | {
+    """Map the six standalone filenames to their binary archive members."""
+    return {standalone(target): f"bin/{executable(target)}"} | {
         name: f"models/{name}" for name in MODELS
     }
 
@@ -40,7 +56,7 @@ def stage(directory: Path, version: str, target: str, distribution: dict[str, by
         data = distribution[member]
         path = directory / name
         path.write_bytes(data)
-        path.chmod(0o755 if member == "bin/smithplates" else 0o644)
+        path.chmod(0o755 if member.startswith("bin/") else 0o644)
         assets[name] = integrity(data)
     inventory = {"version": version, "target": target, "assets": assets}
     (directory / INVENTORY).write_text(
