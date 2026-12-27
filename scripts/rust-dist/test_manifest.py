@@ -7,10 +7,43 @@ from pathlib import Path
 
 import assets
 import manifest
+import package
 
 
 VERSION = "1.2.3"
 TARGET = manifest.TARGET
+
+
+class NativeTests(unittest.TestCase):
+    def test_native_names_and_manifest_boundary(self):
+        for target in assets.NATIVE_TARGETS:
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                suffix = ".exe" if target == "x86_64-pc-windows-msvc" else ""
+                flat = f"smithplates-{target}{suffix}"
+                member = f"bin/smithplates{suffix}"
+                files = {f"models/{name}": name.encode() for name in assets.MODELS}
+                files[member] = b"cli"
+                assets.stage(directory, VERSION, target, files)
+                inventory = assets.verify(directory, VERSION, target)
+                self.assertEqual(inventory["assets"][flat], assets.integrity(b"cli"))
+                if target != TARGET:
+                    with self.assertRaisesRegex(ValueError, "unsupported manifest target"):
+                        manifest.stage(directory, VERSION, target)
+                (directory / flat).write_bytes(b"bad")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    assets.verify(directory, VERSION, target)
+
+    def test_rejects_wrong_host_or_attempt_to_keep_candidate_build(self):
+        windows = "x86_64-pc-windows-msvc"
+        with self.assertRaisesRegex(ValueError, "expected native target"):
+            package.check_target(TARGET, windows, "X64")
+        with self.assertRaisesRegex(ValueError, "dry-run target only"):
+            package.check_target(windows, None, "X64")
+        with self.assertRaisesRegex(ValueError, "native X64 runner"):
+            package.check_target(windows, windows, "ARM64")
+        with self.assertRaisesRegex(ValueError, "unsupported native target"):
+            package.check_target("x86_64-unknown-linux-musl", None, None)
 
 
 class ManifestTests(unittest.TestCase):
@@ -91,6 +124,9 @@ class ManifestTests(unittest.TestCase):
             lambda d: d["models"][0].update(size=4),
             lambda d: d["plugins"][0].update(args=["--help"]),
             lambda d: d["plugins"][0]["targets"][TARGET].update(sha256="0" * 64),
+            lambda d: d["plugins"][0]["targets"].update(
+                {"aarch64-unknown-linux-gnu": d["plugins"][0]["targets"][TARGET]}
+            ),
         ):
             document = json.loads(original)
             change(document)
