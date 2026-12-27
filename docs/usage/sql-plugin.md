@@ -265,4 +265,8 @@ Additional unknown keys are ignored. As in repository reads, supply all
 structure fields, using `None` for nulls. Scalar constraints are unchecked.
 For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
 Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
+If a payload also serves as an operation input or output, its scalar
+`epoch-seconds` fields use `float`. The reader accepts numeric seconds
+and ISO timestamps; repository writes use UTC ISO timestamps.
+Generation rejects model names that shadow validators or their dependencies.
 The helper itself needs neither Pydantic nor a database driver.

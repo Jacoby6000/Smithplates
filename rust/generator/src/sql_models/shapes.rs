@@ -132,6 +132,13 @@ impl<'a> Closure<'a> {
     }
 }
 
+fn operation_references(op: &Value) -> impl Iterator<Item = &Value> {
+    [op.get("input"), op.get("output")]
+        .into_iter()
+        .flatten()
+        .chain(op["errors"].as_array().into_iter().flatten())
+}
+
 impl<'a> Shapes<'a> {
     pub fn collect(
         shapes: &'a Value,
@@ -145,11 +152,7 @@ impl<'a> Shapes<'a> {
         // Operation-bound structures and errors precede the sorted table closure.
         for &id in operations {
             let op = &shapes[id];
-            for reference in [op.get("input"), op.get("output")]
-                .into_iter()
-                .flatten()
-                .chain(op["errors"].as_array().into_iter().flatten())
-            {
+            for reference in operation_references(op) {
                 let id = target(reference)?;
                 if matches!(id, UNIT | DERIVED) {
                     continue;
@@ -238,6 +241,24 @@ pub(super) fn output_type(v: &View<'_>, id: &str) -> Result<String, String> {
     python_type(v, id, &Value::Null, false, &mut Vec::new())
 }
 
+fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
+    member["traits"]
+        .get("smithy.api#timestampFormat")
+        .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
+        .and_then(Value::as_str)
+}
+
+/// Operation-bound dataclasses expose scalar epoch timestamps as floats.
+pub(crate) fn json_epoch_seconds(v: &View<'_>, owner: &str, member: &Value) -> bool {
+    let id = member["target"].as_str().unwrap_or_default();
+    let shape = v.shape(id);
+    (shape["type"] == "timestamp" || id == "smithy.api#Timestamp")
+        && timestamp_format(member, shape) == Some("epoch-seconds")
+        && v.operations
+            .iter()
+            .any(|op| operation_references(v.shape(op)).any(|slot| slot["target"] == owner))
+}
+
 // Direct service models use Smithy timestamp and sparse collection metadata.
 // Query parameters and synthesized rows use SQL types and datetime timestamps.
 fn python_type<'a>(
@@ -279,11 +300,7 @@ fn python_type<'a>(
         });
     }
     if kind == "timestamp" || id == "smithy.api#Timestamp" {
-        let format = member["traits"]
-            .get("smithy.api#timestampFormat")
-            .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
-            .and_then(Value::as_str);
-        return match format {
+        return match timestamp_format(member, shape) {
             Some("epoch-seconds") if direct && stack.is_empty() => Ok("float".into()),
             Some("epoch-seconds" | "date-time") | None => Ok("datetime".into()),
             Some(other) => Err(format!("unsupported SQL timestamp format {other} on {id}")),

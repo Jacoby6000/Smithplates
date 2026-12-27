@@ -45,6 +45,13 @@ pub(super) enum Type {
 crate::expose!(self::Type {} computed { python: Text });
 
 impl Type {
+    pub fn json_member(v: &View<'_>, owner: &str, member: &Value) -> Result<Self, String> {
+        if crate::sql_models::json_epoch_seconds(v, owner, member) {
+            return Ok(Self::Scalar("EpochSeconds"));
+        }
+        Self::member(v, member)
+    }
+
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
         if id == "smithy.api#Unit" {
@@ -109,7 +116,7 @@ impl Type {
             Self::Scalar(ty) => match *ty {
                 "String" => "str",
                 "Integer" | "Long" | "BigInteger" => "int",
-                "Float" | "Double" => "float",
+                "Float" | "Double" | "EpochSeconds" => "float",
                 "BigDecimal" => "Decimal",
                 "Blob" => "bytes",
                 "Boolean" => "bool",

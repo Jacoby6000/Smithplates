@@ -64,6 +64,10 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
         Type::Scalar(s) => match (*s, dump) {
             ("Unit", true) => "{}".into(),
             ("Unit", false) => "None".into(),
+            ("EpochSeconds", true) => {
+                format!("datetime.fromtimestamp({value}, timezone.utc).isoformat()")
+            }
+            ("EpochSeconds", false) => format!("_map_json_epoch_seconds({value})"),
             ("Timestamp", true) => format!("_dump_json_timestamp({value})"),
             ("Timestamp", false) => format!("_map_json_timestamp({value})"),
             ("Blob", true) => format!("{value}.hex()"),
@@ -134,7 +138,7 @@ fn mapper(
     let union = shape["type"] == "union";
     let mut fields = Vec::new();
     for (key, member) in members(shape) {
-        let ty = Type::member(v, member)?;
+        let ty = Type::json_member(v, id, member)?;
         let convert = |value: String, conversion| {
             let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
@@ -216,11 +220,53 @@ pub(crate) fn union_validators(
     let mut usage = Usage::default();
     for &id in models {
         if v.shape(id)["type"] == "union" {
-            let validator = Conversion::Validate.mapper(v, id);
-            if !exports.insert(validator.clone()) {
-                return Err(format!("duplicate SQL union validator {validator}"));
-            }
             usage.reference(v, &Type::Model(id.to_owned()), true)?;
+        }
+    }
+    for id in &usage.closure {
+        let mapper = Conversion::Validate.mapper(v, id);
+        if !exports.insert(mapper.clone()) {
+            return Err(format!("duplicate SQL union validator {mapper}"));
+        }
+    }
+    // Generated mappers resolve these names in the model module at call time.
+    let mut dependencies = vec![
+        "_Mapping",
+        "cast",
+        "ValueError",
+        "len",
+        "sorted",
+        "dict",
+        "list",
+        "object",
+        "bytes",
+        "str",
+        "int",
+        "float",
+        "bool",
+    ];
+    if usage.datetime {
+        dependencies.extend(["datetime", "isinstance"]);
+    }
+    if usage.json_timestamp {
+        dependencies.push("_map_json_timestamp");
+    }
+    if usage.json_epoch {
+        dependencies.extend(["_map_json_epoch_seconds", "timezone"]);
+    }
+    if usage.decimal {
+        dependencies.push("Decimal");
+    }
+    for dependency in dependencies {
+        if exports.contains(dependency) {
+            return Err(format!(
+                "SQL model shadows union validator dependency {dependency}"
+            ));
+        }
+    }
+    for local in ["data", "present", "item", "mapped_value", "key"] {
+        if usage.models.contains(local) || usage.enums.contains(local) {
+            return Err(format!("SQL union validator local shadows model {local}"));
         }
     }
     let mut helpers = Vec::new();
@@ -235,6 +281,13 @@ fn model_mappings(
     helpers: &mut Vec<String>,
     programs: &mut Programs,
 ) -> Result<(), String> {
+    if usage.json_epoch {
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/json_epoch_seconds.py",
+            include_str!("../../templates/sql_repo/json_epoch_seconds.py"),
+        )?);
+    }
     if usage.json_timestamp {
         helpers.push(programs.verbatim(
             v,

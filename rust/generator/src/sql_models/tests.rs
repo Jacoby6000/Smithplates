@@ -61,6 +61,40 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
             "duplicate SQL union validator validate_job_action"
         );
     }
+    for symbol in ["cast", "ValueError", "_map_to_CopyAction"] {
+        let id = format!("demo.db#{symbol}");
+        model["shapes"][&id] = json!({"type":"structure"});
+        model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":id});
+        assert!(render(&model).unwrap_err().contains(symbol));
+    }
+}
+
+#[test]
+fn union_payload_uses_its_service_timestamp_annotation() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#Action":{"type":"union","members":{"delay":{"target":"demo.db#Delay"}}},
+        "demo.db#Delay":{"type":"structure","members":{"until":{"target":"demo.db#Deadline","traits":{"smithy.api#required":{}}}}},
+        "demo.db#Deadline":{"type":"timestamp","traits":{"smithy.api#timestampFormat":"epoch-seconds"}},
+        "demo.db#Schedule":{"type":"operation","input":{"target":"demo.db#Delay"}}
+    }});
+    let ops = ["demo.db#Schedule".to_owned()];
+    let mut cache = Cache::new(&model);
+    let mut v = View {
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &ops)
+    };
+    let direct = cache.render(&v, &mut Programs::default()).unwrap();
+    assert!(direct.contains("until: float"));
+    assert!(direct.contains("until=_map_json_epoch_seconds("));
+    assert!(direct.contains("from datetime import datetime"));
+    assert!(!direct.contains("_map_json_timestamp"));
+    v.operations = &[];
+    let nested = cache.render(&v, &mut Programs::default()).unwrap();
+    assert!(nested.contains("until: datetime"));
+    assert!(nested.contains("until=_map_json_timestamp("));
 }
 
 #[test]

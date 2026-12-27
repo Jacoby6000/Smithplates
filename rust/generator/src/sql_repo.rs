@@ -57,6 +57,7 @@ struct Usage {
     datetime: bool,
     decimal: bool,
     json_timestamp: bool,
+    json_epoch: bool,
     dict: bool,
     class: bool,
 }
@@ -64,6 +65,10 @@ struct Usage {
 impl Usage {
     fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
         match ty.leaf() {
+            Type::Scalar("EpochSeconds") => {
+                self.datetime = true;
+                self.json_epoch = true;
+            }
             Type::Scalar("Timestamp") => {
                 self.datetime = true;
                 self.json_timestamp |= json;
@@ -84,7 +89,7 @@ impl Usage {
                             if shape["type"] == "union" {
                                 self.models.insert(variant(class, key));
                             }
-                            self.reference(v, &Type::member(v, member)?, true)?;
+                            self.reference(v, &Type::json_member(v, id, member)?, true)?;
                         }
                     }
                 }
@@ -167,6 +172,7 @@ impl Usage {
         if self.datetime {
             text.push_str("from datetime import datetime");
             if (!postgres && readers("datetime"))
+                || self.json_epoch
                 || readers("epoch_seconds")
                 || !self.binds.is_empty()
             {

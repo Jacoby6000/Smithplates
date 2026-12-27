@@ -11,6 +11,7 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
+pub(crate) use shapes::json_epoch_seconds;
 use shapes::{Closure, Shapes, members};
 
 /// Shared by services in one Python output plan. Package imports and operation
