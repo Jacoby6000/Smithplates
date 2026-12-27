@@ -197,6 +197,45 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
 }
 
 #[test]
+fn enum_modules_cannot_shadow_packages_from_other_outputs() {
+    let model = json!({"smithy":"2.0","shapes":{
+        "smithplates.codegen.sql#DerivedStruct":{"type":"structure"},
+        "app.db#Item":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
+            "members":{
+                "id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
+                "action":{"target":"app.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}
+            }},
+        "app.db#Action":{"type":"union","members":{"place":{"target":"app.db.region#Region"}}},
+        "app.db.region#Region":{"type":"enum","members":{"EAST":{"target":"smithy.api#Unit"}}},
+        "app.db#Get":{"type":"operation","input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+            "output":{"target":"app.db#Item"},"traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{"targetTable":"app.db#Item"}}},
+        "app.db#Parent":{"type":"service","version":"1","operations":[{"target":"app.db#Get"}],"traits":{"smithplates.codegen.sql#sqlService":{}}},
+        "app.db.region#Child":{"type":"service","version":"1","operations":[{"target":"app.db#Get"}],"traits":{"smithplates.codegen.sql#sqlService":{}}}
+    }});
+    let entry =
+        |service, dir| json!({"services":[service],"sourceOutputDir":dir,"testOutputDir":"tests"});
+    let generate = |outputs| {
+        crate::generate(
+            &model,
+            &json!({"python":{"sql":{"outputs":outputs}}}),
+            Path::new("."),
+        )
+    };
+    let parent = entry("Parent", "src");
+    let child = entry("Child", "src");
+    for entries in [json!([parent, child]), json!([child, parent])] {
+        let error = generate(entries).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("region.py' shadows package 'src/app/db/region'"),
+            "{error}"
+        );
+    }
+    generate(json!([parent, entry("Child", "other")])).unwrap();
+}
+
+#[test]
 fn union_payload_uses_its_service_timestamp_annotation() {
     let strategy = Strategy::new("python").unwrap();
     let model = json!({"shapes":{

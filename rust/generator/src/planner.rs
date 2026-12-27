@@ -57,6 +57,7 @@ pub fn generate(
     mut inspect: Inspection<'_>,
 ) -> Result<Generation> {
     let mut result = Generation::default();
+    let mut enum_modules = BTreeSet::new();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
         // A SQL deck can supply the only copy of a protected HTTP model.
@@ -166,12 +167,34 @@ pub fn generate(
                         section,
                         target,
                     };
-                    plan.run(&mut result, &outputs, sql, &mut inspect, &mut programs)
-                        .map_err(|e| {
-                            format!("{language}.{feature}.outputs[{index}] {role}: {e}")
-                        })?;
+                    plan.run(
+                        &mut result,
+                        &outputs,
+                        sql,
+                        &mut inspect,
+                        &mut programs,
+                        &mut enum_modules,
+                    )
+                    .map_err(|e| format!("{language}.{feature}.outputs[{index}] {role}: {e}"))?;
                 }
             }
+        }
+    }
+    // A later output can add a namespace package beside an earlier enum
+    // module, or vice versa. Check the complete tree before publication.
+    for module in enum_modules {
+        let package = module.with_extension("");
+        if result
+            .artifacts
+            .range(package.clone()..)
+            .take_while(|(path, _)| path.starts_with(&package))
+            .any(|(path, _)| path.extension().is_some_and(|ext| ext == "py"))
+        {
+            return Err(format!(
+                "SQL enum module '{}' shadows package '{}'",
+                module.display(),
+                package.display()
+            ));
         }
     }
     Ok(result)
@@ -217,6 +240,7 @@ impl Plan<'_> {
         sql: bool,
         inspect: &mut Inspection<'_>,
         programs: &mut Programs,
+        enum_modules: &mut BTreeSet<PathBuf>,
     ) -> Result<()> {
         let mut paths = BTreeMap::new();
         let mut jobs = vec![];
@@ -248,14 +272,7 @@ impl Plan<'_> {
                     if paths.contains_key(&path) {
                         return Err(format!("Duplicate resolved output path '{path}'"));
                     }
-                    if let Some(module) = path.strip_suffix(".py") {
-                        let prefix = format!("{module}/");
-                        if paths.keys().any(|other| other.starts_with(&prefix)) {
-                            return Err(format!(
-                                "SQL enum module '{path}' shadows package '{module}'"
-                            ));
-                        }
-                    }
+                    enum_modules.insert(PathBuf::from(&path));
                     result.insert(&path, text.into_bytes())?;
                 }
             }
