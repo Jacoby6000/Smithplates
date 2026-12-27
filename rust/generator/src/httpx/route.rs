@@ -615,6 +615,7 @@ impl Operation<'_> {
         let mapping = self.query_mapping();
         let params = fw.local("query_params");
         let item = fw.local("value");
+        let epoch_item = fw.local("epoch_value");
         let mut lines = vec![if mapping {
             format!("        {params}: dict[str, list[str]] = {{}}")
         } else {
@@ -624,8 +625,16 @@ impl Operation<'_> {
             let key = literal(m.wire);
             let param = &m.param;
             let list = v.shape(target(m.field))["type"] == "list";
-            let value = if list { &item } else { param };
-            let args = match m.timestamp(v) {
+            let timestamp = m.timestamp(v);
+            // Python loop variables share the method scope. Keep floats separate from datetimes.
+            let value = if !list {
+                param
+            } else if timestamp == Some("epoch-seconds") {
+                &epoch_item
+            } else {
+                &item
+            };
+            let args = match timestamp {
                 Some(t @ ("epoch-seconds" | "http-date")) => {
                     format!("{value}, timestamp_format=\"{t}\"")
                 }
@@ -640,13 +649,13 @@ impl Operation<'_> {
             };
             if mapping {
                 let values = if list {
-                    format!("{serialized} for {item} in {param}")
+                    format!("{serialized} for {value} in {param}")
                 } else {
                     serialized
                 };
                 lines.push(format!("{pad}{params}[{key}] = [{values}]"));
             } else if list {
-                lines.push(format!("{pad}for {item} in {param}:"));
+                lines.push(format!("{pad}for {value} in {param}:"));
                 lines.push(format!("{pad}    {params}.append(({key}, {serialized}))"));
             } else {
                 lines.push(format!(

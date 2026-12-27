@@ -393,6 +393,45 @@ structure Inventory { @required count: Integer }
 }
 
 #[test]
+#[ignore = "requires Java Smithy CLI 1.71.0 and uv"]
+fn java_query_timestamps_reach_httpx() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let generator = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let smithy = std::env::var_os("SMITHY_BIN").unwrap_or_else(|| "smithy".into());
+    let model = Command::new(smithy)
+        .current_dir(root)
+        .args(["ast", "--no-config"])
+        .arg(generator.join("../traits/models"))
+        .arg(generator.join("tests/query_timestamps.smithy"))
+        .output()
+        .unwrap();
+    assert!(model.status.success(), "{model:?}");
+    let settings = json!({"python":{"http":{
+        "client":{"mode":"both"},
+        "outputs":[{"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+    }}});
+    fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+    success(pipe(
+        command(root).args(["--settings", "settings.json", "--output", "out"]),
+        std::str::from_utf8(&model.stdout).unwrap(),
+    ));
+    success(
+        Command::new("uv")
+            .current_dir(root)
+            .args(["run", "--locked", "--project"])
+            .arg(generator.join("../../language-test-harnesses/python"))
+            .arg("python")
+            .arg(generator.join("tests/query_timestamps.py"))
+            .env("UV_PROJECT_ENVIRONMENT", root.join("venv"))
+            .env("PYTHONPATH", root.join("out/src"))
+            .env("PYTHONOPTIMIZE", "0")
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
 #[ignore = "requires Java Smithy CLI 1.71.0 (set SMITHY_BIN or put smithy on PATH)"]
 fn java_and_native_recheck_external_overrides() {
     let tmp = tempdir().unwrap();
