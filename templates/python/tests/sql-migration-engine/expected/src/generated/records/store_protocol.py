@@ -1,6 +1,7 @@
 # Generated from records#Store by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.records.models.store_models import (
@@ -20,7 +21,7 @@ class StoreServiceProtocol(Protocol[T]):
     ) -> Saved: ...
     async def get(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Item | None: ...

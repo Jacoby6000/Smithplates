@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -35,7 +36,7 @@ class StoreAiosqliteService(StoreServiceProtocol[aiosqlite.Connection]):
                 raise RuntimeError("INSERT RETURNING produced no row")
             named_row = _as_sqlite_named_row(cursor, row)
             return Saved(
-                id=_read_str_col(named_row, "id"),
+                id=_read_uuid_col(named_row, "id"),
             )
 
         return await run(self._connection, transaction, execute)
@@ -43,7 +44,7 @@ class StoreAiosqliteService(StoreServiceProtocol[aiosqlite.Connection]):
     @override
     async def get(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> Item | None:
@@ -52,7 +53,7 @@ class StoreAiosqliteService(StoreServiceProtocol[aiosqlite.Connection]):
                 """SELECT items.id, items.label
 FROM items
 WHERE id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -64,9 +65,19 @@ WHERE id = ?;""",
 
 def _Item_row_factory(cursor: object, row: tuple[object, ...] | sqlite3.Row) -> Item:
     return Item(
-        id=_read_str(row, 0),
+        id=_read_uuid(row, 0),
         label=None if row[1] is None else _read_str(row, 1),
     )
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _as_sqlite_named_row(
@@ -84,5 +95,15 @@ def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
-    return cast(str, row[column])
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
+
+
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
+    value = row[column]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
