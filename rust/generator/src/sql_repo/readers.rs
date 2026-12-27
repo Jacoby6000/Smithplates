@@ -51,16 +51,22 @@ pub(super) fn render(
 #[template(path = "sql_repo/require_uuid.py.askama", escape = "none")]
 struct RequireUuid {
     module: String,
+    sqlite: bool,
 }
 
-crate::expose!(RequireUuid { module });
+crate::expose!(RequireUuid { module, sqlite });
 
-pub(super) fn require_uuid(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
+pub(super) fn require_uuid(
+    v: &View<'_>,
+    postgres: bool,
+    programs: &mut Programs,
+) -> Result<String, String> {
     programs.page(
         v,
         "sql_repo/require_uuid.py.askama",
         &RequireUuid {
             module: uuid_module(v),
+            sqlite: !postgres,
         },
     )
 }

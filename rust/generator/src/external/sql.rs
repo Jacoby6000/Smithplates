@@ -1,7 +1,7 @@
 //! Python annotation view for service protocols. Parameter order, generated
 //! columns, table relationships and projections come from the SQL extractor.
 use super::{Data, Result, Term, Type, View};
-use crate::sql_ir::{self, Aggregate, Cardinality, Column, Expression, Query, Schema, Select};
+use crate::sql_ir::{self, Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
     model::Service,
     name,
@@ -167,14 +167,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                         .map(|c| parameter(v, &from.id, c))
                         .collect::<Result<_>>()?;
                     for join in joins {
-                        let model = name(&join.table.id);
-                        let key = v.strategy.member(model);
-                        let (key, ty) =
-                            match join.nested.ok_or("missing joined result cardinality")? {
-                                Cardinality::Many => (plural(&key), format!("list[{model}]")),
-                                Cardinality::Optional => (key, format!("{model} | None")),
-                                Cardinality::One => (key, model.to_string()),
-                            };
+                        let (key, ty) = crate::sql_models::joined_field(v, join)?;
                         fields.push(Rc::new(Parameter { name: key, ty }));
                     }
                     response.push(class.clone());
@@ -295,17 +288,4 @@ fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<
             }))
         })
         .collect()
-}
-
-fn plural(word: &str) -> String {
-    if word.ends_with('s') {
-        format!("{word}es")
-    } else if let Some(stem) = word.strip_suffix('y')
-        && !stem.is_empty()
-        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
-    {
-        format!("{stem}ies")
-    } else {
-        format!("{word}s")
-    }
 }

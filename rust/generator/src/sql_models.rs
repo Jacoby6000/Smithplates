@@ -11,6 +11,7 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
+pub(crate) use operations::joined_field;
 use shapes::{Closure, Shapes, members};
 pub(crate) use shapes::{annotation, uuid_module, uuid_type};
 
@@ -223,6 +224,7 @@ impl<'a> Cache<'a> {
         &mut self,
         v: &View<'_>,
         programs: &mut Programs,
+        sql: &crate::sql_ir::Schema,
     ) -> Result<String, String> {
         let ops = operations::ordered(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
@@ -281,7 +283,7 @@ impl<'a> Cache<'a> {
                 let mut results = Vec::new();
                 let mut operations = Vec::new();
                 for id in ops {
-                    let (operation, result) = operations::derive(v, id)?;
+                    let (operation, result) = operations::derive(v, id, sql.select_one_joins(id))?;
                     operations.push(operation);
                     results.extend(result);
                 }

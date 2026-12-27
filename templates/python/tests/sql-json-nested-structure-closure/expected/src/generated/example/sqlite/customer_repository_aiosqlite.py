@@ -75,7 +75,7 @@ class CustomerRepositoryAiosqliteService(CustomerRepositoryServiceProtocol[aiosq
                 """SELECT customers.id, customers.name, customers.contact, customers.labels, customers.contacts, customers.contact_map, customers.alternate_labels, customers.collection_only, customers.created_at
 FROM customers
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -128,7 +128,7 @@ WHERE id = ?;""",
                     _json_bind_collection_4d61705b537472696e672c20436f6e74616374496e666f5d(contact_map),
                     _json_bind_collection_4c6973745b537472696e675d(alternate_labels),
                     _json_bind_collection_4c6973745b436f6c6c656374696f6e4f6e6c7956616c75655d(collection_only),
-                    str(_require_uuid(id)),
+                    _bind_uuid(id),
                 ),
             )
             return cursor.rowcount > 0
@@ -145,7 +145,7 @@ WHERE id = ?;""",
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM customers WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -157,6 +157,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_json_timestamp(value: object) -> datetime:

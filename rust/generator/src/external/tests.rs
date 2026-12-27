@@ -400,13 +400,14 @@ fn uuid_imports_and_sparse_collections_match_both_protocols_and_drivers() {
             .join("templates/external/sql-additional-templates-override");
         let custom = render(&v, &root.canonicalize().unwrap()).unwrap();
         let mut cache = crate::sql_models::Cache::new(&model);
+        let sql = crate::sql_ir::extract(&model, &[]).unwrap();
         let mut programs = Programs::default();
         v.template = "models/models.ssp";
-        let models = cache.render(&v, &mut programs).unwrap();
+        let models = cache.render(&v, &mut programs, &sql).unwrap();
         assert!(models.contains("uuid = uuid_.UUID"));
         assert!(models.contains("id: uuid_.UUID"));
         v.template = "service_protocol.ssp";
-        let bundled = cache.render(&v, &mut programs).unwrap();
+        let bundled = cache.render(&v, &mut programs, &sql).unwrap();
         for text in [&custom, &bundled, &models] {
             assert!(text.contains("import uuid as uuid_"));
             assert!(text.contains("contacts: list[ContactId | None]"));
@@ -423,7 +424,7 @@ fn uuid_imports_and_sparse_collections_match_both_protocols_and_drivers() {
             "postgres/service_psycopg.ssp",
         ] {
             v.template = template;
-            let repo = crate::sql_repo::render(&v, &mut programs).unwrap();
+            let repo = crate::sql_repo::render(&v, &mut programs, &sql).unwrap();
             assert!(repo.contains("import uuid as uuid_"));
             assert!(repo.contains("isinstance(value, uuid_.UUID)"));
             assert!(repo.contains("contacts: list[ContactId | None]"));

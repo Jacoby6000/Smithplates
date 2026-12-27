@@ -50,7 +50,7 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
     }});
     let v = view(&model, &strategy, &[]);
     let parameters = |op| {
-        operations::derive(&v, op)
+        operations::derive(&v, op, &[])
             .unwrap()
             .0
             .parameters
@@ -70,24 +70,20 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
 
 #[test]
 fn ambiguous_relationships_are_rejected_before_rendering() {
-    let strategy = Strategy::new("python").unwrap();
     let fk = json!({"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"demo.db#User"}}});
     let model = json!({"shapes":{
         "smithy.api#String":{"type":"string"},
         "demo.db#User":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"users"}},
             "members":{"key":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}}}},
         "demo.db#Transfer":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"transfers"}},
-            "members":{"sender":fk,"recipient":fk}},
+            "members":{"id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},"sender":fk,"recipient":fk}},
         "demo.db#Read":{"type":"operation","input":{"target":shapes::DERIVED},"output":{"target":shapes::DERIVED},
             "traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{
                 "targetTable":"demo.db#User","joins":[{"table":"demo.db#Transfer"}]
             }}}
     }});
-    let ops = ["demo.db#Read".to_owned()];
-    let err = Cache::new(&model)
-        .render(&view(&model, &strategy, &ops), &mut Programs::default())
-        .unwrap_err();
-    assert!(err.contains("ambiguous foreign key"), "{err}");
+    let err = crate::sql_ir::extract(&model, &[]).unwrap_err();
+    assert!(err.contains("multiple @sqlForeignKey"), "{err}");
 }
 
 #[test]
@@ -115,7 +111,9 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
             .1
             .ends_with("    A = \"A\"\n    Z = \"a\\\"b\\\\c\\nd\"\n")
     );
-    let protocol = cache.render(&v, &mut programs).unwrap();
+    let protocol = cache
+        .render(&v, &mut programs, &Default::default())
+        .unwrap();
     assert!(protocol.contains("from custom.repo.state import State"));
     assert!(protocol.contains("from custom.repo.models.class__models import (\n    Failure,"));
     assert!(protocol.contains("states: list[State] | None,"));
@@ -158,24 +156,28 @@ fn shared_tables_keep_service_order_types_and_local_enums() {
         cache.enums(&local, &mut programs).unwrap()[0].0,
         "demo/db/state.py"
     );
-    let indirect = cache.render(&remote, &mut programs).unwrap();
+    let sql = Default::default();
+    let indirect = cache.render(&remote, &mut programs, &sql).unwrap();
     assert!(
         indirect.contains(
             "class Row:\n    id: str\n    state: State | None\n    when: datetime | None"
         )
     );
     assert!(indirect.contains("class Request:"));
-    let direct = cache.render(&local, &mut programs).unwrap();
+    let direct = cache.render(&local, &mut programs, &sql).unwrap();
     assert!(direct.contains("class Row:\n    when: float | None\n    id: str"));
     assert!(!direct.contains("class Request:"));
-    assert_eq!(cache.render(&remote, &mut programs).unwrap(), indirect);
+    assert_eq!(
+        cache.render(&remote, &mut programs, &sql).unwrap(),
+        indirect
+    );
     let bad = ["other#Bad".to_owned()];
     let invalid = View {
         operations: &bad,
         ..remote
     };
     assert_eq!(
-        cache.render(&invalid, &mut programs).unwrap_err(),
+        cache.render(&invalid, &mut programs, &sql).unwrap_err(),
         "undefined SQL shape other#Missing"
     );
 }

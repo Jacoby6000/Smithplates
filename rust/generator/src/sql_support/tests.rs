@@ -255,6 +255,11 @@ fn distinct_uuid_references_seed_both_rows_and_require_returned_key() {
     let shapes = &mut model["shapes"];
     shapes["sample.db#Parent"] = shapes["sample.db#Record"].clone();
     shapes["sample.db#Parent"]["traits"][TABLE]["name"] = "parents".into();
+    shapes["sample.db#Parent"]["members"]["code"] = json!({"target":"smithy.api#String",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlUniqueIndex":{}}});
+    shapes["smithy.api#Integer"] = json!({"type":"integer"});
+    shapes["sample.db#Parent"]["members"]["number"] = json!({"target":"smithy.api#Integer",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlUniqueIndex":{}}});
     for key in ["source", "destination"] {
         shapes["sample.db#Record"]["members"][key] = json!({"target":"smithy.api#String","traits":{
             "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Parent"}
@@ -262,9 +267,16 @@ fn distinct_uuid_references_seed_both_rows_and_require_returned_key() {
     }
     for template in [SQLITE, POSTGRES] {
         let text = generate(&model, &Value::Null, template);
-        for key in ["source", "destination"] {
+        for (key, suffix, number) in [("source", "", 42), ("destination", "-1", 43)] {
             let id = uuid::sample(key);
-            assert!(text.contains(&format!("INSERT INTO parents (id) VALUES ('{id}')")));
+            for updated in [false, true] {
+                let id = uuid::sample(&samples::suffix(key, updated));
+                let code = samples::suffix(&format!("code{suffix}"), updated);
+                let number = if updated { number + 2 } else { number };
+                assert!(text.contains(&format!(
+                    "INSERT INTO parents (id, code, number) VALUES ('{id}', 'integration-{code}', {number})"
+                )));
+            }
             assert!(text.contains(&format!("{key}=uuid.UUID(\"{id}\")")));
         }
     }

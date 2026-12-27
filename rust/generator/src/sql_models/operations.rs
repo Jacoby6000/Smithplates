@@ -1,11 +1,13 @@
 use super::shapes::{
     DERIVED, PRIMARY, TABLE, UNIT, annotation, columns, generated, has, managed_timestamp, members,
-    model, parameter, required, target,
+    model, parameter, target,
 };
 use super::{Field, Model};
-use crate::{View, name};
+use crate::{
+    View, name,
+    sql_ir::{Cardinality, Join},
+};
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 pub(super) struct Operation {
     pub name: String,
@@ -60,7 +62,11 @@ pub(super) fn ordered<'a>(v: &'a View<'_>) -> Vec<&'a str> {
     ids
 }
 
-pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>), String> {
+pub(super) fn derive(
+    v: &View<'_>,
+    id: &str,
+    joins: &[Join],
+) -> Result<(Operation, Option<Model>), String> {
     let op = v.shape(id);
     let input = op["input"]["target"].as_str().unwrap_or(UNIT);
     let output = op["output"]["target"].as_str().unwrap_or(UNIT);
@@ -89,10 +95,6 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
                 }
             }
             Query::SelectOne => {
-                let joins = spec["joins"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
                 let expected = if joins.is_empty() { table_id } else { DERIVED };
                 if output != expected {
                     return Err(format!("{id}: expected output {expected}, got {output}"));
@@ -206,87 +208,26 @@ fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str
     Ok(id)
 }
 
-fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Value]) -> Result<Model, String> {
+fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Join]) -> Result<Model, String> {
     let mut result = model(v, primary, false, None)?;
     result.name = format!("{}Result", name(op));
-    let mut sources = vec![primary];
-    let table_name = |id: &str| {
-        v.shape(id)["traits"][TABLE]["name"]
-            .as_str()
-            .unwrap_or_default()
-    };
-    let mut aliases = BTreeSet::from([table_name(primary)]);
     for join in joins {
-        let id = table_ref(v, op, &join["table"])?;
-        let alias = join["tableAlias"]
-            .as_str()
-            .unwrap_or_else(|| table_name(id));
-        if id == primary || !aliases.insert(alias) {
-            return Err(format!("{op}: duplicate join table or alias {alias}"));
-        }
-        if let Some(kind) = join["type"].as_str()
-            && !matches!(
-                kind.to_ascii_lowercase().as_str(),
-                "inner" | "left" | "right" | "full" | "cross"
-            )
-        {
-            return Err(format!("{op}: unknown join type {kind}"));
-        }
-        result.fields.push(nested_field(v, op, &sources, id)?);
-        sources.push(id);
+        let (name, ty) = joined_field(v, join)?;
+        result.fields.push(Field { name, ty });
     }
     Ok(result)
 }
 
-fn foreign_keys<'a>(v: &'a View<'_>, source: &str, destination: &str) -> Vec<&'a Value> {
-    let single_key = members(v.shape(destination))
-        .filter(|(_, m)| has(m, PRIMARY))
-        .count()
-        == 1;
-    members(v.shape(source))
-        .filter_map(|(_, member)| {
-            let fk = &member["traits"]["smithplates.codegen.sql#sqlForeignKey"];
-            let explicit = fk["column"]
-                .as_str()
-                .is_some_and(|column| !column.trim().is_empty());
-            (fk["references"] == destination && (explicit || single_key)).then_some(member)
-        })
-        .collect()
-}
-
-fn nested_field(v: &View<'_>, op: &str, sources: &[&str], id: &str) -> Result<Field, String> {
-    // The nearest preceding table with a relationship determines orientation.
-    for &source in sources.iter().rev() {
-        let reverse = foreign_keys(v, id, source);
-        let forward = foreign_keys(v, source, id);
-        let class = name(id);
-        let key = v.strategy.member(class);
-        match (reverse.as_slice(), forward.as_slice()) {
-            ([], []) => continue,
-            ([_], []) => {
-                return Ok(Field {
-                    name: plural(&key),
-                    ty: format!("list[{class}]"),
-                });
-            }
-            ([], [fk]) => {
-                return Ok(Field {
-                    name: key,
-                    ty: if required(fk) {
-                        class.to_owned()
-                    } else {
-                        format!("{class} | None")
-                    },
-                });
-            }
-            _ => {
-                return Err(format!(
-                    "{op}: ambiguous foreign key between {source} and {id}"
-                ));
-            }
-        }
-    }
-    Err(format!("{op}: missing foreign key for join to {id}"))
+pub(crate) fn joined_field(v: &View<'_>, join: &Join) -> Result<(String, String), String> {
+    let model = name(&join.table.id);
+    let key = v.strategy.member(model);
+    Ok(
+        match join.nested.ok_or("missing joined result cardinality")? {
+            Cardinality::Many => (plural(&key), format!("list[{model}]")),
+            Cardinality::Optional => (key, format!("{model} | None")),
+            Cardinality::One => (key, model.to_string()),
+        },
+    )
 }
 
 fn plural(word: &str) -> String {

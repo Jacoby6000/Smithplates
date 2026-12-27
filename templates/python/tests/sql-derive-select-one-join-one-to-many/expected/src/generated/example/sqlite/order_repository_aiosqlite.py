@@ -53,7 +53,7 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
 FROM orders AS orders
 LEFT JOIN order_lines AS ol ON orders.id = ol.order_id
 WHERE orders.id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -83,6 +83,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:

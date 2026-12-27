@@ -36,7 +36,7 @@ FROM widgets AS widgets
 INNER JOIN categories AS c ON widgets.category_id = c.id
 INNER JOIN departments AS d ON c.department_id = d.id
 WHERE widgets.id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -63,6 +63,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:

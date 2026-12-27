@@ -51,7 +51,7 @@ class WidgetRepositoryAiosqliteService(WidgetRepositoryServiceProtocol[aiosqlite
                 """SELECT widgets.id, widgets.foo, widgets.bar, widgets.created_at, widgets.updated_at
 FROM widgets
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -74,7 +74,7 @@ WHERE id = ?;""",
                 """UPDATE widgets
 SET foo = ?, bar = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? RETURNING updated_at;""",
-                (foo, bar, str(_require_uuid(id))),
+                (foo, bar, _bind_uuid(id)),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -91,7 +91,7 @@ WHERE id = ? RETURNING updated_at;""",
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM widgets WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -113,6 +113,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_datetime(row: tuple[object, ...] | sqlite3.Row, index: int) -> datetime:

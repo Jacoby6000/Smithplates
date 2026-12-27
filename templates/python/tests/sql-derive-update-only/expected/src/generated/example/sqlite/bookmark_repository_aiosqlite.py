@@ -27,7 +27,7 @@ class BookmarkRepositoryAiosqliteService(BookmarkRepositoryServiceProtocol[aiosq
                 """UPDATE bookmarks
 SET title = ?
 WHERE id = ?;""",
-                (title, str(_require_uuid(id))),
+                (title, _bind_uuid(id)),
             )
             return cursor.rowcount > 0
 
@@ -38,3 +38,7 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))

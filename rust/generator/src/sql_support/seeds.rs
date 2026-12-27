@@ -10,7 +10,26 @@ use std::collections::BTreeMap;
 
 struct Seed<'a> {
     table: &'a str,
-    values: BTreeMap<&'a str, &'a str>,
+    values: BTreeMap<&'a str, Input<'a>>,
+    row: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Input<'a> {
+    name: &'a str,
+    unique_row: Option<usize>,
+}
+
+impl<'a> Seed<'a> {
+    fn input(&self, field: Field<'a>) -> Input<'a> {
+        let name = field.column();
+        let unique = field.primary()
+            || !field.member["traits"]["smithplates.codegen.sql#sqlUniqueIndex"].is_null();
+        self.values.get(name).copied().unwrap_or(Input {
+            name,
+            unique_row: (unique && !self.values.is_empty()).then_some(self.row),
+        })
+    }
 }
 
 fn reference<'a>(
@@ -37,36 +56,39 @@ fn reference<'a>(
 
 fn collect<'a>(
     v: &'a View<'_>,
-    table: &'a str,
-    incoming: Option<(&'a str, &'a str)>,
+    seed: &Seed<'a>,
     path: &mut Vec<&'a str>,
     seeds: &mut Vec<Seed<'a>>,
 ) -> Result<(), String> {
-    path.push(table);
-    for field in fields(v.shape(table)).into_iter().filter(|f| !f.optional()) {
+    path.push(seed.table);
+    for field in fields(v.shape(seed.table))
+        .into_iter()
+        .filter(|f| !f.optional() || seed.values.contains_key(f.column()))
+    {
         let Some((target, key)) = reference(v, field)? else {
             continue;
         };
         if path.contains(&target) {
             continue;
         }
-        let input = incoming
-            .filter(|(column, _)| *column == field.column())
-            .map_or(field.column(), |(_, seed)| seed);
-        collect(v, target, Some((key.column(), input)), path, seeds)?;
+        let input = seed.input(field);
         // Different references to one target key need separate parent rows.
         if let Some(seed) = seeds.iter_mut().find(|s| {
             s.table == target
-                && s.values
-                    .get(key.column())
-                    .is_none_or(|&existing| existing == input)
+                && s.values.get(key.column()).map_or(
+                    key.member["traits"]["smithplates.codegen.sql#sqlForeignKey"].is_null(),
+                    |&existing| existing == input,
+                )
         }) {
             seed.values.insert(key.column(), input);
         } else {
-            seeds.push(Seed {
+            let parent = Seed {
                 table: target,
                 values: BTreeMap::from([(key.column(), input)]),
-            });
+                row: seeds.iter().filter(|s| s.table == target).count(),
+            };
+            collect(v, &parent, path, seeds)?;
+            seeds.push(parent);
         }
     }
     path.pop();
@@ -77,36 +99,55 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<String, String> {
+fn literal(
+    v: &View<'_>,
+    field: Field<'_>,
+    input: Input<'_>,
+    updated: bool,
+    offset: usize,
+) -> Result<String, String> {
     let source = reference(v, field)?.map_or(field, |(_, key)| key);
     let shape = v.shape(source.target());
     let traits = &source.member["traits"];
-    let suffix = suffix(seed, updated);
+    let mut suffix = suffix(input.name, updated);
+    if let Some(row) = input.unique_row.filter(|&row| row > 0) {
+        suffix.push_str(&format!("-{row}"));
+    }
+    let index = input.unique_row.map_or(0, |row| row + offset);
     let value = match shape["type"].as_str().unwrap_or_default() {
-        _ if !traits["smithplates.codegen.sql#sqlJson"].is_null() => "'{}'".into(),
+        _ if !traits["smithplates.codegen.sql#sqlJson"].is_null()
+            || shape["type"] == "document" =>
+        {
+            if index == 0 {
+                "'{}'".into()
+            } else {
+                format!("'{{\"seed\":{index}}}'")
+            }
+        }
         "string" if crate::ddl::uuid_member(&v.model["shapes"], field.member) => {
             quote(&uuid::sample(&suffix))
         }
         "string" => quote(&format!("integration-{suffix}")),
         "enum" => {
-            let (name, value) = enum_member(shape)?;
+            let (name, value) = enum_member(shape, index)?;
             quote(value.as_str().unwrap_or(name))
         }
-        "intEnum" => enum_member(shape)?.1.to_string(),
-        "integer" | "long" => "42".into(),
-        "boolean" => "true".into(),
+        "intEnum" => enum_member(shape, index)?.1.to_string(),
+        "integer" | "long" => (42 + index).to_string(),
+        "boolean" => (index == 0).to_string(),
+        "blob" if input.unique_row.is_some() => quote(&format!("seed-{index}")),
         "blob" => "X'00'".into(),
-        "document" => "'{}'".into(),
         "timestamp" => {
             let format = traits["smithy.api#timestampFormat"]
                 .as_str()
                 .or_else(|| shape["traits"]["smithy.api#timestampFormat"].as_str());
             if format == Some("epoch-seconds") {
-                "1704067200"
+                (1_704_067_200 + index).to_string()
+            } else if index == 0 {
+                "'2024-01-01T00:00:00Z'".into()
             } else {
-                "'2024-01-01T00:00:00Z'"
+                format!("'2024-01-01T00:00:00.{index:06}Z'")
             }
-            .into()
         }
         _ => {
             return Err(format!(
@@ -120,7 +161,12 @@ fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<
 
 pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, String> {
     let mut seeds = Vec::new();
-    collect(v, table, None, &mut Vec::new(), &mut seeds)?;
+    let root = Seed {
+        table,
+        values: BTreeMap::new(),
+        row: 0,
+    };
+    collect(v, &root, &mut Vec::new(), &mut seeds)?;
     let mut statements = Vec::new();
     for updated in [false, true] {
         for seed in &seeds {
@@ -131,12 +177,19 @@ pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, Strin
                 .trim();
             let mut names = Vec::new();
             let mut values = Vec::new();
+            let offset = if updated {
+                seeds.iter().filter(|s| s.table == seed.table).count()
+            } else {
+                0
+            };
             for field in fields(shape) {
-                if field.primary() || (!field.optional() && !field.managed()) {
+                if seed.values.contains_key(field.column())
+                    || field.primary()
+                    || (!field.optional() && !field.managed())
+                {
                     let key = field.column();
-                    let input = seed.values.get(key).copied().unwrap_or(key);
                     names.push(key);
-                    values.push(literal(v, field, input, updated)?);
+                    values.push(literal(v, field, seed.input(field), updated, offset)?);
                 }
             }
             if !names.is_empty() {

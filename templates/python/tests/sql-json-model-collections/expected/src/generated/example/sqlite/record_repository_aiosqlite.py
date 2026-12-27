@@ -65,7 +65,7 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
                 """SELECT records.id, records.leaves, records.choices, records.singleton_choices, records.groups
 FROM records
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -106,7 +106,7 @@ WHERE id = ?;""",
                     _json_bind_collection_4c6973745b43686f6963655d(choices),
                     _json_bind_collection_4c6973745b53696e676c65746f6e43686f6963655d(singleton_choices),
                     _json_bind_collection_4d61705b537472696e672c204c6973745b4272616e63685d5d(groups),
-                    str(_require_uuid(id)),
+                    _bind_uuid(id),
                 ),
             )
             return cursor.rowcount > 0
@@ -123,7 +123,7 @@ WHERE id = ?;""",
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM records WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -135,6 +135,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_to_Branch(data: dict[str, object]) -> Branch:

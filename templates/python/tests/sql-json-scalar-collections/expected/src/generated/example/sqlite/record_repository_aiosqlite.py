@@ -72,7 +72,7 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
                 """SELECT records.id, records.instants, records.instant_map, records.amounts, records.amount_map, records.payloads, records.payload_map, records.instant_groups, records.nested_amounts, records.optional_instants
 FROM records
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -132,7 +132,7 @@ WHERE id = ?;""",
                         nested_amounts
                     ),
                     _json_bind_collection_4c6973745b54696d657374616d705d(optional_instants),
-                    str(_require_uuid(id)),
+                    _bind_uuid(id),
                 ),
             )
             return cursor.rowcount > 0
@@ -149,7 +149,7 @@ WHERE id = ?;""",
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM records WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -161,6 +161,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_json_timestamp(value: object) -> datetime:

@@ -34,7 +34,7 @@ class CategoryRepositoryAiosqliteService(CategoryRepositoryServiceProtocol[aiosq
         async def execute(conn: aiosqlite.Connection) -> CreateCategoryRecordOutput:
             cursor = await conn.execute(
                 """INSERT INTO categories (name, store_id) VALUES (?, ?) RETURNING id;""",
-                (name, str(_require_uuid(store_id))),
+                (name, _bind_uuid(store_id)),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -59,7 +59,7 @@ class CategoryRepositoryAiosqliteService(CategoryRepositoryServiceProtocol[aiosq
 FROM categories AS categories
 INNER JOIN stores AS s ON categories.store_id = s.id
 WHERE categories.id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -81,6 +81,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _as_sqlite_named_row(

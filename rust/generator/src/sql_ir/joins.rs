@@ -48,7 +48,7 @@ pub(super) fn resolve(
         let mut on = None;
         let mut nested = None;
         if kind != JoinKind::Cross || select_one {
-            let (columns, cardinality) = relationship(schema, &from, &joins, &table)?;
+            let (columns, cardinality) = relationship(schema, &from, &joins, &table, kind)?;
             if kind != JoinKind::Cross {
                 on = Some(columns);
             }
@@ -84,16 +84,25 @@ fn relationship(
     from: &TableRef,
     joins: &[Join],
     right: &TableRef,
+    kind: JoinKind,
 ) -> Result<((QualifiedColumn, QualifiedColumn), Cardinality), String> {
     let target = schema.table(&right.id)?;
     // Resolve transitive joins from the nearest previous related table.
-    for left in joins.iter().rev().map(|j| &j.table).chain([from]) {
+    let previous = joins.iter().rev().map(|join| {
+        // An absent parent nulls even a required FK on a subsequent outer join.
+        let nullable = matches!(join.kind, JoinKind::Left | JoinKind::Full)
+            && matches!(join.nested, Some(Cardinality::Optional | Cardinality::Many));
+        (&join.table, nullable)
+    });
+    for (left, nullable) in previous.chain([(from, false)]) {
         let source = schema.table(&left.id)?;
         let forward = edges(source, target).map(|(column, fk)| {
-            let cardinality = if column.required {
-                Cardinality::One
-            } else {
+            let cardinality = if !column.required
+                || nullable && matches!(kind, JoinKind::Left | JoinKind::Full)
+            {
                 Cardinality::Optional
+            } else {
+                Cardinality::One
             };
             (
                 (left.qualify(&column.name), right.qualify(&fk.column)),

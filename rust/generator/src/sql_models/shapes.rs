@@ -78,6 +78,7 @@ pub(super) struct Closure<'a> {
     models: BTreeSet<&'a str>,
     enums: BTreeSet<&'a str>,
     aliases: BTreeSet<String>,
+    uses_uuid: bool,
 }
 
 impl<'a> Closure<'a> {
@@ -102,8 +103,11 @@ impl<'a> Closure<'a> {
             let shape = &shapes[id];
             let mut visit = |member: &'a Value| -> Result<(), String> {
                 let target = target(member)?;
-                if namespace(target) != "smithy.api" && uuid_member(shapes, member) {
-                    self.aliases.insert(name(target).into());
+                if uuid_member(shapes, member) {
+                    self.uses_uuid = true;
+                    if namespace(target) != "smithy.api" {
+                        self.aliases.insert(name(target).into());
+                    }
                 }
                 pending.push(target);
                 Ok(())
@@ -120,6 +124,7 @@ impl<'a> Closure<'a> {
                 Some("list" | "set") => visit(&shape["member"])?,
                 Some("map") => visit(&shape["value"])?,
                 Some("string") if has(shape, UUID) => {
+                    self.uses_uuid = true;
                     self.aliases.insert(name(id).into());
                 }
                 Some("enum" | "intEnum") => {
@@ -201,6 +206,44 @@ pub(crate) fn uuid_type(v: &View<'_>, id: &str, member: &Value) -> Option<String
     })
 }
 
+// Collection codecs follow the column, including sparse elements. Alias names
+// can differ, but a UUID must occur at the same depth in the same containers.
+fn compatible_projection<'a>(
+    shapes: &'a Value,
+    mut column: &'a Value,
+    mut field: &'a Value,
+) -> Result<bool, String> {
+    let mut seen = BTreeSet::new();
+    loop {
+        let (left, right) = (target(column)?, target(field)?);
+        let (a, b) = (uuid_member(shapes, column), uuid_member(shapes, field));
+        if a || b || left == right {
+            return Ok(a == b);
+        }
+        let (source, output) = (&shapes[left], &shapes[right]);
+        let kind = source["type"].as_str();
+        if matches!(kind, Some("list" | "map" | "set"))
+            && kind == output["type"].as_str()
+            && has(source, "smithy.api#sparse") == has(output, "smithy.api#sparse")
+        {
+            if !seen.insert(left) {
+                return Err(format!("recursive SQL collection {left}"));
+            }
+            let child = if kind == Some("map") {
+                "value"
+            } else {
+                "member"
+            };
+            column = &source[child];
+            field = &output[child];
+        } else {
+            let mut closure = Closure::default();
+            closure.walk(shapes, vec![left, right])?;
+            return Ok(!closure.uses_uuid);
+        }
+    }
+}
+
 /// A shared insert wrapper must describe the same UUID fields for every RETURNING clause.
 pub(super) fn insert_tables<'a>(
     shapes: &'a Value,
@@ -215,6 +258,17 @@ pub(super) fn insert_tables<'a>(
             continue;
         };
         let output = target(&op["output"])?;
+        for (key, member) in members(&shapes[output]) {
+            let column = &shapes[table]["members"][key];
+            let infer = !has(&shapes[output], TABLE)
+                && uuid_member(shapes, column)
+                && shapes[target(member)?]["type"] == "string";
+            if !infer && !compatible_projection(shapes, column, member)? {
+                return Err(format!(
+                    "{output}${key}: incompatible UUID mapping for {table}"
+                ));
+            }
+        }
         if let Some(previous) = tables.insert(output, table)
             && previous != table
             && members(&shapes[output]).any(|(key, _)| {
@@ -257,17 +311,12 @@ pub(super) fn model(
                 let column = &v.shape(source)["members"][key];
                 let uuid = uuid_member(&v.model["shapes"], column);
                 let declared = uuid_member(&v.model["shapes"], member);
-                if uuid && !declared && v.shape(target(member)?)["type"] == "string" {
+                if uuid && !declared {
                     let suffix = if optional { " | None" } else { "" };
                     return Ok(Field {
                         name: key.into(),
                         ty: format!("{}.UUID{suffix}", uuid_module(v)),
                     });
-                }
-                if uuid != declared {
-                    return Err(format!(
-                        "{id}${key}: incompatible UUID mapping for {source}"
-                    ));
                 }
             }
             field(v, key, member, optional, direct)

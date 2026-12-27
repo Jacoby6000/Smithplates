@@ -254,6 +254,7 @@ pub(super) fn mappings(
 #[template(path = "sql_repo/json_reader.py.askama", escape = "none")]
 struct Reader<'a> {
     helper: &'a str,
+    class: &'a str,
     document: bool,
     postgres: bool,
     named: bool,
@@ -262,7 +263,7 @@ struct Reader<'a> {
     suffix: &'a str,
 }
 
-crate::expose!(Reader<'_> { helper, document, postgres, named, args, key, suffix });
+crate::expose!(Reader<'_> { helper, class, document, postgres, named, args, key, suffix });
 
 pub(super) fn readers(
     v: &View<'_>,
@@ -279,17 +280,22 @@ pub(super) fn readers(
         }
         match ty.leaf() {
             Type::Model(id) if usage.closure.contains(id) => {
-                types.insert((if v.shape(id)["type"] == "union" { 0 } else { 1 }, name(id)));
+                types.insert((
+                    if v.shape(id)["type"] == "union" { 0 } else { 1 },
+                    name(id),
+                    ty.leaf().helper(),
+                ));
             }
             Type::Scalar("Document") if sql == "Document" => {
-                types.insert((2, "Document"));
+                types.insert((2, "Document", ty.helper()));
             }
             _ => {}
         }
     }
-    for (kind, helper) in types {
+    for (kind, class, helper) in types {
         let page = Reader {
-            helper,
+            helper: &helper,
+            class,
             document: kind == 2,
             postgres,
             named,

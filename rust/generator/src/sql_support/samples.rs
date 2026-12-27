@@ -78,12 +78,14 @@ pub(super) fn fields(shape: &Value) -> Vec<Field<'_>> {
     fields
 }
 
-pub(super) fn enum_member(shape: &Value) -> Result<(&str, &Value), String> {
-    shape["members"]
-        .as_object()
-        .and_then(|m| m.iter().min_by_key(|(k, _)| *k))
-        .map(|(k, v)| (k.as_str(), &v["traits"]["smithy.api#enumValue"]))
-        .ok_or_else(|| "empty SQL enum".into())
+pub(super) fn enum_member(shape: &Value, index: usize) -> Result<(&str, &Value), String> {
+    let mut variants: Vec<_> = shape["members"].as_object().into_iter().flatten().collect();
+    variants.sort_unstable_by_key(|(k, _)| *k);
+    let (key, member) = variants
+        .get(index)
+        .or_else(|| variants.first())
+        .ok_or("empty SQL enum")?;
+    Ok((key.as_str(), &member["traits"]["smithy.api#enumValue"]))
 }
 
 pub(super) fn suffix(seed: &str, updated: bool) -> String {
@@ -175,8 +177,11 @@ impl Sampler<'_, '_> {
         let number = if self.updated { "7.0" } else { "3.5" };
         let value = match shape["type"].as_str().unwrap_or_default() {
             "string" if crate::ddl::uuid_member(&self.v.model["shapes"], member) => {
-                self.imports.extra.insert("import uuid");
-                format!("uuid.UUID(\"{}\")", uuid::sample(&suffix))
+                format!(
+                    "{}(\"{}\")",
+                    self.imports.uuid_type(self.v),
+                    uuid::sample(&suffix)
+                )
             }
             "string" if seed == "id" || seed.ends_with("_id") => {
                 format!("\"{}\"", uuid::sample(&suffix))
@@ -190,19 +195,21 @@ impl Sampler<'_, '_> {
             "blob" => format!("b\"integration-{suffix}\""),
             "document" => r#"{"integration": True}"#.into(),
             "bigDecimal" => {
-                self.imports.extra.insert("from decimal import Decimal");
+                self.imports
+                    .extra
+                    .insert("from decimal import Decimal".into());
                 format!("Decimal(\"{number}\")")
             }
             "timestamp" => {
                 self.imports
                     .extra
-                    .insert("from datetime import datetime, timezone");
+                    .insert("from datetime import datetime, timezone".into());
                 let day = if self.updated { 2 } else { 1 };
                 format!("datetime(2024, 1, {day}, tzinfo=timezone.utc)")
             }
             "enum" | "intEnum" => {
                 self.imports.enums.insert(class.into());
-                format!("{class}.{}", enum_member(shape)?.0)
+                format!("{class}.{}", enum_member(shape, 0)?.0)
             }
             "structure" => {
                 self.imports.models.insert(class.into());

@@ -12,14 +12,14 @@ pub(super) struct Integration<'a> {
     class: String,
     fixture: String,
     imports: String,
-    extra_imports: Vec<&'static str>,
+    extra_imports: Vec<String>,
     migration_class: &'static str,
     migration_module: String,
     directory: String,
     setup: Vec<String>,
     insert: Call,
     key: &'a str,
-    key_type: &'static str,
+    key_type: String,
     select: String,
     result: String,
     update: Option<Call>,
@@ -208,10 +208,20 @@ fn directory(v: &View<'_>) -> String {
 pub(super) struct Imports {
     pub models: BTreeSet<String>,
     pub enums: BTreeSet<String>,
-    pub extra: BTreeSet<&'static str>,
+    pub extra: BTreeSet<String>,
 }
 
 impl Imports {
+    pub(super) fn uuid_type(&mut self, v: &View<'_>) -> String {
+        let module = crate::sql_models::uuid_module(v);
+        self.extra.insert(if module == "uuid" {
+            "import uuid".into()
+        } else {
+            format!("import uuid as {module}")
+        });
+        format!("{module}.UUID")
+    }
+
     fn local(
         &self,
         v: &View<'_>,
@@ -260,10 +270,9 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
     let key = primary.map_or("id", |field| field.name);
     let key_type =
         if primary.is_some_and(|field| crate::ddl::uuid_member(&v.model["shapes"], field.member)) {
-            imports.extra.insert("import uuid");
-            "uuid.UUID"
+            imports.uuid_type(v)
         } else {
-            "str"
+            "str".into()
         };
     let result = if select.joined {
         format!("{}Result", name(select.id))

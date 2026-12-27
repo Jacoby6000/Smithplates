@@ -50,7 +50,7 @@ class FlagRepositoryAiosqliteService(FlagRepositoryServiceProtocol[aiosqlite.Con
                 """SELECT flags.id, flags.label, flags.enabled
 FROM flags
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -73,7 +73,7 @@ WHERE id = ?;""",
                 """UPDATE flags
 SET label = ?, enabled = ?
 WHERE id = ?;""",
-                (label, enabled, str(_require_uuid(id))),
+                (label, enabled, _bind_uuid(id)),
             )
             return cursor.rowcount > 0
 
@@ -92,6 +92,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:

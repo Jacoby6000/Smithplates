@@ -62,6 +62,7 @@ pub fn generate(
         // A SQL deck can supply the only copy of a protected HTTP model.
         // Validate both features before loading or caching any pages.
         let mut features = Vec::new();
+        let mut sql_schema = crate::sql_ir::Schema::default();
         let mut protected_http = false;
         for (feature, marker) in [("sql", model::SQL), ("http", model::HTTP)] {
             let section = &settings[feature];
@@ -71,7 +72,8 @@ pub fn generate(
             let available = model::services(model, marker)?;
             let mut warnings = Vec::new();
             if feature == "sql" {
-                let (_, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
+                let (schema, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
+                sql_schema = schema;
                 for (path, content) in ddl.migrations(section)? {
                     result.insert(&path, content.into_bytes())?;
                 }
@@ -155,6 +157,7 @@ pub fn generate(
                     }
                     let plan = Plan {
                         model,
+                        sql_schema: &sql_schema,
                         settings,
                         language,
                         entry,
@@ -179,6 +182,7 @@ pub fn generate(
 
 struct Plan<'a> {
     model: &'a Value,
+    sql_schema: &'a crate::sql_ir::Schema,
     settings: &'a Value,
     language: &'a str,
     entry: &'a Value,
@@ -290,9 +294,14 @@ impl Plan<'_> {
                 Source::Bundled => {
                     // A model group can narrow the set of reserved class names.
                     let text = if a.binding.kind == "model" && g.members.is_some() {
-                        render(&v, &mut RenderCache::new(self.model), programs)
+                        render(
+                            &v,
+                            &mut RenderCache::new(self.model),
+                            programs,
+                            self.sql_schema,
+                        )
                     } else {
-                        render(&v, &mut cache, programs)
+                        render(&v, &mut cache, programs, self.sql_schema)
                     }
                     .map_err(|e| format!("{} ({}): {e}", a.id, g.service.id))?;
                     if text.is_empty() && sql {
@@ -525,16 +534,21 @@ impl<'a> RenderCache<'a> {
     }
 }
 
-fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) -> Result<String> {
+fn render(
+    v: &View<'_>,
+    cache: &mut RenderCache<'_>,
+    programs: &mut Programs,
+    sql: &crate::sql_ir::Schema,
+) -> Result<String> {
     match (v.language, v.role, v.template) {
         ("rust", _, _) => crate::reqwest::render(v, programs),
         ("typescript", "models", _) => crate::ts_models::render(v, programs),
         ("typescript", "client", _) => crate::ts_client::render(v, programs),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
-            cache.sql_models.render(v, programs)
+            cache.sql_models.render(v, programs, sql)
         }
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
-            crate::sql_repo::render(v, programs)
+            crate::sql_repo::render(v, programs, sql)
         }
         ("python", "sql", _) => crate::sql_support::render(v, programs),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {

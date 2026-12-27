@@ -29,7 +29,7 @@ class CategoryRepositoryAiosqliteService(CategoryRepositoryServiceProtocol[aiosq
         async def execute(conn: aiosqlite.Connection) -> uuid.UUID:
             cursor = await conn.execute(
                 """INSERT INTO categories (name, parent_category_id) VALUES (?, ?) RETURNING id;""",
-                (name, None if parent_category_id is None else str(_require_uuid(parent_category_id))),
+                (name, None if parent_category_id is None else _bind_uuid(parent_category_id)),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -50,7 +50,7 @@ class CategoryRepositoryAiosqliteService(CategoryRepositoryServiceProtocol[aiosq
                 """SELECT categories.id, categories.name, categories.parent_category_id
 FROM categories
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -72,6 +72,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:

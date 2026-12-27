@@ -57,7 +57,7 @@ class ShipmentRepositoryAiosqliteService(ShipmentRepositoryServiceProtocol[aiosq
                 """SELECT shipments.id, shipments.label, shipments.destination, shipments.state, shipments.created_at
 FROM shipments
 WHERE id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -88,7 +88,7 @@ WHERE id = ?;""",
                 """UPDATE shipments
 SET label = ?, destination = ?, state = ?
 WHERE id = ?;""",
-                (label, _json_bind_PostalAddress(destination), _json_bind_DeliveryState(state), str(_require_uuid(id))),
+                (label, _json_bind_PostalAddress(destination), _json_bind_DeliveryState(state), _bind_uuid(id)),
             )
             return cursor.rowcount > 0
 
@@ -104,7 +104,7 @@ WHERE id = ?;""",
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM shipments WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
@@ -116,6 +116,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_json_timestamp(value: object) -> datetime:

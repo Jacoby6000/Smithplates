@@ -276,7 +276,11 @@ impl Usage {
     }
 }
 
-pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
+pub fn render(
+    v: &View<'_>,
+    programs: &mut Programs,
+    sql: &crate::sql_ir::Schema,
+) -> Result<String, String> {
     let (postgres, implementation, connection, transaction) = match v.template {
         "sqlite/service_aiosqlite.ssp" => (
             false,
@@ -294,7 +298,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     };
     let service = name(v.service);
     let otel = Telemetry::new(v);
-    let queries = query::plan(v, postgres)?;
+    let queries = query::plan(v, postgres, sql)?;
     let usage = Usage::collect(v, &queries, postgres)?;
     let imports = usage.imports(v, postgres, &otel, !queries.is_empty());
     let mut body = format!(
@@ -311,7 +315,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         }
     }
     if usage.uuid_bind {
-        helpers.push(readers::require_uuid(v, programs)?);
+        helpers.push(readers::require_uuid(v, postgres, programs)?);
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {

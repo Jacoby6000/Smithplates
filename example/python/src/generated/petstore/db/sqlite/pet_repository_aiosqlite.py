@@ -58,8 +58,8 @@ class PetRepositoryAiosqliteService(PetRepositoryServiceProtocol[aiosqlite.Conne
                     name,
                     status,
                     species,
-                    str(_require_uuid(category_id)),
-                    None if owner_id is None else str(_require_uuid(owner_id)),
+                    _bind_uuid(category_id),
+                    None if owner_id is None else _bind_uuid(owner_id),
                     tag_count,
                     _json_bind_PetTags(tags),
                     _json_bind_PetHighlight(featured_attribute),
@@ -93,7 +93,7 @@ INNER JOIN stores AS s ON c.store_id = s.id
 LEFT JOIN owners AS o ON pets.owner_id = o.id
 LEFT JOIN pet_profiles AS pp ON pets.id = pp.pet_id
 WHERE pets.id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -171,14 +171,14 @@ WHERE id = ? RETURNING updated_at;""",
                     name,
                     status,
                     species,
-                    str(_require_uuid(category_id)),
-                    None if owner_id is None else str(_require_uuid(owner_id)),
+                    _bind_uuid(category_id),
+                    None if owner_id is None else _bind_uuid(owner_id),
                     tag_count,
                     _json_bind_PetTags(tags),
                     _json_bind_PetHighlight(featured_attribute),
                     photo,
                     None if adopted_at is None else _timestamp_bind_epoch_seconds(adopted_at),
-                    str(_require_uuid(id)),
+                    _bind_uuid(id),
                 ),
             )
             row = await cursor.fetchone()
@@ -198,7 +198,7 @@ WHERE id = ? RETURNING updated_at;""",
         async def execute(conn: aiosqlite.Connection) -> DeletePetRecordOutput:
             cursor = await conn.execute(
                 """DELETE FROM pets WHERE id = ? RETURNING id;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return DeletePetRecordOutput(
@@ -212,6 +212,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_to_PetHighlight(data: dict[str, object]) -> PetHighlight:

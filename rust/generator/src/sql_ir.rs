@@ -26,6 +26,15 @@ pub struct Schema {
     pub queries: BTreeMap<String, Query>,
 }
 
+impl Schema {
+    pub(crate) fn select_one_joins(&self, id: &str) -> &[Join] {
+        match self.queries.get(id) {
+            Some(Query::SelectOne { joins, .. }) => joins,
+            _ => &[],
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SqlService {
     pub version: String,

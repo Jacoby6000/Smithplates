@@ -31,8 +31,8 @@ class AccountRepositoryAiosqliteService(AccountRepositoryServiceProtocol[aiosqli
             cursor = await conn.execute(
                 """INSERT INTO accounts (tenant_id, external_id) VALUES (?, ?) RETURNING id;""",
                 (
-                    None if tenant_id is None else str(_require_uuid(tenant_id)),
-                    None if external_id is None else str(_require_uuid(external_id)),
+                    None if tenant_id is None else _bind_uuid(tenant_id),
+                    None if external_id is None else _bind_uuid(external_id),
                 ),
             )
             row = await cursor.fetchone()
@@ -47,6 +47,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:

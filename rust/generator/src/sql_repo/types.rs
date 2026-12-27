@@ -139,17 +139,18 @@ impl Type {
 
     pub fn helper(&self) -> String {
         let sql = self.sql_name();
-        match self {
-            Self::List(_) | Self::Map(_) => {
-                use std::fmt::Write;
-                let mut key = String::from("collection_");
-                for byte in sql.bytes() {
-                    write!(key, "{byte:02x}").unwrap();
-                }
-                key
-            }
-            _ => sql,
+        // JSON models named uuid or uuid_col share the scalar reader namespace.
+        if !matches!(self, Self::List(_) | Self::Map(_))
+            && !matches!(sql.as_str(), "uuid" | "uuid_col")
+        {
+            return sql;
         }
+        use std::fmt::Write;
+        let mut key = String::from("collection_");
+        for byte in sql.bytes() {
+            write!(key, "{byte:02x}").unwrap();
+        }
+        key
     }
 }
 
@@ -167,7 +168,6 @@ pub(super) struct Column {
     pub json: bool,
     pub epoch: bool,
     pub enum_type: bool,
-    pub foreign: Option<(String, Option<String>, bool)>,
     pub reader: &'static str,
 }
 
@@ -229,7 +229,6 @@ impl Column {
             Type::Scalar("String") => "str",
             _ => return Err(format!("unsupported SQL column {field} of type {id}")),
         };
-        let fk = &traits["smithplates.codegen.sql#sqlForeignKey"];
         Ok(Self {
             member: field.to_owned(),
             column: text(&traits["smithplates.codegen.sql#sqlColumn"]["name"])
@@ -246,13 +245,6 @@ impl Column {
             reader,
             optional: !primary && !auto && !required(member),
             enum_type: matches!(shape["type"].as_str(), Some("enum" | "intEnum")),
-            foreign: text(&fk["references"]).map(|table| {
-                (
-                    table.to_owned(),
-                    text(&fk["column"]).map(str::to_owned),
-                    required(member),
-                )
-            }),
         })
     }
 

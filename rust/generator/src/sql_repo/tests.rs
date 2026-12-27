@@ -33,7 +33,11 @@ fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, S
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    render(&view, &mut Programs::default())
+    render(
+        &view,
+        &mut Programs::default(),
+        &crate::sql_ir::extract(model, &[])?,
+    )
 }
 
 fn schema() -> Value {
@@ -165,6 +169,6 @@ fn ambiguous_join_is_rejected_before_rendering() {
     assert!(
         generate(&model, &Value::Null, false)
             .unwrap_err()
-            .contains("ambiguous foreign key")
+            .contains("multiple @sqlForeignKey")
     );
 }

@@ -36,7 +36,7 @@ FROM departments AS departments
 LEFT JOIN categories AS c ON departments.id = c.department_id
 LEFT JOIN widgets AS w ON c.id = w.category_id
 WHERE departments.id = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -76,6 +76,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:

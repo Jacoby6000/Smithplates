@@ -81,7 +81,7 @@ for selectors and arguments.
 - Use a **dedicated SQL namespace** (for example `example.db`) separate from HTTP API namespaces. Do not share shapes with `@httpService` models; see [Integration — HTTP and SQL model separation](integration.md#http-and-sql-model-separation).
 - Use flat `operations` lists on `@sqlService` services, not Smithy `resources` (resource properties cannot carry SQL member traits).
 - Derive DML with `@sqlDeriveInsert`, `@sqlDeriveUpdate`, `@sqlDeriveDelete`, `@sqlDeriveSelectOne`, or `@sqlDeriveSelect` on operations; use `DerivedStruct` as derive input (and derive-select output). `@sqlDeriveInsert` rejects target tables that participate in a cycle made entirely of `@required` foreign-key members, because safely inserting those rows requires deferred constraint evaluation. Cycles with at least one optional FK remain derivable.
-- `@sqlDeriveSelectOne` accepts optional `joins`; when present, output must be `DerivedStruct` and codegen expands nested joined table structures from `@sqlForeignKey` cardinality (singular member for many-to-one/one-to-one, list member for one-to-many). Singular nested members are optional when the joining FK member is optional in Smithy, required when the FK member is `@required`. Each join after the first resolves its ON clause from the nearest prior joined table when no direct FK exists on the target table.
+- `@sqlDeriveSelectOne` accepts optional `joins`; when present, output must be `DerivedStruct` and codegen expands nested joined table structures from `@sqlForeignKey` cardinality (singular member for many-to-one/one-to-one, list member for one-to-many). Each join resolves its `ON` clause from the nearest preceding related table. Singular members are optional for optional foreign keys. In a chain of left joins, a missing parent also makes subsequent joins through that parent optional, even for `@required` foreign keys.
 - Bind repository SQL to service methods by matching operation shape ids on derive traits.
 
 ### Quick example
@@ -348,9 +348,10 @@ same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
 and all dependent references together in one migration.
 
 Typed JSON fields store UUIDs as strings. Sparse lists and maps preserve
-`None` elements and values. When an insert result also serves as a JSON
-structure, declare its UUID fields with `@sqlUuid` or use separate shapes.
-Generation rejects conflicting inferred and declared types. Generated
+`None` elements and values. A `RETURNING` collection must match the column's
+UUID element types, nesting and sparsity. When an insert result also serves
+as a table or JSON structure, declare matching UUID fields or use separate
+shapes. Generation rejects conflicting inferred and declared types. Generated
 lifecycle tests require a single primary key returned by the insert.
 Repository methods also support composite keys and other insert projections.
 

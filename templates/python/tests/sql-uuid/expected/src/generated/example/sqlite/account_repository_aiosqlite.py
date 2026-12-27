@@ -37,8 +37,8 @@ class AccountRepositoryAiosqliteService(AccountRepositoryServiceProtocol[aiosqli
             cursor = await conn.execute(
                 """INSERT INTO accounts (parent, token, contacts, external_id) VALUES (?, ?, ?, ?) RETURNING pk;""",
                 (
-                    None if parent is None else str(_require_uuid(parent)),
-                    str(_require_uuid(token)),
+                    None if parent is None else _bind_uuid(parent),
+                    _bind_uuid(token),
                     _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
                     external_id,
                 ),
@@ -65,7 +65,7 @@ class AccountRepositoryAiosqliteService(AccountRepositoryServiceProtocol[aiosqli
                 """SELECT accounts.pk, accounts.parent, accounts.token, accounts.contacts, accounts.external_id
 FROM accounts
 WHERE pk = ?;""",
-                (str(_require_uuid(id)),),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -98,11 +98,11 @@ WHERE pk = ?;""",
 SET parent = ?, token = ?, contacts = ?, external_id = ?
 WHERE pk = ?;""",
                 (
-                    None if parent is None else str(_require_uuid(parent)),
-                    str(_require_uuid(token)),
+                    None if parent is None else _bind_uuid(parent),
+                    _bind_uuid(token),
                     _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
                     external_id,
-                    str(_require_uuid(id)),
+                    _bind_uuid(id),
                 ),
             )
             return Updated(
@@ -116,6 +116,10 @@ def _require_uuid(value: object) -> uuid.UUID:
     if not isinstance(value, uuid.UUID):
         raise TypeError("expected uuid.UUID")
     return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _json_bind_collection_4c6973745b436f6e7461637449645d(value: list[ContactId] | None) -> str | None:

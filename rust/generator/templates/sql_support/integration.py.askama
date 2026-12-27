@@ -41,7 +41,7 @@ async def test_derived_sql_methods_lifecycle({{ fixture }}: {{ class }}) -> None
 {% endif %}
     fetched = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert isinstance(fetched, {{ result }})
-{% if key_type == "uuid.UUID" %}    assert fetched.{{ key }} == entity_id
+{% if key_type != "str" %}    assert fetched.{{ key }} == entity_id
 {% endif -%}
 {% for line in assertions %}    {{ line }}
 {% endfor %}{% if let Some(call) = update %}

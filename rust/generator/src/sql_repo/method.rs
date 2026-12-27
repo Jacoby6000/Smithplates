@@ -18,10 +18,12 @@ impl Column {
                 bind
             }
         } else if self.reader == "uuid" {
-            let mut bind = format!("_require_uuid({key})");
-            if !postgres {
-                bind = format!("str({bind})");
-            }
+            let helper = if postgres {
+                "_require_uuid"
+            } else {
+                "_bind_uuid"
+            };
+            let mut bind = format!("{helper}({key})");
             if self.optional {
                 bind = format!("None if {key} is None else {bind}");
             }
@@ -150,7 +152,7 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         writeln!(out, "{}: list[{}] = []", n.member, n.shape).unwrap();
     }
     for n in collections() {
-        writeln!(out, "for joined_row in rows:\n    if joined_row[{}] is not None:\n        {}.append(\n            {}(", n.offset, n.member, n.shape).unwrap();
+        writeln!(out, "for joined_row in rows:\n    if joined_row[{}] is not None:\n        {}.append(\n            {}(", n.key_index(), n.member, n.shape).unwrap();
         assignments(
             &mut out,
             &n.fields,
@@ -165,7 +167,7 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
     assignments(&mut out, &q.fields, row, 0, "    ", q.dict);
     for n in q.nested.iter().filter(|n| !n.collection) {
         let guard = if n.optional {
-            format!("None\n    if row[{}] is None\n    else ", n.offset)
+            format!("None\n    if row[{}] is None\n    else ", n.key_index())
         } else {
             String::new()
         };

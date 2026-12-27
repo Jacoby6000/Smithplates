@@ -1,6 +1,8 @@
 use super::types::{Column, Table, has, members, target};
-use crate::{View, name};
-use serde_json::Value;
+use crate::{
+    View, name,
+    sql_ir::{Cardinality, Join, JoinKind, Schema},
+};
 use std::collections::{HashMap, hash_map::Entry};
 use std::fmt::Write;
 
@@ -21,6 +23,12 @@ pub(super) struct Nested {
     pub optional: bool,
     pub offset: usize,
     pub fields: Vec<Column>,
+}
+
+impl Nested {
+    pub fn key_index(&self) -> usize {
+        self.offset + self.fields.iter().position(|c| c.primary).unwrap_or(0)
+    }
 }
 
 pub(super) struct Query {
@@ -59,7 +67,7 @@ impl Query {
     }
 }
 
-pub(super) fn plan(v: &View<'_>, postgres: bool) -> Result<Vec<Query>, String> {
+pub(super) fn plan(v: &View<'_>, postgres: bool, sql: &Schema) -> Result<Vec<Query>, String> {
     let mut queries = Vec::new();
     let mut tables = HashMap::new();
     for id in v.operations {
@@ -91,8 +99,16 @@ pub(super) fn plan(v: &View<'_>, postgres: bool) -> Result<Vec<Query>, String> {
             Entry::Vacant(entry) => entry.insert(Table::load(v, table_id)?),
         };
         let output = target(&operation["output"]).map_err(|_| format!("missing output on {id}"))?;
-        let query =
-            derive(v, id, output, kind, spec, table, postgres).map_err(|e| format!("{id}: {e}"))?;
+        let query = derive(
+            v,
+            id,
+            output,
+            kind,
+            sql.select_one_joins(id),
+            table,
+            postgres,
+        )
+        .map_err(|e| format!("{id}: {e}"))?;
         queries.push(query);
     }
     // Smithy serializers can canonicalize the service operation set by ID.
@@ -131,7 +147,7 @@ fn derive(
     id: &str,
     output: &str,
     kind: Kind,
-    spec: &Value,
+    joins: &[Join],
     table: &Table,
     postgres: bool,
 ) -> Result<Query, String> {
@@ -256,7 +272,6 @@ fn derive(
             returning.clone_from(&keys);
         }
         Kind::Select => {
-            let joins = spec["joins"].as_array().map_or(&[][..], Vec::as_slice);
             let expected = if joins.is_empty() { &table.id } else { DERIVED };
             if output != expected {
                 return Err(format!("@sqlDeriveSelectOne requires output {expected}"));
@@ -270,7 +285,7 @@ fn derive(
             if !joins.is_empty() {
                 q.output = format!("{}Result", q.operation);
                 write!(from, " AS {table_name}").unwrap();
-                q.nested = join_tables(v, table, joins, &mut projection, &mut from)?;
+                q.nested = join_tables(v, joins, &mut projection, &mut from)?;
             } else {
                 // psycopg class_row passes column names directly to the constructor.
                 // Renamed fields and numeric timestamps need explicit conversion.
@@ -314,111 +329,35 @@ fn derive(
     Ok(q)
 }
 
-struct Relation {
-    source: String,
-    target: String,
-    optional: bool,
-    reverse: bool,
-}
-
-fn relations(source: &Table, target: &Table, reverse: bool) -> Vec<Relation> {
-    source
-        .columns
-        .iter()
-        .filter_map(|c| {
-            let (id, explicit, required) = c.foreign.as_ref()?;
-            if id != &target.id {
-                return None;
-            }
-            let target = match explicit {
-                Some(name) => name.clone(),
-                None => {
-                    let mut keys = target.keys();
-                    let key = keys.next()?;
-                    if keys.next().is_some() {
-                        return None;
-                    }
-                    key.column.clone()
-                }
-            };
-            Some(Relation {
-                source: c.column.clone(),
-                target,
-                optional: !required && !reverse,
-                reverse,
-            })
-        })
-        .collect()
-}
-
 fn join_tables(
     v: &View<'_>,
-    primary: &Table,
-    specs: &[Value],
+    joins: &[Join],
     projection: &mut Vec<String>,
     from: &mut String,
 ) -> Result<Vec<Nested>, String> {
-    let mut previous = Vec::<(String, Table)>::new();
     let mut nested = Vec::new();
-    for spec in specs {
-        let id = spec["table"].as_str().ok_or("join table is missing")?;
-        if id == primary.id {
-            return Err(format!("join table '{id}' duplicates primary table"));
-        }
+    for join in joins {
+        let id = &join.table.id;
         let table = Table::load(v, id)?;
-        let explicit = spec["tableAlias"].as_str();
-        let alias = explicit.unwrap_or(&table.name).to_owned();
-        if alias == primary.name || previous.iter().any(|(a, _)| a == &alias) {
-            return Err(format!("duplicate table alias '{alias}'"));
-        }
-        // Resolve the most recent table with an FK in either direction.
-        let mut connection = None;
-        for (left, parent) in previous
-            .iter()
-            .rev()
-            .map(|(a, t)| (a, t))
-            .chain([(&primary.name, primary)])
-        {
-            let mut edges = relations(parent, &table, false);
-            edges.extend(relations(&table, parent, true));
-            if edges.len() > 1 {
-                return Err(format!(
-                    "ambiguous foreign key between {} and {id}",
-                    parent.id
-                ));
-            }
-            if let Some(edge) = edges.pop() {
-                connection = Some((left, edge));
-                break;
-            }
-        }
-        let (left, edge) =
-            connection.ok_or_else(|| format!("missing foreign key for join {id}"))?;
-        let join = match spec["type"]
-            .as_str()
-            .unwrap_or("inner")
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "inner" if edge.reverse => "LEFT",
-            "inner" => "INNER",
-            "left" => "LEFT",
-            "right" => "RIGHT",
-            "full" => "FULL OUTER",
-            "cross" => "CROSS",
-            other => return Err(format!("invalid join type '{other}'")),
+        let alias = &join.table.alias;
+        let kind = match join.kind {
+            JoinKind::Inner => "INNER",
+            JoinKind::Left => "LEFT",
+            JoinKind::Right => "RIGHT",
+            JoinKind::Full => "FULL OUTER",
+            JoinKind::Cross => "CROSS",
         };
-        write!(from, "\n{join} JOIN {}", table.name).unwrap();
-        if explicit.is_some() {
+        write!(from, "\n{kind} JOIN {}", table.name).unwrap();
+        if alias != &table.name {
             write!(from, " AS {alias}").unwrap();
         }
-        if join != "CROSS" {
-            let (a, b) = if edge.reverse {
-                (edge.target, edge.source)
-            } else {
-                (edge.source, edge.target)
-            };
-            write!(from, " ON {left}.{a} = {alias}.{b}").unwrap();
+        if let Some((left, right)) = &join.on {
+            write!(
+                from,
+                " ON {}.{} = {}.{}",
+                left.alias, left.column, right.alias, right.column
+            )
+            .unwrap();
         }
         let offset = projection.len();
         projection.extend(
@@ -427,39 +366,17 @@ fn join_tables(
                 .iter()
                 .map(|c| format!("{alias}.{0} AS {alias}_{0}", c.column)),
         );
-        let mut member = v.strategy.member(name(id));
-        if edge.reverse {
-            member = plural(member);
-        }
+        let (member, _) = crate::sql_models::joined_field(v, join)?;
         // The row guard handles a missing joined object. Within a present
         // object, required columns (including UUID keys) stay non-null.
         nested.push(Nested {
             member,
             shape: name(id).into(),
-            collection: edge.reverse,
-            optional: edge.optional,
+            collection: join.nested == Some(Cardinality::Many),
+            optional: join.nested == Some(Cardinality::Optional),
             offset,
-            fields: table.columns.clone(),
+            fields: table.columns,
         });
-        previous.push((alias, table));
     }
     Ok(nested)
-}
-
-fn plural(mut value: String) -> String {
-    if value.ends_with('s') {
-        value.push_str("es");
-    } else if value.ends_with('y')
-        && value
-            .chars()
-            .rev()
-            .nth(1)
-            .is_some_and(|c| !"aeiou".contains(c))
-    {
-        value.pop();
-        value.push_str("ies");
-    } else {
-        value.push('s');
-    }
-    value
 }
