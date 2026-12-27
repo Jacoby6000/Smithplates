@@ -9,12 +9,15 @@ setup issues and the [migration guide](rust-migration.md) for changes from v0.12
 
 ## Migrations
 
-The SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql_support/migrations.py.askama)
+The default SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql_support/migrations.py.askama)
 register only `v1_initial_schema.sql` in `MIGRATION_SPECS`. They record
 the applied version and schema hash in `_smithplates_migrations`.
 `migrate_all()` skips unregistered files; `list_migration_files()` rejects
-unexpected `.sql` files. Manage later migrations separately. Optional
-[forward migration generation](sql-plugin.md#forward-migrations) compares
+unexpected `.sql` files. For new databases, enable the [ordered migration
+engine](sql-plugin.md#ordered-migrations) to apply additional SQL files.
+It requires its own history format and a dedicated schema.
+
+Optional [forward migration generation](sql-plugin.md#forward-migrations) compares
 projected models. It does not inspect a live database or run upgrade SQL.
 
 ## SQL service generation

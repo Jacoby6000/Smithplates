@@ -90,6 +90,19 @@ implements the methods with `aiosqlite` or `psycopg`. The generated
 checks the live schema before applying pending migrations and records the
 version and schema hash in `_smithplates_migrations`.
 
+`python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
+before override resolution. Its verbatim Python sources replace the two
+default runner entries by ID for enabled variants. The shared module orders
+files and validates history. SQLite uses `BEGIN IMMEDIATE` and SQLite's
+statement completion parser. PostgreSQL takes a transaction advisory lock
+and runs each script through PL/pgSQL `EXECUTE`. Each driver reads its own
+catalog inside the transaction. Exercise both with the
+[migration fixture](../../templates/python/tests/sql-migration-engine/) and
+`./validate --target python/db`. The fixture invokes the CLI for three
+revisions, then applies the original snapshot, an inferred upgrade and a
+manual rename with a backfill. A replacement SQL deck supplies its own
+runners through `templateDirectory`.
+
 ## Change map
 
 `ddl::uuid_member` follows the same foreign-key chain as DDL.
