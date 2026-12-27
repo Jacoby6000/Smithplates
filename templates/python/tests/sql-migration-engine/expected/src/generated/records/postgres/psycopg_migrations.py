@@ -43,7 +43,8 @@ UNION ALL
 SELECT ARRAY['constraint', r.relname::text, c.conname::text, pg_get_constraintdef(c.oid)]
 FROM relations r JOIN pg_constraint c ON c.conrelid = r.oid
 UNION ALL
-SELECT ARRAY['index', r.relname::text, pg_get_indexdef(i.indexrelid)]
+SELECT ARRAY['index', r.relname::text, pg_get_indexdef(i.indexrelid),
+             i.indisvalid::text, i.indisready::text, i.indislive::text]
 FROM relations r JOIN pg_index i ON i.indrelid = r.oid
 UNION ALL
 SELECT ARRAY['trigger', r.relname::text, t.tgenabled::text, pg_get_triggerdef(t.oid)]
@@ -84,6 +85,7 @@ class PsycopgMigrationService(MigrationService):
             await db.execute("SET LOCAL TIME ZONE 'UTC'")
             await db.execute("SET LOCAL DateStyle = 'ISO, MDY'")
             await db.execute("SET LOCAL IntervalStyle = 'postgres'")
+            await db.execute("SET LOCAL quote_all_identifiers = off")
             await db.execute("SELECT pg_advisory_xact_lock(hashtext('_smithplates_migrations'))")
             await db.execute("SELECT set_config('search_path', quote_ident(current_schema()) || ', pg_temp', true)")
             await db.execute(_HISTORY)

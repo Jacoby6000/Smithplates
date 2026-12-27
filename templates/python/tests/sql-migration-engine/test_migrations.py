@@ -147,6 +147,26 @@ async def test_sqlite_migrations(tmp_path: Path) -> None:
 
 @pytest.mark.integration
 @pytest.mark.postgres
+async def test_postgres_invalid_index(tmp_path: Path, postgres_container: PostgresContainer) -> None:
+    (tmp_path / "initial.sql").write_text("CREATE TABLE users (id INT); CREATE UNIQUE INDEX user_id ON users (id);")
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(), autocommit=True) as db:
+        await db.execute("CREATE SCHEMA accounts")
+        await db.execute("SET search_path TO accounts")
+        service = PsycopgMigrationService(db, tmp_path)
+        await service.migrate_all()
+        await db.execute("SET quote_all_identifiers = on")
+        assert not await service.migrate_next()
+        assert await (await db.execute("SHOW quote_all_identifiers")).fetchone() == ("on",)
+        await db.execute("DROP INDEX user_id")
+        await db.execute("INSERT INTO users VALUES (1), (1)")
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            await db.execute("CREATE UNIQUE INDEX CONCURRENTLY user_id ON users (id)")
+        with pytest.raises(ValueError, match="schema has drifted"):
+            await service.migrate_all()
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
 async def test_postgres_partition_and_time_zone(tmp_path: Path, postgres_container: PostgresContainer) -> None:
     (tmp_path / "initial.sql").write_text(
         "CREATE TABLE events (id INT, ts TIMESTAMPTZ DEFAULT '2025-01-01 00:00:00+00') PARTITION BY LIST (id);"
