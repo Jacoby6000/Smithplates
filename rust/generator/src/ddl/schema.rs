@@ -34,7 +34,6 @@ pub(super) struct Column<'a> {
     pub foreign: Option<ForeignKey<'a>>,
 }
 
-#[derive(PartialEq, Eq)]
 pub(super) struct Index<'a> {
     pub name: Option<&'a str>,
     pub unique: bool,
@@ -248,9 +247,14 @@ fn foreign_key<'a>(
         .unwrap_or_else(|| id.rsplit('#').next().unwrap_or(id));
     let (column, member) = if let Some(column) = nonblank(&foreign["column"]) {
         // An explicit physical column without a matching member uses the source type.
-        let member = members(target)
-            .find_map(|(key, member)| (column_name(key, member) == column).then_some(member));
-        (column, member)
+        members(target)
+            .find_map(|(key, member)| {
+                let physical = column_name(key, member);
+                physical
+                    .eq_ignore_ascii_case(column)
+                    .then_some((physical, Some(member)))
+            })
+            .unwrap_or((column, None))
     } else {
         let mut keys = members(target).filter(|(_, m)| m["traits"].get(PRIMARY).is_some());
         let (key, member) = keys

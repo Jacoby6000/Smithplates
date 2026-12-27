@@ -278,6 +278,76 @@ fn reject_chained_foreign_keys_with_incompatible_postgres_storage() {
 }
 
 #[test]
+fn inherited_storage_does_not_hide_source_enum_changes() {
+    let mut old = baseline();
+    old["shapes"]["app#Status"] = json!({"type":"enum","members":{
+        "OLD":{"target":"smithy.api#Unit"}, "NEW":{"target":"smithy.api#Unit"}
+    }});
+    old["shapes"]["app#Codes"] = table(
+        "codes",
+        json!({"code":{
+            "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}
+        }}),
+    );
+    let mut status = fk("app#Codes");
+    status["target"] = json!("app#Status");
+    old["shapes"]["app#Item"]["members"]["status"] = status;
+    let mut current = old.clone();
+    current["shapes"]["app#Status"]["members"]
+        .as_object_mut()
+        .unwrap()
+        .remove("OLD");
+    let err = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        err.contains("app#Item$status: foreign key member type or enum"),
+        "{err}"
+    );
+}
+
+#[test]
+fn postgres_enum_labels_have_a_byte_limit() {
+    let old = baseline();
+    let mut current = old.clone();
+    current["shapes"]["app#Status"] = json!({"type":"enum","members":{
+        "LONG":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"é".repeat(32)}}
+    }});
+    current["shapes"]["app#Item"]["members"]["status"] = json!({"target":"app#Status"});
+    let err = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        err.contains("app#Status") && err.contains("63 bytes"),
+        "{err}"
+    );
+    let mut sqlite = settings();
+    sqlite["python"]["sql"]["postgres"]["enable"] = json!(false);
+    assert!(text(&run(&old, &current, &sqlite).unwrap(), SQLITE).contains("CHECK(status IN"));
+}
+
+#[test]
+fn compare_resolved_index_names_and_match_unquoted_foreign_keys() {
+    let mut old = baseline();
+    old["shapes"]["app#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlColumn"] =
+        json!({"name":"ID"});
+    old["shapes"]["app#Item"]["members"]["label"]["traits"] =
+        json!({"smithplates.codegen.sql#sqlIndex":{}});
+    let mut current = old.clone();
+    current["shapes"]["app#Item"]["members"]["label"]["traits"]["smithplates.codegen.sql#sqlIndex"] =
+        json!({"name":"idx_items_label"});
+    assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
+    let mut parent = fk("app#Item");
+    parent["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = json!("id");
+    current["shapes"]["app#Child"] = table("children", json!({"id":id(),"parent":parent}));
+    let files = run(&old, &current, &settings()).unwrap();
+    for path in [SQLITE, POSTGRES] {
+        let sql = text(&files, path);
+        assert!(
+            sql.contains("parent INTEGER") && sql.contains("REFERENCES items (ID)"),
+            "{sql}"
+        );
+        assert!(!sql.contains("CREATE INDEX"));
+    }
+}
+
+#[test]
 fn only_postgres_reserves_implicit_names_limits_and_enum_types() {
     let old = baseline();
     let mut sqlite = settings();

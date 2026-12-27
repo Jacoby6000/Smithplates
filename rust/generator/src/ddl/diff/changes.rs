@@ -78,11 +78,19 @@ impl<'a> Changes<'a> {
             let member = column.member;
             let previous = prior.remove(member);
             if let Some(old) = previous {
-                if old.kind == ColumnType::Json
-                    && column.kind == ColumnType::Json
-                    && json_changed(baseline, model, id, member)
+                if old.kind == column.kind
+                    && (column.kind == ColumnType::Json || column.foreign.is_some())
+                    && reader_changed(baseline, model, id, member)
                 {
-                    self.reject(id, format!("{id}${member}: persisted JSON shape changed; verify or convert existing documents"));
+                    let kind = if column.kind == ColumnType::Json {
+                        "persisted JSON shape"
+                    } else {
+                        "foreign key member type or enum"
+                    };
+                    self.reject(
+                        id,
+                        format!("{id}${member}: {kind} changed; verify or convert existing values"),
+                    );
                 }
                 for (changed, reason) in [
                     (
@@ -125,8 +133,14 @@ impl<'a> Changes<'a> {
                 self.columns.push((table, column));
             }
 
-            match (previous.and_then(|c| c.index.as_ref()), &column.index) {
-                (Some(old), new) if Some(old) != new.as_ref() => {
+            let existing = previous.and_then(|c| c.index.as_ref().map(|index| (index, c)));
+            match (existing, &column.index) {
+                (Some((old, prior)), Some(new))
+                    if old.unique == new.unique
+                        && old
+                            .name(before, prior)
+                            .eq_ignore_ascii_case(&new.name(table, column)) => {}
+                (Some(_), _) => {
                     self.reject(id, format!("{id}${member}: index removed or changed"));
                 }
                 (None, Some(index)) if previous.is_some() && index.unique => {
@@ -183,9 +197,9 @@ impl<'a> Changes<'a> {
     }
 }
 
-// SQL JSON storage hides changes to the generated reader. Walk through
-// nested containers once per shape, ignoring documentation and member order.
-fn json_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
+// JSON storage and inherited foreign-key types can hide changes to the
+// generated reader. Ignore documentation and member order.
+fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
     let mut pending = vec![(
         &old["shapes"][table]["members"][member],
         &new["shapes"][table]["members"][member],
@@ -287,11 +301,20 @@ fn validate_names(tables: &[Table<'_>], postgres: bool) -> Result<(), String> {
             if c.foreign.is_some() {
                 identifier(&member, &format!("fk_{}_{}", table.name, c.name), postgres)?;
             }
-            if let ColumnType::StringEnum { id, name, .. } = &c.kind
-                && let Some(other) = enums.insert(identifier(id, name, postgres)?, id)
-                && other != id
-            {
-                return Err(format!("{id} and {other} map to the same enum type {name}"));
+            if let ColumnType::StringEnum { id, name, values } = &c.kind {
+                if values
+                    .iter()
+                    .any(|value| value.len() > 63 || value.contains('\0'))
+                {
+                    return Err(format!(
+                        "{id}: PostgreSQL enum labels must fit in 63 bytes and contain no NUL"
+                    ));
+                }
+                if let Some(other) = enums.insert(identifier(id, name, postgres)?, id)
+                    && other != id
+                {
+                    return Err(format!("{id} and {other} map to the same enum type {name}"));
+                }
             }
         }
     }
@@ -318,7 +341,7 @@ fn validate_references(
         let parent = tables.iter().find(|t| t.id == fk.id).unwrap();
         let single_key = parent.columns.iter().filter(|c| c.primary).count() == 1;
         let Some(target) = parent.columns.iter().find(|c| {
-            c.name == fk.column
+            c.name.eq_ignore_ascii_case(fk.column)
                 && (c.primary && single_key || c.index.as_ref().is_some_and(|i| i.unique))
         }) else {
             return Err(format!(

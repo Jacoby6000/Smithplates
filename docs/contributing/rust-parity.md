@@ -25,7 +25,7 @@ non-ignored additions within the pinned inputs and outputs.
   under `src/generated/client/` including generator metadata, and the ten
   shared [HTTP cases](../../example/tests/cases/).
 
-**Golden exception:** one checked-in routing helper was stale at the pin. Regenerating
+**Only exception:** one checked-in routing helper was stale at the pin. Regenerating
 `python/http-fastapi-routing-api` with the published `0.12.1` plugin reproduced
 21 of its 22 files after Ruff. The audit pins `request_validation.py` to the
 released plugin's verbatim server resource at the same commit (SHA-256
