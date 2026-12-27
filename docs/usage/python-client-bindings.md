@@ -42,6 +42,29 @@ Trailing optional query arguments default to `None`, which omits the
 parameter. A query argument before a required argument still needs an
 explicit value or `None` to preserve positional calls.
 
+## Repeated timestamp queries
+
+Put `@httpQuery` on the input field. Put `@timestampFormat` on the list's
+`member` or its timestamp target. Smithy rejects `@timestampFormat` on a
+field targeting a list.
+
+```smithy
+structure SearchInput {
+    @httpQuery("at")
+    dates: HttpDates
+}
+
+list HttpDates {
+    @timestampFormat("http-date")
+    member: Timestamp
+}
+```
+
+Pass a list of Python `datetime` values. The client sends one `at` parameter
+per value, in order, as an HTTP date in GMT. The list member's format
+overrides the timestamp target's format. With neither trait, the client
+uses `date-time` (ISO 8601). For `epoch-seconds`, pass a list of floats.
+
 ## Multipart file upload
 
 ```smithy

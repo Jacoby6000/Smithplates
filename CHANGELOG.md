@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parenthesized SQLite epoch timestamp defaults so generated DDL executes
   on SQLite.
 
+### Fixed
+
+- Python HTTPX and HTTPX2 clients honor `@timestampFormat` on the list
+  member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
+
 ## [0.12.1] - 2026-12-24
 
 ### Added
