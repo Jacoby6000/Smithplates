@@ -22,6 +22,41 @@ fn reject(model: &Value, settings: &Value, reason: &str) {
 }
 
 #[test]
+fn java_and_python_share_snapshots_without_changing_forward_migrations() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = model();
+    std::fs::write(dir.path().join("old.json"), old.to_string()).unwrap();
+    let mut current = old;
+    current["shapes"]["example#Item"]["members"]["label"] = json!({
+        "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlIndex":{}}
+    });
+    let mut config = settings();
+    let postgres = json!({"enable":true,"migrationLocation":"db"});
+    config["java"]["sql"]["postgres"] = postgres.clone();
+    let java = generate(&current, &config, dir.path()).unwrap();
+    let mut python = json!({"python":{"sql":{
+        "outputs":[{"sourceOutputDir":"py","testOutputDir":"tests"}],
+        "postgres":postgres,
+        "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"}
+    }}});
+    let migrations = generate(&current, &python, dir.path()).unwrap();
+    python["java"] = config["java"].clone();
+    let combined = generate(&current, &python, dir.path()).unwrap();
+    let mut expected = migrations.artifacts;
+    expected.extend(java.artifacts);
+    assert_eq!(combined.artifacts, expected);
+    let sql = &combined.artifacts[Path::new("changes/postgres/v0000000002_model_diff.sql")];
+    let entity = &combined.artifacts[Path::new("src/generated/example/Item.java")];
+    for bytes in [sql, entity] {
+        assert!(
+            std::str::from_utf8(bytes)
+                .unwrap()
+                .contains("idx_items_label")
+        );
+    }
+}
+
+#[test]
 fn dialect_free_table_without_a_service_uses_entry_package_and_escapes_literals() {
     let mut config = settings();
     let sql = &mut config["java"]["sql"];

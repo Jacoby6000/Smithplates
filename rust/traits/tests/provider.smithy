@@ -17,3 +17,11 @@ structure Problem {}
 
 @smithplates.codegen.sql#sqlDeriveSelect(from: {table: "petstore.db#Pet"}, projections: "id")
 operation Query {}
+
+@smithplates.codegen.sql#sqlManualMigration(
+    version: 2
+    tables: ["checks#Old"]
+    sqlite: {up: "DROP TABLE old;"}
+    postgres: {performed: "Dropped old after archiving rows."}
+)
+structure RetireOld {}

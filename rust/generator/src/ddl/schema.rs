@@ -26,6 +26,8 @@ pub(crate) struct Table<'a> {
 pub(crate) struct Column<'a> {
     pub member: &'a str,
     pub name: &'a str,
+    /// Keep the effective Smithy target separate from physical type equality.
+    pub type_target: &'a str,
     pub kind: ColumnType<'a>,
     pub nullable: bool,
     pub primary: bool,
@@ -39,6 +41,7 @@ pub(crate) struct Index<'a> {
     pub unique: bool,
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
@@ -49,9 +52,10 @@ pub(crate) struct ForeignKey<'a> {
 pub(crate) enum Generation {
     Uuid,
     Increment,
-    Timestamp,
+    Timestamp { created: bool, updated: bool },
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) enum ColumnType<'a> {
     Text,
     Integer,
@@ -68,10 +72,7 @@ pub(crate) enum ColumnType<'a> {
         name: String,
         values: Vec<&'a str>,
     },
-    IntEnum {
-        id: &'a str,
-        values: Vec<i32>,
-    },
+    IntEnum(Vec<i32>),
 }
 
 fn nonblank(value: &Value) -> Option<&str> {
@@ -151,7 +152,7 @@ fn enum_type<'a>(id: &'a str, target: &'a Value) -> Result<ColumnType<'a>, Strin
                     .ok_or_else(|| format!("Invalid integer enum value on {id}${name}"))
             })
             .collect::<Result<_, _>>()?;
-        Ok(ColumnType::IntEnum { id, values })
+        Ok(ColumnType::IntEnum(values))
     } else {
         let values = variants
             .into_iter()
@@ -306,7 +307,10 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         } else if traits.get(AUTO_INCREMENT).is_some() {
             Some(Generation::Increment)
         } else if traits.get(CREATED).is_some() || traits.get(UPDATED).is_some() {
-            Some(Generation::Timestamp)
+            Some(Generation::Timestamp {
+                created: traits.get(CREATED).is_some(),
+                updated: traits.get(UPDATED).is_some(),
+            })
         } else {
             None
         };
@@ -320,6 +324,7 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         columns.push(Column {
             member: key,
             name,
+            type_target: type_member["target"].as_str().unwrap_or_default(),
             kind,
             nullable: !primary
                 && traits.get("smithy.api#required").is_none()

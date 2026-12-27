@@ -166,10 +166,8 @@ pub(crate) fn entities<'a>(
                 return Err(format!("{id}${member}: duplicate column '{}'", column.name));
             }
             if let Some(index) = &column.index {
-                let prefix = if index.unique { "uidx" } else { "idx" };
-                let default = format!("{prefix}_{}_{}", table.name, column.name);
                 entity.indexes.push(Index {
-                    name: literal(index.name.unwrap_or(&default)),
+                    name: literal(&index.name(table, column)),
                     column: literal(column.name),
                     unique: index.unique,
                 });
@@ -318,18 +316,16 @@ impl Entity<'_> {
                     epoch: false,
                 });
             }
-            (Generation::Timestamp, ColumnType::DateTime | ColumnType::EpochSeconds)
-                if !field.primary =>
-            {
+            (
+                Generation::Timestamp { updated, .. },
+                ColumnType::DateTime | ColumnType::EpochSeconds,
+            ) if !field.primary => {
                 let assignment = Assignment {
                     field: field.name.clone(),
                     uuid: false,
                     epoch: matches!(column.kind, ColumnType::EpochSeconds),
                 };
-                if traits
-                    .get("smithplates.codegen.sql#sqlUpdatedTimestamp")
-                    .is_some()
-                {
+                if *updated {
                     self.update.push(assignment.clone());
                 } else {
                     field.insert_only = true;
@@ -395,7 +391,7 @@ impl Field {
             Uuid => "java.util.UUID",
             Blob => "byte[]",
             // JPA does not apply AttributeConverters to primary keys.
-            IntEnum { .. } if self.primary => "java.lang.Integer",
+            IntEnum(_) if self.primary => "java.lang.Integer",
             Json => {
                 self.definition = Some(literal(if postgres { "jsonb" } else { "text" }));
                 "java.lang.String"
@@ -407,7 +403,8 @@ impl Field {
                 self.length = Some(*n);
                 "java.lang.String"
             }
-            StringEnum { id, .. } | IntEnum { id, .. } => {
+            StringEnum { .. } | IntEnum(_) => {
+                let id = column.type_target;
                 if postgres && let StringEnum { name, .. } = &column.kind {
                     self.definition = Some(literal(name));
                 }
@@ -420,7 +417,7 @@ impl Field {
                 for (key, member) in members {
                     let constant = strategy.constant(key);
                     let value = &member["traits"]["smithy.api#enumValue"];
-                    let value = if matches!(column.kind, IntEnum { .. }) {
+                    let value = if matches!(column.kind, IntEnum(_)) {
                         value.to_string()
                     } else {
                         literal(value.as_str().unwrap_or(key))
@@ -438,7 +435,7 @@ impl Field {
                 }
                 self.enumeration = Some(Enumeration {
                     variants,
-                    integer: matches!(column.kind, IntEnum { .. }),
+                    integer: matches!(column.kind, IntEnum(_)),
                 });
                 self.ty = format!("{}Value", self.accessor);
                 return Ok(());

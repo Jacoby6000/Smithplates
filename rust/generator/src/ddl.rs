@@ -1,5 +1,6 @@
-//! Schema validation and initial SQL migrations for the projected Smithy model.
+//! Schema validation, initial snapshots and forward SQL migrations.
 
+pub(crate) mod diff;
 mod render;
 pub(crate) mod schema;
 #[cfg(test)]

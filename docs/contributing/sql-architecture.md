@@ -8,8 +8,8 @@ See the [SQL guide](../usage/sql-plugin.md) for the modeling contract.
 ## Pipeline
 
 For each configured SQL language, [the planner](../../rust/generator/src/planner.rs)
-validates services and derived queries with `sql_ir::extract`, then calls
-`ddl::migrations` on the normalized projection. Both steps precede service
+validates services and derived queries with `sql_ir::extract_with_ddl`, then calls
+`ddl::Schema::migrations` on the normalized projection. Both steps precede service
 selection. Filtering an output to one repository does not restrict the
 schema to that repository's tables.
 
@@ -62,7 +62,7 @@ The Java fixture is separate from the pinned Scala references.
 
 ## DDL renderers
 
-[`ddl::migrations`](../../rust/generator/src/ddl.rs) requires a directory
+[`ddl::Schema::migrations`](../../rust/generator/src/ddl.rs) requires a directory
 in each enabled dialect's `migrationLocation`. With tables present it writes
 `v1_initial_schema.sql` there. It does not diff an existing database.
 
@@ -74,6 +74,21 @@ in each enabled dialect's `migrationLocation`. With tables present it writes
 - `@sqlAutoIncrement` uses SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` or
   PostgreSQL identity syntax. Omit the column from derived inserts and
   avoid repeating its inline primary key in the table constraint.
+
+### Forward migrations
+
+With [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations),
+[`Schema::incremental`](../../rust/generator/src/ddl/diff.rs) loads the old
+AST relative to the project root and runs the same normalization and physical
+schema extraction as the current projection. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
+matches absolute table IDs and member names, including resolved column types,
+foreign keys and composite key order. Reuse the snapshot renderer for each
+DDL fragment. For new SQL features, test both additions and unsafe changes
+in [the diff tests](../../rust/generator/src/ddl/tests/diff.rs).
+
+The SQL IDL and `validate_trait` check the manual recipe's shape. The planner
+checks its version and changed table set before accepting any dialect script.
+All files go through the same relative path and collision checks as snapshots.
 
 ## Query renderers
 

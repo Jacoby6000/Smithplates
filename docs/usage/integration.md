@@ -84,6 +84,7 @@ See [Configuration](configuration.md) for selectors and package overrides.
 | Concern | Config | Typical output (under `build/smithy/source/smithplates/`) |
 |---------|--------|----------------------------------------------------------|
 | Schema migrations | `python.sql.<dialect>` | Versioned `.sql` files under each `migrationLocation` |
+| Forward migrations | `python.sql.migrationDiff` | `<outputDirectory>/<dialect>/v0000000002_model_diff.sql` for revision 2 |
 | SQL repositories | `python.sql` | Namespace-aware models, protocol, dialect implementations, migration services, and derived-query tests — see [SQL plugin](sql-plugin.md) |
 | FastAPI server | `python.http.server` | Route groups, protocols, app wiring, optional `websocket_routes.py` |
 | Python HTTP client | `python.http.client` | httpx route-group clients, registry, optional WebSocket client |
@@ -95,6 +96,13 @@ Default Python import packages include the Smithy service namespace (for example
 Bundled artifact lists come from each template root's `outputs.json` deck. Users do not list individual artifacts in `smithy-build.json`. To append or override bundled outputs, use `additionalTemplatesDirectory` ([Configuration — Custom codegen outputs](configuration.md#custom-codegen-outputs), [Custom templates](custom-templates.md)).
 
 Copy or project artifacts from the Smithy build output tree into your repository layout as needed.
+
+For [incremental upgrades](sql-plugin.md#forward-migrations), check in the
+previous release's projected JSON model. Set `python.sql.migrationDiff` to
+`{"baseline":"schema/previous.json","version":2,"outputDirectory":"upgrades"}`.
+Keep each dialect's versioned scripts separate from bootstrap snapshots.
+If generation flags an unsafe change, supply the revision's complete SQL
+or document completed work with [`@sqlManualMigration`](sql-plugin.md#manual-revisions).
 
 ### Modeling reminders
 
