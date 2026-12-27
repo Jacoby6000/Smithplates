@@ -96,6 +96,12 @@ smithy ast --no-config rust/traits/models/*.smithy \
   templates/python/tests/sql-boolean-column/smithy
 ```
 
+Run `scripts/rust-java/smoke.py` to verify the 55 original Java outcomes.
+Run `scripts/rust-java/smoke.py --variants` for the 25
+[validated counterparts and API changes](rust-java.md#validated-variants).
+Both commands require Smithy CLI 1.71.0. The variants live outside fixture
+discovery and leave the 1,050-file comparison unchanged.
+
 The [comparator](../../scripts/rust-parity/compare.sh) creates an empty output
 directory per case under `rust/target/rust-parity/run.*/`. Inspect `status`,
 `stdout`, `stderr`, `format.log`, `expected.paths`, `actual.paths` and `diff`
