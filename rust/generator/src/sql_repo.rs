@@ -9,7 +9,7 @@ mod readers;
 mod tests;
 mod types;
 
-use crate::{View, name};
+use crate::{View, external::Programs, name};
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -19,6 +19,8 @@ struct Telemetry {
     traces: bool,
     metrics: bool,
 }
+
+crate::expose!(Telemetry { traces, metrics } computed { enabled: Bool });
 
 impl Telemetry {
     fn new(v: &View<'_>) -> Self {
@@ -259,7 +261,7 @@ impl Usage {
     }
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let (postgres, implementation, connection, transaction) = match v.template {
         "sqlite/service_aiosqlite.ssp" => (
             false,
@@ -291,26 +293,30 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
     let mut factories = BTreeSet::new();
     for q in &queries {
         body.push_str("\n\n");
-        body.push_str(method::render(v, q, postgres, transaction, &otel)?.trim_end());
+        body.push_str(method::render(v, q, postgres, transaction, &otel, programs)?.trim_end());
         if !postgres && q.class_row() && factories.insert(&q.output) {
             helpers.push(method::factory(q));
         }
     }
-    json::mappings(v, &usage, postgres, &mut helpers)?;
+    json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {
-        helpers.push(readers::NAMED_ROW.to_owned());
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/named_row.py",
+            include_str!("../templates/sql_repo/named_row.py"),
+        )?);
     }
     for reader in &usage.readers {
-        helpers.push(readers::render(reader, postgres, false)?);
+        helpers.push(readers::render(v, reader, postgres, false, programs)?);
     }
     for bind in &usage.binds {
-        helpers.push(readers::timestamp(bind, postgres)?);
+        helpers.push(readers::timestamp(v, bind, postgres, programs)?);
     }
-    json::readers(v, &usage, postgres, false, &mut helpers)?;
+    json::readers(v, &usage, postgres, false, &mut helpers, programs)?;
     for reader in &usage.columns {
-        helpers.push(readers::render(reader, postgres, true)?);
+        helpers.push(readers::render(v, reader, postgres, true, programs)?);
     }
-    json::readers(v, &usage, postgres, true, &mut helpers)?;
+    json::readers(v, &usage, postgres, true, &mut helpers, programs)?;
     for helper in helpers {
         body.push_str("\n\n\n");
         body.push_str(helper.trim_end());

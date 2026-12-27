@@ -1,6 +1,6 @@
 //! Python SQL migration runners, transaction helpers, and integration tests.
 
-use crate::View;
+use crate::{View, external::Programs};
 use askama::Template;
 use serde_json::Value;
 
@@ -33,35 +33,40 @@ pub fn should_skip(v: &View<'_>) -> bool {
     }
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     if should_skip(v) {
         return Ok(String::new());
     }
     let body = match v.template {
-        "sqlite/sqlite_transaction_run.ssp" => SqliteTransaction {
-            otel: telemetry(v.settings),
+        "sqlite/sqlite_transaction_run.ssp" => {
+            let page = SqliteTransaction {
+                otel: telemetry(v.settings),
+            };
+            programs.page(v, "sql_support/sqlite_transaction.py.askama", &page)
         }
-        .render(),
-        "postgres/psycopg_transaction_run.ssp" => PostgresTransaction {
-            otel: telemetry(v.settings),
+        "postgres/psycopg_transaction_run.ssp" => {
+            let page = PostgresTransaction {
+                otel: telemetry(v.settings),
+            };
+            programs.page(v, "sql_support/postgres_transaction.py.askama", &page)
         }
-        .render(),
-        "sqlite/migrations_service.ssp" | "postgres/migrations_service.ssp" => Migration {
-            service: v.service,
-            postgres: v.variant == "postgres",
+        "sqlite/migrations_service.ssp" | "postgres/migrations_service.ssp" => {
+            let page = Migration {
+                service: v.service,
+                postgres: v.variant == "postgres",
+            };
+            programs.page(v, "sql_support/migrations.py.askama", &page)
         }
-        .render(),
         "sqlite/tests/service_derived_sql_integration_tests.ssp"
         | "postgres/tests/service_derived_sql_integration_tests_postgres.ssp" => {
             let Some(test) = lifecycle::build(v)? else {
                 return Ok(String::new());
             };
-            test.render()
+            programs.page(v, "sql_support/integration.py.askama", &test)
         }
         _ => return Err(format!("unsupported SQL support template: {}", v.template)),
-    };
-    body.map(|s| format!("{}\n", s.trim_end()))
-        .map_err(|e| e.to_string())
+    }?;
+    Ok(format!("{}\n", body.trim_end()))
 }
 
 fn migration_directory<'a>(v: &'a View<'_>) -> Option<&'a str> {
@@ -93,6 +98,16 @@ struct Telemetry {
     traces: &'static str,
     metrics: &'static str,
 }
+
+crate::expose!(Migration<'_> { service, postgres });
+crate::expose!(SqliteTransaction { otel });
+crate::expose!(PostgresTransaction { otel });
+crate::expose!(Telemetry {
+    enabled,
+    module,
+    traces,
+    metrics
+});
 
 fn telemetry(settings: &Value) -> Telemetry {
     let sql = &settings["sql"];

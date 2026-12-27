@@ -245,7 +245,15 @@ def main() -> None:
             install = unpack(second, stage / "clean install", distribution)
             consumer = build_consumer(standalone, version)
             subprocess.run(
-                [SCRIPTS / "test-offline.sh", install, consumer, version], cwd=stage, check=True
+                [
+                    SCRIPTS / "test-offline.sh",
+                    install,
+                    consumer,
+                    version,
+                    standalone / "generator/templates",
+                ],
+                cwd=stage,
+                check=True,
             )
 
         for artifact in (source, binary):

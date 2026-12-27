@@ -3,7 +3,7 @@ use super::{
     query::{Kind, Query},
     types::{Column, Type},
 };
-use crate::{View, name};
+use crate::{View, external::Programs, name};
 use askama::Template;
 use std::fmt::Write;
 
@@ -189,12 +189,18 @@ struct Method<'a> {
     result: String,
 }
 
+crate::expose!(Method<'_> {
+    q, postgres, name, service, transaction, arguments, cur, indent, factory, insert, select,
+    otel, result
+});
+
 pub(super) fn render(
     v: &View<'_>,
     q: &Query,
     postgres: bool,
     transaction: &str,
     otel: &Telemetry,
+    programs: &mut Programs,
 ) -> Result<String, String> {
     let cur = if postgres { "cur" } else { "cursor" };
     let factory = if postgres && q.class_row() {
@@ -227,7 +233,7 @@ pub(super) fn render(
         write!(arguments, "\n{indent}    ").unwrap();
     }
     let result = result(q, postgres, cur).replace('\n', &format!("\n{indent}"));
-    Method {
+    let page = Method {
         q,
         postgres,
         name: v.strategy.function(&q.operation),
@@ -241,7 +247,6 @@ pub(super) fn render(
         result,
         insert: q.kind == Kind::Insert,
         select: q.kind == Kind::Select,
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    };
+    programs.page(v, "sql_repo/method.py.askama", &page)
 }

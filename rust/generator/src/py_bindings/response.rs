@@ -12,14 +12,47 @@ type Headers = Vec<(String, String)>;
 pub(super) struct Variant {
     // Equal wire type names can refer to different shapes (e.g. blob aliases).
     model: Option<String>,
-    pub type_name: String,
+    type_name: String,
     pub status: u64,
-    pub media_type: Option<String>,
-    pub headers: Headers,
-    pub static_headers: Headers,
+    media_type: Option<String>,
+    headers: Headers,
+    static_headers: Headers,
 }
 
+crate::expose!(Variant { status } computed {
+    type_literal: Text,
+    media_type_literal: Text,
+    has_headers: Bool,
+    has_static_headers: Bool,
+    header_pairs: Text,
+    static_header_pairs: Text
+});
+
 impl Variant {
+    pub fn type_literal(&self) -> String {
+        literal(&self.type_name)
+    }
+
+    pub fn media_type_literal(&self) -> String {
+        super::optional_literal(&self.media_type)
+    }
+
+    pub fn has_headers(&self) -> bool {
+        !self.headers.is_empty()
+    }
+
+    pub fn has_static_headers(&self) -> bool {
+        !self.static_headers.is_empty()
+    }
+
+    pub fn header_pairs(&self) -> String {
+        pairs(&self.headers)
+    }
+
+    pub fn static_header_pairs(&self) -> String {
+        pairs(&self.static_headers)
+    }
+
     fn empty(status: u64) -> Self {
         Self {
             model: None,
@@ -32,7 +65,7 @@ impl Variant {
     }
 }
 
-pub(super) fn pairs(headers: &Headers) -> String {
+fn pairs(headers: &Headers) -> String {
     let items = headers
         .iter()
         .map(|(k, v)| format!("({}, {})", Value::String(k.clone()), literal(v)))

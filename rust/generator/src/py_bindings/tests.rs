@@ -1,5 +1,5 @@
 use super::render;
-use crate::{Strategy, View};
+use crate::{Strategy, View, external::Programs};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -11,7 +11,7 @@ fn bindings(role: &str, shapes: &Value) -> Result<String, String> {
         .filter(|(_, shape)| shape["type"] == "operation")
         .map(|(id, _)| id.clone())
         .collect();
-    render(&View {
+    let view = View {
         model: &json!({"shapes": shapes}),
         language: "python",
         settings: &json!({"http": {"rootNamespace": "app.generated"}}),
@@ -27,8 +27,19 @@ fn bindings(role: &str, shapes: &Value) -> Result<String, String> {
         id: "",
         package: "app.generated.test",
         strategy: &Strategy::new("python")?,
-        root: Path::new("."),
-    })
+        root: Path::new(env!("CARGO_MANIFEST_DIR")),
+    };
+    let bundled = render(&view, &mut Programs::default())?;
+    let mut settings = view.settings.clone();
+    settings["enableExternalTemplates"] = json!(true);
+    settings["templateSourcesDirectory"] = json!("templates");
+    let checked_view = View {
+        settings: &settings,
+        ..view
+    };
+    let checked = render(&checked_view, &mut Programs::default())?;
+    assert_eq!(checked, bundled);
+    Ok(bundled)
 }
 
 #[test]
@@ -45,16 +56,23 @@ fn client_merges_errors_and_adds_only_missing_empty_success() {
             "errors": [{"target": "test#Conflict"}]
         },
         "test#Record": {"type": "structure"},
-        "test#Conflict": {"type": "structure", "traits": {
-            "smithy.api#error": "client",
-            "smithplates.codegen.http#httpProblem": {"code": 409},
-            "smithplates.codegen.http#httpStaticHeader": {"name": "Content-Type", "value": "application/custom"}
-        }}
+        "test#Conflict": {
+            "type": "structure",
+            "traits": {
+                "smithy.api#error": "client",
+                "smithplates.codegen.http#httpProblem": {"code": 409},
+                "smithplates.codegen.http#httpStaticHeader": {"name": "Content-Type", "value": "application/custom"}
+            },
+            "members": {
+                "etag": {"target": "smithy.api#String", "traits": {"smithy.api#httpHeader": "ETag"}}
+            }
+        }
     });
     let client = bindings("client", &shapes).unwrap();
     assert!(client.contains("from app.generated.smithplates.codegen.http.bindings import"));
     assert!(client.contains("\"Record\", 200, \"application/json\""));
     assert_eq!(client.matches("\"Conflict\"").count(), 1);
+    assert!(client.contains(r#"header_bindings=(("etag", "ETag"),)"#));
     assert!(client.contains("\"Content-Type\", \"application/custom\""));
     assert!(!client.contains("application/problem+json"));
     assert!(client.contains("\"__empty__\", 204, None"));
@@ -108,6 +126,23 @@ fn auth_defaults_allow_operation_only_schemes_and_public_websockets() {
     let client = bindings("client", &shapes).unwrap();
     assert!(client.contains("def websocket_headers"));
     assert!(client.contains("alternatives=(\"smithy.api#httpBearerAuth\",)"));
+}
+
+#[test]
+fn multiline_auth_prefix_uses_role_specific_literals() {
+    let shapes = json!({
+        "test#Api": {"traits": {
+            "smithplates.codegen.http#httpService": {},
+            "smithy.api#httpApiKeyAuth": {"in": "header", "name": "X-Key", "scheme": "a\nb"}
+        }}
+    });
+    let client = bindings("client", &shapes).unwrap();
+    let server = bindings("server", &shapes).unwrap();
+    assert!(client.contains(r#"prefix="a\nb","#));
+    assert!(server.contains("prefix=\"\"\"a\nb\"\"\","));
+    for module in [client, server] {
+        assert!(module.ends_with("}\n"));
+    }
 }
 
 #[test]

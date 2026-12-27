@@ -177,8 +177,18 @@ impl Language<'_> {
                     "{path}.{key}: `sourceOutputDir` and `testOutputDir` have been removed; specify them per-entry in the target's `outputs` array instead"
                 )),
                 _ if key == "openTelemetry" => (),
+                _ if key == "templateSourcesDirectory" && self.id == "python" => {
+                    if !self.external {
+                        self.errors.push(format!(
+                            "{path}.{key} requires `enableExternalTemplates` to be true"
+                        ));
+                    }
+                    if fields[&key].as_str().is_none_or(|s| s.trim().is_empty()) {
+                        self.errors.push(format!("{path}.{key} requires a nonempty path"));
+                    }
+                }
                 _ => self.errors.push(format!(
-                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `openTelemetry` (python only), or `enableExternalTemplates`"
+                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `enableExternalTemplates`, or Python-only `openTelemetry` or `templateSourcesDirectory`"
                 )),
             }
         }

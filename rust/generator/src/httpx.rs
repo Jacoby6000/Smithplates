@@ -1,5 +1,5 @@
 //! Python HTTP clients. The selected deck determines transport and sync mode.
-use crate::{View, name, namespace};
+use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -11,7 +11,7 @@ mod tests;
 mod websocket;
 use bindings::{Operation, fields, json_name, target};
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let common = Common::new(v)?;
     let mut operations = v
         .operations
@@ -21,14 +21,22 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
     operations.sort_by_key(|op| (op.tag, op.name));
     let signed = operations.iter().any(|op| !op.ws && op.signature.is_some());
     let rendered = match v.template {
-        "__init__.ssp" => Init { signed }.render(),
+        "__init__.ssp" => programs.page(v, "httpx/__init__.txt", &Init { signed }),
         "client_registry.ssp" | "httpx/sync_client_registry.ssp" => {
-            Registry::new(v, &common, &operations, signed).render()
+            let page = Registry::new(v, &common, &operations, signed);
+            programs.page(v, "httpx/client_registry.txt", &page)
         }
-        "client_response.ssp" => Response::new(v, &common, &operations)?.render(),
-        "websocket_client.ssp" => websocket::client(v, &common, &operations).render(),
+        "client_response.ssp" => {
+            let page = Response::new(v, &common, &operations)?;
+            programs.page(v, "httpx/client_response.txt", &page)
+        }
+        "websocket_client.ssp" => {
+            let page = websocket::client(v, &common, &operations);
+            programs.page(v, "httpx/websocket_client.txt", &page)
+        }
         "httpx/route_group_client.ssp" | "httpx/sync_route_group_client.ssp" => {
-            route::client(v, &common, &mut operations)?.render()
+            let page = route::client(v, &common, &mut operations)?;
+            programs.page(v, "httpx/route_group_client.txt", &page)
         }
         other => return Err(format!("unknown Python HTTP client template: {other}")),
     }
@@ -44,6 +52,10 @@ struct Common<'a> {
     sync: bool,
     telemetry: Telemetry,
 }
+
+crate::expose!(Common<'_> {
+    package, service, auth, library, telemetry,
+} computed { service_literal: Text });
 
 impl<'a> Common<'a> {
     fn new(v: &'a View<'_>) -> Result<Self, String> {
@@ -102,6 +114,10 @@ struct Telemetry {
     module: String,
 }
 
+crate::expose!(Telemetry {
+    enabled, traces, module,
+} computed { traces_flag: Text, metrics_flag: Text });
+
 impl Telemetry {
     fn traces_flag(&self) -> &'static str {
         if self.traces { "True" } else { "False" }
@@ -131,6 +147,8 @@ struct Import {
     class_name: String,
     module: String,
 }
+
+crate::expose!(Import { class_name, module });
 
 impl Import {
     fn new(v: &View<'_>, id: &str) -> Self {
@@ -196,12 +214,21 @@ struct Init {
     signed: bool,
 }
 
+crate::expose!(Init { signed });
+
 struct Group {
     class_name: String,
     module: String,
     attribute: String,
     signed: bool,
 }
+
+crate::expose!(Group {
+    class_name,
+    module,
+    attribute,
+    signed
+});
 
 #[derive(Template)]
 #[template(path = "httpx/client_registry.txt", escape = "none")]
@@ -213,6 +240,8 @@ struct Registry<'a> {
     factory: &'static str,
     client_type: &'static str,
 }
+
+crate::expose!(Registry<'_> { common, groups, signed, registry, factory, client_type });
 
 impl<'a> Registry<'a> {
     fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>], signed: bool) -> Self {
@@ -266,6 +295,10 @@ struct Response<'a> {
     multipart: bool,
     member_json: bool,
 }
+
+crate::expose!(Response<'_> {
+    common, fw, models, roots, signed_json, binary, uploads, masked, multipart, member_json,
+});
 
 impl<'a> Response<'a> {
     fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>]) -> Result<Self, String> {

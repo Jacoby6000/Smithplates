@@ -3,31 +3,44 @@ use askama_parser::{Expr, Num, WithSpan};
 use std::cmp::Ordering;
 
 type Expression<'s> = WithSpan<Box<Expr<'s>>>;
-type Eval<'a> = dyn Fn(&[Data<'a>]) -> Result<Data<'a>> + 'a;
+// The checked program owns only literals and instructions. Each invocation
+// borrows its own projection, typed page and locals.
+type Eval = dyn for<'a> Fn(&'a View<'a>, &[Data<'a>]) -> Result<Data<'a>>;
 
-pub(super) struct Term<'a> {
+pub(super) struct Term {
     pub ty: Type,
-    run: Box<Eval<'a>>,
+    run: Box<Eval>,
 }
 
-impl<'a> Term<'a> {
-    pub fn new(ty: Type, f: impl Fn(&[Data<'a>]) -> Result<Data<'a>> + 'a) -> Self {
+impl Term {
+    pub fn new(
+        ty: Type,
+        f: impl for<'a> Fn(&'a View<'a>, &[Data<'a>]) -> Result<Data<'a>> + 'static,
+    ) -> Self {
         Self {
             ty,
             run: Box::new(f),
         }
     }
 
-    pub fn constant(ty: Type, value: Data<'a>) -> Self {
-        Self::new(ty, move |_| Ok(value.clone()))
+    pub fn constant(ty: Type, value: Data<'static>) -> Self {
+        Self::new(ty, move |_, _| Ok(value.clone()))
     }
 
-    pub fn map(self, ty: Type, f: impl Fn(Data<'a>) -> Data<'a> + 'a) -> Self {
-        Self::new(ty, move |locals| self.eval(locals).map(&f))
+    pub fn map(self, ty: Type, f: impl for<'a> Fn(Data<'a>) -> Data<'a> + 'static) -> Self {
+        Self::new(ty, move |v, locals| self.eval(v, locals).map(&f))
     }
 
-    pub fn eval(&self, locals: &[Data<'a>]) -> Result<Data<'a>> {
-        let value = (self.run)(locals)?;
+    pub fn project(
+        self,
+        ty: Type,
+        f: impl for<'a> Fn(&'a View<'a>, Data<'a>) -> Data<'a> + 'static,
+    ) -> Self {
+        Self::new(ty, move |v, locals| Ok(f(v, self.eval(v, locals)?)))
+    }
+
+    pub fn eval<'a>(&self, v: &'a View<'a>, locals: &[Data<'a>]) -> Result<Data<'a>> {
+        let value = (self.run)(v, locals)?;
         if let Data::Text(s) = &value
             && s.len() > 4 * 1024 * 1024
         {
@@ -54,14 +67,14 @@ impl Source<'_> {
         ))
     }
 
-    pub fn term<'a>(
+    pub fn term(
         &self,
-        v: &'a View<'a>,
+        bindings: schema::Bindings,
         scope: &Scope,
         expr: &Expression<'_>,
-    ) -> Result<Term<'a>> {
+    ) -> Result<Term> {
         use Type::*;
-        let compile = |e| self.term(v, scope, e);
+        let compile = |e| self.term(bindings, scope, e);
         let error = |msg: &str| self.err(expr.span(), msg);
         Ok(match &***expr {
             Expr::Var(var) => {
@@ -71,9 +84,12 @@ impl Source<'_> {
                     .rev()
                     .find(|(_, (key, _))| key == var)
                 {
-                    Term::new(*ty, move |locals| Ok(locals[i].clone()))
+                    Term::new(*ty, move |_, locals| Ok(locals[i].clone()))
+                } else if let Some((_, ty @ Record(_))) = scope.first() {
+                    let page = Term::new(*ty, |_, locals| Ok(locals[0].clone()));
+                    schema::property(page, var).map_err(|e| error(&e))?
                 } else {
-                    schema::root(v, var).map_err(|e| error(&e))?
+                    schema::root(bindings, var).map_err(|e| error(&e))?
                 }
             }
             Expr::BoolLit(b) => Term::constant(Bool, Data::Bool(*b)),
@@ -96,7 +112,7 @@ impl Source<'_> {
                 val.map(Bool, |d| Data::Bool(matches!(d, Data::Bool(false))))
             }
             Expr::AssociatedItem(inner, field) if field.generics.is_none() => {
-                schema::property(v, compile(inner)?, &field.name)
+                schema::property(compile(inner)?, &field.name)
                     .map_err(|e| self.err(field.name.span(), e))?
             }
             Expr::BinOp(op) => {
@@ -106,11 +122,11 @@ impl Source<'_> {
                     self.expect(&op.lhs, lhs.ty, Bool, op.op)?;
                     self.expect(&op.rhs, rhs.ty, Bool, op.op)?;
                     let short = op.op == "||";
-                    Term::new(Bool, move |locals| {
-                        if matches!(lhs.eval(locals)?, Data::Bool(b) if b == short) {
+                    Term::new(Bool, move |v, locals| {
+                        if matches!(lhs.eval(v, locals)?, Data::Bool(b) if b == short) {
                             Ok(Data::Bool(short))
                         } else {
-                            rhs.eval(locals)
+                            rhs.eval(v, locals)
                         }
                     })
                 } else {
@@ -127,8 +143,8 @@ impl Source<'_> {
                         return Err(error("comparisons require scalar values"));
                     }
                     self.expect(&op.rhs, rhs.ty, lhs.ty, op.op)?;
-                    Term::new(Bool, move |locals| {
-                        let order = match (lhs.eval(locals)?, rhs.eval(locals)?) {
+                    Term::new(Bool, move |v, locals| {
+                        let order = match (lhs.eval(v, locals)?, rhs.eval(v, locals)?) {
                             (Data::Text(l), Data::Text(r)) => l.cmp(&r),
                             (Data::Bool(l), Data::Bool(r)) => l.cmp(&r),
                             (Data::Int(l), Data::Int(r)) => l.cmp(&r),
@@ -154,13 +170,23 @@ impl Source<'_> {
                     }
                     _ => return Err(error("only named template helpers and methods are allowed")),
                 };
-                let (ty, params, func) =
-                    signature(base.as_ref().map(|t| t.ty), name).ok_or_else(|| {
+                let receiver = base.as_ref().map(|t| t.ty);
+                let (ty, params, func) = if let Some(Record(def)) = receiver {
+                    let &(method, params, ty) = def
+                        .methods
+                        .iter()
+                        .find(|&&(method, _, _)| method == name)
+                        .ok_or_else(|| error(&format!("no method `{name}` on {}", def.name)))?;
+                    (ty, params, Callable::Method(method))
+                } else {
+                    let (ty, params, func) = signature(receiver, name).ok_or_else(|| {
                         error(&match &base {
                             Some(t) => format!("no method `{name}` on {:?}", t.ty),
                             None => format!("unknown template helper `{name}`"),
                         })
                     })?;
+                    (ty, params, Callable::Function(func))
+                };
                 if params.len() != call.args.len() {
                     return Err(error(&format!(
                         "`{name}` expected {} arguments, got {}",
@@ -174,12 +200,20 @@ impl Source<'_> {
                     self.expect(arg, val.ty, expected, name)?;
                     args.push(val);
                 }
-                Term::new(ty, move |locals| {
+                Term::new(ty, move |v, locals| {
                     let values = args
                         .iter()
-                        .map(|arg| arg.eval(locals))
+                        .map(|arg| arg.eval(v, locals))
                         .collect::<Result<Vec<_>>>()?;
-                    Ok(func(v, &values))
+                    Ok(match func {
+                        Callable::Function(f) => f(v, &values),
+                        Callable::Method(key) => {
+                            let Data::Record(obj) = values[0] else {
+                                unreachable!("checked receiver")
+                            };
+                            obj.call(key, &values[1..])
+                        }
+                    })
                 })
             }
             _ => return Err(error("unsupported expression in checked template")),
@@ -190,10 +224,20 @@ impl Source<'_> {
 // The receiver, when present, is argument zero of the implementation.
 type Function = for<'a> fn(&'a View<'a>, &[Data<'a>]) -> Data<'a>;
 type Signature = (Type, &'static [Type], Function);
+enum Callable {
+    Function(Function),
+    Method(&'static str),
+}
 
 fn signature(receiver: Option<Type>, name: &str) -> Option<Signature> {
     use Type::*;
     Some(match (receiver, name) {
+        (Some(Optional(inner)), "iter") => (List(inner), &[], |_, a| {
+            let Data::Optional(option) = &a[0] else {
+                unreachable!("checked option")
+            };
+            Data::list(option.iter().map(|v| (**v).clone()))
+        }),
         (None, "quote") => (Text, &[Text], |_, a| {
             Data::text(format!("{:?}", a[0].as_str()))
         }),
@@ -236,7 +280,7 @@ fn signature(receiver: Option<Type>, name: &str) -> Option<Signature> {
             Data::Bool(matches!(a[0], Data::Optional(None)))
         }),
         (Some(List(_) | Text), "is_empty") => (Bool, &[], |_, a| Data::Bool(len(&a[0]) == 0)),
-        (Some(List(_) | Text), "len") => (Int, &[], |_, a| Data::Int(len(&a[0]))),
+        (Some(List(_) | Text), "len") => (Int, &[], |_, a| Data::Int(len(&a[0]) as u64)),
         (Some(Text), "contains") => (Bool, &[Text], |_, a| {
             Data::Bool(a[0].as_str().contains(a[1].as_str()))
         }),

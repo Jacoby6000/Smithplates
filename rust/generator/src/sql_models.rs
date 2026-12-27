@@ -1,6 +1,6 @@
 //! Python SQL row models, service protocols and standalone enums.
 
-use crate::{View, name, namespace};
+use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
@@ -90,10 +90,29 @@ struct Imports {
     local: BTreeMap<String, LocalImport>,
 }
 
-enum LocalImport {
-    Enum(String),
-    Models(BTreeSet<String>),
+struct LocalImport {
+    class: Option<String>,
+    models: BTreeSet<String>,
 }
+
+crate::expose!(Models<'_> { imports, aliases, unions, structures });
+crate::expose!(Protocol<'_> { imports, service, results, operations });
+crate::expose!(Imports {
+    dataclass,
+    datetime,
+    decimal,
+    protocol,
+    local
+});
+crate::expose!(LocalImport { class, models });
+crate::expose!(Union { name, variants });
+crate::expose!(Model { name, fields });
+crate::expose!(Field { name, ty });
+crate::expose!(Operation {
+    name,
+    parameters,
+    response
+});
 
 impl Imports {
     fn new<'a>(
@@ -113,7 +132,10 @@ impl Imports {
                 let module = v.strategy.file(class);
                 local.insert(
                     format!("{}.{}", v.package, module.trim_end_matches(".py")),
-                    LocalImport::Enum(class.to_owned()),
+                    LocalImport {
+                        class: Some(class.to_owned()),
+                        models: BTreeSet::new(),
+                    },
                 );
             }
         }
@@ -130,7 +152,10 @@ impl Imports {
                 let module = v.strategy.member(name(v.service));
                 local.insert(
                     format!("{}.models.{module}_models", v.package),
-                    LocalImport::Models(models),
+                    LocalImport {
+                        class: None,
+                        models,
+                    },
                 );
             }
         }
@@ -153,7 +178,11 @@ impl<'a> Cache<'a> {
         }
     }
 
-    pub(crate) fn render(&mut self, v: &View<'_>) -> Result<String, String> {
+    pub(crate) fn render(
+        &mut self,
+        v: &View<'_>,
+        programs: &mut Programs,
+    ) -> Result<String, String> {
         let ops = operations::ordered(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
         let body = match v.template {
@@ -195,13 +224,13 @@ impl<'a> Cache<'a> {
                     !structures.is_empty() || !unions.is_empty(),
                     false,
                 );
-                Models {
+                let page = Models {
                     imports,
                     aliases: shapes.aliases,
                     unions,
                     structures,
-                }
-                .render()
+                };
+                programs.page(v, "sql_models/models.py.askama", &page)
             }
             "service_protocol.ssp" => {
                 if ops.is_empty() {
@@ -230,17 +259,16 @@ impl<'a> Cache<'a> {
                             .map(|field| field.ty.as_str()),
                     );
                 let imports = Imports::new(v, &shapes, types, !results.is_empty(), true);
-                Protocol {
+                let page = Protocol {
                     imports,
                     service: name(v.service),
                     results,
                     operations,
-                }
-                .render()
+                };
+                programs.page(v, "sql_models/protocol.py.askama", &page)
             }
             template => return Err(format!("unsupported SQL model template: {template}")),
-        }
-        .map_err(|error| error.to_string())?;
+        }?;
         Ok(format!(
             "{} Generated from {} by sql-service-codegen. Do not edit by hand.\n{}\n",
             v.strategy.comment_prefix,
@@ -250,14 +278,18 @@ impl<'a> Cache<'a> {
     }
 
     /// Enum artifacts live directly under the Smithy namespace, outside the SQL deck.
-    pub(crate) fn enums(&mut self, v: &View<'_>) -> Result<Vec<(String, String)>, String> {
+    pub(crate) fn enums(
+        &mut self,
+        v: &View<'_>,
+        programs: &mut Programs,
+    ) -> Result<Vec<(String, String)>, String> {
         let shapes = Shapes::collect(
             self.shapes,
             &mut self.tables,
             v.service,
             &operations::ordered(v),
         )?;
-        enum_artifacts(v, shapes)
+        enum_artifacts(v, shapes, programs)
     }
 }
 
@@ -269,6 +301,8 @@ struct Enum<'a> {
     values: BTreeMap<&'a str, String>,
 }
 
+crate::expose!(Enum<'_> { name, base, values });
+
 fn string_literal(value: &str) -> String {
     let escaped = value
         .replace('\\', "\\\\")
@@ -278,7 +312,11 @@ fn string_literal(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-fn enum_artifacts(v: &View<'_>, shapes: Shapes<'_>) -> Result<Vec<(String, String)>, String> {
+fn enum_artifacts(
+    v: &View<'_>,
+    shapes: Shapes<'_>,
+    programs: &mut Programs,
+) -> Result<Vec<(String, String)>, String> {
     let ns = namespace(v.service).replace('.', "/");
     let mut ids: Vec<_> = shapes.enums.into_iter().collect();
     ids.sort_by_key(|id| v.shape(id)["type"] == "intEnum");
@@ -301,13 +339,12 @@ fn enum_artifacts(v: &View<'_>, shapes: Shapes<'_>) -> Result<Vec<(String, Strin
                 values.insert(key, literal);
             }
             let base = if integer { "IntEnum" } else { "StrEnum" };
-            let content = Enum {
+            let page = Enum {
                 name: name(id),
                 base,
                 values,
-            }
-            .render()
-            .map_err(|e| e.to_string())?;
+            };
+            let content = programs.page(v, "sql_models/enum.py.askama", &page)?;
             let path = format!("{ns}/{}", v.strategy.file(name(id)));
             Ok((path, format!("{}\n", content.trim_end())))
         })

@@ -33,6 +33,17 @@ struct Call {
     accessor: String,
 }
 
+crate::expose!(Integration<'_> {
+    service, dialect, class, fixture, imports, extra_imports, migration_class, migration_module,
+    directory, setup, insert, select, result, update, delete, assertions, updated_assertions,
+    committed_assertions
+});
+crate::expose!(Call {
+    method,
+    args,
+    accessor
+});
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Insert,

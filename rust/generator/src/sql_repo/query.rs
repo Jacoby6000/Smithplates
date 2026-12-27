@@ -39,6 +39,10 @@ pub(super) struct Query {
     pub dict: bool,
 }
 
+crate::expose!(Query {
+    params, response, statement, rowcount, operation
+} computed { class_row: Bool, aggregate: Bool });
+
 impl Query {
     pub fn class_row(&self) -> bool {
         self.kind == Kind::Select && self.nested.is_empty() && !self.dict

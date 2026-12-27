@@ -15,6 +15,8 @@ pub(super) struct Framework {
     pub inputs: BTreeMap<String, String>,
 }
 
+crate::expose!(Framework { builtins, validation } methods { alias, get, binding, request });
+
 impl Framework {
     pub fn new(reserved: Names, route: bool) -> Self {
         let mut taken = reserved.clone();

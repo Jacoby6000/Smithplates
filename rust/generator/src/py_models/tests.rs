@@ -42,7 +42,11 @@ fn generate(shapes: Value, http: Value, id: &str) -> Result<String, String> {
         strategy: &strategy,
         root: Path::new("."),
     };
-    render(&view, &mut ValidationCache::default())
+    render(
+        &view,
+        &mut ValidationCache::default(),
+        &mut Programs::default(),
+    )
 }
 
 #[test]

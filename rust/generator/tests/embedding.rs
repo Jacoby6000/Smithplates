@@ -22,6 +22,65 @@ fn config() -> Value {
 }
 
 #[test]
+fn python_pages_use_checked_sources_and_recover_after_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut settings = config();
+    let python = &mut settings["python"];
+    python["http"]["server"] = json!({"webFramework":"fastapi"});
+    let expected = generate(&model(), &settings, tmp.path()).unwrap();
+    let sources = tmp.path().join("pages");
+    for group in ["fastapi", "py_models", "py_bindings"] {
+        let dest = sources.join(group);
+        fs::create_dir_all(&dest).unwrap();
+        for entry in fs::read_dir(Path::new("templates").join(group)).unwrap() {
+            let file = entry.unwrap();
+            if file.path().is_file() {
+                fs::copy(file.path(), dest.join(file.file_name())).unwrap();
+            }
+        }
+    }
+    settings["python"]["templateSourcesDirectory"] = "pages".into();
+    let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
+    let run = || generator.generate(&model());
+    assert_eq!(run().unwrap(), expected);
+    let page = sources.join("py_models/structure.py");
+    let src = fs::read_to_string(&page).unwrap();
+    fs::write(&page, "# {{ class }}\n").unwrap();
+    assert!(run().unwrap().artifacts.values().any(|s| s == b"# Item"));
+    fs::write(&page, "{% if false %}{{ typo }}{% endif %}").unwrap();
+    let error = run().unwrap_err().message;
+    assert!(
+        error.contains("structure.py:1:") && error.contains("typo"),
+        "{error}"
+    );
+    fs::write(&page, "{% if false %}{{ *true }}{% endif %}").unwrap();
+    assert!(
+        run()
+            .unwrap_err()
+            .message
+            .contains("unsupported expression")
+    );
+    fs::write(&page, src).unwrap();
+    let include = sources.join("fastapi/operation.py");
+    let fragment = fs::read_to_string(&include).unwrap();
+    fs::write(&include, "{% if false %}{{ fw.get(true) }}{% endif %}").unwrap();
+    let error = run().unwrap_err().message;
+    assert!(
+        error.contains("operation.py:1:") && error.contains("expected Text"),
+        "{error}"
+    );
+    fs::remove_file(&include).unwrap();
+    assert!(run().unwrap_err().message.contains("operation.py"));
+    fs::write(&include, fragment).unwrap();
+    assert_eq!(run().unwrap(), expected);
+    settings["python"]["enableExternalTemplates"] = false.into();
+    assert_eq!(
+        generate(&model(), &settings, tmp.path()).unwrap_err().stage,
+        "settings"
+    );
+}
+
+#[test]
 fn host_owns_manifest_and_recovers_after_failure() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -365,6 +424,18 @@ fn native_and_stdin_match_for_every_projection() {
             let settings = dir.join("settings.json");
             let output = tempfile::tempdir().unwrap();
             let native = generate(&read(&input), &read(&settings), &root);
+            if lang == "python" {
+                let mut runtime = read(&settings);
+                runtime[lang]["enableExternalTemplates"] = true.into();
+                runtime[lang]["templateSourcesDirectory"] = "rust/generator/templates".into();
+                let interpreted = generate(&read(&input), &runtime, &root);
+                assert!(
+                    native == interpreted,
+                    "{}: runtime pages differ: {:?}",
+                    dir.display(),
+                    interpreted.err()
+                );
+            }
             let cli = Command::new(env!("CARGO_BIN_EXE_smithplates"))
                 .env("SMITHY_ROOT_DIR", &root)
                 .arg("--settings")

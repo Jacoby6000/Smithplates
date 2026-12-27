@@ -29,6 +29,20 @@ External decks use a checked subset of Askama at runtime. They can append,
 override or replace outputs and copy static files. See the
 [override example](../usage/rust-custom-templates.md#override-or-replace).
 
+Keep Python pages usable from
+[`templateSourcesDirectory`](../usage/rust-custom-templates.md#edit-the-python-template-sources).
+Pass the same view and `#[template]` path to `programs.page`. Declare the
+fields and methods used by each page and nested view with `crate::expose!`.
+The [interpreter](../../rust/generator/src/external/record.rs) derives
+field types from Rust, including empty lists and absent options. Use
+`programs.verbatim` for plain helpers. Keep page includes relative to
+`rust/generator/templates` and apply formatting after both render paths.
+
+After `scripts/rust-parity/project.sh`, run `cargo test --locked --test
+embedding -- --ignored` from `rust/`. This compares bundled and interpreted
+Python output across the Scala fixtures. The [paired benchmark](rust-benchmark.md)
+checks source edits and measures fresh invocations.
+
 ## SQL templates
 
 The [Python database deck](../../templates/python/src/db/outputs.json) shares

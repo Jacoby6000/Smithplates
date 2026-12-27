@@ -127,7 +127,8 @@ together before loading templates.
 
 | Field | Required | Meaning |
 |-------|----------|---------|
-| `enableExternalTemplates` | No; default `false` | Allow filesystem paths for `templateDirectory` and `additionalTemplatesDirectory`. Use trusted [custom outputs](#custom-codegen-outputs). |
+| `enableExternalTemplates` | No; default `false` | Allow filesystem decks and template sources. Use trusted [custom outputs](#custom-codegen-outputs). |
+| `templateSourcesDirectory` | Python only; optional | Load the [Python renderer sources](rust-custom-templates.md#edit-the-python-template-sources) from this directory. Requires `enableExternalTemplates: true`. |
 | `openTelemetry` | No; disabled by default | [Python instrumentation defaults](#python-opentelemetry) for SQL, HTTP server and HTTP client targets. |
 
 Do not set `sourceOutputDir` or `testOutputDir` at the language level, under a dialect, or under `http.server`/`http.client`; configure them inside each target's `outputs` array.

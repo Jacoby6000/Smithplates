@@ -11,7 +11,7 @@ fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, S
         .filter(|(_, shape)| shape["type"] == "operation")
         .map(|(id, _)| id.clone())
         .collect::<Vec<_>>();
-    render(&View {
+    let view = View {
         model,
         settings,
         operations: &operations,
@@ -32,7 +32,8 @@ fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, S
         package: "custom.store",
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
-    })
+    };
+    render(&view, &mut Programs::default())
 }
 
 fn schema() -> Value {

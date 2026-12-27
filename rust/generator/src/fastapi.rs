@@ -1,5 +1,5 @@
 //! Python FastAPI service, REST route group and WebSocket templates.
-use crate::{View, name, namespace};
+use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -81,6 +81,12 @@ struct Group {
     protocol: String,
 }
 
+crate::expose!(Group {
+    module,
+    router,
+    protocol
+});
+
 impl Group {
     fn new(v: &View<'_>, tag: &str) -> Self {
         let prefix: String = tag.split(['-', '_']).map(capitalize).collect();
@@ -103,6 +109,8 @@ struct ServiceError<'a> {
     title: String,
     detail: String,
 }
+
+crate::expose!(ServiceError<'_> { name, module, member, status, problem, kind, title, detail });
 
 fn errors<'a>(v: &'a View<'_>, shape: &'a Value) -> Result<Vec<ServiceError<'a>>, String> {
     shape["errors"]
@@ -150,6 +158,12 @@ struct Telemetry {
     flags: String,
 }
 
+crate::expose!(Telemetry {
+    enabled,
+    traces,
+    flags
+});
+
 impl Telemetry {
     fn new(settings: &Value) -> Self {
         let http = &settings["http"];
@@ -190,6 +204,11 @@ struct Service<'a> {
     problems: bool,
     otel: Telemetry,
 }
+
+crate::expose!(Service<'_> {
+    name, package, runtime, problem_module, title, description, version, errors, groups,
+    auth, optional, native, signed, signed_json, buffered, blobs, problems, otel,
+});
 
 impl<'a> Service<'a> {
     fn new(v: &'a View<'_>, ops: &[Operation<'_>], otel: Telemetry) -> Result<Self, String> {
@@ -241,14 +260,17 @@ impl<'a> Service<'a> {
     }
 }
 
-fn text(template: impl Template) -> Result<String, String> {
-    template
-        .render()
-        .map(|body| format!("{}\n", body.trim_end_matches('\n')))
-        .map_err(|e| e.to_string())
+fn text(mut body: String) -> String {
+    body.truncate(body.trim_end_matches('\n').len());
+    body.push('\n');
+    body
 }
 
-pub fn render(v: &View<'_>, cache: &mut Option<RequestSchema>) -> Result<String, String> {
+pub fn render(
+    v: &View<'_>,
+    cache: &mut Option<RequestSchema>,
+    programs: &mut Programs,
+) -> Result<String, String> {
     let otel = Telemetry::new(v.settings);
     let mut ops = v
         .operations
@@ -268,7 +290,8 @@ pub fn render(v: &View<'_>, cache: &mut Option<RequestSchema>) -> Result<String,
             struct Page<'a> {
                 s: &'a Service<'a>,
             }
-            text(Page { s })
+            crate::expose!(Page<'_> { s });
+            programs.page(v, $path, &Page { s }).map(text)
         }};
     }
     match v.template {
@@ -282,9 +305,9 @@ pub fn render(v: &View<'_>, cache: &mut Option<RequestSchema>) -> Result<String,
             s.name
         )),
         "fastapi/route_group_protocol.ssp" | "fastapi/route_group_routes.ssp" => {
-            routes::render(v, s, &ops, schema()?)
+            routes::render(v, s, &ops, schema()?, programs)
         }
-        "fastapi/websocket_routes.ssp" => websocket::render(v, s, &ops, schema()?),
+        "fastapi/websocket_routes.ssp" => websocket::render(v, s, &ops, schema()?, programs),
         other => Err(format!("Unknown FastAPI template: {other}")),
     }
 }

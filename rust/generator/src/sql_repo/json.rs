@@ -3,7 +3,7 @@ use super::{
     readers::row_args,
     types::{Type, members, required, variant},
 };
-use crate::{View, name};
+use crate::{View, external::Programs, name};
 use askama::Template;
 use std::collections::BTreeSet;
 
@@ -95,7 +95,10 @@ struct Model<'a> {
     fields: Vec<Member<'a>>,
 }
 
-fn mapper(v: &View<'_>, id: &str) -> Result<String, String> {
+crate::expose!(Model<'_> { class, union, keys, fields });
+crate::expose!(Member<'_> { key, variant, map, dump });
+
+fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, String> {
     let shape = v.shape(id);
     let class = name(id);
     let union = shape["type"] == "union";
@@ -133,14 +136,13 @@ fn mapper(v: &View<'_>, id: &str) -> Result<String, String> {
         .map(|m| format!("\"{}\"", m.key))
         .collect::<Vec<_>>()
         .join(", ");
-    Model {
+    let page = Model {
         class,
         union,
         keys,
         fields,
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    };
+    programs.page(v, "sql_repo/json_model.py.askama", &page)
 }
 
 #[derive(Template)]
@@ -153,6 +155,15 @@ struct Collection {
     dump: String,
     map: String,
 }
+
+crate::expose!(Collection {
+    bind_signature,
+    read_signature,
+    column_signature,
+    postgres,
+    dump,
+    map
+});
 
 fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
     let line = format!("def {function}({args}) -> {result}:");
@@ -168,14 +179,19 @@ pub(super) fn mappings(
     usage: &Usage,
     postgres: bool,
     helpers: &mut Vec<String>,
+    programs: &mut Programs,
 ) -> Result<(), String> {
     if usage.json_timestamp {
-        helpers.push(include_str!("../../templates/sql_repo/json_timestamp.py").into());
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/json_timestamp.py",
+            include_str!("../../templates/sql_repo/json_timestamp.py"),
+        )?);
     }
     let mut ids = usage.closure.iter().collect::<Vec<_>>();
     ids.sort_by_key(|id| (v.shape(id)["type"] == "union", name(id)));
     for id in ids {
-        helpers.push(mapper(v, id)?);
+        helpers.push(mapper(v, id, programs)?);
     }
     for ty in usage
         .json
@@ -197,33 +213,30 @@ pub(super) fn mappings(
                 comprehension(&dumped, 8, 0)
             );
         }
-        helpers.push(
-            Collection {
-                bind_signature: signature(
-                    &format!("_json_bind_{helper}"),
-                    &format!("value: {annotation} | None"),
-                    returns,
-                    true,
-                ),
-                read_signature: signature(
-                    &format!("_read_{helper}"),
-                    row_args(postgres, false),
-                    &annotation,
-                    false,
-                ),
-                column_signature: signature(
-                    &format!("_read_{helper}_col"),
-                    row_args(postgres, true),
-                    &annotation,
-                    false,
-                ),
-                postgres,
-                dump,
-                map: comprehension(&expression(v, ty, "data", false), 4, 7),
-            }
-            .render()
-            .map_err(|e| e.to_string())?,
-        );
+        let page = Collection {
+            bind_signature: signature(
+                &format!("_json_bind_{helper}"),
+                &format!("value: {annotation} | None"),
+                returns,
+                true,
+            ),
+            read_signature: signature(
+                &format!("_read_{helper}"),
+                row_args(postgres, false),
+                &annotation,
+                false,
+            ),
+            column_signature: signature(
+                &format!("_read_{helper}_col"),
+                row_args(postgres, true),
+                &annotation,
+                false,
+            ),
+            postgres,
+            dump,
+            map: comprehension(&expression(v, ty, "data", false), 4, 7),
+        };
+        helpers.push(programs.page(v, "sql_repo/json_collection.py.askama", &page)?);
     }
     Ok(())
 }
@@ -240,12 +253,15 @@ struct Reader<'a> {
     suffix: &'a str,
 }
 
+crate::expose!(Reader<'_> { helper, document, postgres, named, args, key, suffix });
+
 pub(super) fn readers(
     v: &View<'_>,
     usage: &Usage,
     postgres: bool,
     named: bool,
     helpers: &mut Vec<String>,
+    programs: &mut Programs,
 ) -> Result<(), String> {
     let mut types = BTreeSet::new();
     for (sql, ty) in &usage.json {
@@ -263,19 +279,16 @@ pub(super) fn readers(
         }
     }
     for (kind, helper) in types {
-        helpers.push(
-            Reader {
-                helper,
-                document: kind == 2,
-                postgres,
-                named,
-                args: row_args(postgres, named),
-                key: if named { "column" } else { "index" },
-                suffix: if named { "_col" } else { "" },
-            }
-            .render()
-            .map_err(|e| e.to_string())?,
-        );
+        let page = Reader {
+            helper,
+            document: kind == 2,
+            postgres,
+            named,
+            args: row_args(postgres, named),
+            key: if named { "column" } else { "index" },
+            suffix: if named { "_col" } else { "" },
+        };
+        helpers.push(programs.page(v, "sql_repo/json_reader.py.askama", &page)?);
     }
     Ok(())
 }

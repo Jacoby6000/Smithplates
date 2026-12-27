@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Type {
+pub(crate) enum Type {
     Text,
     Bool,
     Int,
@@ -22,6 +22,8 @@ pub(super) enum Type {
     ResultModel,
     Import,
     Loop,
+    Record(&'static super::record::Definition),
+    Pair(&'static Type, &'static Type),
     List(&'static Type),
     Optional(&'static Type),
 }
@@ -33,10 +35,10 @@ impl Type {
 }
 
 #[derive(Clone)]
-pub(super) enum Data<'a> {
+pub(crate) enum Data<'a> {
     Text(Rc<str>),
     Bool(bool),
-    Int(usize),
+    Int(u64),
     Shape(&'a str),
     Member(&'a str, &'a Json),
     Field(Field<'a>),
@@ -47,6 +49,8 @@ pub(super) enum Data<'a> {
     ResultModel(Rc<sql::ResultModel>),
     Import(Rc<sql::Import>),
     Loop(usize, usize),
+    Record(&'a dyn super::record::Access),
+    Pair(Rc<(Self, Self)>),
     List(Rc<[Self]>),
     Optional(Option<Rc<Self>>),
 }
@@ -62,11 +66,12 @@ impl<'a> Data<'a> {
         Self::List(values.collect())
     }
 
-    pub fn display(&self) -> String {
+    pub fn append_to(&self, out: &mut String) {
+        use std::fmt::Write;
         match self {
-            Self::Text(s) => s.to_string(),
-            Self::Bool(b) => b.to_string(),
-            Self::Int(i) => i.to_string(),
+            Self::Text(s) => out.push_str(s),
+            Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Self::Int(i) => write!(out, "{i}").unwrap(),
             _ => unreachable!("checked scalar"),
         }
     }
@@ -130,7 +135,7 @@ fn model_ref(reference: &Json) -> Data<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Field<'a> {
+pub(crate) struct Field<'a> {
     name: &'a str,
     node: &'a Json,
     kind: &'a str,
@@ -182,47 +187,81 @@ impl<'a> Field<'a> {
     }
 }
 
-pub(super) fn root<'a>(v: &'a View<'a>, var: &str) -> Result<Term<'a>> {
+/// Only these two properties affect which neutral roots type-check.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub(super) struct Bindings {
+    subject: Option<Type>,
+    protocol: bool,
+}
+
+impl Bindings {
+    pub fn new(v: &View<'_>) -> Self {
+        Self {
+            subject: v.subject.map(|id| {
+                if v.shape(id)["type"] == "operation" {
+                    Type::Operation
+                } else {
+                    Type::Model
+                }
+            }),
+            protocol: sql::available(v),
+        }
+    }
+}
+
+pub(super) fn root(bindings: Bindings, var: &str) -> Result<Term> {
     use Type::*;
     Ok(match var {
-        "sql_protocol" if sql::available(v) => Term::new(Protocol, move |_| {
+        "sql_protocol" if bindings.protocol => Term::new(Protocol, |v, _| {
             sql::build(v).map(|p| Data::Protocol(p.into()))
         }),
-        "service" => Term::constant(Service, Data::Shape(v.service)),
-        "operations" => Term::new(List(&Operation), move |_| {
+        "service" => Term::new(Service, |v, _| Ok(Data::Shape(v.service))),
+        "operations" => Term::new(List(&Operation), |v, _| {
             Ok(Data::list(v.operations.iter().map(|s| Data::Shape(s))))
         }),
-        "models" => Term::new(List(&Model), move |_| {
+        "models" => Term::new(List(&Model), |v, _| {
             Ok(Data::list(v.models.iter().map(|s| Data::Shape(s))))
         }),
         "model" | "operation" | "subject" => {
-            let id = v
+            let ty = bindings
                 .subject
                 .ok_or_else(|| format!("`{var}` requires a single model or operation binding"))?;
-            let ty = if v.shape(id)["type"] == "operation" {
-                Operation
-            } else {
-                Model
-            };
             if (var == "model" && ty != Model) || (var == "operation" && ty != Operation) {
                 return Err(format!("`{var}` is unavailable for a {ty:?} binding"));
             }
-            Term::constant(ty, Data::Shape(id))
+            Term::new(ty, |v, _| {
+                Ok(Data::Shape(v.subject.expect("checked subject")))
+            })
         }
-        "tag" => Term::constant(Optional(&Text), Data::optional(v.tag.map(Data::text))),
-        "language" => Term::constant(Text, Data::text(v.language)),
-        "package" => Term::constant(Text, Data::text(v.package)),
-        "role" => Term::constant(Text, Data::text(v.role)),
-        "variant" => Term::constant(Text, Data::text(v.variant)),
-        "template" => Term::constant(Text, Data::text(v.template)),
-        "id" => Term::constant(Text, Data::text(v.id)),
+        "tag" => Term::new(Optional(&Text), |v, _| {
+            Ok(Data::optional(v.tag.map(Data::text)))
+        }),
+        "language" => Term::new(Text, |v, _| Ok(Data::text(v.language))),
+        "package" => Term::new(Text, |v, _| Ok(Data::text(v.package))),
+        "role" => Term::new(Text, |v, _| Ok(Data::text(v.role))),
+        "variant" => Term::new(Text, |v, _| Ok(Data::text(v.variant))),
+        "template" => Term::new(Text, |v, _| Ok(Data::text(v.template))),
+        "id" => Term::new(Text, |v, _| Ok(Data::text(v.id))),
         _ => return Err(format!("unknown template variable `{var}`")),
     })
 }
 
-pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result<Term<'a>> {
+pub(super) fn property(base: Term, key: &str) -> Result<Term> {
     use Type::*;
     Ok(match (base.ty, key) {
+        (Record(def), key) => {
+            let &(name, ty) = def
+                .fields
+                .iter()
+                .find(|&&(name, _)| name == key)
+                .ok_or_else(|| format!("no field `{key}` on {}", def.name))?;
+            base.map(ty, move |data| {
+                let Data::Record(record) = data else {
+                    unreachable!("checked record")
+                };
+                record.field(name)
+            })
+        }
         (Service | Operation | Model | Trait, "id") => base.map(Text, |d| Data::text(d.id())),
         (Service | Operation | Model | Trait, "namespace") => {
             base.map(Text, |d| Data::text(namespace(d.id())))
@@ -231,10 +270,10 @@ pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result
             base.map(Text, |d| Data::text(name(d.id())))
         }
         (Service | Operation | Model | Field, "traits") => {
-            base.map(List(&Trait), move |d| entries(&d.node(v)["traits"]))
+            base.project(List(&Trait), |v, d| entries(&d.node(v)["traits"]))
         }
         (Service | Operation | Model | Field, "documentation") => {
-            base.map(Optional(&Text), move |d| {
+            base.project(Optional(&Text), |v, d| {
                 Data::optional(
                     d.node(v)["traits"]["smithy.api#documentation"]
                         .as_str()
@@ -242,20 +281,22 @@ pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result
                 )
             })
         }
-        (Service, "version") => base.map(Optional(&Text), move |d| {
+        (Service, "version") => base.project(Optional(&Text), |v, d| {
             Data::optional(d.node(v)["version"].as_str().map(Data::text))
         }),
-        (Service, "operations") => base.map(List(&Operation), move |_| {
+        (Service, "operations") => base.project(List(&Operation), |v, _| {
             Data::list(v.operations.iter().map(|s| Data::Shape(s)))
         }),
-        (Service, "models") => base.map(List(&Model), move |_| {
+        (Service, "models") => base.project(List(&Model), |v, _| {
             Data::list(v.models.iter().map(|s| Data::Shape(s)))
         }),
-        (Operation, "input") => base.map(Optional(&Model), move |d| model_ref(&d.node(v)["input"])),
-        (Operation, "output") => {
-            base.map(Optional(&Model), move |d| model_ref(&d.node(v)["output"]))
+        (Operation, "input") => {
+            base.project(Optional(&Model), |v, d| model_ref(&d.node(v)["input"]))
         }
-        (Service | Operation, "errors") => base.map(List(&Model), move |d| {
+        (Operation, "output") => {
+            base.project(Optional(&Model), |v, d| model_ref(&d.node(v)["output"]))
+        }
+        (Service | Operation, "errors") => base.project(List(&Model), |v, d| {
             Data::list(
                 d.node(v)["errors"]
                     .as_array()
@@ -264,7 +305,7 @@ pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result
                     .filter_map(|r| r["target"].as_str().map(Data::Shape)),
             )
         }),
-        (Service | Operation | Model, "tags") => base.map(List(&Text), move |d| {
+        (Service | Operation | Model, "tags") => base.project(List(&Text), |v, d| {
             Data::list(
                 d.node(v)["traits"]["smithy.api#tags"]
                     .as_array()
@@ -273,14 +314,14 @@ pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result
                     .filter_map(|s| s.as_str().map(Data::text)),
             )
         }),
-        (Model, "fields") => base.map(List(&Field), move |d| self::Field::all(d.node(v))),
-        (Model, "kind") => base.map(Text, move |d| {
+        (Model, "fields") => base.project(List(&Field), |v, d| self::Field::all(d.node(v))),
+        (Model, "kind") => base.project(Text, |v, d| {
             Data::text(d.node(v)["type"].as_str().unwrap_or_default())
         }),
-        (Model, "ty") => base.map(Text, move |d| {
+        (Model, "ty") => base.project(Text, |v, d| {
             Data::text(v.strategy.render_type(v.model, d.id(), false))
         }),
-        (Field, "name") => base.map(Text, move |d| {
+        (Field, "name") => base.project(Text, |v, d| {
             Data::text(if d.field().kind == "structure" {
                 v.strategy.member(d.id())
             } else {
@@ -291,11 +332,11 @@ pub(super) fn property<'a>(v: &'a View<'a>, base: Term<'a>, key: &str) -> Result
         (Field, "wire") => base.map(Text, |d| d.field().wire()),
         (Field, "target") => base.map(Text, |d| Data::text(d.field().target())),
         (Field, "optional") => base.map(Bool, |d| Data::Bool(d.field().optional())),
-        (Field, "ty") => base.map(Text, move |d| Data::text(d.field().ty(v))),
-        (Trait, "value") => base.map(Node, move |d| Data::Node(d.node(v))),
-        (Node, "json") => base.map(Text, move |d| Data::text(d.node(v).to_string())),
-        (Loop, "index") => base.map(Int, |d| Data::Int(d.position().0 + 1)),
-        (Loop, "index0") => base.map(Int, |d| Data::Int(d.position().0)),
+        (Field, "ty") => base.project(Text, |v, d| Data::text(d.field().ty(v))),
+        (Trait, "value") => base.project(Node, |v, d| Data::Node(d.node(v))),
+        (Node, "json") => base.project(Text, |v, d| Data::text(d.node(v).to_string())),
+        (Loop, "index") => base.map(Int, |d| Data::Int(d.position().0 as u64 + 1)),
+        (Loop, "index0") => base.map(Int, |d| Data::Int(d.position().0 as u64)),
         (Loop, "first") => base.map(Bool, |d| Data::Bool(d.position().0 == 0)),
         (Loop, "last") => base.map(Bool, |d| Data::Bool(d.position().0 + 1 == d.position().1)),
         _ => return sql::property(base, key),
