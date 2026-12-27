@@ -182,7 +182,7 @@ pub(super) fn client<'a>(
     let signed = rest.clone().any(|op| op.signature.is_some());
     let methods = rest
         .clone()
-        .map(|op| op.render_method(v, &fw, &mode, common.auth || signed))
+        .map(|op| op.render_method(v, &fw, &mode))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Route {
         common,
@@ -203,7 +203,7 @@ pub(super) fn client<'a>(
         signed_json: rest.clone().any(Operation::signed_json),
         masked: rest.clone().any(|op| op.masked),
         member_json: rest.clone().any(Operation::member_json),
-        cast: common.auth || methods.iter().any(|op| op.cast),
+        cast: !methods.is_empty(),
         headers: fw.local("headers"),
         url: fw.local("request_url"),
         content: fw.fresh("_payload_bytes"),
@@ -385,13 +385,7 @@ impl Operation<'_> {
         params
     }
 
-    fn render_method(
-        &self,
-        v: &View<'_>,
-        fw: &Framework,
-        mode: &Mode,
-        cast: bool,
-    ) -> Result<Method, String> {
+    fn render_method(&self, v: &View<'_>, fw: &Framework, mode: &Mode) -> Result<Method, String> {
         let lookup = |key: &str| {
             self.members
                 .iter()
@@ -499,7 +493,8 @@ impl Operation<'_> {
             multipart: self.multipart.is_some(),
             argument,
             blob_arg,
-            cast: cast || self.request.is_some() || self.response.is_some(),
+            // Keep the flag for external pages. The shared parser returns object for every route.
+            cast: true,
         })
     }
 
@@ -615,6 +610,7 @@ impl Operation<'_> {
         let mapping = self.query_mapping();
         let params = fw.local("query_params");
         let item = fw.local("value");
+        let epoch_item = fw.local("epoch_value");
         let mut lines = vec![if mapping {
             format!("        {params}: dict[str, list[str]] = {{}}")
         } else {
@@ -624,8 +620,16 @@ impl Operation<'_> {
             let key = literal(m.wire);
             let param = &m.param;
             let list = v.shape(target(m.field))["type"] == "list";
-            let value = if list { &item } else { param };
-            let args = match m.timestamp(v) {
+            let timestamp = m.timestamp(v);
+            // Python loop variables share the method scope. Keep floats separate from datetimes.
+            let value = if !list {
+                param
+            } else if timestamp == Some("epoch-seconds") {
+                &epoch_item
+            } else {
+                &item
+            };
+            let args = match timestamp {
                 Some(t @ ("epoch-seconds" | "http-date")) => {
                     format!("{value}, timestamp_format=\"{t}\"")
                 }
@@ -640,13 +644,13 @@ impl Operation<'_> {
             };
             if mapping {
                 let values = if list {
-                    format!("{serialized} for {item} in {param}")
+                    format!("{serialized} for {value} in {param}")
                 } else {
                     serialized
                 };
                 lines.push(format!("{pad}{params}[{key}] = [{values}]"));
             } else if list {
-                lines.push(format!("{pad}for {item} in {param}:"));
+                lines.push(format!("{pad}for {value} in {param}:"));
                 lines.push(format!("{pad}    {params}.append(({key}, {serialized}))"));
             } else {
                 lines.push(format!(

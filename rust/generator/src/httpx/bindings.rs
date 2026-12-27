@@ -7,6 +7,12 @@ pub(super) fn target(field: &Value) -> &str {
     field["target"].as_str().unwrap_or(UNIT)
 }
 
+fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
+    member["traits"]["smithy.api#timestampFormat"]
+        .as_str()
+        .or_else(|| shape["traits"]["smithy.api#timestampFormat"].as_str())
+}
+
 pub(super) fn fields(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
     shape["members"]
         .as_object()
@@ -123,16 +129,22 @@ impl<'a> Member<'a> {
 
     pub fn timestamp<'v>(&'v self, v: &'v View<'_>) -> Option<&'v str> {
         let shape = v.shape(target(self.field));
-        if shape["type"] != "timestamp"
-            && !(shape["type"] == "list"
-                && v.shape(target(&shape["member"]))["type"] == "timestamp")
-        {
+        if shape["type"] == "list" {
+            let member = &shape["member"];
+            let element = v.shape(target(member));
+            if element["type"] != "timestamp" {
+                return None;
+            }
+            if self.binding == Binding::Query
+                && let Some(format) = timestamp_format(member, element)
+            {
+                return Some(format);
+            }
+            // Older projections placed the format on the outer query member.
+        } else if shape["type"] != "timestamp" {
             return None;
         }
-        self.field["traits"]["smithy.api#timestampFormat"]
-            .as_str()
-            .or_else(|| shape["traits"]["smithy.api#timestampFormat"].as_str())
-            .or(Some("date-time"))
+        Some(timestamp_format(self.field, shape).unwrap_or("date-time"))
     }
 
     pub fn annotation(&self, v: &View<'_>, fw: &Framework) -> String {
@@ -172,11 +184,9 @@ fn render_type<'a>(
             let child = &shape[if map { "value" } else { "member" }];
             let inner = target(child);
             let format = if route {
-                None
+                format
             } else {
-                child["traits"]["smithy.api#timestampFormat"]
-                    .as_str()
-                    .or_else(|| v.shape(inner)["traits"]["smithy.api#timestampFormat"].as_str())
+                timestamp_format(child, v.shape(inner))
             };
             let mut ty = render_type(v, fw, inner, route, format, stack);
             stack.pop();

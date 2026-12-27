@@ -28,6 +28,66 @@ search path. Keep the license and dependency notices with redistributed
 copies. The CLI uses the system dynamic loader, glibc, `libgcc_s` and
 `/proc/self/fd`. Use a build compatible with your system libraries.
 
+## Verify standalone files
+
+The **Rust distribution** dry run also stages six files beside the archives.
+Download `smithplates-X.Y.Z-linux-x86_64-<commit SHA>` from a trusted run
+and extract the Actions ZIP into an empty directory. You can use the CLI
+and five IDLs without unpacking either tarball.
+
+Compare `sha256sum smithplates-assets.json` with the digest in **Verify
+standalone assets and record the inventory digest** for the reviewed commit.
+The inventory records `version`, `target` and an `assets` object keyed by
+filename. For each file, check `size` in bytes and the lowercase hexadecimal
+`sha256` before use. A matching inventory from an untrusted source cannot
+authenticate the files.
+
+To check all six with Python 3.11+ and a trusted copy of the
+[verifier](../../scripts/rust-dist/assets.py), run from the extracted directory:
+
+```sh
+python3 /path/to/assets.py . 0.1.0 x86_64-unknown-linux-gnu
+```
+
+After verification, restore the execute bit lost in the Actions ZIP and
+put the IDLs in a separate import directory:
+
+```sh
+install -Dm755 smithplates-x86_64-unknown-linux-gnu bin/smithplates
+mkdir models
+cp smithplates.codegen.http.client-bindings.smithy \
+   smithplates.codegen.http.model-policies.smithy \
+   smithplates.codegen.http.smithy \
+   smithplates.codegen.sql.service.smithy \
+   smithplates.codegen.sql.smithy models/
+export PATH="$PWD/bin:$PATH"
+smithplates --version
+```
+
+Use `"imports": ["models"]` in the example below. For redistribution,
+include the license and dependency notices from the matching Linux archive.
+
+### Inspect the dry-run manifest
+
+`rusty-smithy.json` describes the same six files. Compare its SHA-256 with
+the reviewed run and [verify the manifest](../contributing/rust-distribution.md#executable-manifest)
+before use. Each entry has an `asset` filename and `sha256`. Byte sizes
+are in `smithplates-assets.json`. Import all five `models` before projection.
+
+The `smithplates` plugin uses `smithy-run-v1`. Select the executable for
+`x86_64-unknown-linux-gnu` and run it from an empty output directory with
+these arguments:
+
+```json
+["--settings", "{settings}", "--output", "{output}"]
+```
+
+Replace each placeholder with one absolute path: the unwrapped settings
+file and the output directory, respectively. Pass the arguments directly
+without a shell. Set `SMITHY_ROOT_DIR` to the project directory for relative
+template paths and supply the projected JSON on stdin. Check the exit status
+and read diagnostics on stderr. The manifest grants no permission to run code.
+
 ## Generate a client
 
 If you already have a projected `model.json`, skip assembly. Otherwise,
@@ -144,23 +204,26 @@ Python 3.11.4 or newer, and a native Linux GNU build environment:
 python3 scripts/rust-dist/package.py --verify
 ```
 
-The packager writes both archives and their SHA-256 files to
-`rust/target/dist/`. It builds the executable from the unpacked source
+The packager writes both archives, their SHA-256 files, the standalone
+files and `smithplates-assets.json` to `rust/target/dist/`. It builds
+the executable from the unpacked source
 archive. The first build may fetch dependencies. `--verify` requires
 Bubblewrap (`bwrap`, user namespaces enabled). Before publishing it:
 
 1. Checks that the source includes the output decks and their static
    resources. It rebuilds offline in a fresh directory, runs the embedding
    example and compares both archives byte for byte. It checks the unpacked
-   file lists and contents against the packaging inputs.
+   file lists and contents against the packaging inputs. Both inventories
+   must match, and all six standalone files must match the archived bytes.
+   The verifier must reject missing and modified files.
 2. Builds a separate Rust application offline with path dependencies on
    the unpacked generator and traits crates. The application has its own
    workspace and target directory. It starts with a copy of the source
    lockfile and uses the local dependency cache.
 3. Requires matching CLI, generator and traits versions. It compares the
    shipped `models/` files with every IDL string embedded in the traits crate.
-4. Runs the unpacked CLI and the Rust application separately with the same
-   model, settings and template files. Each process runs without network,
+4. Runs the standalone CLI, unpacked CLI and Rust application separately
+   with the same model, settings and templates. Each runs without network,
    checkout or compiler access, starting with an empty home. The test
    compares every generated path and byte, including a binary file, on
    first use, repeat runs, include edits and recovery after a template

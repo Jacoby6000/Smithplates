@@ -58,7 +58,7 @@ compare() {
 
   git -C "$expected" ls-files | sort > "$run/expected.paths" || return 1
   find "$actual" -mindepth 1 ! -type d -printf '%P\n' | sort > "$run/actual.paths" || return 1
-  local path different=0
+  local path reference different=0
   diff -u "$run/expected.paths" "$run/actual.paths" || different=1
   if [[ ! -s "$run/expected.paths" || -n "$(find "$actual" ! -type d ! -type f -print -quit)" ]]; then
     echo "Expected a nonempty tree of regular files"
@@ -83,9 +83,13 @@ compare() {
     if [[ -n "$delta" ]]; then
       diff -U0 --label "scala/$path" --label "rust/$path" "$expected/$path" "$actual/$path" \
         >> "$run/changes" || [[ $? == 1 ]] || return 1
-    else
-      diff -u "$expected/$path" "$actual/$path" || different=1
+      continue
     fi
+    reference="$expected/$path"
+    if [[ -f "$report/reviewed/$reference" ]]; then
+      reference="$report/reviewed/$reference"
+    fi
+    diff -u "$reference" "$actual/$path" || different=1
   done < "$run/expected.paths"
   if [[ -n "$delta" ]]; then
     diff -u "$delta" "$run/changes" || different=1
@@ -96,6 +100,7 @@ compare() {
 mkdir -p rust/target/rust-parity
 report=$(mktemp -d "$PWD/rust/target/rust-parity/run.XXXXXXXX")
 echo "Report: $report"
+python3 scripts/rust-parity/strict-httpx.py "$report/reviewed"
 pattern=${1:-'*'}
 total=0 failed=0
 for source in templates/{python,rust,typescript}/tests/*/smithy; do

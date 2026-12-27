@@ -19,6 +19,15 @@ cargo test --locked --test embedding -- --ignored
 SMITHY_BIN=smithy cargo test --locked --test cli -- --ignored
 ```
 
+The CLI tests also need `uv` for the locked Python harness.
+`java_query_timestamps_reach_httpx` validates a [timestamp query model](../../rust/generator/tests/query_timestamps.smithy)
+with Java Smithy. For HTTPX and HTTPX2 it runs `mypy --explicit-package-bases`
+on the entire fresh package with the locked harness configuration, then
+checks repeated parameters, empty and modeled responses and HTTP failures
+with sync and async `MockTransport` clients.
+Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
+projection, whose outer `@timestampFormat` fails Smithy validation.
+
 ## Stage boundaries
 
 | Owner | Input and responsibility |

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from generated.smithplates.codegen.http.bindings import (
-    OperationHttpBinding as ClientOperationHttpBinding,
+    OperationHttpBinding as _OperationHttpBinding,
 )
 from generated.smithplates.codegen.http.bindings import (
     ResponseVariantBinding,
     responses,
 )
+
+ClientOperationHttpBinding = _OperationHttpBinding
 
 OPERATION_HTTP_BINDINGS: dict[str, ClientOperationHttpBinding] = {
     **dict.fromkeys(
