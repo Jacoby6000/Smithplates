@@ -73,7 +73,7 @@ pub(super) fn fields(shape: &Value) -> Vec<Field<'_>> {
         })
         .collect();
     if table {
-        fields.sort_by_key(|f| f.order());
+        fields.sort_by_cached_key(|f| f.order());
     }
     fields
 }

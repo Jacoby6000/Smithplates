@@ -263,6 +263,14 @@ fn entries<'a>(node: &'a Value, key: &str) -> Result<&'a [Value], String> {
 /// Validate all annotated queries, including operations outside the emitted services.
 /// Call before filtering services or selecting a dialect.
 pub fn extract(model: &Value, services: &[Service]) -> Result<Schema, String> {
+    extract_with_ddl(model, services).map(|(schema, _)| schema)
+}
+
+pub(crate) fn extract_with_ddl<'a>(
+    model: &'a Value,
+    services: &[Service],
+) -> Result<(Schema, crate::ddl::Schema<'a>), String> {
+    let ddl = crate::ddl::Schema::extract(model)?;
     let mut schema = Schema {
         tables: catalog::tables(model)?,
         ..Schema::default()
@@ -286,7 +294,7 @@ pub fn extract(model: &Value, services: &[Service]) -> Result<Schema, String> {
         }
     }
     if errors.is_empty() {
-        Ok(schema)
+        Ok((schema, ddl))
     } else {
         Err(errors.join("; "))
     }

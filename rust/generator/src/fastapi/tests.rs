@@ -26,25 +26,56 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> String {
     let model = model::normalize(&json!({"smithy":"2.0","shapes":shapes})).unwrap();
     let services = model::services(&model, model::HTTP).unwrap();
     let models = model::reachable(&model, &services, false).unwrap();
-    render(&View {
-        model: &model,
-        language: "python",
-        settings,
-        output: &Value::Null,
-        service: "sample#Api",
-        operations: &["sample#Receive".into()],
-        models: &models,
-        subject: None,
-        tag: Some("inbox"),
-        role: "server",
-        variant: "fastapi",
-        template,
-        id: "",
-        package: "server.v2",
-        strategy: &Strategy::new("python").unwrap(),
-        root: Path::new("."),
-    })
+    render(
+        &View {
+            model: &model,
+            language: "python",
+            settings,
+            output: &Value::Null,
+            service: "sample#Api",
+            operations: &["sample#Receive".into()],
+            models: &models,
+            subject: None,
+            tag: Some("inbox"),
+            role: "server",
+            variant: "fastapi",
+            template,
+            id: "",
+            package: "server.v2",
+            strategy: &Strategy::new("python").unwrap(),
+            root: Path::new("."),
+        },
+        &mut None,
+    )
     .unwrap()
+}
+
+#[test]
+fn route_groups_keep_their_own_request_imports() {
+    let projection = json!({"smithy":"2.0","shapes":{
+        "sample#Api":{"type":"service","version":"1","traits":{(model::HTTP):{}},
+            "operations":[{"target":"sample#Create"},{"target":"sample#Save"}]},
+        "sample#Create":{"type":"operation","input":{"target":"sample#CreateInput"},"traits":{
+            "smithy.api#tags":["create"],"smithy.api#http":{"method":"POST","uri":"/create"}}},
+        "sample#Save":{"type":"operation","input":{"target":"sample#SaveInput"},"traits":{
+            "smithy.api#tags":["save"],"smithy.api#http":{"method":"POST","uri":"/save"}}},
+        "sample#CreateInput":{"type":"structure","members":{"amount":{"target":"smithy.api#Integer"}}},
+        "sample#SaveInput":{"type":"structure","members":{"count":{"target":"smithy.api#Integer"}}}
+    }});
+    let settings = json!({"python":{"http":{"server":{},"outputs":[
+        {"sourceOutputDir":"src","testOutputDir":"tests"}
+    ]}}});
+    let files = crate::generate(&projection, &settings, Path::new("."))
+        .unwrap()
+        .artifacts;
+    for group in ["Create", "Save"] {
+        let path = format!("src/sample/api/apis/{}_api.py", group.to_lowercase());
+        let routes = std::str::from_utf8(&files[Path::new(&path)]).unwrap();
+        assert!(
+            routes.contains(&format!("_SmithplatesRequest as _Input{group}Input")),
+            "{routes}"
+        );
+    }
 }
 
 #[test]

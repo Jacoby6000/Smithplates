@@ -85,6 +85,7 @@ pub(super) fn render(
     v: &View<'_>,
     s: &Service<'_>,
     ops: &[Operation<'_>],
+    schema: &RequestSchema,
 ) -> Result<String, String> {
     let ws: Vec<_> = ops.iter().filter(|op| op.ws).collect();
     let mut reserved = Names::new();
@@ -105,7 +106,7 @@ pub(super) fn render(
             }
         }
     }
-    let val = Validation::new(v, ops, Framework::new(reserved, false))?;
+    let val = Validation::new(v, ops, Framework::new(reserved, false), schema);
     let fw = &val.fw;
     let mut imports = Vec::new();
     let mut import = |id: &str, request: bool| {

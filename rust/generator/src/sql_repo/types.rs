@@ -15,12 +15,11 @@ pub(super) fn target(member: &Value) -> Result<&str, String> {
         .ok_or_else(|| "missing Smithy member target".to_owned())
 }
 
-pub(super) fn trait_value<'a>(shape: &'a Value, key: &str) -> &'a Value {
-    &shape["traits"][format!("smithplates.codegen.sql#{key}")]
-}
+const UUID: &str = "smithplates.codegen.sql#sqlUuid";
+const AUTO_UUID: &str = "smithplates.codegen.sql#sqlAutoUuid";
 
 pub(super) fn has(shape: &Value, key: &str) -> bool {
-    !trait_value(shape, key).is_null()
+    !shape["traits"][key].is_null()
 }
 
 pub(super) fn required(member: &Value) -> bool {
@@ -46,7 +45,7 @@ pub(super) enum Type {
 impl Type {
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
-        if (has(member, "sqlUuid") || has(member, "sqlAutoUuid")) && id != "smithy.api#String" {
+        if id != "smithy.api#String" && (has(member, UUID) || has(member, AUTO_UUID)) {
             return Ok(Self::Model(id.to_owned()));
         }
         Self::resolve(v, id, &mut Vec::new())
@@ -54,7 +53,7 @@ impl Type {
 
     fn resolve<'a>(v: &'a View<'_>, id: &'a str, path: &mut Vec<&'a str>) -> Result<Self, String> {
         let shape = v.shape(id);
-        if has(shape, "sqlUuid") {
+        if has(shape, UUID) {
             return Ok(Self::Model(id.to_owned()));
         }
         let ty = shape["type"].as_str().unwrap_or_else(|| name(id));
@@ -166,12 +165,16 @@ impl Column {
         let id = target(member)?;
         let shape = v.shape(id);
         let ty = Type::member(v, member)?;
-        let primary = has(member, "sqlPrimaryKey");
-        let created = has(member, "sqlCreatedTimestamp");
-        let updated = has(member, "sqlUpdatedTimestamp");
-        let auto =
-            created || updated || has(member, "sqlAutoIncrement") || has(member, "sqlAutoUuid");
-        let json = has(member, "sqlJson") || ty == Type::Scalar("Document");
+        let traits = &member["traits"];
+        let primary = !traits["smithplates.codegen.sql#sqlPrimaryKey"].is_null();
+        let created = !traits["smithplates.codegen.sql#sqlCreatedTimestamp"].is_null();
+        let updated = !traits["smithplates.codegen.sql#sqlUpdatedTimestamp"].is_null();
+        let auto = created
+            || updated
+            || !traits["smithplates.codegen.sql#sqlAutoIncrement"].is_null()
+            || !traits[AUTO_UUID].is_null();
+        let json =
+            !traits["smithplates.codegen.sql#sqlJson"].is_null() || ty == Type::Scalar("Document");
         if json
             && !(matches!(ty, Type::List(_) | Type::Map(_) | Type::Scalar("Document"))
                 || matches!(shape["type"].as_str(), Some("structure" | "union")))
@@ -208,10 +211,10 @@ impl Column {
             Type::Scalar("String") => "str",
             _ => return Err(format!("unsupported SQL column {field} of type {id}")),
         };
-        let fk = trait_value(member, "sqlForeignKey");
+        let fk = &traits["smithplates.codegen.sql#sqlForeignKey"];
         Ok(Self {
             member: field.to_owned(),
-            column: text(&trait_value(member, "sqlColumn")["name"])
+            column: text(&traits["smithplates.codegen.sql#sqlColumn"]["name"])
                 .unwrap_or(field)
                 .into(),
             target: id.to_owned(),
@@ -257,12 +260,12 @@ pub(super) struct Table {
 impl Table {
     pub fn load(v: &View<'_>, id: &str) -> Result<Self, String> {
         let shape = v.shape(id);
-        let table = text(&trait_value(shape, "sqlTable")["name"])
+        let table = text(&shape["traits"]["smithplates.codegen.sql#sqlTable"]["name"])
             .ok_or_else(|| format!("missing @sqlTable name on {id}"))?;
         let mut fields = Vec::new();
         for (key, member) in members(shape) {
             let column = Column::build(v, key, member)?;
-            let weight = trait_value(member, "sqlColumnIndex")["index"]
+            let weight = member["traits"]["smithplates.codegen.sql#sqlColumnIndex"]["index"]
                 .as_i64()
                 .or_else(|| column.updated.then_some(i32::MAX as i64))
                 .or_else(|| column.created.then_some(i32::MAX as i64 - 1));

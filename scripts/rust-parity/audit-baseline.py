@@ -1,0 +1,97 @@
+"""Check the working tree against the Scala and OpenAPI Generator references."""
+
+import argparse
+import hashlib
+import io
+import os
+import subprocess
+import sys
+from fnmatch import fnmatchcase
+from pathlib import Path
+from zipfile import ZipFile
+
+PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
+MANIFEST = Path("scripts/rust-parity/v0.12.1.sha256")
+ROUTING = (
+    "templates/python/tests/http-fastapi-routing-api/expected/src/generated/"
+    "smithplates/codegen/http/request_validation.py"
+)
+RESOURCE = "templates/python/src/http/server/request_validation.py"
+TRAITS = "modules/*/src/main/resources/META-INF/smithy/*.smithy"
+TREES = (
+    "rust/traits/models",
+    "example/petstore-smithy-spec/petstore",
+    "example/openapi-reference-python/openapi",
+    "example/openapi-reference-python/src/generated/client",
+    "example/tests/cases",
+)
+
+
+def group(path):
+    if path.startswith("templates/"):
+        parts = path.split("/")
+        if len(parts) >= 5 and parts[2] == "tests":
+            if parts[4] in ("smithy", "smithy-build.json", "expected"):
+                return "/".join(parts[:4])
+    return next((tree for tree in TREES if path.startswith(tree + "/")), None)
+
+
+def pinned_files():
+    command = ["git", "archive", "--format=zip", PIN, "templates", "modules", "example"]
+    with ZipFile(io.BytesIO(subprocess.check_output(command))) as archive:
+        for path in archive.namelist():
+            if fnmatchcase(path, TRAITS):
+                yield f"rust/traits/models/{Path(path).name}", archive.read(path)
+            elif not path.endswith("/") and group(path):
+                # The released plugin copied this resource verbatim; its golden was stale.
+                yield path, archive.read(RESOURCE if path == ROUTING else path)
+
+
+def working_files(expected):
+    for mode in ("--cached", "--others"):
+        command = ["git", "ls-files", "-z", mode, "--exclude-standard", "--", *expected]
+        for path in os.fsdecode(subprocess.check_output(command)).split("\0"):
+            if group(path) not in expected:
+                continue
+            file = Path(path)
+            if mode == "--others" or not file.is_file() or file.is_symlink():
+                sys.exit(f"Expected a tracked regular file: {path}")
+            yield path, file.read_bytes()
+
+
+def hashes(files):
+    groups = {}
+    for path, data in sorted(files):
+        digest = groups.setdefault(group(path), hashlib.sha256())
+        digest.update(path.encode() + b"\0" + hashlib.sha256(data).digest())
+    return {name: digest.hexdigest() for name, digest in groups.items()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--from-pin", action="store_true", help="print original hashes")
+    args = parser.parse_args()
+    os.chdir(Path(__file__).resolve().parents[2])
+    if args.from_pin:
+        for name, digest in hashes(pinned_files()).items():
+            print(f"{digest}  {name}")
+        return
+
+    expected = {}
+    for line in MANIFEST.read_text().splitlines():
+        digest, name = line.split("  ")
+        expected[name] = digest
+    if len(expected) != 55 + len(TREES) or not expected.keys() >= set(TREES):
+        sys.exit(f"Incomplete v0.12.1 manifest: {MANIFEST}")
+    actual = hashes(working_files(expected))
+    errors = []
+    for name, digest in expected.items():
+        if actual.get(name) != digest:
+            errors.append(f"{'changed' if name in actual else 'missing'}: {name}")
+    if errors:
+        sys.exit(f"Baseline differs from {PIN}:\n" + "\n".join(errors))
+    print("Scala and OpenAPI Generator references match v0.12.1")
+
+
+if __name__ == "__main__":
+    main()

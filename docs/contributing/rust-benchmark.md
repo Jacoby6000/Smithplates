@@ -113,6 +113,53 @@ The HTTP and SQL renderers contained 284 and 166 precompiled classes,
 respectively. The generated `smithy-lock.json` SHA-256 was
 `30a7e83b21164e0a0b3df67c21a6c2b2db3d950433ba466dc6c211cb71f859d9`.
 
+## Compare Rust CLI revisions
+
+Build the two revisions in separate worktrees with the same toolchain.
+From each worktree's `rust/` directory run
+`cargo build --locked --release --bin smithplates`. Set `BASE` to the
+absolute path to the older `target/release/smithplates`. From the candidate
+repository root:
+
+```sh
+for n in 300 600 1000; do
+  python3 scripts/rust-benchmark/scale.py "$BASE" rust/target/release/smithplates \
+    --operations "$n" --groups 12 --samples 5
+done
+```
+
+The script sends a projected JSON AST to stdin. Each POST has a distinct
+constrained input and response. It generates Python FastAPI and HTTPX together.
+For a saved projection, replace `--operations` and `--groups` with
+`--model model.json --settings settings.json`. Run from the project root for
+relative template paths.
+
+Each sample starts a fresh process and publishes into a fresh empty directory.
+The timer includes reading stdin, validation, planning, rendering and writes.
+One warm-up pair is discarded. Sample order alternates. Every run checks
+relative paths, file hashes, stdout and stderr against the first baseline run.
+The report includes individual timings and binary, input and output hashes.
+Model assembly and projection happen outside this measurement.
+
+Linux x86-64, Core Ultra 9 285H, `taskset -c 13`, Rust 1.100.1. Median
+milliseconds from five runs per revision. Petstore uses the saved `*-host-1`
+model and `*-rust-1` settings from the Java benchmark below.
+
+| Workload | Files | `689ccbb8` | `3c48370e` | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Petstore HTTP | 77 | 17.64 | 14.38 | 1.23× |
+| Petstore SQL | 30 | 11.39 | 9.93 | 1.15× |
+| Petstore combined | 107 | 24.32 | 18.76 | 1.30× |
+| 300 operations | 657 | 1,175 | 120 | 9.77× |
+| 600 operations | 1,257 | 7,836 | 252 | 31.14× |
+| 1,000 operations | 2,057 | 30,983 | 457 | 67.79× |
+
+Request analysis used to traverse all operations for each model. The new
+implementation shares that analysis within a single output selection. Larger
+models benefit most. Other builds ran concurrently. At 1,000 operations the
+baseline ranged from 26.1 to 35.8 seconds and the candidate from 416 to 583 ms.
+These timings do not predict the speedup of a complete Java Smithy build.
+
 ## Paired run, 2026-12-26
 
 Three fresh Java Smithy builds per cell, Linux x86-64, 16 available CPUs,

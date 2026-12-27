@@ -84,7 +84,7 @@ impl<'a> Member<'a> {
             && (self.nested || self.rule("smithy.api#timestampFormat") != "epoch-seconds")
     }
 
-    fn strict(&self, validation: &Validation<'_>) -> bool {
+    fn strict(&self, validation: &Validation) -> bool {
         validation.strict
             && matches!(
                 self.kind,
@@ -100,7 +100,7 @@ impl<'a> Member<'a> {
             )
     }
 
-    fn constrained(&self, validation: &Validation<'_>, signed: bool) -> bool {
+    fn constrained(&self, validation: &Validation, signed: bool) -> bool {
         self.strict(validation)
             || (signed && matches!(self.kind, "float" | "double" | "document"))
             || [
@@ -114,11 +114,11 @@ impl<'a> Member<'a> {
     }
 }
 
-pub(super) struct Validation<'a> {
-    pub extra: &'a str,
+pub(super) struct Validation {
+    pub extra: String,
     pub export: String,
-    pub request: BTreeSet<&'a str>,
-    signed: BTreeSet<&'a str>,
+    pub request: Names,
+    signed: Names,
     strict: bool,
 }
 
@@ -139,20 +139,20 @@ fn document(v: &View<'_>, op: &Value, input: &Value) -> bool {
     })
 }
 
-impl<'a> Validation<'a> {
+impl Validation {
     pub fn signed_extras(&self, v: &View<'_>, id: &str) -> bool {
         self.signed.contains(id)
             && v.shape(id)["traits"]["smithplates.codegen.http#modelPolicy"]["unknownFields"]
                 .as_str()
-                .unwrap_or(self.extra)
+                .unwrap_or(&self.extra)
                 == "allow"
     }
 
-    pub fn new(v: &'a View<'_>) -> Result<Self, String> {
+    pub fn new(v: &View<'_>) -> Result<Self, String> {
         let server = &v.settings["http"]["server"];
         let settings = &server["validation"];
         let mut val = Self {
-            extra: settings["extra_fields"].as_str().unwrap_or("ignore"),
+            extra: settings["extra_fields"].as_str().unwrap_or("ignore").into(),
             strict: settings["strict"].as_bool().unwrap_or(true),
             request: BTreeSet::new(),
             signed: BTreeSet::new(),
@@ -198,6 +198,7 @@ impl<'a> Validation<'a> {
         // Finish the signed closure first so unsigned uses cannot weaken it.
         stack.sort_by_key(|(_, signed)| *signed);
         let mut visited = BTreeSet::new();
+        let mut request = BTreeSet::new();
         let mut parents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         while let Some((id, signed)) = stack.pop() {
             if !visited.insert(id) {
@@ -205,7 +206,7 @@ impl<'a> Validation<'a> {
             }
             let shape = v.shape(id);
             if signed {
-                val.signed.insert(id);
+                val.signed.insert(id.to_owned());
             }
             let mut required = val.extra != "ignore" || val.signed_extras(v, id);
             for (_, m) in members(shape) {
@@ -218,20 +219,23 @@ impl<'a> Validation<'a> {
                 });
             }
             if required {
-                val.request.insert(id);
+                request.insert(id);
             }
         }
-        let mut pending: Vec<_> = val.request.iter().copied().collect();
+        let mut pending: Vec<_> = request.iter().copied().collect();
         while let Some(id) = pending.pop() {
             for &parent in parents.get(id).into_iter().flatten() {
-                if val.request.insert(parent) {
+                if request.insert(parent) {
                     pending.push(parent);
                 }
             }
         }
         // Flat path/query/header bindings are validated in the route signature.
-        val.request
-            .retain(|id| documents.contains(id) || parents.contains_key(id));
+        val.request = request
+            .into_iter()
+            .filter(|id| documents.contains(id) || parents.contains_key(id))
+            .map(str::to_owned)
+            .collect();
         Ok(val)
     }
 }
@@ -324,7 +328,7 @@ impl Module<'_> {
         if pattern.is_string() && !lookaround {
             args.push(format!("pattern={pattern}"));
         }
-        let strict = m.strict(&self.validation);
+        let strict = m.strict(self.validation);
         if strict && !m.model() {
             args.push("strict=True".into());
         }

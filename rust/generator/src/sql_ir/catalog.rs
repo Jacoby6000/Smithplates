@@ -34,12 +34,9 @@ fn foreign_key(model: &Value, member: &Value, fk: &Value) -> Result<ForeignKey, 
 }
 
 pub(super) fn tables(model: &Value) -> Result<BTreeMap<String, Table>, String> {
-    // Without a dialect the DDL validator checks physical types, column indices,
-    // foreign keys and primary keys without producing migration text.
-    crate::ddl::migrations(model, &Value::Null)?;
     let mut tables = BTreeMap::new();
     for (id, shape) in model["shapes"].as_object().ok_or("missing shapes")? {
-        let Some(spec) = sql(shape, "sqlTable") else {
+        let Some(spec) = shape["traits"].get("smithplates.codegen.sql#sqlTable") else {
             continue;
         };
         if shape["type"] != "structure" {
@@ -52,17 +49,30 @@ pub(super) fn tables(model: &Value) -> Result<BTreeMap<String, Table>, String> {
             let target = member["target"]
                 .as_str()
                 .ok_or_else(|| format!("{id}${key}: missing target"))?;
-            let primary = sql(member, "sqlPrimaryKey").is_some();
-            let required = member["traits"].get("smithy.api#required").is_some();
+            let traits = &member["traits"];
+            let primary = traits
+                .get("smithplates.codegen.sql#sqlPrimaryKey")
+                .is_some();
+            let required = traits.get("smithy.api#required").is_some();
             let generation = [
-                ("sqlAutoUuid", Generation::AutoUuid),
-                ("sqlAutoIncrement", Generation::AutoIncrement),
-                ("sqlCreatedTimestamp", Generation::CreatedTimestamp),
-                ("sqlUpdatedTimestamp", Generation::UpdatedTimestamp),
+                ("smithplates.codegen.sql#sqlAutoUuid", Generation::AutoUuid),
+                (
+                    "smithplates.codegen.sql#sqlAutoIncrement",
+                    Generation::AutoIncrement,
+                ),
+                (
+                    "smithplates.codegen.sql#sqlCreatedTimestamp",
+                    Generation::CreatedTimestamp,
+                ),
+                (
+                    "smithplates.codegen.sql#sqlUpdatedTimestamp",
+                    Generation::UpdatedTimestamp,
+                ),
             ]
             .into_iter()
-            .find_map(|(key, kind)| sql(member, key).map(|_| kind));
-            let weight = sql(member, "sqlColumnIndex")
+            .find_map(|(key, kind)| traits.get(key).map(|_| kind));
+            let weight = traits
+                .get("smithplates.codegen.sql#sqlColumnIndex")
                 .and_then(|s| s["index"].as_i64())
                 .or(match generation {
                     Some(Generation::CreatedTimestamp) => Some(i64::from(i32::MAX) - 1),
@@ -82,10 +92,11 @@ pub(super) fn tables(model: &Value) -> Result<BTreeMap<String, Table>, String> {
                     primary,
                     required,
                     generation,
-                    foreign_key: sql(member, "sqlForeignKey")
+                    foreign_key: traits
+                        .get("smithplates.codegen.sql#sqlForeignKey")
                         .map(|fk| foreign_key(model, member, fk))
                         .transpose()?,
-                    json: sql(member, "sqlJson").is_some()
+                    json: traits.get("smithplates.codegen.sql#sqlJson").is_some()
                         || model["shapes"][target]["type"] == "document",
                 },
             ));

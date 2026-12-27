@@ -1,6 +1,7 @@
-use super::types::{Column, Table, has, members, target, trait_value};
+use super::types::{Column, Table, has, members, target};
 use crate::{View, name};
 use serde_json::Value;
+use std::collections::{HashMap, hash_map::Entry};
 use std::fmt::Write;
 
 const DERIVED: &str = "smithplates.codegen.sql#DerivedStruct";
@@ -56,31 +57,35 @@ impl Query {
 
 pub(super) fn plan(v: &View<'_>, postgres: bool) -> Result<Vec<Query>, String> {
     let mut queries = Vec::new();
+    let mut tables = HashMap::new();
     for id in v.operations {
         let operation = v.shape(id);
-        if has(operation, "sqlDeriveSelect") {
+        if has(operation, "smithplates.codegen.sql#sqlDeriveSelect") {
             return Err(format!(
                 "@sqlDeriveSelect on {id} is unsupported for Python SQL implementations"
             ));
         }
         let Some((kind, key)) = [
-            (Kind::Insert, "sqlDeriveInsert"),
-            (Kind::Select, "sqlDeriveSelectOne"),
-            (Kind::Update, "sqlDeriveUpdate"),
-            (Kind::Delete, "sqlDeriveDelete"),
+            (Kind::Insert, "smithplates.codegen.sql#sqlDeriveInsert"),
+            (Kind::Select, "smithplates.codegen.sql#sqlDeriveSelectOne"),
+            (Kind::Update, "smithplates.codegen.sql#sqlDeriveUpdate"),
+            (Kind::Delete, "smithplates.codegen.sql#sqlDeriveDelete"),
         ]
         .into_iter()
         .find(|(_, key)| has(operation, key)) else {
             continue;
         };
         if operation["input"]["target"] != DERIVED {
-            return Err(format!("@{key} on {id} requires input {DERIVED}"));
+            return Err(format!("@{} on {id} requires input {DERIVED}", name(key)));
         }
-        let spec = trait_value(operation, key);
+        let spec = &operation["traits"][key];
         let table_id = spec["targetTable"]
             .as_str()
             .ok_or_else(|| format!("missing targetTable on {id}"))?;
-        let table = Table::load(v, table_id)?;
+        let table = match tables.entry(table_id) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(Table::load(v, table_id)?),
+        };
         let output = target(&operation["output"]).map_err(|_| format!("missing output on {id}"))?;
         let query =
             derive(v, id, output, kind, spec, table, postgres).map_err(|e| format!("{id}: {e}"))?;
@@ -88,6 +93,9 @@ pub(super) fn plan(v: &View<'_>, postgres: bool) -> Result<Vec<Query>, String> {
     }
     // Smithy serializers can canonicalize the service operation set by ID.
     // Preserve a supplied declaration order; use CRUD order for canonical sets.
+    if !v.operations.is_sorted() {
+        return Ok(queries);
+    }
     let declared = v.shape(v.service)["operations"]
         .as_array()
         .into_iter()
@@ -95,12 +103,14 @@ pub(super) fn plan(v: &View<'_>, postgres: bool) -> Result<Vec<Query>, String> {
         .filter_map(|op| op["target"].as_str())
         .map(name)
         .collect::<Vec<_>>();
-    if !v.operations.is_sorted() {
-        return Ok(queries);
-    } else if declared.is_sorted() {
+    if declared.is_sorted() {
         queries.sort_by_key(|q| q.kind);
     } else {
-        queries.sort_by_key(|q| declared.iter().position(|n| *n == q.operation));
+        let mut positions = HashMap::new();
+        for (index, name) in declared.into_iter().enumerate() {
+            positions.entry(name).or_insert(index);
+        }
+        queries.sort_by_cached_key(|q| positions.get(q.operation.as_str()).copied());
     }
     Ok(queries)
 }
@@ -118,7 +128,7 @@ fn derive(
     output: &str,
     kind: Kind,
     spec: &Value,
-    table: Table,
+    table: &Table,
     postgres: bool,
 ) -> Result<Query, String> {
     let placeholder = if postgres { "%s" } else { "?" };
@@ -256,7 +266,7 @@ fn derive(
             if !joins.is_empty() {
                 q.output = format!("{}Result", q.operation);
                 write!(from, " AS {table_name}").unwrap();
-                q.nested = join_tables(v, &table, joins, &mut projection, &mut from)?;
+                q.nested = join_tables(v, table, joins, &mut projection, &mut from)?;
             } else {
                 // psycopg class_row passes column names directly to the constructor.
                 // Renamed fields and numeric timestamps need explicit conversion.
@@ -266,7 +276,7 @@ fn derive(
                     .any(|c| c.json || postgres && (c.column != c.member || c.epoch));
             }
             q.statement = format!("SELECT {}\nFROM {from}\n", projection.join(", "));
-            q.fields = table.columns;
+            q.fields.clone_from(&table.columns);
         }
     }
     if kind != Kind::Insert {

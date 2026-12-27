@@ -2,7 +2,8 @@
 
 use crate::{View, name, namespace};
 use askama::Template;
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
 
 mod operations;
 mod shapes;
@@ -10,7 +11,20 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
-use shapes::{Shapes, members};
+use shapes::{Closure, Shapes, members};
+
+/// Shared by services in one Python output plan. Package imports and operation
+/// bindings still come from the individual service view.
+pub(crate) struct Cache<'a> {
+    shapes: &'a Value,
+    tables: Option<Closure<'a>>,
+    definitions: HashMap<(&'a str, bool), Definition>,
+}
+
+enum Definition {
+    Structure(Model),
+    Union(Union),
+}
 
 struct Field {
     name: String,
@@ -52,11 +66,11 @@ impl Union {
 
 #[derive(Template)]
 #[template(path = "sql_models/models.py.askama", escape = "none")]
-struct Models {
+struct Models<'a> {
     imports: Imports,
     aliases: BTreeSet<String>,
-    unions: Vec<Union>,
-    structures: Vec<Model>,
+    unions: Vec<&'a Union>,
+    structures: Vec<&'a Model>,
 }
 
 #[derive(Template)]
@@ -130,85 +144,121 @@ impl Imports {
     }
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
-    let ops = operations::ordered(v);
-    let shapes = Shapes::collect(v, &ops)?;
-    let body = match v.template {
-        "models/models.ssp" => {
-            let mut structures = Vec::new();
-            let mut unions = Vec::new();
-            for &id in &shapes.models {
-                let model = shapes::model(v, id, shapes.direct.contains(id))?;
-                if v.shape(id)["type"] == "union" {
-                    unions.push(Union::from_model(model));
-                } else {
-                    structures.push(model);
-                }
-            }
-            let types = structures
-                .iter()
-                .chain(unions.iter().flat_map(|u| &u.variants))
-                .flat_map(|m| &m.fields)
-                .map(|field| field.ty.as_str());
-            let imports = Imports::new(
-                v,
-                &shapes,
-                types,
-                !structures.is_empty() || !unions.is_empty(),
-                false,
-            );
-            Models {
-                imports,
-                aliases: shapes.aliases,
-                unions,
-                structures,
-            }
-            .render()
+impl<'a> Cache<'a> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            shapes: &model["shapes"],
+            tables: None,
+            definitions: HashMap::new(),
         }
-        "service_protocol.ssp" => {
-            if ops.is_empty() {
-                return Err(format!("SQL service {} has no operations", v.service));
-            }
-            let mut results = Vec::new();
-            let mut operations = Vec::new();
-            for id in ops {
-                let (operation, result) = operations::derive(v, id)?;
-                operations.push(operation);
-                results.extend(result);
-            }
-            results.sort_by(|a, b| a.name.cmp(&b.name));
-            let types = operations
-                .iter()
-                .flat_map(|op| {
-                    op.parameters
-                        .iter()
-                        .map(|p| p.ty.as_str())
-                        .chain([op.response.as_str()])
-                })
-                .chain(
-                    results
-                        .iter()
-                        .flat_map(|m| &m.fields)
-                        .map(|field| field.ty.as_str()),
-                );
-            let imports = Imports::new(v, &shapes, types, !results.is_empty(), true);
-            Protocol {
-                imports,
-                service: name(v.service),
-                results,
-                operations,
-            }
-            .render()
-        }
-        template => return Err(format!("unsupported SQL model template: {template}")),
     }
-    .map_err(|error| error.to_string())?;
-    Ok(format!(
-        "{} Generated from {} by sql-service-codegen. Do not edit by hand.\n{}\n",
-        v.strategy.comment_prefix,
-        v.service,
-        body.trim()
-    ))
+
+    pub(crate) fn render(&mut self, v: &View<'_>) -> Result<String, String> {
+        let ops = operations::ordered(v);
+        let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
+        let body = match v.template {
+            "models/models.ssp" => {
+                // Direct service shapes use declaration order and Smithy timestamp
+                // and collection semantics. Other services can use the same ID as a SQL row.
+                let keys = shapes
+                    .models
+                    .iter()
+                    .map(|&id| (id, shapes.direct.contains(id)));
+                for (id, direct) in keys.clone() {
+                    if let Entry::Vacant(slot) = self.definitions.entry((id, direct)) {
+                        let model = shapes::model(v, id, direct)?;
+                        slot.insert(if v.shape(id)["type"] == "union" {
+                            Definition::Union(Union::from_model(model))
+                        } else {
+                            Definition::Structure(model)
+                        });
+                    }
+                }
+                let mut structures = Vec::new();
+                let mut unions = Vec::new();
+                for key in keys {
+                    match &self.definitions[&key] {
+                        Definition::Union(u) => unions.push(u),
+                        Definition::Structure(m) => structures.push(m),
+                    }
+                }
+                let types = structures
+                    .iter()
+                    .copied()
+                    .chain(unions.iter().flat_map(|u| &u.variants))
+                    .flat_map(|m| &m.fields)
+                    .map(|field| field.ty.as_str());
+                let imports = Imports::new(
+                    v,
+                    &shapes,
+                    types,
+                    !structures.is_empty() || !unions.is_empty(),
+                    false,
+                );
+                Models {
+                    imports,
+                    aliases: shapes.aliases,
+                    unions,
+                    structures,
+                }
+                .render()
+            }
+            "service_protocol.ssp" => {
+                if ops.is_empty() {
+                    return Err(format!("SQL service {} has no operations", v.service));
+                }
+                let mut results = Vec::new();
+                let mut operations = Vec::new();
+                for id in ops {
+                    let (operation, result) = operations::derive(v, id)?;
+                    operations.push(operation);
+                    results.extend(result);
+                }
+                results.sort_by(|a, b| a.name.cmp(&b.name));
+                let types = operations
+                    .iter()
+                    .flat_map(|op| {
+                        op.parameters
+                            .iter()
+                            .map(|p| p.ty.as_str())
+                            .chain([op.response.as_str()])
+                    })
+                    .chain(
+                        results
+                            .iter()
+                            .flat_map(|m| &m.fields)
+                            .map(|field| field.ty.as_str()),
+                    );
+                let imports = Imports::new(v, &shapes, types, !results.is_empty(), true);
+                Protocol {
+                    imports,
+                    service: name(v.service),
+                    results,
+                    operations,
+                }
+                .render()
+            }
+            template => return Err(format!("unsupported SQL model template: {template}")),
+        }
+        .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "{} Generated from {} by sql-service-codegen. Do not edit by hand.\n{}\n",
+            v.strategy.comment_prefix,
+            v.service,
+            body.trim()
+        ))
+    }
+
+    /// Enum artifacts live directly under the Smithy namespace, outside the SQL deck.
+    pub(crate) fn enums(&mut self, v: &View<'_>) -> Result<Vec<(String, String)>, String> {
+        let shapes = Shapes::collect(
+            self.shapes,
+            &mut self.tables,
+            v.service,
+            &operations::ordered(v),
+        )?;
+        enum_artifacts(v, shapes)
+    }
 }
 
 #[derive(Template)]
@@ -228,9 +278,7 @@ fn string_literal(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-/// Enum artifacts live directly under the Smithy namespace, outside the SQL deck.
-pub fn enums(v: &View<'_>) -> Result<Vec<(String, String)>, String> {
-    let shapes = Shapes::collect(v, &operations::ordered(v))?;
+fn enum_artifacts(v: &View<'_>, shapes: Shapes<'_>) -> Result<Vec<(String, String)>, String> {
     let ns = namespace(v.service).replace('.', "/");
     let mut ids: Vec<_> = shapes.enums.into_iter().collect();
     ids.sort_by_key(|id| v.shape(id)["type"] == "intEnum");

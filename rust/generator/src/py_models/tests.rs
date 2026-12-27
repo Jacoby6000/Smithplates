@@ -24,7 +24,7 @@ fn generate(shapes: Value, http: Value, id: &str) -> Result<String, String> {
         Some("enum" | "intEnum") => "models/enum.ssp",
         _ => "models/structure.ssp",
     };
-    render(&View {
+    let view = View {
         model: &model,
         language: "python",
         settings: &json!({"http":http}),
@@ -41,7 +41,58 @@ fn generate(shapes: Value, http: Value, id: &str) -> Result<String, String> {
         package: "",
         strategy: &strategy,
         root: Path::new("."),
-    })
+    };
+    render(&view, &mut ValidationCache::default())
+}
+
+#[test]
+fn request_exports_follow_each_outputs_model_selection() {
+    let projection = json!({"smithy":"2.0","shapes":{
+        "test#Api":{"type":"service","version":"1","traits":{(model::HTTP):{}},
+            "operations":[{"target":"test#Post"},{"target":"test#Get"}]},
+        "test#Post":{"type":"operation","input":{"target":"test#Body"},"traits":{
+            "smithy.api#tags":["write"],"smithy.api#http":{"method":"POST","uri":"/"}}},
+        "test#Get":{"type":"operation","output":{"target":"test#_SmithplatesRequest"},"traits":{
+            "smithy.api#tags":["read"],"smithy.api#http":{"method":"GET","uri":"/"}}},
+        "test#Body":{"type":"structure","members":{"value":{"target":"test#Choice"}}},
+        "test#Choice":{"type":"union","members":{"count":{"target":"smithy.api#Integer"}}},
+        "test#_SmithplatesRequest":{"type":"structure","members":{}}
+    }});
+    let settings = json!({"python":{"http":{"server":{},"outputs":[
+        {"targets":["models"],"sourceOutputDir":"all"},
+        {"targets":["models"],"sourceOutputDir":"write","tags":["write"]}
+    ]}}});
+    let files = crate::generate(&projection, &settings, Path::new("."))
+        .unwrap()
+        .artifacts;
+    for (dir, export) in [
+        ("all", "_SmithplatesRequest_"),
+        ("write", "_SmithplatesRequest"),
+    ] {
+        let source = |file| {
+            let path = format!("{dir}/test/{file}.py");
+            std::str::from_utf8(&files[Path::new(&path)]).unwrap()
+        };
+        assert!(source("body").contains(&format!("import {export} as _InputChoice")));
+        assert!(source("body").contains(&format!("class {export}(Body,")));
+        assert!(source("choice").contains(&format!("{export} = _InputChoiceCount")));
+    }
+}
+
+#[test]
+fn field_errors_precede_request_analysis_and_enums_skip_it() {
+    let shapes = json!({
+        "test#Post":{"type":"operation","input":{"target":"test#BadInput"}},
+        "test#BadInput":{"type":"structure","members":{"bad":{"target":"test#MissingInput"}}},
+        "test#Item":{"type":"structure","members":{"bad":{"target":"test#MissingItem"}}},
+        "test#Kind":{"type":"enum","members":{"VALUE":{"target":"smithy.api#Unit"}}}
+    });
+    let http = json!({"server":{}});
+    generate(shapes.clone(), http.clone(), "test#Kind").unwrap();
+    assert_eq!(
+        generate(shapes, http, "test#Item").unwrap_err(),
+        "missing Smithy shape test#MissingItem"
+    );
 }
 
 #[test]

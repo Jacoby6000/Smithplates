@@ -7,7 +7,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -15,30 +15,34 @@ type Result<T> = std::result::Result<T, String>;
 impl Generation {
     fn insert(&mut self, path: &str, data: Vec<u8>) -> Result<()> {
         deck::relative(path)?;
-        let path = Path::new(path);
-        if let Some(previous) = self.artifacts.get(path) {
-            return if previous == &data {
-                Ok(())
-            } else {
-                Err(format!(
-                    "path collision: {} has different content",
-                    path.display()
-                ))
-            };
+        let path = PathBuf::from(path);
+        // A path and its descendants are contiguous in component order.
+        if let Some((next, previous)) = self.artifacts.range::<PathBuf, _>(&path..).next() {
+            if next == &path {
+                return if previous == &data {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "path collision: {} has different content",
+                        path.display()
+                    ))
+                };
+            }
+            if next.starts_with(&path) {
+                return Err(format!("file and directory conflict: {}", path.display()));
+            }
         }
-        if path
-            .ancestors()
-            .skip(1)
-            .any(|p| self.artifacts.contains_key(p))
-            || self
-                .artifacts
-                .range(path.to_owned()..)
-                .next()
-                .is_some_and(|(p, _)| p.starts_with(path))
+        // An existing file cannot already have descendants, so an ancestor
+        // file would be the immediate predecessor.
+        if self
+            .artifacts
+            .range::<PathBuf, _>(..&path)
+            .next_back()
+            .is_some_and(|(prev, _)| path.starts_with(prev))
         {
             return Err(format!("file and directory conflict: {}", path.display()));
         }
-        self.artifacts.insert(path.to_owned(), data);
+        self.artifacts.insert(path, data);
         Ok(())
     }
 }
@@ -62,8 +66,8 @@ pub fn generate(
             let sql = feature == "sql";
             let available = model::services(model, marker)?;
             if sql {
-                crate::sql_ir::extract(model, &available)?;
-                for (path, content) in crate::ddl::migrations(model, section)? {
+                let (_, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
+                for (path, content) in ddl.migrations(section)? {
                     result.insert(&path, content.into_bytes())?;
                 }
             } else {
@@ -208,6 +212,7 @@ impl Plan<'_> {
                 jobs.push((path, artifact, group));
             }
         }
+        let mut cache = RenderCache::new(self.model);
         if inspect.is_none()
             && sql
             && self.language == "python"
@@ -218,7 +223,7 @@ impl Plan<'_> {
             for service in self.services {
                 let package = self.package(namespace(&service.id));
                 let view = self.view(service, &package);
-                for (file, text) in crate::sql_models::enums(&view)? {
+                for (file, text) in cache.sql_models.enums(&view)? {
                     let path = self.destination(false, &file)?;
                     if paths.contains_key(&path) {
                         return Err(format!("Duplicate resolved output path '{path}'"));
@@ -262,8 +267,13 @@ impl Plan<'_> {
                     .map_err(|e| format!("{}: {e}", a.id))?
                     .into_bytes(),
                 Source::Bundled => {
-                    let text =
-                        render(&v).map_err(|e| format!("{} ({}): {e}", a.id, g.service.id))?;
+                    // A model group can narrow the set of reserved class names.
+                    let text = if a.binding.kind == "model" && g.members.is_some() {
+                        render(&v, &mut RenderCache::new(self.model))
+                    } else {
+                        render(&v, &mut cache)
+                    }
+                    .map_err(|e| format!("{} ({}): {e}", a.id, g.service.id))?;
                     if text.is_empty() && sql {
                         continue;
                     }
@@ -478,24 +488,68 @@ impl Plan<'_> {
     }
 }
 
-fn render(v: &View<'_>) -> Result<String> {
+struct RenderCache<'a> {
+    py_models: crate::py_models::ValidationCache,
+    fastapi: Option<crate::fastapi::RequestSchema>,
+    sql_models: crate::sql_models::Cache<'a>,
+}
+
+impl<'a> RenderCache<'a> {
+    fn new(model: &'a Value) -> Self {
+        Self {
+            py_models: Default::default(),
+            fastapi: None,
+            sql_models: crate::sql_models::Cache::new(model),
+        }
+    }
+}
+
+fn render(v: &View<'_>, cache: &mut RenderCache<'_>) -> Result<String> {
     match (v.language, v.role, v.template) {
         ("rust", _, _) => crate::reqwest::render(v),
         ("typescript", "models", _) => crate::ts_models::render(v),
         ("typescript", "client", _) => crate::ts_client::render(v),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
-            crate::sql_models::render(v)
+            cache.sql_models.render(v)
         }
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
             crate::sql_repo::render(v)
         }
         ("python", "sql", _) => crate::sql_support::render(v),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {
-            crate::py_models::render(v)
+            crate::py_models::render(v, &mut cache.py_models)
         }
         ("python", _, "operation_bindings.ssp") => crate::py_bindings::render(v),
-        ("python", "server", _) => crate::fastapi::render(v),
+        ("python", "server", _) => crate::fastapi::render(v, &mut cache.fastapi),
         ("python", "client", _) => crate::httpx::render(v),
         _ => Err(format!("no bundled renderer for {}", v.id)),
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn paths_conflict_in_both_orders_but_shared_directories_and_identical_files_are_valid() {
+        for (first, second) in [("src/a", "src/a/b/c"), ("src/a/b/c", "src/a")] {
+            let mut result = Generation::default();
+            for path in ["src/a.py", "src/aa", "src/b", first, first] {
+                result.insert(path, vec![1]).unwrap();
+            }
+            assert!(
+                result
+                    .insert(first, vec![2])
+                    .unwrap_err()
+                    .contains("path collision")
+            );
+            assert!(
+                result
+                    .insert(second, vec![1])
+                    .unwrap_err()
+                    .contains("file and directory conflict")
+            );
+            assert_eq!(result.artifacts.len(), 4);
+        }
     }
 }

@@ -208,14 +208,22 @@ pub(super) struct Validation<'a> {
     pub v: &'a View<'a>,
     pub fw: Framework,
     pub extra: &'a str,
-    pub export: String,
+    pub export: &'a str,
     strict: bool,
-    signed: Names,
-    inputs: Names,
+    schema: &'a RequestSchema,
+    documents: BTreeSet<&'a str>,
 }
 
-impl<'a> Validation<'a> {
-    pub fn new(v: &'a View<'a>, ops: &[Operation<'_>], fw: Framework) -> Result<Self, String> {
+/// All route groups in one output selection see the same signed input graph.
+pub(crate) struct RequestSchema {
+    export: String,
+    signed: Names,
+    inputs: Names,
+    nested: Names,
+}
+
+impl RequestSchema {
+    pub(super) fn new(v: &View<'_>) -> Result<Self, String> {
         let settings = &v.settings["http"]["server"]["validation"];
         let extra = settings["extra_fields"].as_str().unwrap_or("ignore");
         let strict = settings["strict"].as_bool().unwrap_or(true);
@@ -232,14 +240,7 @@ impl<'a> Validation<'a> {
         let export = fresh("_SmithplatesRequest", &taken);
         // A group view omits sibling operations. Shared request models must still
         // inherit constraints from signed uses in another group.
-        let mut documents = Names::new();
         let mut stack = Vec::new();
-        for op in ops {
-            if op.body == Body::Document {
-                documents.insert(op.input.to_owned());
-            }
-            stack.push((op.input, op.signature.is_some()));
-        }
         let services = crate::model::services(v.model, crate::model::HTTP)?;
         for operation in services.iter().flat_map(|s| &s.operations) {
             let id = target(&v.shape(operation)["input"]);
@@ -286,19 +287,40 @@ impl<'a> Validation<'a> {
                 }
             }
         }
-        inputs.retain(|id| documents.contains(id) || parents.contains_key(id));
         Ok(Self {
-            v,
-            fw,
-            extra,
             export,
-            strict,
             signed,
             inputs,
+            nested: parents.into_keys().collect(),
         })
     }
+}
+
+impl<'a> Validation<'a> {
+    pub fn new(
+        v: &'a View<'a>,
+        ops: &[Operation<'a>],
+        fw: Framework,
+        schema: &'a RequestSchema,
+    ) -> Self {
+        let settings = &v.settings["http"]["server"]["validation"];
+        Self {
+            v,
+            fw,
+            extra: settings["extra_fields"].as_str().unwrap_or("ignore"),
+            strict: settings["strict"].as_bool().unwrap_or(true),
+            export: &schema.export,
+            schema,
+            documents: ops
+                .iter()
+                .filter(|op| op.body == Body::Document)
+                .map(|op| op.input)
+                .collect(),
+        }
+    }
     pub fn is_input(&self, id: &str) -> bool {
-        self.inputs.contains(id)
+        self.schema.inputs.contains(id)
+            && (self.documents.contains(id) || self.schema.nested.contains(id))
     }
     pub fn input_type(&self, id: &str) -> String {
         let class = self.v.strategy.class(name(id));
@@ -312,7 +334,7 @@ impl<'a> Validation<'a> {
         Type {
             val: self,
             field: m.field,
-            signed: self.signed.contains(op.input),
+            signed: self.schema.signed.contains(op.input),
             wire: !op.ws && m.binding != Binding::Body,
             nested: false,
             map_key: false,
