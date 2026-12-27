@@ -1,7 +1,10 @@
 """Exercise the generated runners against real catalogs and committed history."""
 
 import asyncio
+import json
+import os
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Protocol
 
@@ -17,6 +20,113 @@ BASELINE = "v1_initial_schema.sql"
 
 class PostgresContainer(Protocol):
     def get_connection_url(self) -> str: ...
+
+
+def generate_revision(root: Path, version: int, *, performed: bool = False) -> Path:
+    """Generate a bootstrap, an automatic addition, then a manual rename and backfill."""
+    binary = os.environ.get(
+        "SMITHPLATES_BIN", str(Path(__file__).resolve().parents[4] / "rust/target/debug/smithplates")
+    )
+    sql: dict[str, object] = {
+        "outputs": [{"sourceOutputDir": "src", "testOutputDir": "tests"}],
+        "sqlite": {"enable": True, "migrationLocation": "bootstrap/sqlite"},
+        "postgres": {"enable": True, "migrationLocation": "bootstrap/postgres"},
+        "migrationEngine": {"enabled": True},
+    }
+    prefix = "smithplates.codegen.sql#"
+    members: dict[str, object] = {"id": {"target": "smithy.api#String", "traits": {prefix + "sqlPrimaryKey": {}}}}
+    traits: dict[str, object] = {prefix + "sqlTable": {"name": "items"}}
+    if version >= 2:
+        sql["migrationDiff"] = {"baseline": f"{version - 1}.json", "outputDirectory": "upgrades", "version": version}
+        members["label" if version == 2 else "title"] = {"target": "smithy.api#String"}
+    if version == 3:
+        script = "ALTER TABLE items RENAME COLUMN label TO title;\nUPDATE items SET title = 'ready; now';"
+        action = {"performed": "Renamed and backfilled items."} if performed else {"up": script}
+        traits[prefix + "sqlManualMigration"] = {
+            "version": version,
+            "tables": ["records#Item"],
+            "sqlite": action,
+            "postgres": action,
+        }
+    model = json.dumps(
+        {
+            "smithy": "2.0",
+            "shapes": {
+                "records#Item": {"type": "structure", "traits": traits, "members": members},
+                prefix + "DerivedStruct": {"type": "structure"},
+                "records#Get": {
+                    "type": "operation",
+                    "traits": {prefix + "sqlDeriveSelectOne": {"targetTable": "records#Item"}},
+                    "input": {"target": prefix + "DerivedStruct"},
+                    "output": {"target": "records#Item"},
+                },
+                "records#Store": {
+                    "type": "service",
+                    "version": "1",
+                    "traits": {prefix + "sqlService": {}},
+                    "operations": [{"target": "records#Get"}],
+                },
+            },
+        }
+    )
+    out = root / ("performed" if performed else f"release-{version}")
+    (root / f"{version}.json").write_text(model)
+    (root / "settings.json").write_text(json.dumps({"python": {"sql": sql}}))
+    subprocess.run(
+        [binary, "--settings", "settings.json", "--output", str(out)],
+        env={**os.environ, "SMITHY_ROOT_DIR": str(root)},
+        input=model,
+        text=True,
+        check=True,
+    )
+    return out
+
+
+async def exercise_revisions(root: Path, db: aiosqlite.Connection | psycopg.AsyncConnection) -> None:
+    directory = root / "deployed"
+    directory.mkdir()
+    if isinstance(db, aiosqlite.Connection):
+        dialect = "sqlite"
+        service: MigrationService = SqliteMigrationService(db, directory)
+    else:
+        dialect = "postgres"
+        service = PsycopgMigrationService(db, directory)
+    initial = generate_revision(root, 1)
+    shutil.copy(initial / "bootstrap" / dialect / BASELINE, directory)
+    await service.migrate_all()
+    await db.execute("INSERT INTO items (id) VALUES ('original')")
+    await db.commit()
+    for version in (2, 3):
+        release = generate_revision(root, version)
+        runner = next((release / "src/records" / dialect).glob("*_migrations.py"))
+        assert (
+            runner.read_bytes()
+            == (Path(__file__).parent / "expected/src/generated/records" / dialect / runner.name).read_bytes()
+        )
+        shutil.copy(release / "upgrades" / dialect / f"v{version:010}_model_diff.sql", directory)
+        assert await service.migrate_next()
+        assert not await service.migrate_next()
+    await service.migrate_all()
+    rows = await (await db.execute("SELECT id, title FROM items")).fetchall()
+    assert [tuple(row) for row in rows] == [("original", "ready; now")]
+    documented = generate_revision(root, 3, performed=True)
+    assert not (documented / "upgrades" / dialect).exists()
+
+
+@pytest.mark.integration
+@pytest.mark.sqlite
+async def test_sqlite_model_diff(tmp_path: Path) -> None:
+    async with aiosqlite.connect(":memory:") as db:
+        await exercise_revisions(tmp_path, db)
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
+async def test_postgres_model_diff(tmp_path: Path, postgres_container: PostgresContainer) -> None:
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(), autocommit=True) as db:
+        await db.execute("CREATE SCHEMA upgrades")
+        await db.execute("SET search_path TO upgrades")
+        await exercise_revisions(tmp_path, db)
 
 
 async def exercise(

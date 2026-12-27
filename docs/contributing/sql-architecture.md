@@ -98,7 +98,9 @@ statement completion parser. PostgreSQL takes a transaction advisory lock
 and runs each script through PL/pgSQL `EXECUTE`. Each driver reads its own
 catalog inside the transaction. Exercise both with the
 [migration fixture](../../templates/python/tests/sql-migration-engine/) and
-`./validate --target python/db`. A replacement SQL deck supplies its own
+`./validate --target python/db`. The fixture invokes the CLI for three
+revisions, then applies the original snapshot, an inferred upgrade and a
+manual rename with a backfill. A replacement SQL deck supplies its own
 runners through `templateDirectory`.
 
 ## Change map
