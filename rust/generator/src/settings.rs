@@ -223,7 +223,7 @@ impl Language<'_> {
     fn bundled(&self) -> bool {
         matches!(
             self.id.to_ascii_lowercase().as_str(),
-            "python" | "typescript" | "rust"
+            "java" | "python" | "typescript" | "rust"
         )
     }
 
@@ -317,6 +317,7 @@ impl Language<'_> {
         }
         let default = format!("classpath:{}/src/{feature}", self.id);
         let available = self.id == "python"
+            || (feature == "db" && self.id == "java")
             || (feature == "http/client" && matches!(self.id, "typescript" | "rust"));
         if let Some(root) = target["templateDirectory"].as_str() {
             // Replacement decks supply their own defaults and variants.
@@ -324,7 +325,7 @@ impl Language<'_> {
         }
         if !self.bundled() {
             self.errors.push(format!(
-                "{path} requires `templateDirectory` because bundled templates are not available for '{}'; supported bundled languages: python, rust, typescript",
+                "{path} requires `templateDirectory` because bundled templates are not available for '{}'; supported bundled languages: java, python, rust, typescript",
                 self.id
             ));
         } else if !available {

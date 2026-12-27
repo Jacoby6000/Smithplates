@@ -1,15 +1,15 @@
 # Bundled target support
 
 - **Released: [v0.12.1](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).**
-  The Scala Smithy build plugin generates all the targets below, including
-  the Rust client.
+  The Scala Smithy build plugin generates Python, TypeScript and Rust output.
 - **Unreleased: Rust generator.** This checkout defaults to Rust and covers
-  the same output families. Build from source or use a trusted build of the
+  those output families plus Java entities. Build from source or use a trusted build of the
   [CLI archive](rust-install.md).
 
 | Output language | SQL | HTTP server | HTTP client and REST modes | WebSockets |
 | --- | --- | --- | --- | --- |
 | Python | SQLite (`aiosqlite`) and PostgreSQL (`psycopg`), async | FastAPI | HTTPX (default) or HTTPX2; each supports `async` (default), `sync` and `both` | FastAPI routes and async clients in every REST mode; anonymous or bearer |
+| Java | [Jakarta Persistence 3.2 entities](java-jpa.md) | None | None | None |
 | TypeScript | None | None | Choose `fetch` or `axios` explicitly; async only | Native `WebSocket` client with either library; anonymous only |
 | Rust | None | None | Async reqwest JSON client only | None |
 

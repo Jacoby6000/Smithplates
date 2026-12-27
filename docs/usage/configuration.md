@@ -245,7 +245,8 @@ placeholders such as `{{smithyNamespaceDir}}`.
 
 ## SQL settings
 
-Use `<language>.sql` for repositories and migrations. Each dialect's
+Use `<language>.sql` for Python repositories, [Java entities](java-jpa.md)
+and migrations. Each dialect's
 `migrationLocation` is relative to the [output root](#output-root) and
 independent of `outputs[]`. Use distinct directories for SQLite and
 PostgreSQL. All languages enabling the same dialect must agree on its location.
@@ -275,8 +276,8 @@ PostgreSQL. All languages enabling the same dialect must agree on its location.
 |-------|----------|---------|
 | `sqlite.enable` / `postgres.enable` | No; default `false` | Enables that dialect's DDL migration files and dialect-specific generated implementation artifacts. |
 | `sqlite.migrationLocation` / `postgres.migrationLocation` | Required when enabled; no default | Relative directory string such as `db/migrations/sqlite`. An enabled dialect rejects paths ending in `.sql`. Disabled dialects emit no migration. |
-| `rootNamespace` | No; default `generated` for bundled Python | Prefix for Python import packages (for example `generated.example` for a service in namespace `example`). |
-| `packageName` | No | Override the derived SQL import package exactly (for example `generated.db`). When omitted, packages include the Smithy service namespace. |
+| `rootNamespace` | No; default `generated` for Python and Java | Prefix for Python imports and Java packages. |
+| `packageName` | No | Override the derived package exactly (for example `generated.db`). Defaults use the service namespace for Python and the table namespace for Java. |
 | `templateDirectory` | Required without a bundled SQL deck | Directory containing a complete replacement `outputs.json` deck. See [Custom codegen outputs](#custom-codegen-outputs). |
 | `additionalTemplatesDirectory` | No | Directory with an `outputs.json` deck to append to the SQL deck. |
 | `outputs` | Yes | Array of output tree entries (`sourceOutputDir`, `testOutputDir`, optional `services`, optional `packageName`). See [Output entry fields](#output-entry-fields). |

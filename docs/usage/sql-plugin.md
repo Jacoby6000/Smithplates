@@ -40,6 +40,7 @@ generation; they do not limit the tables in the migration.
 |------|---------------------------|---------------------|
 | **Schema and migrations** | `python.sql.<dialect>` with `enable: true` | `v1_initial_schema.sql` under `migrationLocation` and a migration service for the dialect |
 | **SQL database service codegen** | `python.sql` | Query models, repository interfaces, dialect-specific implementations and derived-query integration tests |
+| **[Java entities](java-jpa.md)** | `java.sql` | Jakarta Persistence mappings for all modeled tables |
 
 See [generator architecture](../contributing/rust-generator.md) and [configuration](configuration.md).
 
@@ -70,6 +71,7 @@ for selectors and arguments.
 |--------|--------|
 | Enabled dialects (`sqlite`, `postgres`) | Versioned migration `.sql` files under `migrationLocation` (SQL IR → dialect DDL); initial `v1_initial_schema.sql` contains full schema DDL (`CREATE TABLE`, indexes, enums, foreign-key constraints) |
 | Python `sql` target | Query models and `Protocol` interfaces per `@sqlService`; enabled dialects add implementations and tests for eligible derived queries |
+| Java `sql` target | One Java entity per `@sqlTable`, even without an `@sqlService` or enabled dialect |
 
 ## Modeling conventions
 

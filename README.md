@@ -4,6 +4,7 @@ Smithplates generates database and HTTP code from Smithy models:
 
 - **Python SQL:** initial SQLite and PostgreSQL migrations, async repositories
   with derived queries, transaction helpers and tests.
+- **[Java SQL](docs/usage/java-jpa.md) (Rust preview):** Jakarta Persistence entities for modeled tables.
 - **Python HTTP servers:** FastAPI routes, service protocols and Pydantic models.
 - **HTTP clients:** Python (HTTPX or HTTPX2), TypeScript (Fetch or axios)
   and Rust (async reqwest for a subset of JSON APIs).

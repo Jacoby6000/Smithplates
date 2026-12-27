@@ -10,6 +10,7 @@ pub(crate) use external::record::expose;
 mod fastapi;
 mod http_validate;
 mod httpx;
+mod jpa;
 pub mod openapi;
 mod planner;
 mod py_bindings;

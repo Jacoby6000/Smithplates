@@ -17,13 +17,13 @@ const UUID: &str = "smithplates.codegen.sql#sqlUuid";
 const JSON: &str = "smithplates.codegen.sql#sqlJson";
 const TIMESTAMP_FORMAT: &str = "smithy.api#timestampFormat";
 
-pub(super) struct Table<'a> {
+pub(crate) struct Table<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub columns: Vec<Column<'a>>,
 }
 
-pub(super) struct Column<'a> {
+pub(crate) struct Column<'a> {
     pub member: &'a str,
     pub name: &'a str,
     pub kind: ColumnType<'a>,
@@ -34,25 +34,25 @@ pub(super) struct Column<'a> {
     pub foreign: Option<ForeignKey<'a>>,
 }
 
-pub(super) struct Index<'a> {
+pub(crate) struct Index<'a> {
     pub name: Option<&'a str>,
     pub unique: bool,
 }
 
-pub(super) struct ForeignKey<'a> {
+pub(crate) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
     pub column: &'a str,
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) enum Generation {
+pub(crate) enum Generation {
     Uuid,
     Increment,
     Timestamp,
 }
 
-pub(super) enum ColumnType<'a> {
+pub(crate) enum ColumnType<'a> {
     Text,
     Integer,
     BigInt,
@@ -68,7 +68,10 @@ pub(super) enum ColumnType<'a> {
         name: String,
         values: Vec<&'a str>,
     },
-    IntEnum(Vec<i32>),
+    IntEnum {
+        id: &'a str,
+        values: Vec<i32>,
+    },
 }
 
 fn nonblank(value: &Value) -> Option<&str> {
@@ -148,7 +151,7 @@ fn enum_type<'a>(id: &'a str, target: &'a Value) -> Result<ColumnType<'a>, Strin
                     .ok_or_else(|| format!("Invalid integer enum value on {id}${name}"))
             })
             .collect::<Result<_, _>>()?;
-        Ok(ColumnType::IntEnum(values))
+        Ok(ColumnType::IntEnum { id, values })
     } else {
         let values = variants
             .into_iter()

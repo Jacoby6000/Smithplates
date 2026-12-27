@@ -159,7 +159,7 @@ impl Dialect {
             _ => {}
         }
         match &column.kind {
-            ColumnType::IntEnum(values) => {
+            ColumnType::IntEnum { values, .. } => {
                 let values = values
                     .iter()
                     .map(i32::to_string)
@@ -181,7 +181,7 @@ impl Dialect {
     fn storage(self, kind: &ColumnType<'_>) -> String {
         use ColumnType::*;
         match (self, kind) {
-            (_, Integer | IntEnum(_)) => "INTEGER",
+            (_, Integer | IntEnum { .. }) => "INTEGER",
             (_, BigInt) => "BIGINT",
             (Sqlite, EpochSeconds) => "REAL",
             (Sqlite, Blob) => "BLOB",

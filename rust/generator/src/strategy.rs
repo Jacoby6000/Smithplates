@@ -113,7 +113,7 @@ impl Strategy {
         settings: &Value,
         root: &std::path::Path,
     ) -> Result<Self, String> {
-        if matches!(language, "python" | "typescript" | "rust") {
+        if matches!(language, "java" | "python" | "typescript" | "rust") {
             return Self::new(language);
         }
         if settings["enableExternalTemplates"] != true {

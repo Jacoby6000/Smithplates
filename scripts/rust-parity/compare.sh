@@ -85,7 +85,7 @@ echo "Report: $report"
 python3 scripts/rust-parity/strict-httpx.py "$report/reviewed"
 pattern=${1:-'*'}
 total=0 failed=0
-for source in templates/{python,rust,typescript}/tests/*/smithy; do
+for source in templates/{java,python,rust,typescript}/tests/*/smithy; do
   fixture=${source%/smithy}
   language=${fixture#templates/}
   key=${language%%/*}/${fixture##*/}

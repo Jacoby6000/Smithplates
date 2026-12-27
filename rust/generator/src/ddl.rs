@@ -1,7 +1,7 @@
 //! Schema validation and initial SQL migrations for the projected Smithy model.
 
 mod render;
-mod schema;
+pub(crate) mod schema;
 #[cfg(test)]
 mod tests;
 
@@ -56,7 +56,11 @@ impl<'a> Schema<'a> {
             .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))
     }
 
-    pub fn migrations(self, sql: &Value) -> Result<Vec<(String, String)>, String> {
+    pub fn tables(&self) -> &[schema::Table<'a>] {
+        &self.0
+    }
+
+    pub fn migrations(&self, sql: &Value) -> Result<Vec<(String, String)>, String> {
         let mut outputs = Vec::new();
         let mut errors = Vec::new();
         for (key, dialect) in [("sqlite", Dialect::Sqlite), ("postgres", Dialect::Postgres)] {
@@ -69,14 +73,14 @@ impl<'a> Schema<'a> {
         if !errors.is_empty() {
             return Err(errors.join("; "));
         }
-        let tables = self.0;
+        let tables = self.tables();
         if tables.is_empty() || outputs.is_empty() {
             return Ok(Vec::new());
         }
-        let ordered = schema::render_order(&tables);
+        let ordered = schema::render_order(tables);
         Ok(outputs
             .into_iter()
-            .map(|(path, dialect)| (path, dialect.render(&tables, &ordered)))
+            .map(|(path, dialect)| (path, dialect.render(tables, &ordered)))
             .collect())
     }
 }

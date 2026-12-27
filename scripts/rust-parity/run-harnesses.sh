@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# == 0 )) || [[ ! -d "$1" ]]; then
-  echo "Usage: $0 REPORT [python|typescript|rust|python-otel ...]" >&2
+  echo "Usage: $0 REPORT [java|python|typescript|rust|python-otel ...]" >&2
   exit 2
 fi
 report=$(realpath "$1")
@@ -10,11 +10,11 @@ shift
 cd "$(dirname "$0")/../.."
 root=$PWD
 if (( $# == 0 )); then
-  set -- python typescript rust python-otel
+  set -- java python typescript rust python-otel
 fi
 for language in "$@"; do
   case $language in
-    python|typescript|rust|python-otel) ;;
+    java|python|typescript|rust|python-otel) ;;
     *) echo "Unknown harness: $language" >&2; exit 2 ;;
   esac
 done
@@ -102,7 +102,7 @@ for language in "$@"; do
   fi
   for task in run-linters run-tests; do
     script="language-test-harnesses/$language/$task.sh"
-    [[ $language != python-otel || $task != run-linters ]] || continue
+    [[ $task != run-linters || ($language != python-otel && $language != java) ]] || continue
     log="$work/logs/$language-$task.log"
     if (
       cd "$work" || exit 1
