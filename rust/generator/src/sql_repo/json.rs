@@ -263,8 +263,10 @@ pub(crate) fn union_validators(
             return Err(format!("duplicate SQL union validator {mapper}"));
         }
     }
-    // Generated mappers resolve these names in the model module at call time.
+    // Aliases and enum imports can shadow the decorator at import time
+    // as well as names the mappers resolve at call time.
     let mut dependencies = vec![
+        "dataclass",
         "_Mapping",
         "cast",
         "ValueError",

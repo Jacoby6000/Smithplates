@@ -52,6 +52,14 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
     assert!(page.contains("cancel=None,"));
     assert!(!page.contains("_map_to_Unit"));
     assert!(!page.contains("_dump_"));
+    let mut shadow = model.clone();
+    shadow["shapes"]["demo.db#dataclass"] = model["shapes"]["demo.db#JobId"].clone();
+    shadow["shapes"]["demo.db#CopyAction"]["members"]["source"]["target"] =
+        json!("demo.db#dataclass");
+    assert_eq!(
+        render(&shadow).unwrap_err(),
+        "SQL model shadows union validator dependency dataclass"
+    );
     model["shapes"]["demo.db#validate_job_action"] = json!({"type":"structure"});
     model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
     for id in ["demo.db#validate_job_action", "demo.db#Job_Action"] {
