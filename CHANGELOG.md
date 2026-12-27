@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
-  with SHA-256 digests and byte sizes.
+  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest).
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
   and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
   projected-model API. The generator embeds bundled resources and checks
@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
 - Standalone HTTPX and HTTPX2 clients pass strict mypy for empty and
   modeled responses in sync and async methods.
+- TypeScript fetch clients now use the global receiver for native fetch,
+  including when callers pass `window.fetch` directly in Firefox.
 
 ## [0.12.1] - 2026-12-24
 

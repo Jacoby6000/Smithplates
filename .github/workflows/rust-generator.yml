@@ -35,7 +35,7 @@ jobs:
           ln -s "$(command -v cs)" "$RUNNER_TEMP/bin/coursier"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           sudo apt-get update
-          sudo apt-get install -y bubblewrap
+          sudo apt-get install -y bubblewrap jq
           if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
             sudo apparmor_parser -r <<'PROFILE'
           abi <abi/4.0>,
@@ -83,7 +83,8 @@ jobs:
         run: scripts/rust-parity/run-harnesses.sh "$REPORT"
       - name: Verify installation, template edits and all projections offline
         run: |
-          python3 scripts/rust-dist/package.py --verify
+          uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
+          uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
           scripts/rust-dist/check-fixtures.sh
       - name: Rebuild and test Petstore with the packaged executable and OpenAPI Generator
         run: |
