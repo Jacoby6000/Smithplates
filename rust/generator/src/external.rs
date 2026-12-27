@@ -24,7 +24,7 @@ type Result<T> = std::result::Result<T, String>;
 type Block = Vec<Step>;
 type Scope = Vec<(String, Type)>;
 
-/// One language and feature in one generation. The planner groups jobs by artifact,
+/// One language in one generation. The planner groups jobs by artifact,
 /// so keep only the last custom deck program and the fixed set of pages.
 #[derive(Default)]
 pub(crate) struct Programs {
@@ -63,10 +63,11 @@ pub(crate) fn compare_pages(
 }
 
 impl Programs {
-    // All selected services share one set of HTTP sources, including models.
-    // Validation finishes before the first HTTP page is loaded.
-    pub fn protect_http(&mut self) {
-        self.protected_http = true;
+    pub fn new(protected_http: bool) -> Self {
+        Self {
+            protected_http,
+            ..Self::default()
+        }
     }
 
     /// `root` is the canonical directory authorized by the planner.
@@ -109,7 +110,7 @@ impl Programs {
                     &root,
                     name,
                     Some(T::TYPE),
-                    self.protected_http && v.role != "sql",
+                    self.protected_http,
                 )?;
                 entry.insert((T::TYPE, program))
             }
@@ -128,8 +129,8 @@ impl Programs {
         let full = resolve(&root, path)?;
         let text =
             fs::read_to_string(full).map_err(|e| format!("cannot read template {name}: {e}"))?;
-        if self.protected_http && v.role != "sql" {
-            require_bundled(path, &text)?;
+        if self.protected_http {
+            check_http_source(path, &text)?;
         }
         Ok(text)
     }
@@ -153,9 +154,11 @@ fn sources(v: &View<'_>) -> Result<Option<PathBuf>> {
     Ok(Some(root))
 }
 
-fn require_bundled(path: &Path, text: &str) -> Result<()> {
+fn check_http_source(path: &Path, text: &str) -> Result<()> {
     let name = path.to_string_lossy().replace('\\', "/");
-    if crate::resources::http_page(&name) != Some(text.as_bytes()) {
+    if let Some(bundled) = crate::resources::http_page(&name)
+        && bundled != text.as_bytes()
+    {
         return Err(format!(
             "{name}: authenticated or signed operations require unmodified bundled HTTP sources"
         ));
@@ -303,7 +306,7 @@ impl Compiler<'_> {
             text
         };
         if self.protected {
-            require_bundled(&path, &text)?;
+            check_http_source(&path, &text)?;
         }
         // Count repeated includes too, including empty fragments.
         self.remaining = self

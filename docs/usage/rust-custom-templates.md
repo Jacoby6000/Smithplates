@@ -151,8 +151,9 @@ files before compiling the client.
   reloads the sources, including when reusing a `Generator`.
 - If any selected operation uses authentication or `@signedBy`, the HTTP
   pages, includes and helpers used by that generation must match the
-  bundled sources byte-for-byte. This protects the generated transport
-  checks. You can still edit SQL sources in the same project.
+  bundled sources byte-for-byte. This includes HTTP models supplied by a
+  SQL deck when the HTTP output selects only `client` and `runtime`.
+  You can still edit SQL sources in the same project.
 - Page variables come from the renderer for that file. Start with the fields
   and methods in the matching version of the page. These can change between
   versions. `--inspect` describes the neutral deck binding. It does not

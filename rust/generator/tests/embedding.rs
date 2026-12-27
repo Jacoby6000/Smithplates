@@ -192,16 +192,26 @@ fn typescript_pages_includes_and_helpers_reload_and_protect_authentication() {
     );
 }
 
-#[test]
-fn sql_and_authenticated_http_check_shared_rust_page_separately() {
-    let tmp = tempfile::tempdir().unwrap();
-    let sources = copy_pages(tmp.path(), &["reqwest"]);
+fn sql_and_http_model() -> Value {
     let mut input = model();
     input["shapes"]["sample#FindItem"]["input"] = json!({"target":"smithy.api#Unit"});
     let traits = &mut input["shapes"]["sample#Inventory"]["traits"];
     traits["smithplates.codegen.sql#sqlService"] = json!({});
     traits["smithy.api#httpBearerAuth"] = json!({});
-    let settings = json!({"rust":{
+    input
+}
+
+#[test]
+fn authenticated_http_protects_rust_models_rendered_by_sql() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sources = copy_pages(tmp.path(), &["reqwest"]);
+    let input = sql_and_http_model();
+    let mut public = input.clone();
+    public["shapes"]["sample#Inventory"]["traits"]
+        .as_object_mut()
+        .unwrap()
+        .remove("smithy.api#httpBearerAuth");
+    let mut settings = json!({"rust":{
         "enableExternalTemplates":true, "templateSourcesDirectory":"pages",
         "sql":{
             "templateDirectory":"classpath:rust/src/http/models",
@@ -212,18 +222,67 @@ fn sql_and_authenticated_http_check_shared_rust_page_separately() {
             "outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]
         }
     }});
-    let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
-    let output = generator.generate(&input).unwrap();
-    for root in ["sql", "http"] {
+    let page = sources.join("reqwest/models.rs.askama");
+    let original = fs::read_to_string(&page).unwrap();
+    for root in ["http", "sql"] {
+        if root == "sql" {
+            // Only the SQL deck supplies the models imported by this client.
+            settings["rust"]["http"]["outputs"][0] = json!({"sourceOutputDir":"sql","testOutputDir":"tests","targets":["client","runtime"]});
+        }
+        let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
+        let output = generator.generate(&input).unwrap();
+        let models = Path::new("sql/generated/models.rs");
+        assert!(output.artifacts.contains_key(models));
         assert!(
             output
                 .artifacts
                 .contains_key(&Path::new(root).join("generated/models.rs"))
         );
+        let client = &output.artifacts[&Path::new(root).join("generated/client.rs")];
+        assert!(String::from_utf8_lossy(client).contains("super::models::Item"));
+        fs::write(&page, format!("// edited\n{original}")).unwrap();
+        let error = generator
+            .generate_into(&input, |_| -> Result<(), String> {
+                panic!("published modified models for {root}/generated/client.rs")
+            })
+            .unwrap_err()
+            .message;
+        assert!(
+            error.contains("reqwest/models.rs.askama") && error.contains("unmodified bundled HTTP"),
+            "{error}"
+        );
+        assert!(generator.generate(&public).unwrap().artifacts[models].starts_with(b"// edited"));
+        fs::write(&page, &original).unwrap();
     }
-    fs::write(sources.join("reqwest/models.rs.askama"), "// edited").unwrap();
-    let error = generator.generate(&input).unwrap_err().message;
-    assert!(error.contains("unmodified bundled HTTP"), "{error}");
+}
+
+#[test]
+fn authenticated_http_allows_sql_edits_but_checks_http_includes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sources = copy_pages(
+        tmp.path(),
+        &["sql_models", "py_models", "py_bindings", "fastapi"],
+    );
+    let settings = json!({"python":{
+        "enableExternalTemplates":true,"templateSourcesDirectory":"pages",
+        "sql":{"outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]},
+        "http":{"server":{},"outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]}
+    }});
+    let page = sources.join("sql_models/models.py.askama");
+    fs::write(&page, "# edited").unwrap();
+    let run = || generate(&sql_and_http_model(), &settings, tmp.path());
+    let models = Path::new("sql/sample/models/inventory_models.py");
+    assert!(run().unwrap().artifacts[models].ends_with(b"# edited\n"));
+
+    // No HTTP enum is selected. Only the SQL page reads this source.
+    fs::write(sources.join("py_models/enum.py"), "# edited enum").unwrap();
+    assert!(run().is_ok());
+    fs::write(page, r#"{% include "py_models/enum.py" %}"#).unwrap();
+    let error = run().unwrap_err().message;
+    assert!(
+        error.contains("py_models/enum.py") && error.contains("unmodified bundled HTTP"),
+        "{error}"
+    );
 }
 
 #[test]

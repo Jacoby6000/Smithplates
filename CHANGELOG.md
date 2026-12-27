@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [Inspect template bindings](docs/usage/rust-inspect.md) with `--inspect`.
   The Linux command works offline with no Rust installation.
 - Edit [Python, TypeScript and Rust renderer sources](docs/usage/rust-custom-templates.md#edit-renderer-sources)
-  with `templateSourcesDirectory`. The generator checks them at runtime.
+  with `templateSourcesDirectory`. The generator checks them at runtime,
+  including protected HTTP models supplied by a SQL deck.
 
 ### Changed
 
