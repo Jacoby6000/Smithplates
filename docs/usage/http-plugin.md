@@ -509,6 +509,11 @@ for [problem details](#problem-details).
 
 **REST client wiring (TypeScript):** construct the generated client registry with your `baseUrl` (and axios instance when using axios), then call the typed route-group client methods. Authenticated fetch services accept a generated `AuthProvider` as the final `createApiClients` argument.
 
+With `httpLibrary: "fetch"`, use `createApiClients(baseUrl)` for native fetch
+or pass a custom implementation as the second argument. The client binds
+fetch to `globalThis`, so `createApiClients(baseUrl, window.fetch)` also works
+in Firefox. A pre-bound implementation keeps its original receiver.
+
 See [`example/typescript/`](../../example/typescript/) for a petstore fetch-client reference.
 
 ## Nested payload bodies
