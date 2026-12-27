@@ -1,7 +1,7 @@
 """Exercise the generated UUID boundary against both drivers."""
 
 from pathlib import Path
-from typing import cast, get_type_hints
+from typing import Protocol, cast, get_type_hints
 from uuid import UUID, uuid4
 
 import aiosqlite
@@ -11,9 +11,12 @@ from generated.example.account_repository_protocol import AccountRepositoryServi
 from generated.example.models.account_repository_models import Account, AccountId, ContactId, Created
 from generated.example.postgres.account_repository_psycopg import AccountRepositoryPsycopgService
 from generated.example.sqlite.account_repository_aiosqlite import AccountRepositoryAiosqliteService
-from testcontainers.postgres import PostgresContainer
 
 MIGRATIONS = Path(__file__).parent / "expected/db/migrations"
+
+
+class PostgresContainer(Protocol):
+    def get_connection_url(self) -> str: ...
 
 
 async def exercise(service: AccountRepositoryPsycopgService | AccountRepositoryAiosqliteService) -> Account:
