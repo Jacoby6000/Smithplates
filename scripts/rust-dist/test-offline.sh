@@ -109,13 +109,27 @@ cat > "$project/python.json" <<'JSON'
 {"python":{"http":{"server":{"webFramework":"fastapi"},"client":{"httpLibrary":"httpx"},
   "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}}}
 JSON
-sed 's/"python":{/"python":{"enableExternalTemplates":true,"templateSourcesDirectory":"pages",/' \
-    "$project/python.json" > "$project/runtime.json"
-cli --settings python.json --output /output/bundled < "$project/model.json"
-cli --settings runtime.json --output /output/runtime < "$project/model.json"
-diff -ru "$work/output/bundled" "$work/output/runtime"
-echo '# Runtime page: {{ class }}' >> "$project/pages/py_models/structure.py"
-cli --settings runtime.json --output /output/changed < "$project/model.json"
-grep -rFx '# Runtime page: Item' "$work/output/changed"
+cat > "$project/typescript.json" <<'JSON'
+{"typescript":{"http":{"client":{"httpLibrary":"fetch"},
+  "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}}}
+JSON
+cat > "$project/rust.json" <<'JSON'
+{"rust":{"http":{"client":{"httpLibrary":"reqwest"},
+  "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}}}
+JSON
+check_pages() {
+    local language=$1 page=$2 edit=$3 expected=$4
+    sed "s/\"$language\":{/\"$language\":{\"enableExternalTemplates\":true,\"templateSourcesDirectory\":\"pages\",/" \
+        "$project/$language.json" > "$project/runtime.json"
+    cli --settings "$language.json" --output "/output/$language/bundled" < "$project/model.json"
+    cli --settings runtime.json --output "/output/$language/runtime" < "$project/model.json"
+    diff -ru "$work/output/$language/bundled" "$work/output/$language/runtime"
+    printf '\n%s\n' "$edit" >> "$project/pages/$page"
+    cli --settings runtime.json --output "/output/$language/changed" < "$project/model.json"
+    grep -rFx "$expected" "$work/output/$language/changed"
+}
+check_pages python py_models/structure.py '# Runtime page: {{ class }}' '# Runtime page: Item'
+check_pages typescript ts_models/structure.ts '// Runtime page: {{ class }}' '// Runtime page: Item'
+check_pages rust reqwest/client.rs.askama '// Runtime client' '// Runtime client'
 test -z "$(find "$work/home" -mindepth 1 -print -quit)"
 echo 'Offline CLI and Rust host outputs match. Template edits, diagnostics and recovery passed.'

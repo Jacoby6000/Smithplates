@@ -15,7 +15,7 @@ import type { {{ model.class }} } from "{{ model.module }}";
 {%- endfor %}
 {%- if encode %}
 
-{% include "encode.ts" %}
+{% include "ts_client/encode.ts" %}
 {%- endif %}
 
 export class {{ class }} {
@@ -41,7 +41,7 @@ export class {{ class }} {
 {%- endif %}
   }
 {%- for op in methods %}
-{%- let data = op.request.data() %}
+{%- let data = op.data %}
 
   async {{ op.method }}(
 {%- for param in op.request.params() %}

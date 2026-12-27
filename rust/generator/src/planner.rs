@@ -59,13 +59,15 @@ pub fn generate(
     let mut result = Generation::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
-        let mut programs = Programs::default();
         for (feature, marker) in [("sql", model::SQL), ("http", model::HTTP)] {
             let section = &settings[feature];
             if section.is_null() {
                 continue;
             }
             let sql = feature == "sql";
+            // A custom SQL deck can select an HTTP page. Check it again under
+            // the HTTP service's source policy before reusing it there.
+            let mut programs = Programs::default();
             let available = model::services(model, marker)?;
             if sql {
                 let (_, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
@@ -514,9 +516,9 @@ impl<'a> RenderCache<'a> {
 
 fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) -> Result<String> {
     match (v.language, v.role, v.template) {
-        ("rust", _, _) => crate::reqwest::render(v),
-        ("typescript", "models", _) => crate::ts_models::render(v),
-        ("typescript", "client", _) => crate::ts_client::render(v),
+        ("rust", _, _) => crate::reqwest::render(v, programs),
+        ("typescript", "models", _) => crate::ts_models::render(v, programs),
+        ("typescript", "client", _) => crate::ts_client::render(v, programs),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
             cache.sql_models.render(v, programs)
         }

@@ -1,5 +1,5 @@
 //! Bundled async reqwest client and its flat serde models.
-use crate::{View, name};
+use crate::{View, external::Programs, name};
 use askama::Template;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -13,20 +13,19 @@ mod tests;
 const PROBLEM: &str = "smithplates.codegen.http#httpProblem";
 const UNIT: &str = "smithy.api#Unit";
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
-    render_checked(v).map_err(|e| format!("bundled Rust client: {e}"))
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
+    render_checked(v, programs).map_err(|e| format!("bundled Rust client: {e}"))
 }
 
-fn render_checked(v: &View<'_>) -> Result<String, String> {
+fn render_checked(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     // Both decks must reject an unsupported service, regardless of planning order.
     capabilities::validate(v)?;
     let client = client::build(v)?;
     match v.template {
-        "client.ssp" => client.render(),
-        "models/models.ssp" => models(v)?.render(),
-        template => return Err(format!("unsupported template '{template}'")),
+        "client.ssp" => programs.page(v, "reqwest/client.rs.askama", &client),
+        "models/models.ssp" => programs.page(v, "reqwest/models.rs.askama", &models(v)?),
+        template => Err(format!("unsupported template '{template}'")),
     }
-    .map_err(|e| e.to_string())
 }
 
 fn members(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
@@ -57,31 +56,33 @@ fn errors(shape: &Value) -> impl Iterator<Item = &Value> {
     shape["errors"].as_array().into_iter().flatten()
 }
 
-mod filters {
-    use std::fmt::Write;
+struct Rust;
 
-    #[askama::filter_fn]
-    pub(super) fn quote(value: impl AsRef<str>, _: &dyn askama::Values) -> askama::Result<String> {
+crate::expose!(Rust {} methods { quote });
+
+impl Rust {
+    fn quote(&self, value: &str) -> String {
         let mut literal = String::from("\"");
-        for c in value.as_ref().chars() {
+        for c in value.chars() {
             match c {
                 '"' => literal.push_str("\\\""),
                 '\\' => literal.push_str("\\\\"),
                 '\n' => literal.push_str("\\n"),
                 '\r' => literal.push_str("\\r"),
                 '\t' => literal.push_str("\\t"),
-                c if c.is_control() => write!(literal, "\\u{{{:x}}}", c as u32)?,
+                c if c.is_control() => literal.extend(c.escape_unicode()),
                 c => literal.push(c),
             }
         }
         literal.push('"');
-        Ok(literal)
+        literal
     }
 }
 
 #[derive(Template)]
 #[template(path = "reqwest/models.rs.askama", escape = "none")]
 struct Models<'a> {
+    rust: Rust,
     models: Vec<Model<'a>>,
 }
 
@@ -98,6 +99,10 @@ struct Field<'a> {
     optional: bool,
     ty: Option<String>,
 }
+
+crate::expose!(Models<'_> { rust, models });
+crate::expose!(Model<'_> { name, structure, problem, fields });
+crate::expose!(Field<'_> { name, wire, optional, ty });
 
 fn models<'a>(v: &'a View<'_>) -> Result<Models<'a>, String> {
     let error_ids = std::iter::once(v.service)
@@ -151,5 +156,5 @@ fn models<'a>(v: &'a View<'_>) -> Result<Models<'a>, String> {
             fields,
         });
     }
-    Ok(Models { models })
+    Ok(Models { rust: Rust, models })
 }

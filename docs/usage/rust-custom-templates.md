@@ -109,13 +109,14 @@ which requires migration. Replace Scala declarations, code and `${...}`
 interpolation with typed expressions, loops and includes; update `template`
 in `outputs.json` to the new filename.
 
-## Edit the Python template sources
+## Edit renderer sources
 
-To change an existing Python page while keeping the bundled output plan,
+To edit an existing page while keeping the bundled output plan,
 copy `generator/templates` from the matching source archive to `pages/`
 in your project. In a checkout the directory is
 [`rust/generator/templates`](../../rust/generator/templates/). Keep the
-subdirectories intact. Add these two fields to your `python` settings:
+subdirectories intact. Set `enableExternalTemplates` and
+`templateSourcesDirectory` for each language you want to customize:
 
 ```json
 {
@@ -134,8 +135,18 @@ For example, add `# Generated structure: {{ class }}` to the first line of
 `pages/py_models/structure.py`. Run the same command again. Every structure
 module now names its generated class in a comment. No Rust tools are needed.
 
-- The directory supplies HTTP models, bindings, FastAPI, HTTPX/HTTPX2 and
-  SQL pages, fragments and their verbatim helpers. Each selected source
+| Settings key | Directories under `pages/` |
+| --- | --- |
+| `python` | `py_models`, `py_bindings`, `fastapi`, `httpx`, `sql_models`, `sql_repo`, `sql_support` |
+| `typescript` | `ts_models` and `ts_client` for fetch and axios |
+| `rust` | `reqwest` for the async client and models |
+
+For TypeScript, try adding `// Generated structure: {{ class }}` to
+`ts_models/structure.ts`. For Rust, add a comment above the generated client
+in `reqwest/client.rs.askama`. Run generation again and check the changed
+files before compiling the client.
+
+- The directory supplies pages, fragments and verbatim helpers. Each selected source
   must exist. Missing files and type errors stop generation. A new call
   reloads the sources, including when reusing a `Generator`.
 - If any selected operation uses authentication or `@signedBy`, the HTTP
@@ -148,8 +159,12 @@ module now names its generated class in a comment. No Rust tools are needed.
   expose the renderer's internal fields.
 - Page includes start at `pages/`. As in bundled Askama, a single trailing
   newline is stripped from each parsed file. Verbatim helpers retain it.
-  Python pages also support loops over pairs, `optional.iter()` and the
+  Pages also support loops over pairs, `optional.iter()` and the
   methods exposed for their specific types.
+- `ts_models/index.ts` is both the namespace index and a shared header.
+  Use expressions that work without model fields there. The helper
+  `ts_client/model_validation.ts` is copied verbatim. In `reqwest` pages,
+  `rust.quote(text)` produces a Rust string literal with quotes and escapes.
 - The bundled decks, static deck assets, SQL migrations and Rust code that
   prepares data or assembles fragments stay in the executable. Additional
   decks and overrides still use their own directories and the variables below.

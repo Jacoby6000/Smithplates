@@ -21,15 +21,9 @@ fn config() -> Value {
     }}})
 }
 
-#[test]
-fn python_pages_use_checked_sources_and_recover_after_edits() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut settings = config();
-    let python = &mut settings["python"];
-    python["http"]["server"] = json!({"webFramework":"fastapi"});
-    let expected = generate(&model(), &settings, tmp.path()).unwrap();
-    let sources = tmp.path().join("pages");
-    for group in ["fastapi", "py_models", "py_bindings"] {
+fn copy_pages(root: &Path, groups: &[&str]) -> PathBuf {
+    let sources = root.join("pages");
+    for group in groups {
         let dest = sources.join(group);
         fs::create_dir_all(&dest).unwrap();
         for entry in fs::read_dir(Path::new("templates").join(group)).unwrap() {
@@ -39,6 +33,17 @@ fn python_pages_use_checked_sources_and_recover_after_edits() {
             }
         }
     }
+    sources
+}
+
+#[test]
+fn python_pages_use_checked_sources_and_recover_after_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut settings = config();
+    let python = &mut settings["python"];
+    python["http"]["server"] = json!({"webFramework":"fastapi"});
+    let expected = generate(&model(), &settings, tmp.path()).unwrap();
+    let sources = copy_pages(tmp.path(), &["fastapi", "py_models", "py_bindings"]);
     settings["python"]["templateSourcesDirectory"] = "pages".into();
     let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
     let run = || generator.generate(&model());
@@ -77,6 +82,162 @@ fn python_pages_use_checked_sources_and_recover_after_edits() {
     assert_eq!(
         generate(&model(), &settings, tmp.path()).unwrap_err().stage,
         "settings"
+    );
+}
+
+fn check_client_sources(language: &str, library: &str, groups: &[&str], files: &[&str]) {
+    let tmp = tempfile::tempdir().unwrap();
+    let sources = copy_pages(tmp.path(), groups);
+    let mut input = model();
+    let operation = &mut input["shapes"]["sample#FindItem"];
+    operation["input"] = json!({"target":"sample#FindItemInput"});
+    operation["traits"]["smithy.api#http"]["uri"] = "/items/{id}".into();
+    input["shapes"]["sample#FindItemInput"] = json!({"type":"structure","members":{
+        "id":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#httpLabel":{}}}
+    }});
+    let mut secured = input.clone();
+    secured["shapes"]["sample#Inventory"]["traits"]["smithy.api#httpBearerAuth"] = json!({});
+    let mut settings = json!({(language):{"http":{
+        "client":{"httpLibrary":library},
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}});
+    let expected = generate(&input, &settings, tmp.path()).unwrap();
+    let protected = generate(&secured, &settings, tmp.path()).unwrap();
+    settings[language]["templateSourcesDirectory"] = "pages".into();
+    assert_eq!(
+        generate(&input, &settings, tmp.path()).unwrap_err().stage,
+        "settings"
+    );
+    settings[language]["enableExternalTemplates"] = true.into();
+    let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
+    for file in files {
+        assert_eq!(generator.generate(&input).unwrap(), expected);
+        assert_eq!(generator.generate(&secured).unwrap(), protected);
+        let path = sources.join(file);
+        let original = fs::read_to_string(&path).unwrap();
+        let marker = if file.ends_with("model_validation.ts") {
+            "// test edit"
+        } else {
+            r#"// {{ "test edit" }}"#
+        };
+        fs::write(&path, format!("{marker}\n{original}")).unwrap();
+        let result = generator.generate(&input).unwrap();
+        let edited = |bytes: &Vec<u8>| String::from_utf8_lossy(bytes).contains("// test edit");
+        assert!(result.artifacts.values().any(edited), "{file}");
+        if *file == "ts_models/index.ts" {
+            // This file is both a standalone index and the shared model header.
+            for suffix in ["sample/index.ts", "shared/item.ts"] {
+                assert!(
+                    result
+                        .artifacts
+                        .iter()
+                        .any(|(path, bytes)| path.ends_with(suffix) && edited(bytes)),
+                    "{suffix}"
+                );
+            }
+        }
+        let error = generator.generate(&secured).unwrap_err().message;
+        assert!(
+            error.contains(file) && error.contains("unmodified bundled HTTP"),
+            "{error}"
+        );
+        let invalid = "{% if false %}{{ unknown_field }}{% endif %}";
+        fs::write(&path, invalid).unwrap();
+        if file.ends_with("model_validation.ts") {
+            let output = generator.generate(&input).unwrap();
+            assert!(
+                output
+                    .artifacts
+                    .values()
+                    .any(|bytes| bytes == invalid.as_bytes())
+            );
+        } else {
+            let error = generator
+                .generate_into(&input, |_| -> Result<(), String> {
+                    panic!("published invalid template {file}")
+                })
+                .unwrap_err()
+                .message;
+            assert!(
+                error.contains(file) && error.contains("unknown_field"),
+                "{error}"
+            );
+        }
+        fs::remove_file(&path).unwrap();
+        assert!(
+            generator
+                .generate(&input)
+                .unwrap_err()
+                .message
+                .contains(file)
+        );
+        fs::write(path, original).unwrap();
+    }
+    assert_eq!(generator.generate(&input).unwrap(), expected);
+}
+
+#[test]
+fn typescript_pages_includes_and_helpers_reload_and_protect_authentication() {
+    check_client_sources(
+        "typescript",
+        "fetch",
+        &["ts_client", "ts_models"],
+        &[
+            "ts_models/index.ts",
+            "ts_models/structure.ts",
+            "ts_client/registry.ts",
+            "ts_client/encode.ts",
+            "ts_client/model_validation.ts",
+        ],
+    );
+}
+
+#[test]
+fn sql_and_authenticated_http_check_shared_rust_page_separately() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sources = copy_pages(tmp.path(), &["reqwest"]);
+    let mut input = model();
+    input["shapes"]["sample#FindItem"]["input"] = json!({"target":"smithy.api#Unit"});
+    let traits = &mut input["shapes"]["sample#Inventory"]["traits"];
+    traits["smithplates.codegen.sql#sqlService"] = json!({});
+    traits["smithy.api#httpBearerAuth"] = json!({});
+    let settings = json!({"rust":{
+        "enableExternalTemplates":true, "templateSourcesDirectory":"pages",
+        "sql":{
+            "templateDirectory":"classpath:rust/src/http/models",
+            "outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]
+        },
+        "http":{
+            "client":{"httpLibrary":"reqwest"},
+            "outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]
+        }
+    }});
+    let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
+    let output = generator.generate(&input).unwrap();
+    for root in ["sql", "http"] {
+        assert!(
+            output
+                .artifacts
+                .contains_key(&Path::new(root).join("generated/models.rs"))
+        );
+    }
+    fs::write(sources.join("reqwest/models.rs.askama"), "// edited").unwrap();
+    let error = generator.generate(&input).unwrap_err().message;
+    assert!(error.contains("unmodified bundled HTTP"), "{error}");
+}
+
+#[test]
+fn rust_pages_reload_and_protect_authentication() {
+    check_client_sources(
+        "rust",
+        "reqwest",
+        &["reqwest"],
+        &[
+            "reqwest/client.rs.askama",
+            "reqwest/models.rs.askama",
+            "reqwest/headers.rs.askama",
+            "reqwest/decode.rs.askama",
+        ],
     );
 }
 
@@ -424,18 +585,16 @@ fn native_and_stdin_match_for_every_projection() {
             let settings = dir.join("settings.json");
             let output = tempfile::tempdir().unwrap();
             let native = generate(&read(&input), &read(&settings), &root);
-            if lang == "python" {
-                let mut runtime = read(&settings);
-                runtime[lang]["enableExternalTemplates"] = true.into();
-                runtime[lang]["templateSourcesDirectory"] = "rust/generator/templates".into();
-                let interpreted = generate(&read(&input), &runtime, &root);
-                assert!(
-                    native == interpreted,
-                    "{}: runtime pages differ: {:?}",
-                    dir.display(),
-                    interpreted.err()
-                );
-            }
+            let mut runtime = read(&settings);
+            runtime[lang]["enableExternalTemplates"] = true.into();
+            runtime[lang]["templateSourcesDirectory"] = "rust/generator/templates".into();
+            let interpreted = generate(&read(&input), &runtime, &root);
+            assert!(
+                native == interpreted,
+                "{}: runtime pages differ: {:?}",
+                dir.display(),
+                interpreted.err()
+            );
             let cli = Command::new(env!("CARGO_BIN_EXE_smithplates"))
                 .env("SMITHY_ROOT_DIR", &root)
                 .arg("--settings")

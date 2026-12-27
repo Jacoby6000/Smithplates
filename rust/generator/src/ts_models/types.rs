@@ -10,6 +10,8 @@ pub(super) struct Import<'a> {
     pub path: String,
 }
 
+crate::expose!(Import<'_> { name, alias, path });
+
 fn root(v: &View<'_>, separator: &str) -> String {
     v.settings["http"]["rootNamespace"]
         .as_str()

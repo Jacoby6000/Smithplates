@@ -177,7 +177,8 @@ impl Language<'_> {
                     "{path}.{key}: `sourceOutputDir` and `testOutputDir` have been removed; specify them per-entry in the target's `outputs` array instead"
                 )),
                 _ if key == "openTelemetry" => (),
-                _ if key == "templateSourcesDirectory" && self.id == "python" => {
+                _ if key == "templateSourcesDirectory"
+                    && matches!(self.id, "python" | "typescript" | "rust") => {
                     if !self.external {
                         self.errors.push(format!(
                             "{path}.{key} requires `enableExternalTemplates` to be true"
@@ -188,7 +189,7 @@ impl Language<'_> {
                     }
                 }
                 _ => self.errors.push(format!(
-                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `enableExternalTemplates`, or Python-only `openTelemetry` or `templateSourcesDirectory`"
+                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `enableExternalTemplates`, `templateSourcesDirectory` for bundled languages, or Python-only `openTelemetry`"
                 )),
             }
         }

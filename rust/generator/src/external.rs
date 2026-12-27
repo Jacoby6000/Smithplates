@@ -24,7 +24,7 @@ type Result<T> = std::result::Result<T, String>;
 type Block = Vec<Step>;
 type Scope = Vec<(String, Type)>;
 
-/// One language in one generation. The planner groups jobs by artifact,
+/// One language and feature in one generation. The planner groups jobs by artifact,
 /// so keep only the last custom deck program and the fixed set of pages.
 #[derive(Default)]
 pub(crate) struct Programs {
@@ -38,6 +38,28 @@ struct DeckProgram {
     name: String,
     bindings: schema::Bindings,
     block: Block,
+}
+
+#[cfg(test)]
+pub(crate) fn compare_pages(
+    view: View<'_>,
+    render: fn(&View<'_>, &mut Programs) -> Result<String>,
+) -> Result<String> {
+    let bundled = render(&view, &mut Programs::default())?;
+    let mut settings = view.settings.clone();
+    settings["enableExternalTemplates"] = true.into();
+    settings["templateSourcesDirectory"] = "templates".into();
+    let checked = View {
+        settings: &settings,
+        ..view
+    };
+    assert_eq!(
+        render(&checked, &mut Programs::default())?,
+        bundled,
+        "{}",
+        view.template
+    );
+    Ok(bundled)
 }
 
 impl Programs {

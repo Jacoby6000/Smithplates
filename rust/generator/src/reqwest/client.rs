@@ -1,5 +1,5 @@
 use super::auth::{Auth, Scheme};
-use super::{PROBLEM, UNIT, errors, filters, has, members, target, wire};
+use super::{PROBLEM, Rust, UNIT, errors, has, members, target, wire};
 use crate::{View, name};
 use askama::Template;
 use serde_json::Value;
@@ -8,6 +8,7 @@ use std::collections::HashSet;
 #[derive(Template)]
 #[template(path = "reqwest/client.rs.askama", escape = "none")]
 pub(super) struct Client<'a> {
+    rust: Rust,
     service: &'a str,
     version: &'a str,
     operations: Vec<Operation<'a>>,
@@ -31,11 +32,16 @@ struct Request<'a> {
     bindings: Vec<Binding<'a>>,
     static_headers: Vec<(&'a str, &'a str)>,
     document: bool,
-    nested: Option<(&'a str, bool)>,
+    nested: Option<Nested<'a>>,
+}
+
+struct Nested<'a> {
+    key: &'a str,
+    required: bool,
 }
 
 struct Binding<'a> {
-    kind: &'static str,
+    kind: &'a str,
     key: &'a str,
     name: &'a str,
 }
@@ -43,10 +49,19 @@ struct Binding<'a> {
 struct Response<'a> {
     status: u64,
     model: String,
-    headers: Vec<(&'a str, &'a str, &'a str)>,
+    headers: Vec<Binding<'a>>,
     static_headers: Vec<(&'a str, &'a str)>,
     allow_empty: bool,
 }
+
+crate::expose!(Client<'_> { rust, service, version, operations });
+crate::expose!(Operation<'_> {
+    id, method, error, verb, path, input, request, auth, requires_auth, success, errors
+});
+crate::expose!(Request<'_> { bindings, static_headers, document, nested });
+crate::expose!(Nested<'_> { key, required });
+crate::expose!(Binding<'_> { kind, key, name });
+crate::expose!(Response<'_> { status, model, headers, static_headers, allow_empty });
 
 pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Client<'a>, String> {
     let service = v.shape(v.service);
@@ -141,6 +156,7 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Client<'a>, String> {
         });
     }
     Ok(Client {
+        rust: Rust,
         service: v.service,
         version,
         operations,
@@ -198,10 +214,10 @@ fn request<'a>(v: &'a View<'_>, id: &str, path: &str) -> Result<Request<'a>, Str
                         "{id}.{key}: expected one @nestedProperties JSON structure"
                     ));
                 }
-                nested = Some((
-                    wire(key, member),
-                    !payload || has(member, "smithy.api#required"),
-                ));
+                nested = Some(Nested {
+                    key: wire(key, member),
+                    required: !payload || has(member, "smithy.api#required"),
+                });
             } else {
                 document = true;
             }
@@ -292,11 +308,11 @@ fn response<'a>(
             let kind = scalar(v.shape(target(member)?)).ok_or_else(|| {
                 format!("{id}.{key}: response headers must be string, boolean, integer or long")
             })?;
-            headers.push((
-                wire(key, member),
-                if header.is_empty() { key } else { header },
+            headers.push(Binding {
+                key: wire(key, member),
+                name: if header.is_empty() { key } else { header },
                 kind,
-            ));
+            });
         } else {
             allow_empty = false;
         }

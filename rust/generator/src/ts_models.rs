@@ -1,6 +1,6 @@
 //! TypeScript HTTP model deck.
 
-use crate::{View, model, name};
+use crate::{View, external::Programs, model, name};
 use askama::Template;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -11,6 +11,12 @@ mod types;
 use types::{Import, MemberType, imports};
 
 const PROBLEM: &str = "HttpProblem";
+
+#[derive(Template)]
+#[template(path = "ts_models/index.ts", escape = "none")]
+struct Index;
+
+crate::expose!(Index {});
 
 #[derive(Template)]
 #[template(path = "ts_models/http_problem.ts", escape = "none")]
@@ -54,16 +60,30 @@ struct Enumeration<'a> {
     values: BTreeMap<&'a str, String>,
 }
 
-fn emit(template: impl Template) -> Result<String, String> {
-    let mut output = template.render().map_err(|e| e.to_string())?;
+crate::expose!(HttpProblem { class });
+crate::expose!(Structure<'_> { class, imports, problem, fields });
+crate::expose!(Field<'_> { name, optional, ty });
+crate::expose!(Union<'_> { class, imports, variants });
+crate::expose!(Variant<'_> { class, name, ty });
+crate::expose!(Enumeration<'_> { class, values });
+
+fn text(mut output: String) -> String {
     output.push('\n');
-    Ok(output)
+    output
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     match v.template {
-        "models/index.ssp" => return Ok(include_str!("../templates/ts_models/index.ts").into()),
-        "models/http_problem.ssp" => return emit(HttpProblem { class: PROBLEM }),
+        "models/index.ssp" => return programs.page(v, "ts_models/index.ts", &Index).map(text),
+        "models/http_problem.ssp" => {
+            return programs
+                .page(
+                    v,
+                    "ts_models/http_problem.ts",
+                    &HttpProblem { class: PROBLEM },
+                )
+                .map(text);
+        }
         "models/structure.ssp" | "models/union.ssp" | "models/enum.ssp" => {}
         other => return Err(format!("unsupported TypeScript model template: {other}")),
     }
@@ -81,23 +101,31 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
     };
     match (v.template, shape["type"].as_str()) {
         ("models/enum.ssp", Some(kind @ ("enum" | "intEnum"))) => {
-            enumeration(id, class, kind, members)
+            let page = enumeration(id, class, kind, members)?;
+            programs.page(v, "ts_models/enum.ts", &page)
         }
-        ("models/structure.ssp", Some("structure")) => structure(v, id, class, members),
-        ("models/union.ssp", Some("union")) => union(v, id, class, members),
+        ("models/structure.ssp", Some("structure")) => {
+            let page = structure(v, id, class, members)?;
+            programs.page(v, "ts_models/structure.ts", &page)
+        }
+        ("models/union.ssp", Some("union")) => {
+            let page = union(v, id, class, members)?;
+            programs.page(v, "ts_models/union.ts", &page)
+        }
         _ => Err(format!(
             "{id}: expected a matching model for {}",
             v.template
         )),
     }
+    .map(text)
 }
 
-fn enumeration(
+fn enumeration<'a>(
     id: &str,
     class: String,
     kind: &str,
-    members: &Map<String, Value>,
-) -> Result<String, String> {
+    members: &'a Map<String, Value>,
+) -> Result<Enumeration<'a>, String> {
     if members.is_empty() {
         return Err(format!("{id}: {kind} requires at least one member"));
     }
@@ -121,15 +149,15 @@ fn enumeration(
         };
         values.insert(key.as_str(), literal);
     }
-    emit(Enumeration { class, values })
+    Ok(Enumeration { class, values })
 }
 
-fn structure(
-    v: &View<'_>,
+fn structure<'a>(
+    v: &'a View<'_>,
     id: &str,
     class: String,
-    members: &Map<String, Value>,
-) -> Result<String, String> {
+    members: &'a Map<String, Value>,
+) -> Result<Structure<'a>, String> {
     let mut fields = Vec::new();
     let mut refs = Vec::new();
     let problem = error_problem(v, id)?;
@@ -162,7 +190,7 @@ fn structure(
     if problem.is_some() {
         imports.insert(0, Import::problem(v));
     }
-    emit(Structure {
+    Ok(Structure {
         class,
         imports,
         problem: problem.is_some(),
@@ -170,12 +198,12 @@ fn structure(
     })
 }
 
-fn union(
-    v: &View<'_>,
+fn union<'a>(
+    v: &'a View<'_>,
     id: &str,
     class: String,
-    members: &Map<String, Value>,
-) -> Result<String, String> {
+    members: &'a Map<String, Value>,
+) -> Result<Union<'a>, String> {
     if members.is_empty() {
         return Err(format!("{id}: union requires at least one member"));
     }
@@ -202,7 +230,7 @@ fn union(
             ty: ty.render(v, &imports, false),
         })
         .collect();
-    emit(Union {
+    Ok(Union {
         class,
         imports,
         variants,
