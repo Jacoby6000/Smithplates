@@ -5,6 +5,7 @@ install=$(realpath "${1:?pass the unpacked binary distribution directory}")
 consumer=$(realpath "${2:?pass the separate Rust host executable}")
 version=${3:?pass the distribution version}
 pages=${4:?pass the source distribution template directory}
+standalone=$(realpath "${5:?pass the standalone CLI}")
 dist="$(dirname "$0")/../../rust/target/dist"
 mkdir -p "$dist"
 work=$(mktemp -d "$dist/offline.XXXXXXXX")
@@ -14,13 +15,15 @@ mkdir -p "$project/custom" "$work/home" "$work/output"
 
 run() {
     local executable=$1 output=$2 file
-    local -a libs=()
+    local -a mounts=()
     shift 2
+    if [[ $executable != "$standalone" ]]; then
+        mounts+=(--ro-bind "$install" "/opt/Smithplates CLI")
+    fi
     while read -r file; do
-        libs+=(--ro-bind "$file" "$file")
+        mounts+=(--ro-bind "$file" "$file")
     done < <(ldd "$executable" | awk '$2 == "=>" {print $3} $1 ~ /^\// {print $1}')
-    bwrap --unshare-all --clearenv --dev /dev --proc /proc "${libs[@]}" \
-        --ro-bind "$install" "/opt/Smithplates CLI" \
+    bwrap --unshare-all --clearenv --dev /dev --proc /proc "${mounts[@]}" \
         --ro-bind "$executable" "/opt/test program" \
         --ro-bind "$project" /project --chdir /project \
         --bind "$output" /output --bind "$work/home" /home/user \
@@ -34,10 +37,13 @@ cli() {
 
 generate() {
     cli --settings settings.json --output /output/generated < "$project/model.json"
-    local embedded
+    local embedded flat
     embedded=$(mktemp -d "$work/embedded.XXXXXXXX")
     run "$consumer" "$embedded" < "$project/model.json"
     diff -ru --no-dereference "$embedded" "$work/output/generated"
+    flat=$(mktemp -d "$work/flat.XXXXXXXX")
+    run "$standalone" "$flat" --settings settings.json --output /output/generated < "$project/model.json"
+    diff -ru --no-dereference "$flat/generated" "$work/output/generated"
 }
 
 cat > "$project/model.json" <<'JSON'
@@ -118,4 +124,4 @@ echo '# Runtime page: {{ class }}' >> "$project/pages/py_models/structure.py"
 cli --settings runtime.json --output /output/changed < "$project/model.json"
 grep -rFx '# Runtime page: Item' "$work/output/changed"
 test -z "$(find "$work/home" -mindepth 1 -print -quit)"
-echo 'Offline CLI and Rust host outputs match. Template edits, diagnostics and recovery passed.'
+echo 'Offline standalone CLI, archived CLI and Rust host outputs match. Template edits, diagnostics and recovery passed.'
