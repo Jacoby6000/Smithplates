@@ -250,6 +250,34 @@ fn samples_and_seeds_share_renamed_uuid_references_through_updates() {
 }
 
 #[test]
+fn distinct_uuid_references_seed_both_rows_and_require_returned_key() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Parent"] = shapes["sample.db#Record"].clone();
+    shapes["sample.db#Parent"]["traits"][TABLE]["name"] = "parents".into();
+    for key in ["source", "destination"] {
+        shapes["sample.db#Record"]["members"][key] = json!({"target":"smithy.api#String","traits":{
+            "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Parent"}
+        }});
+    }
+    for template in [SQLITE, POSTGRES] {
+        let text = generate(&model, &Value::Null, template);
+        for key in ["source", "destination"] {
+            let id = uuid::sample(key);
+            assert!(text.contains(&format!("INSERT INTO parents (id) VALUES ('{id}')")));
+            assert!(text.contains(&format!("{key}=uuid.UUID(\"{id}\")")));
+        }
+    }
+    model["shapes"]["sample.db#Saved"] = json!({"type":"structure","members":{
+        "source":{"target":"smithy.api#String"}
+    }});
+    model["shapes"]["sample.db#SaveRecord"]["output"]["target"] = "sample.db#Saved".into();
+    for template in [SQLITE, POSTGRES] {
+        assert!(generate(&model, &Value::Null, template).is_empty());
+    }
+}
+
+#[test]
 fn skip_composite_lifecycle_and_its_stub() {
     let mut model = schema();
     let shapes = &mut model["shapes"];

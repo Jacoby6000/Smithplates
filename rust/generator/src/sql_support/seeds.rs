@@ -54,7 +54,13 @@ fn collect<'a>(
             .filter(|(column, _)| *column == field.column())
             .map_or(field.column(), |(_, seed)| seed);
         collect(v, target, Some((key.column(), input)), path, seeds)?;
-        if let Some(seed) = seeds.iter_mut().find(|s| s.table == target) {
+        // Different references to one target key need separate parent rows.
+        if let Some(seed) = seeds.iter_mut().find(|s| {
+            s.table == target
+                && s.values
+                    .get(key.column())
+                    .is_none_or(|&existing| existing == input)
+        }) {
             seed.values.insert(key.column(), input);
         } else {
             seeds.push(Seed {

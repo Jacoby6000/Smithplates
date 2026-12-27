@@ -350,8 +350,8 @@ Typed JSON fields store UUIDs as strings. Sparse lists and maps preserve
 `None` elements and values. When an insert result also serves as a JSON
 structure, declare its UUID fields with `@sqlUuid` or use separate shapes.
 Generation rejects conflicting inferred and declared types. Generated
-lifecycle tests require a single primary key; composite keys remain available
-in repository methods.
+lifecycle tests require a single primary key returned by the insert.
+Repository methods also support composite keys and other insert projections.
 
 ## Python JSON value mapping
 

@@ -153,6 +153,16 @@ fn lifecycle<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
     let mut tables: Vec<Vec<Operation<'a>>> = Vec::new();
     let mut indices = HashMap::new();
     for op in operations(v) {
+        // A result projected without the key cannot identify the inserted row.
+        if op.kind == Kind::Insert && v.shape(op.output)["type"] == "structure" {
+            let output = &v.shape(op.output)["members"];
+            if samples::fields(v.shape(op.table))
+                .iter()
+                .any(|f| f.primary() && output.get(f.name).is_none())
+            {
+                continue;
+            }
+        }
         let index = indices.entry(op.table).or_insert_with(|| {
             tables.push(Vec::new());
             tables.len() - 1
