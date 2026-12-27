@@ -138,7 +138,7 @@ def snake_case(operation):
 def write_value(function, field, sqlite):
     if field == "id":
         row = "named_row" if sqlite else "row"
-        return f"_read_str_col({row}, 'id')"
+        return f"_read_uuid_col({row}, 'id')"
     cursor = "cursor" if sqlite else "cur"
     if any(
         isinstance(node, ast.Assign)
@@ -162,7 +162,7 @@ def sql(shapes, root):
             continue
         traits = shape.get("traits", {})
         if "smithplates.codegen.sql#sqlDeriveInsert" in traits:
-            field, scalar, annotation = "id", "String", "str"
+            field, scalar, annotation = "id", "String", "uuid.UUID"
         elif (
             "smithplates.codegen.sql#sqlDeriveUpdate" in traits
             or "smithplates.codegen.sql#sqlDeriveDelete" in traits
