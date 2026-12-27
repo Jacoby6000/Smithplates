@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -37,7 +38,10 @@ class CategoriesApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["get_category"],
+        return cast(
+            GetCategoryOutput | CategoryNotFound,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["get_category"],
+            ),
         )

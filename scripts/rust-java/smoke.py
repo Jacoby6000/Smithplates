@@ -60,8 +60,8 @@ def tree(root):
     return files
 
 
-def compare(expected, actual, log, tracked=False):
-    if tracked:
+def compare(expected, actual, log, reviewed=None):
+    if reviewed is not None:
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=expected)
         wanted = {Path(os.fsdecode(p)) for p in paths.split(b"\0") if p}
     else:
@@ -75,7 +75,10 @@ def compare(expected, actual, log, tracked=False):
         for path in sorted(found - wanted):
             diff.write(f"Extra: {path}\n".encode())
         for path in sorted(wanted & found):
-            left = (expected / path).read_bytes()
+            reference = expected / path
+            if reviewed is not None and (reviewed / path).is_file():
+                reference = reviewed / path
+            left = reference.read_bytes()
             right = (actual / path).read_bytes()
             if left != right:
                 diff.writelines(
@@ -83,7 +86,7 @@ def compare(expected, actual, log, tracked=False):
                         difflib.unified_diff,
                         left.splitlines(True),
                         right.splitlines(True),
-                        os.fsencode(expected / path),
+                        os.fsencode(reference),
                         os.fsencode(actual / path),
                     )
                 )
@@ -122,7 +125,7 @@ def normalize(language, output, case):
                 raise ValueError(f"Ruff failed; see {log.name}")
 
 
-def check(key, case, smithy, binary, invalid):
+def check(key, case, smithy, binary, invalid, reviewed):
     language, name = key.split("/")
     fixture = ROOT / "templates" / language / "tests" / name
     config = case / "settings.json"
@@ -207,7 +210,8 @@ def check(key, case, smithy, binary, invalid):
     formatted = case / "formatted"
     shutil.copytree(generated, formatted)
     normalize(language, formatted, case)
-    count = compare(fixture / "expected", formatted, case / "golden.diff", tracked=True)
+    expected = fixture / "expected"
+    count = compare(expected, formatted, case / "golden.diff", reviewed / expected.relative_to(ROOT))
     return "PASS", f"{count} files"
 
 
@@ -239,6 +243,8 @@ def main():
     TARGET.mkdir(parents=True, exist_ok=True)
     report = Path(tempfile.mkdtemp(dir=TARGET, prefix="run."))
     print(f"Report: {report}", flush=True)
+    reviewed = report / "reviewed"
+    subprocess.run(["python3", "scripts/rust-parity/strict-httpx.py", reviewed], check=True)
     counts = collections.Counter()
     for key in keys:
         if not any(fnmatch.fnmatchcase(key, pattern) for pattern in args.patterns):
@@ -247,7 +253,7 @@ def main():
         case.mkdir(parents=True)
         try:
             status, detail = check(
-                key, case, smithy, str(Path(binary).absolute()), invalid
+                key, case, smithy, str(Path(binary).absolute()), invalid, reviewed
             )
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as error:
             status, detail = "FAIL", str(error)

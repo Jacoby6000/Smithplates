@@ -6,7 +6,7 @@ use smithplates.codegen.http#httpService
 @httpService
 service Calendar {
     version: "1"
-    operations: [Search]
+    operations: [Search, Summary]
 }
 
 @readonly
@@ -30,6 +30,13 @@ operation Search {
         @timestampFormat("http-date")
         since: Epoch
     }
+}
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/summary")
+operation Summary {
+    output := { @required count: Integer }
 }
 
 @timestampFormat("epoch-seconds")

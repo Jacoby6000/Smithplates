@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from types import UnionType
 from typing import cast
 
 from pydantic import BaseModel, TypeAdapter
 
 
-def validate_api_model(model_type: type[object], value: object) -> object:
+def validate_api_model(model_type: type[object] | UnionType, value: object) -> object:
     """Validate wire JSON or header-derived dicts into generated API models."""
     if isinstance(model_type, type) and issubclass(model_type, BaseModel):
         return model_type.model_validate(value)
