@@ -65,6 +65,19 @@ fn schema() -> Value {
 }
 
 #[test]
+fn canonical_operation_ids_follow_service_declaration_order() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    // The projection lists operations by ID, but the service declares Save first.
+    shapes.as_object_mut().unwrap().sort_keys();
+    shapes["sample#Events"] = json!({"type":"service","operations":[
+        {"target":"sample#Save"},{"target":"sample#Find"}
+    ]});
+    let repo = generate(&model, &Value::Null, false).unwrap();
+    assert!(repo.find("async def save(").unwrap() < repo.find("async def find(").unwrap());
+}
+
+#[test]
 fn composite_keys_physical_names_and_timestamp_formats() {
     let model = schema();
     let sqlite = generate(&model, &Value::Null, false).unwrap();

@@ -46,29 +46,42 @@ fn migration_path(sql: &Value, key: &str) -> Result<Option<String>, String> {
     Ok(Some(format!("{directory}/v1_initial_schema.sql")))
 }
 
-/// Validate every table, independent of the SQL service filters in `outputs`.
-/// The caller checks output path containment and collisions.
-pub fn migrations(model: &Value, sql: &Value) -> Result<Vec<(String, String)>, String> {
-    let mut outputs = Vec::new();
-    let mut errors = Vec::new();
-    for (key, dialect) in [("sqlite", Dialect::Sqlite), ("postgres", Dialect::Postgres)] {
-        match migration_path(sql, key) {
-            Ok(Some(path)) => outputs.push((path, dialect)),
-            Ok(None) => {}
-            Err(message) => errors.push(message),
+/// Physical tables are validated independently of service and dialect selection.
+pub(crate) struct Schema<'a>(Vec<schema::Table<'a>>);
+
+impl<'a> Schema<'a> {
+    pub fn extract(model: &'a Value) -> Result<Self, String> {
+        schema::extract(model)
+            .map(Self)
+            .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))
+    }
+
+    pub fn migrations(self, sql: &Value) -> Result<Vec<(String, String)>, String> {
+        let mut outputs = Vec::new();
+        let mut errors = Vec::new();
+        for (key, dialect) in [("sqlite", Dialect::Sqlite), ("postgres", Dialect::Postgres)] {
+            match migration_path(sql, key) {
+                Ok(Some(path)) => outputs.push((path, dialect)),
+                Ok(None) => {}
+                Err(message) => errors.push(message),
+            }
         }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
+        }
+        let tables = self.0;
+        if tables.is_empty() || outputs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ordered = schema::render_order(&tables);
+        Ok(outputs
+            .into_iter()
+            .map(|(path, dialect)| (path, dialect.render(&tables, &ordered)))
+            .collect())
     }
-    if !errors.is_empty() {
-        return Err(errors.join("; "));
-    }
-    let tables = schema::extract(model)
-        .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))?;
-    if tables.is_empty() || outputs.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ordered = schema::render_order(&tables);
-    Ok(outputs
-        .into_iter()
-        .map(|(path, dialect)| (path, dialect.render(&tables, &ordered)))
-        .collect())
+}
+
+#[cfg(test)]
+fn migrations(model: &Value, sql: &Value) -> Result<Vec<(String, String)>, String> {
+    Schema::extract(model)?.migrations(sql)
 }

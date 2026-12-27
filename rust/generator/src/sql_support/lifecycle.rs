@@ -2,7 +2,7 @@ use super::{migration_directory, samples, seeds};
 use crate::{View, name, namespace};
 use askama::Template;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Template)]
 #[template(path = "sql_support/integration.py.askama", escape = "none")]
@@ -122,15 +122,19 @@ pub(super) fn eligible(v: &View<'_>) -> bool {
 
 // Keep declaration order when several operations serve the same role.
 fn operations<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
+    let mut selected: HashSet<_> = v.operations.iter().map(String::as_str).collect();
     let mut ids: Vec<_> = v.shape(v.service)["operations"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|op| op["target"].as_str())
-        .filter(|id| v.operations.iter().any(|op| op == id))
+        .filter(|id| selected.contains(id))
         .collect();
+    for id in &ids {
+        selected.remove(id);
+    }
     for id in v.operations {
-        if !ids.contains(&id.as_str()) {
+        if selected.remove(id.as_str()) {
             ids.push(id);
         }
     }
@@ -141,12 +145,13 @@ fn operations<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
 
 fn lifecycle<'a>(operations: &[Operation<'a>]) -> Vec<Operation<'a>> {
     let mut tables: Vec<Vec<Operation<'a>>> = Vec::new();
+    let mut indices = HashMap::new();
     for &op in operations {
-        if let Some(group) = tables.iter_mut().find(|g| g[0].table == op.table) {
-            group.push(op);
-        } else {
-            tables.push(vec![op]);
-        }
+        let index = indices.entry(op.table).or_insert_with(|| {
+            tables.push(Vec::new());
+            tables.len() - 1
+        });
+        tables[*index].push(op);
     }
     tables
         .into_iter()

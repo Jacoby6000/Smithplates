@@ -11,6 +11,7 @@ mod tests;
 mod validation;
 mod websocket;
 use operation::*;
+pub(crate) use validation::RequestSchema;
 use validation::*;
 
 type Names = BTreeSet<String>;
@@ -247,7 +248,7 @@ fn text(template: impl Template) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, cache: &mut Option<RequestSchema>) -> Result<String, String> {
     let otel = Telemetry::new(v.settings);
     let mut ops = v
         .operations
@@ -256,6 +257,10 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
         .collect::<Result<Vec<_>, _>>()?;
     ops.sort_by_key(|op| (op.tag, name(op.id)));
     let s = &Service::new(v, &ops, otel)?;
+    let schema = move || match cache {
+        Some(schema) => Ok(&*schema),
+        slot => RequestSchema::new(v).map(|schema| &*slot.insert(schema)),
+    };
     macro_rules! service_template {
         ($path:literal) => {{
             #[derive(Template)]
@@ -277,9 +282,9 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
             s.name
         )),
         "fastapi/route_group_protocol.ssp" | "fastapi/route_group_routes.ssp" => {
-            routes::render(v, s, &ops)
+            routes::render(v, s, &ops, schema()?)
         }
-        "fastapi/websocket_routes.ssp" => websocket::render(v, s, &ops),
+        "fastapi/websocket_routes.ssp" => websocket::render(v, s, &ops, schema()?),
         other => Err(format!("Unknown FastAPI template: {other}")),
     }
 }

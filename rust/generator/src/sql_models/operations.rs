@@ -1,6 +1,6 @@
 use super::shapes::{
-    DERIVED, UNIT, columns, generated, has, managed_timestamp, members, model, output_type,
-    parameter, required, sql, target,
+    DERIVED, PRIMARY, TABLE, UNIT, columns, generated, has, managed_timestamp, members, model,
+    output_type, parameter, required, target,
 };
 use super::{Field, Model};
 use crate::{View, name};
@@ -23,14 +23,17 @@ enum Query {
 
 fn query(op: &Value) -> Option<(Query, &Value)> {
     [
-        (Query::Insert, "DeriveInsert"),
-        (Query::SelectOne, "DeriveSelectOne"),
-        (Query::Update, "DeriveUpdate"),
-        (Query::Delete, "DeriveDelete"),
+        (Query::Insert, "smithplates.codegen.sql#sqlDeriveInsert"),
+        (
+            Query::SelectOne,
+            "smithplates.codegen.sql#sqlDeriveSelectOne",
+        ),
+        (Query::Update, "smithplates.codegen.sql#sqlDeriveUpdate"),
+        (Query::Delete, "smithplates.codegen.sql#sqlDeriveDelete"),
     ]
     .into_iter()
     .find_map(|(kind, key)| {
-        let spec = sql(op, key);
+        let spec = &op["traits"][key];
         (!spec.is_null()).then_some((kind, spec))
     })
 }
@@ -51,7 +54,7 @@ pub(super) fn ordered<'a>(v: &'a View<'_>) -> Vec<&'a str> {
             return declared;
         }
         if ids.iter().all(|id| query(v.shape(id)).is_some()) {
-            ids.sort_by_key(|id| query(v.shape(id)).map(|(kind, _)| kind));
+            ids.sort_by_cached_key(|id| query(v.shape(id)).map(|(kind, _)| kind));
         }
     }
     ids
@@ -61,7 +64,7 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
     let op = v.shape(id);
     let input = op["input"]["target"].as_str().unwrap_or(UNIT);
     let output = op["output"]["target"].as_str().unwrap_or(UNIT);
-    if has(op, "DeriveSelect") && input == DERIVED {
+    if has(op, "smithplates.codegen.sql#sqlDeriveSelect") && input == DERIVED {
         return Err(format!(
             "{id}: @sqlDeriveSelect cannot expand {DERIVED} in a SQL protocol"
         ));
@@ -148,7 +151,7 @@ fn validate_insert(v: &View<'_>, op: &str, table_id: &str, output: &str) -> Resu
                 return Err(format!("{op}: {key} is not a member of {table_id}"));
             }
         }
-    } else if !members(table).any(|(_, m)| has(m, "PrimaryKey") && m["target"] == output) {
+    } else if !members(table).any(|(_, m)| has(m, PRIMARY) && m["target"] == output) {
         return Err(format!(
             "{op}: {output} does not match a primary key on {table_id}"
         ));
@@ -164,7 +167,7 @@ fn parameters(v: &View<'_>, op: &str, table: &str, kind: Query) -> Result<Vec<Fi
             if !generated(member) {
                 params.push(parameter(v, key, member)?);
             }
-        } else if has(member, "PrimaryKey") {
+        } else if has(member, PRIMARY) {
             keys.push(parameter(v, key, member)?);
         } else if kind == Query::Update && !managed_timestamp(member) {
             params.push(parameter(v, key, member)?);
@@ -185,7 +188,7 @@ fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str
     let id = reference
         .as_str()
         .ok_or_else(|| format!("{op}: missing table reference"))?;
-    if !has(v.shape(id), "Table") {
+    if !has(v.shape(id), TABLE) {
         return Err(format!("{op}: {id} is not a SQL table"));
     }
     Ok(id)
@@ -196,7 +199,7 @@ fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Value]) -> Resu
     result.name = format!("{}Result", name(op));
     let mut sources = vec![primary];
     let table_name = |id: &str| {
-        sql(v.shape(id), "Table")["name"]
+        v.shape(id)["traits"][TABLE]["name"]
             .as_str()
             .unwrap_or_default()
     };
@@ -225,12 +228,12 @@ fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Value]) -> Resu
 
 fn foreign_keys<'a>(v: &'a View<'_>, source: &str, destination: &str) -> Vec<&'a Value> {
     let single_key = members(v.shape(destination))
-        .filter(|(_, m)| has(m, "PrimaryKey"))
+        .filter(|(_, m)| has(m, PRIMARY))
         .count()
         == 1;
     members(v.shape(source))
         .filter_map(|(_, member)| {
-            let fk = sql(member, "ForeignKey");
+            let fk = &member["traits"]["smithplates.codegen.sql#sqlForeignKey"];
             let explicit = fk["column"]
                 .as_str()
                 .is_some_and(|column| !column.trim().is_empty());

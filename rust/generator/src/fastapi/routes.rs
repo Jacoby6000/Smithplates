@@ -461,6 +461,7 @@ pub(super) fn render(
     v: &View<'_>,
     s: &Service<'_>,
     ops: &[Operation<'_>],
+    schema: &RequestSchema,
 ) -> Result<String, String> {
     let group = Group::new(v, v.tag.ok_or("Missing FastAPI route tag")?);
     let rest: Vec<_> = ops.iter().filter(|op| !op.ws).collect();
@@ -493,7 +494,7 @@ pub(super) fn render(
         }
     }
     reserved.extend(ids.keys().map(|n| n.to_string()));
-    let val = Validation::new(v, ops, Framework::new(reserved, true))?;
+    let val = Validation::new(v, ops, Framework::new(reserved, true), schema);
     let fw = &val.fw;
     let imports = |symbols: &Names| {
         ids.iter()
@@ -566,7 +567,7 @@ pub(super) fn render(
         imports: imports(&symbols),
         raw: fw.alias("_raw_body"),
         extra: literal(val.extra),
-        export: &val.export,
+        export: val.export,
         payloads: operations.iter().any(|op| !op.fields.is_empty()),
         adapters: operations.iter().any(|op| !op.adapters.is_empty()),
         after: rendered.contains(&format!("{}(", fw.get("AfterValidator"))),

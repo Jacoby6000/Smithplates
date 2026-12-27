@@ -12,7 +12,20 @@ use validation::{Member, Validation};
 
 type Names = BTreeSet<String>;
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+/// Request schemas and the export name depend on the complete model selection.
+#[derive(Default)]
+pub(crate) struct ValidationCache(Option<Validation>);
+
+impl ValidationCache {
+    fn get(&mut self, v: &View<'_>) -> Result<&Validation, String> {
+        match &mut self.0 {
+            Some(validation) => Ok(validation),
+            slot => Ok(slot.insert(Validation::new(v)?)),
+        }
+    }
+}
+
+pub(crate) fn render(v: &View<'_>, cache: &mut ValidationCache) -> Result<String, String> {
     let template = v.template.strip_prefix("models/").unwrap_or(v.template);
     match template {
         // The static helpers are shared by both HTTP roles.
@@ -27,8 +40,8 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
                 .ok_or_else(|| format!("{} needs a model", v.template))?;
             match template {
                 "enum.ssp" => enumeration(v, id),
-                "structure.ssp" => Module::new(v, id, false)?.structure(),
-                "union.ssp" => Module::new(v, id, true)?.union(),
+                "structure.ssp" => Module::new(v, id, false, cache)?.structure(),
+                "union.ssp" => Module::new(v, id, true, cache)?.union(),
                 _ => Err(format!("unknown Python model template: {}", v.template)),
             }
         }
@@ -135,12 +148,17 @@ struct Module<'a> {
     aliases: BTreeMap<&'a str, String>,
     reserved: Names,
     request_aliases: BTreeMap<String, String>,
-    validation: Validation<'a>,
+    validation: &'a Validation,
     validator: String,
 }
 
 impl<'a> Module<'a> {
-    fn new(v: &'a View<'a>, id: &'a str, union: bool) -> Result<Self, String> {
+    fn new(
+        v: &'a View<'a>,
+        id: &'a str,
+        union: bool,
+        cache: &'a mut ValidationCache,
+    ) -> Result<Self, String> {
         let class = v.strategy.class(name(id));
         let mut reserved = Names::from([class.clone()]);
         let mut fields = Vec::new();
@@ -195,7 +213,7 @@ impl<'a> Module<'a> {
             reserved,
             request_aliases,
             validator,
-            validation: Validation::new(v)?,
+            validation: cache.get(v)?,
         })
     }
 
@@ -283,7 +301,7 @@ impl<'a> Module<'a> {
                 format!(" as {local}")
             };
             imports.push(format!("from {path} import {original}{alias}"));
-            if self.input() && self.validation.request.contains(model) {
+            if self.input() && self.validation.request.contains(*model) {
                 imports.push(format!(
                     "from {path} import {} as {}",
                     self.validation.export, self.request_aliases[local]
@@ -475,7 +493,7 @@ impl<'a> Module<'a> {
             request_base.push_str(&format!(", {}.SignedExtras", self.validator));
         }
         if extra.is_none() {
-            request_base.push_str(&format!(", extra={}", literal(self.validation.extra)));
+            request_base.push_str(&format!(", extra={}", literal(&self.validation.extra)));
         }
         Structure {
             imports: self.imports(false, problem.is_object(), !shadowed.is_empty(), &overrides),
@@ -522,7 +540,7 @@ impl<'a> Module<'a> {
                 };
                 let base = format!(
                     "{class}, {signed}extra={}, defer_build=True",
-                    literal(self.validation.extra)
+                    literal(&self.validation.extra)
                 );
                 overrides.push(Variant {
                     class: alias.clone(),

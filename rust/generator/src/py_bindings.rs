@@ -97,7 +97,7 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
 
     // The service view flattens route groups in tag order before grouping aliases.
     let mut operations = v.operations.iter().collect::<Vec<_>>();
-    operations.sort_by_key(|id| {
+    operations.sort_by_cached_key(|id| {
         let tag = v.shape(id)["traits"]["smithy.api#tags"][0]
             .as_str()
             .unwrap_or("default");

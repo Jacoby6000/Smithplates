@@ -6,12 +6,15 @@ use std::collections::BTreeSet;
 pub(super) const UNIT: &str = "smithy.api#Unit";
 pub(super) const DERIVED: &str = "smithplates.codegen.sql#DerivedStruct";
 
-pub(super) fn sql<'a>(shape: &'a Value, key: &str) -> &'a Value {
-    &shape["traits"][format!("smithplates.codegen.sql#sql{key}")]
-}
+pub(super) const TABLE: &str = "smithplates.codegen.sql#sqlTable";
+pub(super) const PRIMARY: &str = "smithplates.codegen.sql#sqlPrimaryKey";
+const CREATED: &str = "smithplates.codegen.sql#sqlCreatedTimestamp";
+const UPDATED: &str = "smithplates.codegen.sql#sqlUpdatedTimestamp";
+const UUID: &str = "smithplates.codegen.sql#sqlUuid";
+const AUTO_UUID: &str = "smithplates.codegen.sql#sqlAutoUuid";
 
 pub(super) fn has(shape: &Value, key: &str) -> bool {
-    !sql(shape, key).is_null()
+    !shape["traits"][key].is_null()
 }
 
 pub(super) fn members(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
@@ -33,27 +36,31 @@ pub(super) fn required(member: &Value) -> bool {
 }
 
 pub(super) fn managed_timestamp(member: &Value) -> bool {
-    has(member, "CreatedTimestamp") || has(member, "UpdatedTimestamp")
+    has(member, CREATED) || has(member, UPDATED)
 }
 
 pub(super) fn generated(member: &Value) -> bool {
-    has(member, "AutoUuid") || has(member, "AutoIncrement") || managed_timestamp(member)
+    has(member, AUTO_UUID)
+        || has(member, "smithplates.codegen.sql#sqlAutoIncrement")
+        || managed_timestamp(member)
 }
 
 pub(super) fn columns(shape: &Value) -> Vec<(&str, &Value)> {
     let mut columns: Vec<_> = members(shape).collect();
-    if has(shape, "Table") {
+    if has(shape, TABLE) {
         // Unindexed members come first in declaration order.
-        columns.sort_by_key(|(_, m)| {
-            sql(m, "ColumnIndex")["index"].as_i64().or_else(|| {
-                if has(m, "UpdatedTimestamp") {
-                    Some(i64::from(i32::MAX))
-                } else if has(m, "CreatedTimestamp") {
-                    Some(i64::from(i32::MAX) - 1)
-                } else {
-                    None
-                }
-            })
+        columns.sort_by_cached_key(|(_, m)| {
+            m["traits"]["smithplates.codegen.sql#sqlColumnIndex"]["index"]
+                .as_i64()
+                .or_else(|| {
+                    if has(m, UPDATED) {
+                        Some(i64::from(i32::MAX))
+                    } else if has(m, CREATED) {
+                        Some(i64::from(i32::MAX) - 1)
+                    } else {
+                        None
+                    }
+                })
         });
     }
     columns
@@ -66,17 +73,76 @@ pub(super) struct Shapes<'a> {
     pub enums: BTreeSet<&'a str>,
 }
 
+#[derive(Default, Clone)]
+pub(super) struct Closure<'a> {
+    models: BTreeSet<&'a str>,
+    enums: BTreeSet<&'a str>,
+    aliases: BTreeSet<String>,
+}
+
+impl<'a> Closure<'a> {
+    fn tables(shapes: &'a Value) -> Result<Self, String> {
+        let mut tables = Self::default();
+        let mut pending = Vec::new();
+        for (id, shape) in shapes.as_object().into_iter().flatten() {
+            if shape["type"] == "structure" && has(shape, TABLE) {
+                pending.push(id.as_str());
+                for (_, member) in members(shape) {
+                    let ty = target(member)?;
+                    if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
+                        tables.aliases.insert(name(ty).to_owned());
+                    }
+                }
+            }
+        }
+        tables.walk(shapes, pending)?;
+        Ok(tables)
+    }
+
+    fn walk(&mut self, shapes: &'a Value, mut pending: Vec<&'a str>) -> Result<(), String> {
+        let mut visited = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) || matches!(id, UNIT | DERIVED) {
+                continue;
+            }
+            let shape = &shapes[id];
+            match shape["type"].as_str() {
+                Some("structure" | "union") => {
+                    if !self.models.insert(id) {
+                        continue;
+                    }
+                    for (_, member) in members(shape) {
+                        pending.push(target(member)?);
+                    }
+                }
+                Some("list" | "set") => pending.push(target(&shape["member"])?),
+                Some("map") => pending.push(target(&shape["value"])?),
+                Some("enum" | "intEnum") => {
+                    self.enums.insert(id);
+                }
+                None if namespace(id) != "smithy.api" => {
+                    return Err(format!("undefined SQL shape {id}"));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<'a> Shapes<'a> {
-    pub fn collect(v: &'a View<'_>, operations: &[&str]) -> Result<Self, String> {
+    pub fn collect(
+        shapes: &'a Value,
+        tables: &mut Option<Closure<'a>>,
+        service: &str,
+        operations: &[&str],
+    ) -> Result<Self, String> {
         let mut models = Vec::new();
         let mut direct = BTreeSet::new();
         let mut pending = Vec::new();
-        let mut aliases = BTreeSet::new();
-        let mut enums = BTreeSet::new();
-
         // Operation-bound structures and errors precede the sorted table closure.
         for &id in operations {
-            let op = v.shape(id);
+            let op = &shapes[id];
             for reference in [op.get("input"), op.get("output")]
                 .into_iter()
                 .flatten()
@@ -86,7 +152,7 @@ impl<'a> Shapes<'a> {
                 if matches!(id, UNIT | DERIVED) {
                     continue;
                 }
-                if matches!(v.shape(id)["type"].as_str(), Some("structure" | "union"))
+                if matches!(shapes[id]["type"].as_str(), Some("structure" | "union"))
                     && direct.insert(id)
                 {
                     models.push(id);
@@ -94,61 +160,29 @@ impl<'a> Shapes<'a> {
                 pending.push(id);
             }
         }
-        for (id, shape) in v.model["shapes"].as_object().into_iter().flatten() {
-            if shape["type"] == "structure" && has(shape, "Table") {
-                pending.push(id.as_str());
-                for (_, member) in members(shape) {
-                    let ty = target(member)?;
-                    if uuid(v, member, ty) && namespace(ty) != "smithy.api" {
-                        aliases.insert(name(ty).to_owned());
-                    }
-                }
-            }
-        }
-        let mut visited = BTreeSet::new();
-        let mut extra = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if !visited.insert(id) || matches!(id, UNIT | DERIVED) {
-                continue;
-            }
-            let shape = v.shape(id);
-            match shape["type"].as_str() {
-                Some("structure" | "union") => {
-                    if !direct.contains(id) {
-                        extra.insert(id);
-                    }
-                    for (_, member) in members(shape) {
-                        pending.push(target(member)?);
-                    }
-                }
-                Some("list" | "set") => pending.push(target(&shape["member"])?),
-                Some("map") => pending.push(target(&shape["value"])?),
-                Some("enum" | "intEnum") if namespace(id) == namespace(v.service) => {
-                    enums.insert(id);
-                }
-                None if namespace(id) != "smithy.api" => {
-                    return Err(format!("undefined SQL shape {id}"));
-                }
-                _ => {}
-            }
-        }
-        models.extend(extra);
+        let mut all = match tables {
+            Some(tables) => tables.clone(),
+            slot => slot.insert(Closure::tables(shapes)?).clone(),
+        };
+        all.walk(shapes, pending)?;
+        models.extend(all.models.difference(&direct));
+        all.enums.retain(|id| namespace(id) == namespace(service));
         Ok(Self {
             models,
             direct,
-            aliases,
-            enums,
+            aliases: all.aliases,
+            enums: all.enums,
         })
     }
 }
 
-fn uuid(v: &View<'_>, member: &Value, id: &str) -> bool {
-    has(member, "Uuid") || has(member, "AutoUuid") || has(v.shape(id), "Uuid")
+fn uuid(shape: &Value, member: &Value) -> bool {
+    has(member, UUID) || has(member, AUTO_UUID) || has(shape, UUID)
 }
 
 pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, String> {
     let shape = v.shape(id);
-    let table = has(shape, "Table");
+    let table = has(shape, TABLE);
     let union = shape["type"] == "union";
     let fields = if direct {
         members(shape).collect()
@@ -174,7 +208,7 @@ pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, Strin
 }
 
 fn nullable(member: &Value) -> bool {
-    !required(member) && !has(member, "PrimaryKey") && !generated(member)
+    !required(member) && !has(member, PRIMARY) && !generated(member)
 }
 
 pub(super) fn parameter(v: &View<'_>, key: &str, member: &Value) -> Result<Field, String> {
@@ -215,7 +249,7 @@ fn python_type<'a>(
     if id == UNIT {
         return Ok(if direct { "str" } else { "None" }.into());
     }
-    if uuid(v, member, id) && namespace(id) != "smithy.api" {
+    if namespace(id) != "smithy.api" && uuid(shape, member) {
         return Ok(name(id).to_owned());
     }
     let kind = shape["type"].as_str().unwrap_or("");

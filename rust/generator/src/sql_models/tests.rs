@@ -84,7 +84,9 @@ fn ambiguous_relationships_are_rejected_before_rendering() {
             }}}
     }});
     let ops = ["demo.db#Read".to_owned()];
-    let err = render(&view(&model, &strategy, &ops)).unwrap_err();
+    let err = Cache::new(&model)
+        .render(&view(&model, &strategy, &ops))
+        .unwrap_err();
     assert!(err.contains("ambiguous foreign key"), "{err}");
 }
 
@@ -103,7 +105,8 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
     }});
     let ops = ["demo.db#Run".to_owned()];
     let v = view(&model, &strategy, &ops);
-    let artifacts = enums(&v).unwrap();
+    let mut cache = Cache::new(&model);
+    let artifacts = cache.enums(&v).unwrap();
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].0, "demo/db/state.py");
     assert!(
@@ -111,9 +114,63 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
             .1
             .ends_with("    A = \"A\"\n    Z = \"a\\\"b\\\\c\\nd\"\n")
     );
-    let protocol = render(&v).unwrap();
+    let protocol = cache.render(&v).unwrap();
     assert!(protocol.contains("from custom.repo.state import State"));
     assert!(protocol.contains("from custom.repo.models.class__models import (\n    Failure,"));
     assert!(protocol.contains("states: list[State] | None,"));
     assert!(protocol.contains(") -> Failure: ..."));
+}
+
+#[test]
+fn shared_tables_keep_service_order_types_and_local_enums() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes":{
+        "smithy.api#String":{"type":"string"},
+        "smithy.api#Timestamp":{"type":"timestamp"},
+        "demo.db#Row":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"rows"}},
+            "members":{
+                "when":{"target":"smithy.api#Timestamp","traits":{"smithy.api#timestampFormat":"epoch-seconds","smithplates.codegen.sql#sqlColumnIndex":{"index":2}}},
+                "id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
+                "state":{"target":"demo.db#State"}
+            }},
+        "demo.db#State":{"type":"enum","members":{"OPEN":{}}},
+        "demo.db#Read":{"type":"operation","output":{"target":"demo.db#Row"}},
+        "other#Request":{"type":"structure","members":{"value":{"target":"smithy.api#String"}}},
+        "other#Run":{"type":"operation","input":{"target":"other#Request"}},
+        "other#Bad":{"type":"operation","input":{"target":"other#Missing"}}
+    }});
+    let read = ["demo.db#Read".to_owned()];
+    let run = ["other#Run".to_owned()];
+    let local = View {
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &read)
+    };
+    let remote = View {
+        service: "other#Store",
+        operations: &run,
+        ..local
+    };
+    let mut cache = Cache::new(&model);
+    assert!(cache.enums(&remote).unwrap().is_empty());
+    assert_eq!(cache.enums(&local).unwrap()[0].0, "demo/db/state.py");
+    let indirect = cache.render(&remote).unwrap();
+    assert!(
+        indirect.contains(
+            "class Row:\n    id: str\n    state: State | None\n    when: datetime | None"
+        )
+    );
+    assert!(indirect.contains("class Request:"));
+    let direct = cache.render(&local).unwrap();
+    assert!(direct.contains("class Row:\n    when: float | None\n    id: str"));
+    assert!(!direct.contains("class Request:"));
+    assert_eq!(cache.render(&remote).unwrap(), indirect);
+    let bad = ["other#Bad".to_owned()];
+    let invalid = View {
+        operations: &bad,
+        ..remote
+    };
+    assert_eq!(
+        cache.render(&invalid).unwrap_err(),
+        "undefined SQL shape other#Missing"
+    );
 }
