@@ -9,12 +9,13 @@ setup issues and the [migration guide](rust-migration.md) for changes from v0.12
 
 ## Migrations
 
-The SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql_support/migrations.py.askama)
+The default SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql_support/migrations.py.askama)
 register only `v1_initial_schema.sql` in `MIGRATION_SPECS`. They record
 the applied version and schema hash in `_smithplates_migrations`.
 `migrate_all()` skips unregistered files; `list_migration_files()` rejects
-unexpected `.sql` files. Manage later migrations separately. Smithplates
-does not compute schema diffs.
+unexpected `.sql` files. For new databases, enable the [ordered migration
+engine](sql-plugin.md#ordered-migrations) to apply additional SQL files.
+It requires its own history format and a dedicated schema.
 
 ## SQL service generation
 

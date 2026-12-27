@@ -416,6 +416,10 @@ pub fn compose(
         return Err(format!("ambiguous {role} deck variant"));
     }
     let mut outputs = deck.expand(&dir, role, &keys, true)?;
+    if sql && target["migrationEngine"]["enabled"] == true {
+        let engine = Directory::Builtin(format!("{language}/src/db/migrations"));
+        outputs.extend(engine.load()?.expand(&engine, role, &keys, true)?);
+    }
     if emit_models && !sql && matches!(dir, Directory::Builtin(_)) {
         let models = Directory::Builtin(format!("{language}/src/http/models"));
         outputs.extend(models.load()?.expand(&models, "models", &keys, false)?);

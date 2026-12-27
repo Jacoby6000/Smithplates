@@ -81,6 +81,7 @@ See [Configuration](configuration.md) for selectors and package overrides.
 | Concern | Config | Typical output (under `build/smithy/source/smithplates/`) |
 |---------|--------|----------------------------------------------------------|
 | Schema migrations | `python.sql.<dialect>` | Versioned `.sql` files under each `migrationLocation` |
+| Ordered migrations | `python.sql.migrationEngine.enabled: true` | [Run at startup](sql-plugin.md#ordered-migrations) to check the live schema and file history, then apply pending SQL for the selected dialect. |
 | SQL repositories | `python.sql` | Namespace-aware models, protocol, dialect implementations, migration services, and derived-query tests — see [SQL plugin](sql-plugin.md) |
 | FastAPI server | `python.http.server` | Route groups, protocols, app wiring, optional `websocket_routes.py` |
 | Python HTTP client | `python.http.client` | httpx route-group clients, registry, optional WebSocket client |

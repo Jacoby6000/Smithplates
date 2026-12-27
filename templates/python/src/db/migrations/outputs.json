@@ -1,0 +1,33 @@
+{
+  "shared": [
+    {
+      "id": "python.sql.db.migration_engine",
+      "artifactKind": "src",
+      "template": "_migration_engine.py",
+      "outputPath": "{{smithyNamespaceDir}}/_migration_engine.py",
+      "binding": { "type": "service" }
+    }
+  ],
+  "variants": {
+    "sqlite": [
+      {
+        "id": "python.sql.db.sqlite.migration_engine",
+        "overrides": "python.sql.db.sqlite.migrations_service",
+        "artifactKind": "src",
+        "template": "sqlite_migrations.py",
+        "outputPath": "{{smithyNamespaceDir}}/sqlite/sqlite_migrations.py",
+        "binding": { "type": "service" }
+      }
+    ],
+    "postgres": [
+      {
+        "id": "python.sql.db.postgres.migration_engine",
+        "overrides": "python.sql.db.postgres.migrations_service",
+        "artifactKind": "src",
+        "template": "psycopg_migrations.py",
+        "outputPath": "{{smithyNamespaceDir}}/postgres/psycopg_migrations.py",
+        "binding": { "type": "service" }
+      }
+    ]
+  }
+}
