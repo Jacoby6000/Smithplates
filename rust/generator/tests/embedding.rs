@@ -397,6 +397,8 @@ fn customer_language_uses_its_own_strategy() {
     assert_eq!(out.artifacts[Path::new("src/inventory.custom")], b"sample");
     let mut java = json!({"java":settings["custom"]});
     assert_eq!(generate(&model(), &java, root).unwrap(), out);
+    let custom_java = json!({"Java":settings["custom"]});
+    assert_eq!(generate(&model(), &custom_java, root).unwrap(), out);
     java["java"]["sql"] = json!({"outputs":[{"sourceOutputDir":"db","testOutputDir":"tests"}]});
     assert_eq!(generate(&model(), &java, root).unwrap(), out);
     base["typeSyntax"]["primitives"]["typo"] = "string".into();

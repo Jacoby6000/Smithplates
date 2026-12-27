@@ -232,10 +232,11 @@ impl Language<'_> {
     }
 
     fn bundled(&self) -> bool {
-        matches!(
-            self.id.to_ascii_lowercase().as_str(),
-            "java" | "python" | "typescript" | "rust"
-        )
+        self.id == "java"
+            || matches!(
+                self.id.to_ascii_lowercase().as_str(),
+                "python" | "typescript" | "rust"
+            )
     }
 
     // Legacy strict decoding checks allowed keys without case, then reads exact
