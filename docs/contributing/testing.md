@@ -11,6 +11,7 @@ See [Contributing](../../CONTRIBUTING.md) for prerequisites and all targets.
 | Change | Focused check from the repository root |
 | --- | --- |
 | Generator, settings, planner or traits | `./validate --target generator` |
+| [Documentation and runnable tutorials](docs-maintenance.md#avoid-drift) | `bash scripts/check-docs.sh` after building the debug CLI |
 | All generated output and language harnesses | `./validate --target templates` |
 | SQL and one database | `./validate --target python/db/sqlite` or `./validate --target python/db/postgres` |
 | Python HTTP, SQL and OpenTelemetry | `./validate --target python` |

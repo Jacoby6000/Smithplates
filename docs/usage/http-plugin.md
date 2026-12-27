@@ -1,19 +1,13 @@
 # HTTP plugin
 
-Start with the [HTTP quickstart](getting-started.md#http-quickstart) or
-pass the [settings below](#configuration) to the [Rust CLI](rust-run.md).
+Use the [unreleased Rust CLI](rust-run.md) to generate a server or client.
+Check [runtime dependencies and target limits](support.md#http-bindings-and-runtime-requirements)
+or start with the [FastAPI quickstart](getting-started.md#http-quickstart).
 
 For optional FastAPI, HTTPX/HTTPX2 and WebSocket tracing and metrics, see
 [Python OpenTelemetry](python-opentelemetry.md).
 
-For bundled Rust async reqwest clients, see [Rust configuration, usage and
-limitations](rust-http-client.md). Rust has no bundled server or WebSocket target.
-
-Smithplates HTTP codegen turns Smithy `@httpService` models into:
-
-- **Python/FastAPI** server wiring (route groups, protocols, app factory, WebSockets);
-- **Python/HTTPX or HTTPX2** and **TypeScript** (axios or fetch) HTTP clients from the same model;
-- shared API models and RFC 9457 problem-detail helpers.
+For Rust clients, see [generate and use a reqwest module](rust-http-client.md).
 
 ## Trait cheat sheet
 
@@ -335,8 +329,10 @@ Group operations around API ownership, not persistence tables. A route group usu
 
 ## Configuration
 
-Configure `server`, `client` or both under `<language>.http` in
-`settings.json`. Give each HTTP block at least one `outputs` entry:
+To generate a FastAPI server, sync and async Python clients and a
+TypeScript Fetch client, save this as `settings.json` and
+[run the generator](rust-run.md). See [HTTP settings](configuration.md#http-settings)
+for library choices and defaults.
 
 ```json
 {
@@ -362,24 +358,14 @@ Configure `server`, `client` or both under `<language>.http` in
 }
 ```
 
-Bundled targets today:
-
-| Language | Server | Client libraries |
-|----------|--------|------------------|
-| `python` | FastAPI (`webFramework: "fastapi"`) | `httpx` (default) or `httpx2` |
-| `typescript` | — (client-only) | `fetch` or `axios` |
-| `rust` | — (client-only) | [async `reqwest` JSON client](rust-http-client.md); one service per output |
-
-For custom output, see [external templates and decks](rust-custom-templates.md).
-
-Python HTTPX and HTTPX2 REST clients support `mode: "async"`, `"sync"`, or `"both"`. HTTPX is the default client library and async is the default mode, preserving the original generated API. WebSocket clients remain asynchronous in every mode.
-
-Optional `rootNamespace` (default `generated` for bundled Python) prefixes Python import packages. Filesystem layout is `<sourceOutputDir>/<smithy namespace path>/` (for example `example` for a service in namespace `example`). When both `server` and `client` are enabled, the server pass emits models once; the client pass reuses them.
+Look under `src/generated/` for the [FastAPI modules](#generated-server-output)
+and [Python clients](#generated-client-output). Both use the same generated
+models. The TypeScript tree starts at `typescript/src/generated/`.
 
 ### Output entries
 
-The `outputs` array is required. Omit `services` to select all HTTP services,
-or list specific services. For example, under `python`:
+To deploy two services separately, give each its own
+[output entry](configuration.md#output-entry-fields). For example, under `python`:
 
 ```json
 {
@@ -388,36 +374,24 @@ or list specific services. For example, under `python`:
     "outputs": [
       {
         "services": ["ServerApi"],
-        "sourceOutputDir": "src/generated/server",
-        "testOutputDir": "server/tests",
-        "packageName": "generated.server"
+        "sourceOutputDir": "server/src/generated",
+        "testOutputDir": "server/tests"
       },
       {
         "services": ["RunnerApi"],
-        "sourceOutputDir": "src/generated/runner",
-        "testOutputDir": "runner/tests",
-        "packageName": "generated.runner"
+        "sourceOutputDir": "runner/src/generated",
+        "testOutputDir": "runner/tests"
       }
     ]
   }
 }
 ```
 
-Each entry in `outputs` supports:
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `sourceOutputDir` | Yes | Directory for generated source artifacts. |
-| `testOutputDir` | Unless `targets` is set | Directory for generated test artifacts. Defaults to `tests` with explicit `targets`. |
-| `targets` | No | Select `client`, `server`, `models`, `runtime`, or a combination. Omit for the full configured output. |
-| `tags` | No | Include operations whose route group (first `@tags` value) matches any listed tag. |
-| `namespaces` | No | For `targets: ["models"]`, emit only exact Smithy namespaces. |
-| `services` | No | List of `@httpService` shape IDs to include. Accepts either the full shape ID (`com.example#MyService`) or just the shape name (`MyService`). An empty list is treated as omitted. |
-| `packageName` | No | Overrides `server.packageName` / `client.packageName` for this entry's output. |
-
 ### Split HTTP output
 
-For separate Python distributions, give each target its own source root. This example assumes the service and all its models live in `example.catalog`.
+For separate Python distributions, give each target its own source root.
+This example assumes one service, `example.catalog#Catalog`, with all models
+in `example.catalog`.
 
 ```json
 {
@@ -438,9 +412,15 @@ For separate Python distributions, give each target its own source root. This ex
 }
 ```
 
-Put the client or server root, the models root and the runtime root on the Python import path. Destinations do not change imports. `namespacePackages` omits the namespace `__init__.py` but preserves the `client/` and `apis/` initializers. The models root includes service-level `model_validation.py`. Runtime includes shared bindings, auth and validation helpers, the problem base and enabled telemetry helpers.
+Put `catalog-client` or `catalog-server` on the Python import path alongside
+`catalog-models` and `shared-runtime`. The models tree includes the service's
+`model_validation.py`. The runtime tree contains shared bindings, auth and
+validation helpers, the problem base and enabled telemetry helpers.
+`namespacePackages` preserves the `client/` and `apis/` initializers.
 
-`targets` selects files, not dependencies. Configure the corresponding `client` or `server` before selecting it. Use lowercase keys for `targets`, `namespaces` and `tags`. Omit a selector or supply a nonempty array; `null` is invalid. Without `namespaces`, model output includes referenced shapes across namespaces. With it, generate each required namespace, including the service namespace for service-scoped helpers. Namespace filtering applies to reachable HTTP shapes, not unrelated shapes in the Smithy model.
+If models span namespaces, omit `namespaces` or add a models entry for
+each required namespace, including the service's. See
+[output fields and filter rules](configuration.md#output-entry-fields).
 
 In an additional deck, put service-bound model helpers under `models/` relative to `additionalTemplatesDirectory`. Overrides inherit the original output’s target through the entire chain.
 

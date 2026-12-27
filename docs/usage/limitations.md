@@ -1,58 +1,42 @@
 # Limitations
 
-See the [support matrix](support.md) for bundled targets and the
-[migration guide](rust-migration.md) for changes from v0.12.1.
+<a id="current-language-and-framework-support"></a>
+<a id="common-pitfalls"></a>
 
-## Common pitfalls
-
-See [Getting started — Common pitfalls](getting-started.md#common-pitfalls) for the consumer-facing checklist (namespaces, strict config, migrations, OpenAPI + `@websocket`, and more).
-
-## Current language and framework support
-
-- Bundled SQL service templates are Python-only.
-- Bundled HTTP **server** templates are Python/FastAPI-only (including `@websocket` route wiring).
-- Bundled HTTP **client** templates: Python/HTTPX or HTTPX2 and TypeScript (axios or fetch), including WebSocket clients when the service declares `@websocket` operations.
-- Rust supports a [bounded async reqwest client](rust-http-client.md) without WebSockets.
-- New languages need a `templateDirectory` with `outputs.json` and `base_config.json`. See [custom templates](rust-custom-templates.md).
+See the [support matrix](support.md) for bundled targets and runtime
+requirements, [common pitfalls](getting-started.md#common-pitfalls) for
+setup issues and the [migration guide](rust-migration.md) for changes from v0.12.1.
 
 ## Migrations
 
-Smithplates currently generates:
-
-- build-time initial schema migration files such as `v1_initial_schema.sql`;
-- Python SQLite and Postgres migration services that apply the generated migration and track `_smithplates_migrations`.
-
-The [migration runner](../../rust/generator/templates/sql_support/migrations.py.askama)
-lists only `v1_initial_schema.sql` in `MIGRATION_SPECS`. Adding a file to
-the directory does not register it. Manage later migrations separately;
-Smithplates does not compute schema diffs.
+The SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql_support/migrations.py.askama)
+register only `v1_initial_schema.sql` in `MIGRATION_SPECS`. They record
+the applied version and schema hash in `_smithplates_migrations`.
+`migrate_all()` skips unregistered files; `list_migration_files()` rejects
+unexpected `.sql` files. Manage later migrations separately. Smithplates
+does not compute schema diffs.
 
 ## SQL service generation
 
-Dialect-specific SQL service implementations require enabled dialects. Shared model and protocol generation can run without enabled dialects; this is useful for publishing common interfaces or custom implementations.
-
-Generated derived SQL focuses on supported derive traits and the configured dialect renderers. Hand-written custom SQL is outside the bundled Python DB templates today.
+Enable a [dialect](configuration.md#sql-settings) for repository implementations.
+Without one, you can still generate shared models and protocols. Implement
+custom queries in your application.
 
 ## Generated tests
 
-Generated SQL integration tests cover derived-query happy paths for supported Python DB variants. They are strongest as generated-code smoke tests and examples, not as a substitute for application-specific tests.
-
-HTTP golden tests currently focus on render output. Application behavior should be tested in consumer code or example harnesses.
+Generated SQL tests exercise derived queries. HTTP golden tests compare
+rendered files. Test application behavior in your own suite.
 
 ## HTTP service generation
 
-HTTP service generation targets server-side Python/FastAPI wiring (REST route groups plus optional `@websocket` handlers). Generated route modules call generated protocol boundaries. Application behavior still belongs in hand-written protocol implementations.
+FastAPI routes call generated protocols. [Implement the protocols](http-plugin.md#application-wiring)
+in your application.
 
 ## HTTP client generation
 
-Configure `<language>.http.client` in [settings.json](configuration.md):
-
-- Python: `httpLibrary: "httpx"` (default) or `"httpx2"`, with REST `mode: "async"`, `"sync"`, or `"both"` (default `"async"`). WebSocket clients remain asynchronous.
-- TypeScript: `httpLibrary: "fetch"` or `"axios"`.
-- Rust: `httpLibrary: "reqwest"`, async JSON only. Select one service per
-  output and include the generated `mod.rs` in an existing crate.
-
-OpenAPI Generator remains useful for external consumers and languages without a bundled Smithplates client.
+Check [authentication and transport limits](support.md#http-bindings-and-runtime-requirements)
+and the [Rust client's supported shapes](rust-http-client.md#supported-subset-and-explicit-exclusions)
+before selecting a [client library](configuration.md#http-settings).
 
 ## OpenAPI coordination
 
@@ -62,6 +46,8 @@ Use a [second Smithy build](../contributing/rust-openapi.md) for export.
 
 ## Codegen extension residuals
 
+- New languages need a [replacement deck](configuration.md#templatedirectory-full-deck-replacement)
+  with `outputs.json` and `base_config.json`.
 - External templates support a [checked subset of Askama](rust-custom-templates.md#expressions-and-control-flow).
   For literal files, including binary data, use [static entries](custom-templates.md#output-objects).
 - Bundled Python SQL `enum` and `intEnum` generation runs separately from

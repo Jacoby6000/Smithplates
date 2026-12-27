@@ -1,8 +1,8 @@
 # Configuration
 
-The CLI and Rust library take the same JSON object. Save it as `settings.json`
-for the CLI. Start with a language, then choose `sql`, `http` or both. For
-example, to generate a Python client for your `@httpService` services:
+The unreleased Rust CLI and library take the same JSON object. Save it as
+`settings.json` for the CLI. Start with a language, then choose `sql`,
+`http` or both. For example, to generate a Python client for your `@httpService` services:
 
 ```json
 {
@@ -22,6 +22,9 @@ smithplates --settings settings.json --output out < model.json
 `model.json` is the projected Smithy 2.0 JSON model. Import the
 [trait definitions](../../rust/traits/models/) when assembling your sources.
 See the [support matrix](support.md) before choosing targets.
+
+[Language options](#language-level-fields) · [Output entries and filters](#output-entry-fields) ·
+[SQL](#sql-settings) · [HTTP](#http-settings) · [Output paths](#output-root)
 
 - **[Rust host](rust-embedding.md):** register `smithplates_traits::MODELS`
   as imports. Pass the settings value and project root to `Generator::new`,
@@ -174,7 +177,9 @@ with the default `generated`, or `src` with `rootNamespace: ""`).
 
 ## Output entry fields
 
-Each `sql` and `http` target requires an `outputs` array with at least one entry. Every entry generates an independent output tree rooted at its own `sourceOutputDir`/`testOutputDir`.
+Set `<language>.sql.outputs` or `<language>.http.outputs` to a nonempty
+array of objects. HTTP server and client share this array. Each entry
+selects its own files and directories relative to the [output root](#output-root).
 
 ```json
 {
@@ -194,29 +199,37 @@ Each `sql` and `http` target requires an `outputs` array with at least one entry
 
 | Field | Required | Meaning |
 |-------|----------|---------|
-| `sourceOutputDir` | Yes | Base output directory for generated source artifacts in this output tree. |
-| `testOutputDir` | Unless HTTP `targets` is set | Base output directory for generated tests. Defaults to `tests` with explicit HTTP `targets`. |
-| `services` | No; omit to generate all services | Filters this output tree to the listed service shape IDs. Accepts either the full shape ID (`com.example#MyService`) or just the shape name (`MyService`). An empty list is treated as omitted (generate all services). |
-| `packageName` | No | Override the derived import package for this output tree exactly (overrides `http.server.packageName` / `http.client.packageName` / `sql.packageName`). When omitted, packages include the Smithy service namespace. |
-| `targets` | HTTP only; optional | Select one or more of `client`, `server`, `models`, `runtime`. Configure `http.client` or `http.server` to select that side. Omit for full output. |
-| `tags` | HTTP only; optional | Route groups to generate. The first Smithy tag on each operation determines its group. |
-| `namespaces` | HTTP only; optional | Exact model namespaces to emit. Requires `"targets": ["models"]`. |
+| `sourceOutputDir` | Yes; no default | Directory for generated source files. |
+| `testOutputDir` | Unless HTTP `targets` is set | Defaults to `tests` with explicit `targets`. An entry with only `tags` still needs a test directory. |
+| `services` | No; default all | Array of service IDs (`com.example#MyService`) or simple names (`MyService`). See [empty filters](#service-filter-behavior). |
+| `packageName` | No | Overrides `sql.packageName`, `http.server.packageName` or `http.client.packageName` for this entry. Without either override, the package includes the service namespace. |
+| `targets` | HTTP only; default all configured output | Choose `client`, `server`, `models`, `runtime` or a combination. `client` requires `http.client`; `server` requires `http.server`. |
+| `tags` | HTTP only; default all groups | Include operations whose first Smithy tag matches any listed tag. |
+| `namespaces` | HTTP only; default all reachable namespaces | Match exact model namespaces. Requires `"targets": ["models"]` with no other target. |
 
-`targets`, `tags` and `namespaces` must be nonempty arrays of nonblank strings
-when supplied. Split outputs still need their models and runtime helpers on
-the import path. See [Split HTTP output](http-plugin.md#split-http-output).
+Use nonempty directory strings with `/` separators. `.` selects the output
+root for source or test files. The generator rejects absolute paths, `..`,
+internal `.` or empty components, backslashes and colons when resolving files.
+
+`targets`, `tags` and `namespaces` require exact key casing and nonempty
+arrays of nonblank strings. `null` and unknown targets fail. Duplicate
+values count once. Filters preserve imports, so include every required
+model namespace and runtime helper. See [Split HTTP output](http-plugin.md#split-http-output).
 
 ### Service filter behavior
 
-- Use separate `outputs` entries and `services` filters for independent trees.
-  Use full IDs when two namespaces contain the same service name. The
-  [Rust client](rust-http-client.md) needs one selected service per entry.
+- **`"services": [""]` selects all services.** Smithplates removes empty strings.
+  An empty array, `null` or an omitted `services` field also selects all.
+  Non-string array elements fail. Use full IDs to distinguish services with
+  the same name. The [Rust client](rust-http-client.md) needs one service per entry.
+- HTTP applies `tags` within the selected services. Models follow the
+  remaining operations. `namespaces` limits which reachable models and
+  service-level model helpers are written.
 - If a `services` filter alone matches nothing, Smithplates warns and lists
   available services. A `tags` filter with no matches skips the entry.
   The CLI fails if the entire invocation produces no files.
-- HTTP models follow the selected services and operations. Filtering output
-  doesn't bypass service validation or restrict SQL migration DDL. The
-  schema includes all modeled tables in the projection.
+- Service validation precedes filtering. SQL migrations include all modeled
+  tables in the projection, regardless of `services`.
 
 ### Path collision detection
 
@@ -232,10 +245,10 @@ placeholders such as `{{smithyNamespaceDir}}`.
 
 ## SQL settings
 
-Use `<language>.sql` for repositories and migrations. Each dialect owns
-its `migrationLocation`, relative to the [output root](#output-root).
-Use distinct directories for SQLite and PostgreSQL. All languages enabling
-the same dialect must agree on its location.
+Use `<language>.sql` for repositories and migrations. Each dialect's
+`migrationLocation` is relative to the [output root](#output-root) and
+independent of `outputs[]`. Use distinct directories for SQLite and
+PostgreSQL. All languages enabling the same dialect must agree on its location.
 
 ```json
 {
@@ -261,7 +274,7 @@ the same dialect must agree on its location.
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `sqlite.enable` / `postgres.enable` | No; default `false` | Enables that dialect's DDL migration files and dialect-specific generated implementation artifacts. |
-| `sqlite.migrationLocation` / `postgres.migrationLocation` | Yes when `enable` is `true` | Directory for versioned migration SQL files, such as `db/migrations/sqlite`. The value must be a directory path, not a `.sql` file. |
+| `sqlite.migrationLocation` / `postgres.migrationLocation` | Required when enabled; no default | Relative directory string such as `db/migrations/sqlite`. An enabled dialect rejects paths ending in `.sql`. Disabled dialects emit no migration. |
 | `rootNamespace` | No; default `generated` for bundled Python | Prefix for Python import packages (for example `generated.example` for a service in namespace `example`). |
 | `packageName` | No | Override the derived SQL import package exactly (for example `generated.db`). When omitted, packages include the Smithy service namespace. |
 | `templateDirectory` | Required without a bundled SQL deck | Directory containing a complete replacement `outputs.json` deck. See [Custom codegen outputs](#custom-codegen-outputs). |
@@ -271,14 +284,16 @@ the same dialect must agree on its location.
 Without enabled dialects, Python still generates shared artifacts such as
 models and protocols. No migration location is needed. `outputs` is still
 required. With modeled tables, each enabled dialect produces
-`<migrationLocation>/v1_initial_schema.sql`. See [SQL](sql-plugin.md).
+`<migrationLocation>/v1_initial_schema.sql`. See [migration limits](limitations.md#migrations)
+and [repository generation](sql-plugin.md).
 
 <a id="smithplateslanguagehttp"></a>
 
 ## HTTP settings
 
-Use `<language>.http` with `server`, `client` or both, and a shared `outputs`
-array. An empty object selects defaults where available:
+Use `<language>.http` with `server`, `client` or both, and a shared
+[`outputs` array](#output-entry-fields). An empty side object selects defaults
+where available:
 
 ```json
 {
@@ -307,7 +322,7 @@ array. An empty object selects defaults where available:
 | `server.packageName` / `client.packageName` | No | Import package for that side. Overridden by `outputs[].packageName`. When both are omitted, packages include the Smithy service namespace. |
 | `rootNamespace` | No; default `generated` for bundled languages | Prefix for Python imports. The Rust client uses it as a directory under `sourceOutputDir`. |
 | `modelsPackageName` | No | Override the derived model import package for Python or TypeScript. By default, per-shape packages follow the Smithy namespace. |
-| `namespacePackages` | No; default `false` | Python HTTP only. Omit the bundled namespace initializer when multiple distributions share a namespace. |
+| `namespacePackages` | No; default `false` | Python HTTP only. Use `true` to omit the shared namespace initializer for [split distributions](http-plugin.md#split-http-output). Wrong casing and `null` fail. |
 | `server.templateDirectory` / `client.templateDirectory` | Required without a bundled deck for that side | Replace the server or client deck. |
 | `server.additionalTemplatesDirectory` / `client.additionalTemplatesDirectory` | No | Append a deck to that side. See [Custom codegen outputs](#custom-codegen-outputs). |
 

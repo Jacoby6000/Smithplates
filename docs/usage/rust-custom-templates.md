@@ -15,6 +15,7 @@ For a Python HTTP server, save this language configuration in `settings.json`:
   "python": {
     "enableExternalTemplates": true,
     "http": {
+      "rootNamespace": "",
       "server": {
         "webFramework": "fastapi",
         "additionalTemplatesDirectory": "views"
@@ -27,6 +28,8 @@ For a Python HTTP server, save this language configuration in `settings.json`:
 }
 ```
 
+`rootNamespace: ""` lets Python import the modules directly from `src/`
+when that directory is on `PYTHONPATH`.
 `enableExternalTemplates` opts the language into filesystem directories.
 Set `additionalTemplatesDirectory` on `http.server`, `http.client` or `sql`
 to append a deck. Paths are relative to `SMITHY_ROOT_DIR`, which defaults

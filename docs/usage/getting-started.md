@@ -1,25 +1,64 @@
 # Getting started
 
-Generate a SQLite repository, a FastAPI server or both from Smithy models.
-Java Smithy assembles the models and passes a Smithy 2.0 JSON projection to
-the Rust CLI. If you already have `model.json`, [run the CLI directly](rust-run.md#run-directly).
+Generate a [SQLite repository](#sql-quickstart) or a [FastAPI server](#http-quickstart)
+from a Smithy model and run a Python check against the generated files.
+Each example works independently with either generator.
 
 <a id="find-a-plugin-version"></a>
 
 ## Choose a build
 
-The Rust generator in this checkout is unreleased. [Build it from source](rust-run.md#prepare-the-command-and-settings)
-or [verify and unpack a trusted Linux archive](rust-install.md).
-For the Scala plugin, see the [v0.12.1 guide](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/getting-started.md)
-or [migrate an existing build](rust-migration.md).
+Use [Java Smithy CLI](https://smithy.io/2.0/guides/smithy-cli/index.html)
+1.71.0, Python 3.12+ with `venv` and `pip`, and a POSIX shell. Start in an
+empty directory for each example. Run all commands from that directory:
+
+```sh
+mkdir model
+python3 -m venv .venv
+. .venv/bin/activate
+```
+
+Choose **one** setup for `smithy-build.json`: the [released plugin](#1-use-the-released-plugin)
+or the [Rust preview](#1-connect-java-smithy-to-the-cli).
 
 <a id="1-add-the-plugin-dependency"></a>
 
-## 1. Connect Java Smithy to the CLI
+### 1. Use the released plugin
 
-Use Java Smithy CLI 1.71.0 for this walkthrough. In your project, put the
-executable at `tools/smithplates`, copy the matching `models/` directory
-to `traits/`, and create a `model/` directory. Save this as `smithy-build.json`:
+Java Smithy downloads the historical Scala plugin **0.12.1** and its traits
+from Maven Central. No Smithplates checkout is required. Complete the
+[project setup](#choose-a-build), then save this as `smithy-build.json`:
+
+```json
+{
+  "version": "1.0",
+  "sources": ["model"],
+  "maven": {
+    "dependencies": ["com.jacoby6000:smithplates-plugin:0.12.1"],
+    "repositories": [{"url": "https://repo.maven.apache.org/maven2"}]
+  },
+  "plugins": {
+    "smithplates": {}
+  }
+}
+```
+
+In [step 2](#2-choose-a-path), replace **only** the empty `{}` after
+`"smithplates":` with the entire settings object, including its outer braces.
+The plugin reads settings inline. See the [0.12.1 reference](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
+for version-specific options.
+
+### 1. Connect Java Smithy to the CLI
+
+**Rust preview:** this checkout uses the unreleased [Rust generator](../../rust/generator/Cargo.toml)
+(crate version `0.1.0`). Pin the checkout revision when building from source.
+The preview ships no JVM plugin.
+
+After [project setup](#choose-a-build), [build the CLI from this checkout](rust-run.md#prepare-the-command-and-settings)
+or [verify and unpack a trusted Linux archive](rust-install.md). Copy the
+executable to `tools/smithplates` and its matching trait models to `traits/`.
+Save this as `smithy-build.json`. Java Smithy assembles the model and sends
+the projection to the CLI via `run::smithplates`.
 
 ```json
 {
@@ -34,21 +73,27 @@ to `traits/`, and create a `model/` directory. Save this as `smithy-build.json`:
 }
 ```
 
+In [step 2](#2-choose-a-path), save the entire settings object in
+`settings.json` beside `smithy-build.json`. If you already have a projected
+`model.json`, you can also [run the CLI directly](rust-run.md#run-directly).
+
 ## 2. Choose a path
 
-Save a configuration below as `settings.json` beside `smithy-build.json`.
-The top-level keys are output languages. To try both Python examples,
-put `sql` and `http` under the same `python` key.
-
-- Use [SQL quickstart](#sql-quickstart) when you want database schema, repositories, migration services, and generated DB tests.
-- Use [HTTP quickstart](#http-quickstart) when you want FastAPI route wiring, service protocols, response helpers, and API models (add a `typescript` language entry for a fetch/axios client).
-- Use both sections when the same consumer project generates SQL and HTTP artifacts. Keep the Smithy namespaces separate and bridge them in hand-written code.
+- [SQL quickstart](#sql-quickstart): migrate an in-memory SQLite database and exercise a repository.
+- [HTTP quickstart](#http-quickstart): implement a FastAPI route and test `GET /health` in process.
 
 ## SQL quickstart
 
 ### Configure SQL generation
 
-Enable one or more dialects for migration DDL and set output directories for generated repository artifacts:
+After [setup](#choose-a-build), install the SQLite driver:
+
+```sh
+python -m pip install aiosqlite==0.22.1
+```
+
+Use this object as `plugins.smithplates` in `smithy-build.json` (0.12.1)
+or as the contents of `settings.json` (Rust preview):
 
 ```json
 {
@@ -138,17 +183,25 @@ service WidgetRepository {
 
 ### SQL output
 
-[Run the build](#run-smithy-build). Under `build/smithy/source/smithplates/` look for:
+[Run the build](#run-smithy-build). Look for the migration, repository,
+transaction helper and tests:
 
-- a `v1_initial_schema.sql` migration file under `db/migrations/sqlite`;
-- shared Python model and repository protocol files under `src/generated/example/db/`;
-- a SQLite implementation, migration service, transaction helper, and generated pytest file under `src/generated/example/db/sqlite/` and `tests/example/db/sqlite/`.
+```text
+build/smithy/source/smithplates/db/migrations/sqlite/v1_initial_schema.sql
+build/smithy/source/smithplates/src/generated/example/db/models/widget_repository_models.py
+build/smithy/source/smithplates/src/generated/example/db/widget_repository_protocol.py
+build/smithy/source/smithplates/src/generated/example/db/sqlite/sqlite_migrations.py
+build/smithy/source/smithplates/src/generated/example/db/sqlite/sqlite_transaction_run.py
+build/smithy/source/smithplates/src/generated/example/db/sqlite/widget_repository_aiosqlite.py
+build/smithy/source/smithplates/tests/conftest.py
+build/smithy/source/smithplates/tests/example/db/sqlite/test_widget_repository_derived_sql.py
+```
 
 ### Minimal SQL wiring (Python)
 
 Save this as `check_sql.py` in your project root. It applies the migration
 to an in-memory SQLite database, then creates, reads, updates and deletes a
-widget. Use Python 3.12+ with `aiosqlite` installed.
+widget.
 
 ```python
 import asyncio
@@ -187,13 +240,22 @@ Run from the project root so the relative migration path resolves:
 PYTHONPATH=build/smithy/source/smithplates/src python check_sql.py
 ```
 
-Implement only what you need beyond derived methods: the generated `*_protocol.py` is the stable boundary for hand-written alternatives.
+The script exits silently on success. It checks that `w1` starts as `demo`,
+changes to `renamed` and disappears after deletion.
 
 ## HTTP quickstart
 
 ### Configure HTTP generation
 
-Configure HTTP generation under the language entry. Omit `packageName` unless you need an exact import override — packages default from `rootNamespace` plus the Smithy namespace (see [Configuration](configuration.md)):
+After [setup](#choose-a-build), install FastAPI, HTTPX for the generated
+client and HTTPX2 for `TestClient`:
+
+```sh
+python -m pip install fastapi==0.141.1 httpx==0.29.0 httpx2==2.9.1
+```
+
+Use this object as `plugins.smithplates` in `smithy-build.json` (0.12.1)
+or as the contents of `settings.json` (Rust preview):
 
 ```json
 {
@@ -243,17 +305,22 @@ structure HealthCheckOutput {
 
 ### HTTP output
 
-[Run the build](#run-smithy-build). Under `src/generated/example/api/` you'll
-find the shared Pydantic models. The `widget_api/` subdirectory contains
-FastAPI wiring, route modules, service protocols, response helpers and the
-HTTPX `client/` package.
+[Run the build](#run-smithy-build). Look for these files among the generated
+Pydantic models, FastAPI routes, service protocols and HTTPX client:
+
+```text
+build/smithy/source/smithplates/src/generated/example/api/health_check_output.py
+build/smithy/source/smithplates/src/generated/example/api/widget_api/app_factory.py
+build/smithy/source/smithplates/src/generated/example/api/widget_api/app_services.py
+build/smithy/source/smithplates/src/generated/example/api/widget_api/apis/system_api.py
+build/smithy/source/smithplates/src/generated/example/api/widget_api/apis/system_api_base.py
+build/smithy/source/smithplates/src/generated/example/api/widget_api/client/system_client.py
+```
 
 ### Minimal HTTP wiring (Python)
 
-Save this as `check_http.py` in your project root. Use Python 3.12+,
-FastAPI and HTTPX. The [tested environment](../../language-test-harnesses/python/uv.lock)
-also installs HTTPX2 for `TestClient`. The request runs in process, so
-you can check the response without starting a server.
+Save this as `check_http.py` in your project root. The request runs in
+process, so you can check the response without starting a server.
 
 ```python
 from fastapi import FastAPI
@@ -282,11 +349,13 @@ with TestClient(app) as client:
 PYTHONPATH=build/smithy/source/smithplates/src python check_http.py
 ```
 
-Exact factory / registry names follow your tags and deck; the [Python petstore](../../example/python/src/server/) shows a multi-route-group layout including WebSockets.
+The script exits silently if `GET /health` returns HTTP 200 with
+`{"status": "ok"}`. The [Python petstore](../../example/python/src/server/)
+shows multiple route groups and WebSockets.
 
 ### TypeScript client quickstart
 
-Use this `settings.json` for a Fetch client, or add `typescript` alongside
+Use this settings object for a Fetch client, or add `typescript` alongside
 `python`. Set `httpLibrary` to `axios` to use axios.
 
 ```json
@@ -307,7 +376,8 @@ See [HTTP plugin](http-plugin.md) and [`example/typescript/`](../../example/type
 
 ## Using SQL and HTTP together
 
-When one project uses both SQL and HTTP codegen, keep the Smithy namespaces separate:
+To generate both examples together, put `sql` and `http` under the same
+`python` key. Keep the Smithy namespaces separate:
 
 - SQL persistence namespace, for example `example.db`.
 - HTTP wire-contract namespace, for example `example.api`.
@@ -318,17 +388,19 @@ See [Configuration](configuration.md) for the full settings model and [Examples]
 
 ## Run `smithy build`
 
-From the directory containing `smithy-build.json` and `settings.json`:
+After saving your settings and model, run these commands from the directory
+containing `smithy-build.json`:
 
 ```sh
 smithy build --projection source --plugin smithplates
 find build/smithy/source/smithplates -type f
 ```
 
-`smithplates` is the alias in `run::smithplates`. Use a clean output
-directory for each build. The command can leave stale files in an existing
-directory. Sync files only after a successful exit. The [Python petstore](../../example/python/)
-commits generated reference output so changes are reviewable.
+`smithplates` selects the released plugin or the Rust `run::smithplates`
+alias. Java Smithy can report zero artifacts for `run::` even when the CLI
+writes files. Check the listing against [SQL output](#sql-output) or
+[HTTP output](#http-output), then run the Python check below that listing.
+Use a clean output directory for each build. Stale files can survive a rerun.
 
 ## Day-1 checklist
 

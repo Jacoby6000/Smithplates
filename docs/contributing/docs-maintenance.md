@@ -49,14 +49,21 @@ After building the debug command in `rust/`, run these checks from the
 repository root with Java Smithy 1.71.0 on `PATH` and `uv` installed:
 
 ```sh
-python3 scripts/check-doc-links.py
-python3 scripts/rust-java/tutorials.py
+bash scripts/check-docs.sh
 ```
 
-The first checks relative links and headings. The second extracts the SQL
-and HTTP examples from [Getting started](../usage/getting-started.md),
-generates into empty projects and runs their Python scripts. Set `SMITHY_BIN`
-or `SMITHPLATES_BIN` to select a specific assembler or generator.
+This checks reusable components, relative links and headings. It extracts the SQL
+and HTTP examples from [Getting started](../usage/getting-started.md) and
+runs their Python scripts in fresh projects against the published `0.12.1`
+plugin and the Rust preview. The published checks need Maven Central access
+or a populated cache. The preview also runs the [custom SQL template](../usage/custom-templates.md#tutorial-append-a-custom-artifact)
+and checks the added file and bundled repository. Set `SMITHY_BIN` or
+`SMITHPLATES_BIN` to select a specific assembler or Rust generator.
+
+Keep each runnable input under its own heading with one fenced block per
+language. The checks extract these blocks by heading and language. Label
+incomplete examples **Fragment** and say which file or setting they extend.
+Keep fragments outside the sections extracted by the checks.
 
 - Keep `README.md`, `docs/README.md`, and section indexes short and navigational.
 - Prefer one canonical explanation for a behavior, then link to it.
