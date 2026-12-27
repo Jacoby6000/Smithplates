@@ -70,6 +70,7 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
         ));
     }
     let mut result = None;
+    let mut insert_key = None;
     let query = query(op);
     let parameters = if let Some((kind, spec)) = query {
         if input != DERIVED {
@@ -77,7 +78,7 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
         }
         let table_id = table_ref(v, id, &spec["targetTable"])?;
         match kind {
-            Query::Insert => validate_insert(v, id, table_id, output)?,
+            Query::Insert => insert_key = validate_insert(v, id, table_id, output)?,
             Query::Update | Query::Delete => {
                 let out = v.shape(output);
                 let mut fields = members(out);
@@ -107,12 +108,14 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
     } else if input == DERIVED || v.shape(input)["type"] != "structure" {
         return Err(format!("{id}: expected structure input, got {input}"));
     } else {
-        model(v, input, false)?.fields
+        model(v, input, false, None)?.fields
     };
 
     let mut responses = Vec::new();
     if let Some(model) = &result {
         responses.push(model.name.clone());
+    } else if let Some(key) = insert_key {
+        responses.push(key);
     } else if output != UNIT {
         responses.push(output_type(v, output)?);
     }
@@ -138,7 +141,12 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
     ))
 }
 
-fn validate_insert(v: &View<'_>, op: &str, table_id: &str, output: &str) -> Result<(), String> {
+fn validate_insert(
+    v: &View<'_>,
+    op: &str,
+    table_id: &str,
+    output: &str,
+) -> Result<Option<String>, String> {
     let table = v.shape(table_id);
     if matches!(output, UNIT | DERIVED) {
         return Err(format!(
@@ -151,12 +159,16 @@ fn validate_insert(v: &View<'_>, op: &str, table_id: &str, output: &str) -> Resu
                 return Err(format!("{op}: {key} is not a member of {table_id}"));
             }
         }
-    } else if !members(table).any(|(_, m)| has(m, PRIMARY) && m["target"] == output) {
+    } else if let Some((key, member)) =
+        members(table).find(|(_, m)| has(m, PRIMARY) && m["target"] == output)
+    {
+        return Ok(Some(parameter(v, key, member)?.ty));
+    } else {
         return Err(format!(
             "{op}: {output} does not match a primary key on {table_id}"
         ));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn parameters(v: &View<'_>, op: &str, table: &str, kind: Query) -> Result<Vec<Field>, String> {
@@ -195,7 +207,7 @@ fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str
 }
 
 fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Value]) -> Result<Model, String> {
-    let mut result = model(v, primary, false)?;
+    let mut result = model(v, primary, false, None)?;
     result.name = format!("{}Result", name(op));
     let mut sources = vec![primary];
     let table_name = |id: &str| {

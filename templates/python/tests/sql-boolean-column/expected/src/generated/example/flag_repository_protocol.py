@@ -1,6 +1,7 @@
 # Generated from example#FlagRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.flag_repository_models import (
@@ -17,10 +18,10 @@ class FlagRepositoryServiceProtocol(Protocol[T]):
         enabled: bool | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_flag(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Flag | None: ...
@@ -28,7 +29,7 @@ class FlagRepositoryServiceProtocol(Protocol[T]):
         self,
         label: str | None,
         enabled: bool | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...

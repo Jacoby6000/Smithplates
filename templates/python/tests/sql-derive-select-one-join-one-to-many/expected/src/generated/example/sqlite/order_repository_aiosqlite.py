@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -26,8 +27,8 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
         label: str | None,
         *,
         transaction: aiosqlite.Connection | None = None,
-    ) -> str:
-        async def execute(conn: aiosqlite.Connection) -> str:
+    ) -> uuid.UUID:
+        async def execute(conn: aiosqlite.Connection) -> uuid.UUID:
             cursor = await conn.execute(
                 """INSERT INTO orders (label) VALUES (?) RETURNING id;""",
                 (label,),
@@ -35,14 +36,14 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
             row = await cursor.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_order(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> GetOrderResult | None:
@@ -52,7 +53,7 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
 FROM orders AS orders
 LEFT JOIN order_lines AS ol ON orders.id = ol.order_id
 WHERE orders.id = ?;""",
-                (id,),
+                (str(_require_uuid(id)),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -63,19 +64,25 @@ WHERE orders.id = ?;""",
                 if joined_row[2] is not None:
                     order_lines.append(
                         OrderLine(
-                            id=_read_str(joined_row, 2),
-                            order_id=None if joined_row[3] is None else _read_str(joined_row, 3),
+                            id=_read_uuid(joined_row, 2),
+                            order_id=None if joined_row[3] is None else _read_uuid(joined_row, 3),
                             sku=None if joined_row[4] is None else _read_str(joined_row, 4),
                             fulfilled=None if joined_row[5] is None else _read_bool(joined_row, 5),
                         )
                     )
             return GetOrderResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 label=None if row[1] is None else _read_str(row, 1),
                 order_lines=order_lines,
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:
@@ -96,3 +103,10 @@ def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:
 
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

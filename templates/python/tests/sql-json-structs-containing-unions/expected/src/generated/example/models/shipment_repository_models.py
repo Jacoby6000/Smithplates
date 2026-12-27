@@ -1,6 +1,7 @@
 # Generated from example#ShipmentRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -20,7 +21,7 @@ DeliveryState = DeliveryStatePending | DeliveryStateDelivered
 
 @dataclass
 class Shipment:
-    id: str
+    id: uuid.UUID
     label: str
     destination: PostalAddress
     state: DeliveryState

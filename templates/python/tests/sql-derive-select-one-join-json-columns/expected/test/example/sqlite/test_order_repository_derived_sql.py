@@ -1,6 +1,7 @@
 # Generated from example#OrderRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def order_repository_service() -> AsyncIterator[OrderRepositoryAiosqliteSe
 async def test_derived_sql_methods_lifecycle(order_repository_service: OrderRepositoryAiosqliteService) -> None:
     entity_id_result = await order_repository_service.create_order(label="integration-label")
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await order_repository_service.get_order(id=entity_id)
     assert isinstance(fetched, GetOrderResult)
+    assert fetched.id == entity_id
     assert fetched.label == "integration-label"
 
 
@@ -55,8 +56,7 @@ async def test_derived_sql_methods_transaction_commit(
             label="integration-label", transaction=connection
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await order_repository_service.get_order(id=entity_id, transaction=connection)
         assert isinstance(fetched, GetOrderResult)
@@ -81,8 +81,7 @@ async def test_derived_sql_methods_transaction_rollback(
     await connection.execute("BEGIN")
     entity_id_result = await order_repository_service.create_order(label="integration-label", transaction=connection)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await order_repository_service.get_order(id=entity_id)

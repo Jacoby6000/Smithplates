@@ -1,6 +1,7 @@
 # Generated from petstore.db#OrderRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -41,11 +42,11 @@ async def test_derived_sql_methods_lifecycle(order_repository_service: OrderRepo
         label="integration-label", status=OrderStatus.APPROVED, priority=OrderPriority.HIGH
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await order_repository_service.get_order_record(id=entity_id)
     assert isinstance(fetched, GetOrderRecordResult)
+    assert fetched.id == entity_id
     assert fetched.label == "integration-label"
     assert fetched.status == OrderStatus.APPROVED
     assert fetched.priority == OrderPriority.HIGH
@@ -61,8 +62,7 @@ async def test_derived_sql_methods_transaction_commit(order_repository_service: 
             label="integration-label", status=OrderStatus.APPROVED, priority=OrderPriority.HIGH, transaction=tx
         )
         entity_id = entity_id_result.id
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await order_repository_service.get_order_record(id=entity_id, transaction=tx)
         assert isinstance(fetched, GetOrderRecordResult)
@@ -84,7 +84,7 @@ async def test_derived_sql_methods_transaction_rollback(
     order_repository_service: OrderRepositoryPsycopgService,
 ) -> None:
     connection = order_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await order_repository_service.create_order_record(

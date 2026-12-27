@@ -177,6 +177,19 @@ fn column_type<'a>(
     let kind = target["type"].as_str().unwrap_or_default();
     let traits = &member["traits"];
     let effective = |key: &str| traits.get(key).or_else(|| target["traits"].get(key));
+    if effective(UUID).is_some() || traits.get(AUTO_UUID).is_some() {
+        if kind != "string" {
+            return Err(format!(
+                "@sqlUuid on table '{table}' member '{name}' requires a string target, got {id}"
+            ));
+        }
+        if effective(VARCHAR).is_some() || traits.get(JSON).is_some() {
+            return Err(format!(
+                "@sqlUuid on table '{table}' member '{name}' conflicts with @sqlVarchar or @sqlJson"
+            ));
+        }
+        return Ok(ColumnType::Uuid);
+    }
     if traits.get(JSON).is_some() {
         return match kind {
             "list" | "map" | "structure" | "union" | "document" => Ok(ColumnType::Json),
@@ -196,14 +209,6 @@ fn column_type<'a>(
             .ok_or_else(|| {
                 format!("Invalid @sqlVarchar maxLength on table '{table}' member '{name}'")
             });
-    }
-    if effective(UUID).is_some() || traits.get(AUTO_UUID).is_some() {
-        if kind != "string" {
-            return Err(format!(
-                "@sqlUuid on table '{table}' member '{name}' requires a string target, got {id}"
-            ));
-        }
-        return Ok(ColumnType::Uuid);
     }
     match kind {
         "string" => Ok(ColumnType::Text),
@@ -229,13 +234,13 @@ fn column_type<'a>(
 }
 
 fn foreign_key<'a>(
-    model: &'a Value,
+    shapes: &'a Value,
     source: &str,
     name: &str,
     foreign: &'a Value,
 ) -> Result<(ForeignKey<'a>, Option<&'a Value>), String> {
     let id = foreign["references"].as_str().unwrap_or_default();
-    let target = &model["shapes"][id];
+    let target = &shapes[id];
     if !is_table(target) {
         return Err(format!(
             "Invalid foreign key reference '{id}' on {source} member '{name}'"
@@ -257,6 +262,23 @@ fn foreign_key<'a>(
         (column_name(key, member), Some(member))
     };
     Ok((ForeignKey { id, table, column }, member))
+}
+
+fn declared_uuid(shapes: &Value, member: &Value) -> bool {
+    member["traits"].get(AUTO_UUID).is_some()
+        || member["traits"].get(UUID).is_some()
+        || member["target"]
+            .as_str()
+            .is_some_and(|id| shapes[id]["traits"].get(UUID).is_some())
+}
+
+/// Follow the same physical column as DDL, including renamed and self-referencing keys.
+pub(crate) fn uuid_member(shapes: &Value, member: &Value) -> bool {
+    let source = member["traits"]
+        .get(FOREIGN)
+        .and_then(|fk| foreign_key(shapes, "", "", fk).ok()?.1)
+        .unwrap_or(member);
+    declared_uuid(shapes, source)
 }
 
 fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<Table<'a>, String> {
@@ -281,7 +303,7 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         let traits = &member["traits"];
         let name = column_name(key, member);
         let (foreign, type_member) = match traits.get(FOREIGN) {
-            Some(fk) => match foreign_key(model, id, name, fk) {
+            Some(fk) => match foreign_key(&model["shapes"], id, name, fk) {
                 Ok((foreign, target)) => (Some(foreign), target.unwrap_or(member)),
                 Err(message) => {
                     reference_errors.push(message);
@@ -297,6 +319,16 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
                 continue;
             }
         };
+        if foreign.is_some() {
+            let local = &model["shapes"][member["target"].as_str().unwrap_or_default()];
+            if (matches!(kind, ColumnType::Uuid) && local["type"] != "string")
+                || (!matches!(kind, ColumnType::Uuid) && declared_uuid(&model["shapes"], member))
+            {
+                errors.push(format!(
+                    "Incompatible UUID foreign key on {id} member '{key}'"
+                ));
+            }
+        }
         let primary = traits.get(PRIMARY).is_some();
         let generation = if traits.get(AUTO_UUID).is_some() {
             Some(Generation::Uuid)

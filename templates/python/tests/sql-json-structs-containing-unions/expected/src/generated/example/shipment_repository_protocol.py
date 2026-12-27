@@ -1,6 +1,7 @@
 # Generated from example#ShipmentRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.shipment_repository_models import (
@@ -20,10 +21,10 @@ class ShipmentRepositoryServiceProtocol(Protocol[T]):
         state: DeliveryState,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_shipment(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Shipment | None: ...
@@ -32,13 +33,13 @@ class ShipmentRepositoryServiceProtocol(Protocol[T]):
         label: str,
         destination: PostalAddress,
         state: DeliveryState,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...
     async def delete_shipment(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...

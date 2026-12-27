@@ -205,7 +205,11 @@ fn seeds_foreign_keys_in_dependency_order_and_omits_optional_references() {
     assert!(text.contains(
         "INSERT INTO teams (pk, group_id) VALUES ('059b6195-4068-3d6f-a1b8-977e0dd90fd1'"
     ));
-    assert!(text.contains("team_id=\"059b6195-4068-3d6f-a1b8-977e0dd90fd1\", parent_id=None"));
+    assert!(
+        text.contains(
+            "team_id=uuid.UUID(\"059b6195-4068-3d6f-a1b8-977e0dd90fd1\"), parent_id=None"
+        )
+    );
     assert!(text.contains("0d75cd92-65a8-356a-b5fb-64c29bb4b931"));
     assert_eq!(
         uuid::sample(&"a".repeat(80)),

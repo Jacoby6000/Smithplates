@@ -26,8 +26,8 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
         label: str | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO orders (label) VALUES (%s) RETURNING id;""",
                 (label,),
@@ -35,14 +35,14 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_order(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> GetOrderResult | None:
@@ -52,7 +52,7 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
 FROM orders AS orders
 LEFT JOIN order_lines AS ol ON orders.id = ol.order_id
 WHERE orders.id = %s;""",
-                (id,),
+                (_require_uuid(id),),
             )
             rows = await cur.fetchall()
             if not rows:
@@ -63,19 +63,25 @@ WHERE orders.id = %s;""",
                 if joined_row[2] is not None:
                     order_lines.append(
                         OrderLine(
-                            id=_read_str(joined_row, 2),
-                            order_id=None if joined_row[3] is None else _read_str(joined_row, 3),
+                            id=_read_uuid(joined_row, 2),
+                            order_id=None if joined_row[3] is None else _read_uuid(joined_row, 3),
                             sku=None if joined_row[4] is None else _read_str(joined_row, 4),
                             fulfilled=None if joined_row[5] is None else _read_bool(joined_row, 5),
                         )
                     )
             return GetOrderResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 label=None if row[1] is None else _read_str(row, 1),
                 order_lines=order_lines,
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _read_bool(row: tuple[object, ...], index: int) -> bool:
@@ -95,7 +101,11 @@ def _read_bool(row: tuple[object, ...], index: int) -> bool:
 
 
 def _read_str(row: tuple[object, ...], index: int) -> str:
+    return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

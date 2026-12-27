@@ -93,6 +93,7 @@ shared HTTP helpers in `smithplates/codegen/http/`.
 | Case | What it validates |
 |------|-------------------|
 | `sql-custom-uuid-alias-imports` | Deterministic custom `@sqlUuid` alias declarations and repository imports |
+| `sql-uuid` | Native UUID arguments, named and generated keys, nullable references, JSON values and driver round trips |
 | `sql-derived-crud-auto-managed-columns` | `@sqlAutoUuid` / timestamps / `@sqlAutoIncrement` insert omission |
 | `sql-enums` | Smithy `enum` / `intEnum` DDL + models |
 | `sql-self-referential-foreign-key` | Self-FK inline in `CREATE TABLE` |

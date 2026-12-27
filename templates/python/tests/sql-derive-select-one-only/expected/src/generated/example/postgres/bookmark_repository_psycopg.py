@@ -1,6 +1,7 @@
 # Generated from example#BookmarkRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import override
 
 import psycopg
@@ -10,19 +11,17 @@ from generated.example.models.bookmark_repository_models import (
 )
 from generated.example.postgres.psycopg_transaction_run import run
 from psycopg.rows import class_row
-from psycopg.types.string import TextLoader
 
 
 class BookmarkRepositoryPsycopgService(BookmarkRepositoryServiceProtocol[psycopg.AsyncTransaction]):
     def __init__(self, connection: psycopg.AsyncConnection) -> None:
         super().__init__()
         self._connection = connection
-        connection.adapters.register_loader("uuid", TextLoader)
 
     @override
     async def get_bookmark(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Bookmark | None:
@@ -32,8 +31,14 @@ class BookmarkRepositoryPsycopgService(BookmarkRepositoryServiceProtocol[psycopg
                     """SELECT bookmarks.id, bookmarks.title
 FROM bookmarks
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 return await cur.fetchone()
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value

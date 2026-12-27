@@ -23,11 +23,18 @@ non-ignored additions within the pinned inputs and outputs.
   under `src/generated/client/` including generator metadata, and the ten
   shared [HTTP cases](../../example/tests/cases/).
 
-**Only exception:** one checked-in routing helper was stale at the pin. Regenerating
+**Historical correction:** one checked-in routing helper was stale at the pin. Regenerating
 `python/http-fastapi-routing-api` with the published `0.12.1` plugin reproduced
 21 of its 22 files after Ruff. The audit pins `request_validation.py` to the
 released plugin's verbatim server resource at the same commit (SHA-256
 `8a0e4c7a6b53eb8c8f883671cd9baf16f4b3597753e003267a949af2296bd86a`).
+
+**Python SQL UUID change:** [the delta list](../../scripts/rust-parity/python-sql-uuid.sha256)
+records the original hash, current hash and path for each changed Python
+golden. The audit verifies the current file before substituting its original
+digest in the v0.12.1 tree check. It rejects missing or edited outputs.
+`--from-pin` reads the historical files directly. The comparator and Python
+harness use the updated trees, including the separate `sql-uuid` fixture.
 
 To reproduce the manifest in a clone containing that commit, read the
 original Git objects directly. Never refresh hashes from Rust output.

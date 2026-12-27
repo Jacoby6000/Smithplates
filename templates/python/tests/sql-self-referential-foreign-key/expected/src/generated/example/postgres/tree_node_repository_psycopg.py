@@ -11,39 +11,37 @@ from generated.example.models.tree_node_repository_models import (
 from generated.example.postgres.psycopg_transaction_run import run
 from generated.example.tree_node_repository_protocol import TreeNodeRepositoryServiceProtocol
 from psycopg.rows import class_row
-from psycopg.types.string import TextLoader
 
 
 class TreeNodeRepositoryPsycopgService(TreeNodeRepositoryServiceProtocol[psycopg.AsyncTransaction]):
     def __init__(self, connection: psycopg.AsyncConnection) -> None:
         super().__init__()
         self._connection = connection
-        connection.adapters.register_loader("uuid", TextLoader)
 
     @override
     async def create_tree_node(
         self,
         label: str | None,
-        parent_node_id: str | None,
+        parent_node_id: uuid.UUID | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO tree_nodes (label, parent_node_id) VALUES (%s, %s) RETURNING id;""",
-                (label, parent_node_id),
+                (label, None if parent_node_id is None else _require_uuid(parent_node_id)),
             )
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_tree_node(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> TreeNode | None:
@@ -53,15 +51,21 @@ class TreeNodeRepositoryPsycopgService(TreeNodeRepositoryServiceProtocol[psycopg
                     """SELECT tree_nodes.id, tree_nodes.label, tree_nodes.parent_node_id
 FROM tree_nodes
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 return await cur.fetchone()
 
         return await run(self._connection, transaction, execute)
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

@@ -1,6 +1,7 @@
 # Generated from example#BookmarkRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import override
 
 import aiosqlite
@@ -17,7 +18,7 @@ class BookmarkRepositoryAiosqliteService(BookmarkRepositoryServiceProtocol[aiosq
     async def update_bookmark(
         self,
         title: str | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> bool:
@@ -26,8 +27,14 @@ class BookmarkRepositoryAiosqliteService(BookmarkRepositoryServiceProtocol[aiosq
                 """UPDATE bookmarks
 SET title = ?
 WHERE id = ?;""",
-                (title, id),
+                (title, str(_require_uuid(id))),
             )
             return cursor.rowcount > 0
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value

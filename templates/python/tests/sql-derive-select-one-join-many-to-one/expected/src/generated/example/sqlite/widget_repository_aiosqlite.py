@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -23,7 +24,7 @@ class WidgetRepositoryAiosqliteService(WidgetRepositoryServiceProtocol[aiosqlite
     @override
     async def get_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> GetWidgetResult | None:
@@ -33,17 +34,17 @@ class WidgetRepositoryAiosqliteService(WidgetRepositoryServiceProtocol[aiosqlite
 FROM widgets AS widgets
 INNER JOIN categories AS c ON widgets.category_id = c.id
 WHERE widgets.id = ?;""",
-                (id,),
+                (str(_require_uuid(id)),),
             )
             row = await cursor.fetchone()
             if row is None:
                 return None
             return GetWidgetResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 title=None if row[1] is None else _read_str(row, 1),
-                category_id=_read_str(row, 2),
+                category_id=_read_uuid(row, 2),
                 category=Category(
-                    id=_read_str(row, 3),
+                    id=_read_uuid(row, 3),
                     name=None if row[4] is None else _read_str(row, 4),
                 ),
             )
@@ -51,5 +52,18 @@ WHERE widgets.id = ?;""",
         return await run(self._connection, transaction, execute)
 
 
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

@@ -1,6 +1,7 @@
 # Generated from example#WidgetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def widget_repository_service() -> AsyncIterator[WidgetRepositoryAiosqlite
 async def test_derived_sql_methods_lifecycle(widget_repository_service: WidgetRepositoryAiosqliteService) -> None:
     entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await widget_repository_service.get_widget(id=entity_id)
     assert isinstance(fetched, Widget)
+    assert fetched.id == entity_id
     assert fetched.foo is None
     assert fetched.bar is None
 
@@ -68,8 +69,7 @@ async def test_derived_sql_methods_transaction_commit(
     try:
         entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None, transaction=connection)
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await widget_repository_service.get_widget(id=entity_id, transaction=connection)
         assert isinstance(fetched, Widget)
@@ -96,8 +96,7 @@ async def test_derived_sql_methods_transaction_rollback(
     await connection.execute("BEGIN")
     entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None, transaction=connection)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await widget_repository_service.get_widget(id=entity_id)

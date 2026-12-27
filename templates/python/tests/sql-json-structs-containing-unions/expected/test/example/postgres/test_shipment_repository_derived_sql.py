@@ -1,6 +1,7 @@
 # Generated from example#ShipmentRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -42,11 +43,11 @@ async def test_derived_sql_methods_lifecycle(shipment_repository_service: Shipme
         state=DeliveryStatePending(pending="integration-pending"),
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await shipment_repository_service.get_shipment(id=entity_id)
     assert isinstance(fetched, Shipment)
+    assert fetched.id == entity_id
     assert fetched.label == "integration-label"
     assert fetched.destination.street == "integration-street"
     assert fetched.destination.city == "integration-city"
@@ -89,8 +90,7 @@ async def test_derived_sql_methods_transaction_commit(
             transaction=tx,
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await shipment_repository_service.get_shipment(id=entity_id, transaction=tx)
         assert isinstance(fetched, Shipment)
@@ -114,7 +114,7 @@ async def test_derived_sql_methods_transaction_rollback(
     shipment_repository_service: ShipmentRepositoryPsycopgService,
 ) -> None:
     connection = shipment_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await shipment_repository_service.create_shipment(

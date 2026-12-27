@@ -3,7 +3,8 @@ from __future__ import annotations
 
 # custom protocol override
 {% let protocol = sql_protocol -%}
-{% if !protocol.results.is_empty() %}from dataclasses import dataclass
+{% if protocol.uuid %}import uuid
+{% endif %}{% if !protocol.results.is_empty() %}from dataclasses import dataclass
 {% endif %}{% if protocol.datetime %}from datetime import datetime
 {% endif %}{% if protocol.decimal %}from decimal import Decimal
 {% endif %}from typing import Protocol, TypeVar

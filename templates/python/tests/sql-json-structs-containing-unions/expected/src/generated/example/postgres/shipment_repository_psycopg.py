@@ -32,8 +32,8 @@ class ShipmentRepositoryPsycopgService(ShipmentRepositoryServiceProtocol[psycopg
         state: DeliveryState,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO shipments (label, destination, state) VALUES (%s, %s, %s) RETURNING id;""",
                 (label, _json_bind_PostalAddress(destination), _json_bind_DeliveryState(state)),
@@ -41,14 +41,14 @@ class ShipmentRepositoryPsycopgService(ShipmentRepositoryServiceProtocol[psycopg
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_shipment(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Shipment | None:
@@ -58,13 +58,13 @@ class ShipmentRepositoryPsycopgService(ShipmentRepositoryServiceProtocol[psycopg
                     """SELECT shipments.id, shipments.label, shipments.destination, shipments.state, shipments.created_at
 FROM shipments
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 row = await cur.fetchone()
                 if row is None:
                     return None
                 return Shipment(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                     label=_read_str_col(row, "label"),
                     destination=_read_PostalAddress_col(row, "destination"),
                     state=_read_DeliveryState_col(row, "state"),
@@ -79,7 +79,7 @@ WHERE id = %s;""",
         label: str,
         destination: PostalAddress,
         state: DeliveryState,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -88,7 +88,7 @@ WHERE id = %s;""",
                 """UPDATE shipments
 SET label = %s, destination = %s, state = %s
 WHERE id = %s;""",
-                (label, _json_bind_PostalAddress(destination), _json_bind_DeliveryState(state), id),
+                (label, _json_bind_PostalAddress(destination), _json_bind_DeliveryState(state), _require_uuid(id)),
             )
             return cur.rowcount > 0
 
@@ -97,19 +97,25 @@ WHERE id = %s;""",
     @override
     async def delete_shipment(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM shipments WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -159,11 +165,11 @@ def _dump_DeliveryState(value: DeliveryState) -> dict[str, object]:
     raise TypeError(f"unsupported DeliveryState variant: {type(value)!r}")
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _json_bind_DeliveryState(value: DeliveryState) -> str:
@@ -197,10 +203,14 @@ def _read_datetime_col(row: dict[str, object], column: str) -> datetime:
 
 
 def _read_str_col(row: dict[str, object], column: str) -> str:
+    return cast(str, row[column])
+
+
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _read_DeliveryState_col(row: dict[str, object], column: str) -> DeliveryState:

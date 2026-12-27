@@ -56,6 +56,8 @@ struct Usage {
     datetime: bool,
     decimal: bool,
     json_timestamp: bool,
+    uuid: bool,
+    uuid_bind: bool,
     dict: bool,
     class: bool,
 }
@@ -63,6 +65,13 @@ struct Usage {
 impl Usage {
     fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
         match ty.leaf() {
+            Type::Uuid(ty) => {
+                self.uuid |= ty == "uuid.UUID" || json;
+                self.uuid_bind |= json;
+                if ty != "uuid.UUID" {
+                    self.models.insert(ty.clone());
+                }
+            }
             Type::Scalar("Timestamp") => {
                 self.datetime = true;
                 self.json_timestamp |= json;
@@ -109,6 +118,7 @@ impl Usage {
             }
             for c in &q.params {
                 usage.binds.extend(c.timestamp_bind(postgres));
+                usage.uuid_bind |= c.reader == "uuid";
             }
             let explicit = !(postgres && q.class_row());
             for c in q.params.iter().chain(q.results().filter(|_| explicit)) {
@@ -160,7 +170,7 @@ impl Usage {
         if !postgres && row {
             text.push_str("import sqlite3\n");
         }
-        if postgres && readers("str") {
+        if self.uuid || self.uuid_bind || readers("uuid") {
             text.push_str("import uuid\n");
         }
         if self.datetime {
@@ -196,9 +206,6 @@ impl Usage {
             }
             if collections {
                 local.insert("psycopg.types.json".into(), "Jsonb".into());
-            }
-            if self.class {
-                local.insert("psycopg.types.string".into(), "TextLoader".into());
             }
         } else {
             text.push_str("import aiosqlite\n");
@@ -286,9 +293,6 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         "{} Generated from {} by sql-service-codegen. Do not edit by hand.\nfrom __future__ import annotations\n\n{imports}\n\nclass {service}{implementation}Service({service}ServiceProtocol[{transaction}]):\n    def __init__(self, connection: {connection}) -> None:\n        super().__init__()\n        self._connection = connection",
         v.strategy.comment_prefix, v.service
     );
-    if postgres && usage.class {
-        body.push_str("\n        connection.adapters.register_loader(\"uuid\", TextLoader)");
-    }
     let mut helpers = Vec::new();
     let mut factories = BTreeSet::new();
     for q in &queries {
@@ -297,6 +301,13 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         if !postgres && q.class_row() && factories.insert(&q.output) {
             helpers.push(method::factory(q));
         }
+    }
+    if usage.uuid_bind {
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/require_uuid.py",
+            include_str!("../templates/sql_repo/require_uuid.py"),
+        )?);
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {

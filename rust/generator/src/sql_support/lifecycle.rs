@@ -18,6 +18,8 @@ pub(super) struct Integration<'a> {
     directory: String,
     setup: Vec<String>,
     insert: Call,
+    key: &'a str,
+    key_type: &'static str,
     select: String,
     result: String,
     update: Option<Call>,
@@ -35,7 +37,7 @@ struct Call {
 
 crate::expose!(Integration<'_> {
     service, dialect, class, fixture, imports, extra_imports, migration_class, migration_module,
-    directory, setup, insert, select, result, update, delete, assertions, updated_assertions,
+    directory, setup, insert, key, key_type, select, result, update, delete, assertions, updated_assertions,
     committed_assertions
 });
 crate::expose!(Call {
@@ -102,19 +104,16 @@ impl<'a> Operation<'a> {
 
     fn call(self, v: &View<'_>, args: String) -> Call {
         let output = v.shape(self.output);
-        let field = if output["type"] == "structure" {
-            output["members"]
-                .as_object()
-                .and_then(|m| m.keys().next())
-                .map(String::as_str)
-        } else if self.kind == Kind::Insert && namespace(self.output) != "smithy.api" {
-            samples::fields(v.shape(self.table))
-                .into_iter()
-                .find(|f| f.primary() && f.target() == self.output)
-                .map(|f| f.name)
-        } else {
-            None
-        };
+        let field = output["members"].as_object().and_then(|members| {
+            if self.kind == Kind::Insert {
+                for key in samples::fields(v.shape(self.table)) {
+                    if key.primary() && members.contains_key(key.name) {
+                        return Some(key.name);
+                    }
+                }
+            }
+            members.keys().next().map(String::as_str)
+        });
         Call {
             method: v.strategy.function(name(self.id)),
             args,
@@ -244,6 +243,17 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         return Ok(None);
     };
     let mut imports = Imports::default();
+    let primary = samples::fields(v.shape(insert.table))
+        .into_iter()
+        .find(|f| f.primary());
+    let key = primary.map_or("id", |field| field.name);
+    let key_type =
+        if primary.is_some_and(|field| crate::ddl::uuid_member(&v.model["shapes"], field.member)) {
+            imports.extra.insert("import uuid");
+            "uuid.UUID"
+        } else {
+            "str"
+        };
     let result = if select.joined {
         format!("{}Result", name(select.id))
     } else {
@@ -256,14 +266,14 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
     let mut updated_assertions = Vec::new();
     let update = if let Some(op) = find(Kind::Update) {
         let mut values = op.parameters(v);
-        values.retain(|f| f.name != "id");
+        values.retain(|f| f.name != key);
         let mut updated = samples::sample(v, &values, true, &mut imports)?;
         updated_assertions = if values.is_empty() {
             samples::sample(v, &params, true, &mut imports)?.assertions
         } else {
             updated.assertions
         };
-        updated.arguments.push("id=entity_id".into());
+        updated.arguments.push(format!("{key}=entity_id"));
         Some(op.call(v, updated.arguments.join(", ")))
     } else {
         None
@@ -297,10 +307,12 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         directory: directory(v),
         setup: seeds::statements(v, insert.table)?,
         insert: insert.call(v, initial.arguments.join(", ")),
+        key,
+        key_type,
         select: v.strategy.function(name(select.id)),
         result,
         update,
-        delete: find(Kind::Delete).map(|op| op.call(v, "id=entity_id".into())),
+        delete: find(Kind::Delete).map(|op| op.call(v, format!("{key}=entity_id"))),
         committed_assertions: initial
             .assertions
             .iter()

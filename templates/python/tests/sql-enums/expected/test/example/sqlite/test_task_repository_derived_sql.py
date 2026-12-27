@@ -1,6 +1,7 @@
 # Generated from example#TaskRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def task_repository_service() -> AsyncIterator[TaskRepositoryAiosqliteServ
 async def test_derived_sql_methods_lifecycle(task_repository_service: TaskRepositoryAiosqliteService) -> None:
     entity_id_result = await task_repository_service.create_task(label=None, status=None, priority=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await task_repository_service.get_task(id=entity_id)
     assert isinstance(fetched, Task)
+    assert fetched.id == entity_id
     assert fetched.label is None
     assert fetched.status is None
     assert fetched.priority is None
@@ -55,8 +56,7 @@ async def test_derived_sql_methods_transaction_commit(task_repository_service: T
             label=None, status=None, priority=None, transaction=connection
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await task_repository_service.get_task(id=entity_id, transaction=connection)
         assert isinstance(fetched, Task)
@@ -87,8 +87,7 @@ async def test_derived_sql_methods_transaction_rollback(
         label=None, status=None, priority=None, transaction=connection
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await task_repository_service.get_task(id=entity_id)

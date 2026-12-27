@@ -1,6 +1,7 @@
 # Generated from example#AccountRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.account_repository_models import (
@@ -18,4 +19,4 @@ class AccountRepositoryServiceProtocol(Protocol[T]):
         external_id: ExternalId | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...

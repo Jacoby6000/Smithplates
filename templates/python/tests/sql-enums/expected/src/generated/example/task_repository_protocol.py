@@ -1,6 +1,7 @@
 # Generated from example#TaskRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.task_repository_models import (
@@ -20,10 +21,10 @@ class TaskRepositoryServiceProtocol(Protocol[T]):
         priority: TaskPriority | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_task(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Task | None: ...

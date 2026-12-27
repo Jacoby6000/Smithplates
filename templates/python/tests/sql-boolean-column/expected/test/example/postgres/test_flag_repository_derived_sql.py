@@ -1,6 +1,7 @@
 # Generated from example#FlagRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -36,11 +37,11 @@ async def flag_repository_service(
 async def test_derived_sql_methods_lifecycle(flag_repository_service: FlagRepositoryPsycopgService) -> None:
     entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await flag_repository_service.get_flag(id=entity_id)
     assert isinstance(fetched, Flag)
+    assert fetched.id == entity_id
     assert fetched.label is None
     assert fetched.enabled is None
 
@@ -61,8 +62,7 @@ async def test_derived_sql_methods_transaction_commit(flag_repository_service: F
     async with connection.transaction() as tx:
         entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None, transaction=tx)
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await flag_repository_service.get_flag(id=entity_id, transaction=tx)
         assert isinstance(fetched, Flag)
@@ -80,7 +80,7 @@ async def test_derived_sql_methods_transaction_commit(flag_repository_service: F
 @pytest.mark.asyncio
 async def test_derived_sql_methods_transaction_rollback(flag_repository_service: FlagRepositoryPsycopgService) -> None:
     connection = flag_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None, transaction=tx)

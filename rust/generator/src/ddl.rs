@@ -2,6 +2,7 @@
 
 mod render;
 mod schema;
+pub(crate) use schema::uuid_member;
 #[cfg(test)]
 mod tests;
 

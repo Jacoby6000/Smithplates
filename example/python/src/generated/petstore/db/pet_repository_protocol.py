@@ -1,6 +1,7 @@
 # Generated from petstore.db#PetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, TypeVar
@@ -22,12 +23,12 @@ from generated.petstore.db.pet_status import PetStatus
 
 @dataclass
 class GetPetRecordResult:
-    id: str
+    id: uuid.UUID
     name: str
     status: PetStatus
     species: PetSpecies
-    category_id: str
-    owner_id: str | None
+    category_id: uuid.UUID
+    owner_id: uuid.UUID | None
     tag_count: int
     tags: PetTags
     featured_attribute: PetHighlight
@@ -50,8 +51,8 @@ class PetRepositoryServiceProtocol(Protocol[T]):
         name: str,
         status: PetStatus,
         species: PetSpecies,
-        category_id: str,
-        owner_id: str | None,
+        category_id: uuid.UUID,
+        owner_id: uuid.UUID | None,
         tag_count: int,
         tags: PetTags,
         featured_attribute: PetHighlight,
@@ -62,7 +63,7 @@ class PetRepositoryServiceProtocol(Protocol[T]):
     ) -> CreatePetRecordOutput: ...
     async def get_pet_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> GetPetRecordResult | None: ...
@@ -71,20 +72,20 @@ class PetRepositoryServiceProtocol(Protocol[T]):
         name: str,
         status: PetStatus,
         species: PetSpecies,
-        category_id: str,
-        owner_id: str | None,
+        category_id: uuid.UUID,
+        owner_id: uuid.UUID | None,
         tag_count: int,
         tags: PetTags,
         featured_attribute: PetHighlight,
         photo: bytes | None,
         adopted_at: datetime | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> UpdatePetRecordOutput: ...
     async def delete_pet_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> DeletePetRecordOutput: ...

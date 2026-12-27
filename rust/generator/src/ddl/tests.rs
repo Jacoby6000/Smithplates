@@ -220,6 +220,23 @@ fn escapes_enum_labels_and_orders_by_member_name() {
 }
 
 #[test]
+fn reject_conflicting_uuid_storage_and_foreign_key_types() {
+    let uuid = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlUuid":{},
+        "smithplates.codegen.sql#sqlVarchar":{"maxLength":36}
+    }});
+    let mut reference = fk("app#Parent");
+    reference["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+    let model = model(json!({
+        "app#Parent":table("parents", json!({"id":id()})),
+        "app#Child":table("children", json!({"id":id(), "code":uuid, "parent":reference}))
+    }));
+    let error = migrations(&model, &settings()).unwrap_err();
+    assert!(error.contains("conflicts with @sqlVarchar"));
+    assert!(error.contains("Incompatible UUID foreign key"));
+}
+
+#[test]
 fn foreign_keys_inherit_physical_types_and_keep_dialect_specific_order() {
     let mut by_code = fk("app#Parent");
     by_code["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "ref_code".into();

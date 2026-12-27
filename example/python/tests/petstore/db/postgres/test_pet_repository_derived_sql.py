@@ -1,6 +1,7 @@
 # Generated from petstore.db#PetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -57,7 +58,7 @@ async def test_derived_sql_methods_lifecycle(pet_repository_service: PetReposito
         name="integration-name",
         status=PetStatus.AVAILABLE,
         species=PetSpecies.BIRD,
-        category_id="783e2af0-df1e-3d3d-aa50-3d085860a405",
+        category_id=uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405"),
         owner_id=None,
         tag_count=42,
         tags=PetTags(items=["integration-items"]),
@@ -66,15 +67,15 @@ async def test_derived_sql_methods_lifecycle(pet_repository_service: PetReposito
         adopted_at=None,
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await pet_repository_service.get_pet_record(id=entity_id)
     assert isinstance(fetched, GetPetRecordResult)
+    assert fetched.id == entity_id
     assert fetched.name == "integration-name"
     assert fetched.status == PetStatus.AVAILABLE
     assert fetched.species == PetSpecies.BIRD
-    assert fetched.category_id == "783e2af0-df1e-3d3d-aa50-3d085860a405"
+    assert fetched.category_id == uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405")
     assert fetched.owner_id is None
     assert fetched.tag_count == 42
     assert fetched.tags.items == ["integration-items"]
@@ -87,7 +88,7 @@ async def test_derived_sql_methods_lifecycle(pet_repository_service: PetReposito
         name="integration-updated-name",
         status=PetStatus.AVAILABLE,
         species=PetSpecies.BIRD,
-        category_id="068b7b16-6db9-35b9-8a2b-093326b15812",
+        category_id=uuid.UUID("068b7b16-6db9-35b9-8a2b-093326b15812"),
         owner_id=None,
         tag_count=84,
         tags=PetTags(items=["integration-updated-items"]),
@@ -103,7 +104,7 @@ async def test_derived_sql_methods_lifecycle(pet_repository_service: PetReposito
     assert fetched_after_update.name == "integration-updated-name"
     assert fetched_after_update.status == PetStatus.AVAILABLE
     assert fetched_after_update.species == PetSpecies.BIRD
-    assert fetched_after_update.category_id == "068b7b16-6db9-35b9-8a2b-093326b15812"
+    assert fetched_after_update.category_id == uuid.UUID("068b7b16-6db9-35b9-8a2b-093326b15812")
     assert fetched_after_update.owner_id is None
     assert fetched_after_update.tag_count == 84
     assert fetched_after_update.tags.items == ["integration-updated-items"]
@@ -129,7 +130,7 @@ async def test_derived_sql_methods_transaction_commit(pet_repository_service: Pe
             name="integration-name",
             status=PetStatus.AVAILABLE,
             species=PetSpecies.BIRD,
-            category_id="783e2af0-df1e-3d3d-aa50-3d085860a405",
+            category_id=uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405"),
             owner_id=None,
             tag_count=42,
             tags=PetTags(items=["integration-items"]),
@@ -139,15 +140,14 @@ async def test_derived_sql_methods_transaction_commit(pet_repository_service: Pe
             transaction=tx,
         )
         entity_id = entity_id_result.id
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await pet_repository_service.get_pet_record(id=entity_id, transaction=tx)
         assert isinstance(fetched, GetPetRecordResult)
         assert fetched.name == "integration-name"
         assert fetched.status == PetStatus.AVAILABLE
         assert fetched.species == PetSpecies.BIRD
-        assert fetched.category_id == "783e2af0-df1e-3d3d-aa50-3d085860a405"
+        assert fetched.category_id == uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405")
         assert fetched.owner_id is None
         assert fetched.tag_count == 42
         assert fetched.tags.items == ["integration-items"]
@@ -161,7 +161,7 @@ async def test_derived_sql_methods_transaction_commit(pet_repository_service: Pe
     assert fetched_after_commit.name == "integration-name"
     assert fetched_after_commit.status == PetStatus.AVAILABLE
     assert fetched_after_commit.species == PetSpecies.BIRD
-    assert fetched_after_commit.category_id == "783e2af0-df1e-3d3d-aa50-3d085860a405"
+    assert fetched_after_commit.category_id == uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405")
     assert fetched_after_commit.owner_id is None
     assert fetched_after_commit.tag_count == 42
     assert fetched_after_commit.tags.items == ["integration-items"]
@@ -176,14 +176,14 @@ async def test_derived_sql_methods_transaction_commit(pet_repository_service: Pe
 @pytest.mark.asyncio
 async def test_derived_sql_methods_transaction_rollback(pet_repository_service: PetRepositoryPsycopgService) -> None:
     connection = pet_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await pet_repository_service.create_pet_record(
                 name="integration-name",
                 status=PetStatus.AVAILABLE,
                 species=PetSpecies.BIRD,
-                category_id="783e2af0-df1e-3d3d-aa50-3d085860a405",
+                category_id=uuid.UUID("783e2af0-df1e-3d3d-aa50-3d085860a405"),
                 owner_id=None,
                 tag_count=42,
                 tags=PetTags(items=["integration-items"]),

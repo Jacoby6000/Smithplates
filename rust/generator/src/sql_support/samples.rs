@@ -126,7 +126,7 @@ pub(super) fn sample(
         let expr = if param.optional() {
             "None".into()
         } else {
-            sampler.literal(id, key)?
+            sampler.literal(param.member, key)?
         };
         sample.arguments.push(format!("{key}={expr}"));
         if shape["type"] == "structure" {
@@ -157,11 +157,12 @@ impl Sampler<'_, '_> {
         if field.optional() && !self.updated {
             Ok("None".into())
         } else {
-            self.literal(field.target(), field.name)
+            self.literal(field.member, field.name)
         }
     }
 
-    fn literal(&mut self, id: &str, seed: &str) -> Result<String, String> {
+    fn literal(&mut self, member: &Value, seed: &str) -> Result<String, String> {
+        let id = member["target"].as_str().unwrap_or_default();
         if self.stack.iter().any(|seen| seen == id) {
             return Err(format!("recursive SQL integration test sample: {id}"));
         }
@@ -171,11 +172,11 @@ impl Sampler<'_, '_> {
         let suffix = suffix(seed, self.updated);
         let number = if self.updated { "7.0" } else { "3.5" };
         let value = match shape["type"].as_str().unwrap_or_default() {
-            "string"
-                if seed == "id"
-                    || seed.ends_with("_id")
-                    || !shape["traits"]["smithplates.codegen.sql#sqlUuid"].is_null() =>
-            {
+            "string" if crate::ddl::uuid_member(&self.v.model["shapes"], member) => {
+                self.imports.extra.insert("import uuid");
+                format!("uuid.UUID(\"{}\")", uuid::sample(&suffix))
+            }
+            "string" if seed == "id" || seed.ends_with("_id") => {
                 format!("\"{}\"", uuid::sample(&suffix))
             }
             "string" => format!("\"integration-{suffix}\""),
@@ -220,17 +221,15 @@ impl Sampler<'_, '_> {
                 }
                 self.imports.models.insert(class.into());
                 self.imports.models.insert(format!("{class}{variant}"));
-                let inner = self.literal(field.target(), field.name)?;
+                let inner = self.literal(field.member, field.name)?;
                 format!("{class}{variant}({}={inner})", field.name)
             }
             "list" => {
-                let inner =
-                    self.literal(shape["member"]["target"].as_str().unwrap_or_default(), seed)?;
+                let inner = self.literal(&shape["member"], seed)?;
                 format!("[{inner}]")
             }
             "map" => {
-                let inner =
-                    self.literal(shape["value"]["target"].as_str().unwrap_or_default(), seed)?;
+                let inner = self.literal(&shape["value"], seed)?;
                 format!("{{\"integration-key\": {inner}}}")
             }
             _ => return Err(format!("unsupported integration test sample type: {id}")),

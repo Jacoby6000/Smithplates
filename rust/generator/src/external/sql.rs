@@ -12,6 +12,7 @@ pub(crate) struct Protocol {
     imports: Vec<Rc<Import>>,
     datetime: bool,
     decimal: bool,
+    uuid: bool,
 }
 
 pub(crate) struct Method {
@@ -73,6 +74,7 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
         ),
         (Protocol, "datetime") => field!(Protocol, Bool, p, Data::Bool(p.datetime)),
         (Protocol, "decimal") => field!(Protocol, Bool, p, Data::Bool(p.decimal)),
+        (Protocol, "uuid") => field!(Protocol, Bool, p, Data::Bool(p.uuid)),
         (Import, "grouped") => field!(Import, Bool, i, Data::Bool(i.grouped)),
         (Import, "module") => field!(Import, Text, i, Data::text(i.module.as_str())),
         (Import, "names") => field!(
@@ -128,7 +130,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                         let column = schema.tables[table]
                             .member(member)
                             .ok_or_else(|| format!("{table}: missing column {member}"))?;
-                        Ok(parameter(v, column))
+                        Ok(parameter(v, table, column))
                     })
                     .collect::<Result<_>>()?
             }
@@ -143,7 +145,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                     let optional = m["traits"].get("smithy.api#required").is_none();
                     Ok(Rc::new(Parameter {
                         name: key.clone(),
-                        ty: v.strategy.render_type(v.model, target, optional),
+                        ty: annotation(v, target, m, optional),
                     }))
                 })
                 .collect::<Result<_>>()?,
@@ -156,7 +158,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                     let mut fields: Vec<_> = schema.tables[&from.id]
                         .columns
                         .iter()
-                        .map(|c| parameter(v, c))
+                        .map(|c| parameter(v, &from.id, c))
                         .collect();
                     for join in joins {
                         let model = name(&join.table.id);
@@ -183,7 +185,15 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 fields,
             }));
         } else if op.output != "smithy.api#Unit" {
-            response.push(annotation(v, &op.output, false));
+            let member = match query {
+                Some(Query::Insert {
+                    table, returning, ..
+                }) if returning.len() == 1 && v.shape(&op.output)["type"] != "structure" => {
+                    &v.shape(table)["members"][&returning[0]]
+                }
+                _ => &serde_json::Value::Null,
+            };
+            response.push(annotation(v, &op.output, member, false));
         }
         if matches!(query, Some(Query::SelectOne { .. })) {
             response.push("None".into());
@@ -209,6 +219,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
         .collect::<BTreeSet<_>>();
     let datetime = used.contains("datetime");
     let decimal = used.contains("Decimal");
+    let uuid = used.contains("uuid.UUID");
     let mut imports = BTreeMap::new();
     for id in v.models.iter().map(String::as_str).chain(
         schema
@@ -250,25 +261,28 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
         imports: imports.into_values().map(Rc::new).collect(),
         datetime,
         decimal,
+        uuid,
     })
 }
 
-fn annotation(v: &View<'_>, id: &str, optional: bool) -> String {
-    if v.shape(id)["traits"]
-        .get("smithplates.codegen.sql#sqlUuid")
-        .is_some()
-    {
-        format!("{}{}", name(id), if optional { " | None" } else { "" })
+fn annotation(v: &View<'_>, id: &str, member: &serde_json::Value, optional: bool) -> String {
+    if let Some(ty) = crate::sql_models::uuid_type(v, id, member) {
+        format!("{ty}{}", if optional { " | None" } else { "" })
     } else {
         v.strategy.render_type(v.model, id, optional)
     }
 }
 
-fn parameter(v: &View<'_>, col: &Column) -> Rc<Parameter> {
+fn parameter(v: &View<'_>, table: &str, col: &Column) -> Rc<Parameter> {
     let optional = !col.required && !col.primary && col.generation.is_none();
     Rc::new(Parameter {
         name: col.member.clone(),
-        ty: annotation(v, &col.target, optional),
+        ty: annotation(
+            v,
+            &col.target,
+            &v.shape(table)["members"][&col.member],
+            optional,
+        ),
     })
 }
 
@@ -281,7 +295,7 @@ fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<
                 Expression::CountAll | Expression::Aggregate(Aggregate::Count, _) => "int".into(),
                 Expression::Aggregate(Aggregate::Avg, _) => "float | None".into(),
                 Expression::Column(c) | Expression::Aggregate(_, c) => {
-                    let col = std::iter::once(&select.from)
+                    let (table, col) = std::iter::once(&select.from)
                         .chain(select.joins.iter().map(|j| &j.table))
                         .find(|t| t.alias == c.alias)
                         .and_then(|t| {
@@ -289,12 +303,18 @@ fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<
                                 .columns
                                 .iter()
                                 .find(|x| x.name == c.column)
+                                .map(|col| (&t.id, col))
                         })
                         .ok_or_else(|| format!("unknown column {}.{}", c.alias, c.column))?;
                     if matches!(projection.expression, Expression::Aggregate(..)) {
-                        annotation(v, &col.target, true)
+                        annotation(
+                            v,
+                            &col.target,
+                            &v.shape(table)["members"][&col.member],
+                            true,
+                        )
                     } else {
-                        parameter(v, col).ty.clone()
+                        parameter(v, table, col).ty.clone()
                     }
                 }
             };

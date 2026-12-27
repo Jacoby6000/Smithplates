@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException
 
 from generated.petstore.api.category_detail import CategoryDetail
 from generated.petstore.api.category_summary import CategorySummary
@@ -50,6 +53,20 @@ from generated.petstore.db.order_status import OrderStatus as DbOrderStatus
 from generated.petstore.db.pet_species import PetSpecies as DbPetSpecies
 from generated.petstore.db.pet_status import PetStatus as DbPetStatus
 from server.database import RepositoryBundle
+
+
+def _lookup_id(value: str) -> UUID | None:
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
+def _reference_id(value: str) -> UUID:
+    identifier = _lookup_id(value)
+    if identifier is None:
+        raise HTTPException(status_code=422, detail="Expected a UUID reference")
+    return identifier
 
 
 def _postal_from_generated(address: Any) -> PostalAddress:
@@ -108,24 +125,27 @@ class PetstoreRepositoryService:
             name=request.name,
             status=DbPetStatus(request.status.value),
             species=DbPetSpecies(request.species.value),
-            category_id=request.category_id,
-            owner_id=request.owner_id or "",
+            category_id=_reference_id(request.category_id),
+            owner_id=_reference_id(request.owner_id) if request.owner_id is not None else None,
             tag_count=request.tag_count,
             tags=GeneratedPetTags(items=request.tags),
             featured_attribute=featured,
             photo=request.photo or b"",
             adopted_at=adopted_at,
         )
-        return created.id
+        return str(created.id)
 
     async def get_pet(self, pet_id: str) -> PetDetail | None:
-        record = await self._repositories.pets.get_pet_record(id=pet_id)
+        key = _lookup_id(pet_id)
+        if key is None:
+            return None
+        record = await self._repositories.pets.get_pet_record(id=key)
         if record is None:
             return None
         profile = record.pet_profiles[0] if record.pet_profiles else None
         owner = (
             OwnerSummary(
-                id=record.owner.id,
+                id=str(record.owner.id),
                 full_name=record.owner.full_name,
                 mailing_address=_postal_from_generated(record.owner.mailing_address),
                 created_at=record.owner.created_at,
@@ -134,12 +154,12 @@ class PetstoreRepositoryService:
             else None
         )
         return PetDetail(
-            id=record.id,
+            id=str(record.id),
             name=record.name,
             status=PetStatus(record.status.value),
             species=PetSpecies(record.species.value),
-            category_id=record.category_id,
-            owner_id=record.owner_id or None,
+            category_id=str(record.category_id),
+            owner_id=str(record.owner_id) if record.owner_id is not None else None,
             tag_count=record.tag_count,
             tags=list(record.tags.items),
             attributes=[
@@ -154,50 +174,59 @@ class PetstoreRepositoryService:
             created_at=record.created_at,
             updated_at=record.updated_at,
             category=CategorySummary(
-                id=record.category.id,
+                id=str(record.category.id),
                 name=record.category.name,
-                store_id=record.category.store_id,
+                store_id=str(record.category.store_id),
             ),
-            store=StoreSummary(id=record.store.id, name=record.store.name),
+            store=StoreSummary(id=str(record.store.id), name=record.store.name),
             owner=owner,
             profile=(
-                PetProfileSummary(id=profile.id, biography=profile.biography, pet_id=profile.pet_id)
+                PetProfileSummary(id=str(profile.id), biography=profile.biography, pet_id=str(profile.pet_id))
                 if profile is not None
                 else None
             ),
         )
 
     async def update_pet(self, pet_id: str, request: UpdatePetBody) -> bool:
+        key = _lookup_id(pet_id)
+        if key is None:
+            return False
         adopted_at = request.adopted_at or datetime.now(tz=UTC)
         featured = _attribute_value_from_union(request.attributes[0].value)
         updated = await self._repositories.pets.update_pet_record(
             name=request.name,
             status=DbPetStatus(request.status.value),
             species=DbPetSpecies(request.species.value),
-            category_id=request.category_id,
-            owner_id=request.owner_id or "",
+            category_id=_reference_id(request.category_id),
+            owner_id=_reference_id(request.owner_id) if request.owner_id is not None else None,
             tag_count=request.tag_count,
             tags=GeneratedPetTags(items=request.tags),
             featured_attribute=featured,
             photo=request.photo or b"",
             adopted_at=adopted_at,
-            id=pet_id,
+            id=key,
         )
         return updated.updated
 
     async def delete_pet(self, pet_id: str) -> bool:
-        deleted = await self._repositories.pets.delete_pet_record(id=pet_id)
+        key = _lookup_id(pet_id)
+        if key is None:
+            return False
+        deleted = await self._repositories.pets.delete_pet_record(id=key)
         return deleted.deleted
 
     async def get_category(self, category_id: str) -> CategoryDetail | None:
-        record = await self._repositories.categories.get_category_record(id=category_id)
+        key = _lookup_id(category_id)
+        if key is None:
+            return None
+        record = await self._repositories.categories.get_category_record(id=key)
         if record is None:
             return None
         return CategoryDetail(
-            id=record.id,
+            id=str(record.id),
             name=record.name,
-            store_id=record.store_id,
-            store=StoreSummary(id=record.store.id, name=record.store.name),
+            store_id=str(record.store_id),
+            store=StoreSummary(id=str(record.store.id), name=record.store.name),
         )
 
     async def place_order(self, request: PlaceOrderInput) -> str:
@@ -206,14 +235,17 @@ class PetstoreRepositoryService:
             status=DbOrderStatus(request.status.value),
             priority=DbOrderPriority(request.priority.value),
         )
-        return created.id
+        return str(created.id)
 
     async def get_order(self, order_id: str) -> OrderDetail | None:
-        record = await self._repositories.orders.get_order_record(id=order_id)
+        key = _lookup_id(order_id)
+        if key is None:
+            return None
+        record = await self._repositories.orders.get_order_record(id=key)
         if record is None:
             return None
         return OrderDetail(
-            id=record.id,
+            id=str(record.id),
             label=record.label,
             status=OrderStatus(record.status.value),
             priority=OrderPriority(record.priority.value),
@@ -222,7 +254,7 @@ class PetstoreRepositoryService:
             lines=[
                 OrderLineDetail(
                     id=line.id,
-                    order_id=line.order_id,
+                    order_id=str(line.order_id),
                     pet_id=line.pet_id,
                     quantity=line.quantity,
                     unit_price_cents=line.unit_price_cents,
@@ -236,9 +268,9 @@ class PetstoreRepositoryService:
         store_id = await self._seed_store()
         category = await self._repositories.categories.create_category_record(
             name="Dogs",
-            store_id=store_id,
+            store_id=UUID(store_id),
         )
-        return store_id, category.id
+        return store_id, str(category.id)
 
     async def seed_fulfillment_orders(self) -> dict[str, str]:
         """Seed one single-line order per FulfillmentState variant; return their ids by variant."""

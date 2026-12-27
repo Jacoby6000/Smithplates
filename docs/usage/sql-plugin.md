@@ -228,6 +228,26 @@ with the directory containing `v1_initial_schema.sql`.
 
 See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
 
+## Python UUID values
+
+`@sqlUuid` on a string shape or member and `@sqlAutoUuid` on a member
+produce `uuid.UUID` values. Named types keep aliases such as
+`AccountId = uuid.UUID`. The same mapping applies to foreign keys,
+joined rows and derived insert results, including a `String` field in
+an output structure that returns a UUID column. Unannotated text IDs
+remain `str` unless they reference a UUID column.
+
+Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
+with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
+keys from inserts. Repository methods reject strings for UUID arguments
+with `TypeError`; use `None` for a nullable column. At an HTTP boundary,
+convert the returned UUID to text with `str(value)`.
+
+PostgreSQL uses Psycopg's native UUID adapter. SQLite stores canonical
+hyphenated text. Reads parse that text, so check existing data for invalid
+UUIDs before upgrading. UUID values inside typed JSON fields and collections
+also round-trip as strings in storage. The SQL schema stays unchanged.
+
 ## Python JSON value mapping
 
 Named scalars use the same Python types and codecs as their Smithy primitives,

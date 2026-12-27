@@ -431,17 +431,15 @@ fn join_tables(
         if edge.reverse {
             member = plural(member);
         }
-        let mut fields = table.columns.clone();
-        for c in &mut fields {
-            c.optional |= edge.optional;
-        }
+        // The row guard handles a missing joined object. Within a present
+        // object, required columns (including UUID keys) stay non-null.
         nested.push(Nested {
             member,
             shape: name(id).into(),
             collection: edge.reverse,
             optional: edge.optional,
             offset,
-            fields,
+            fields: table.columns.clone(),
         });
         previous.push((alias, table));
     }

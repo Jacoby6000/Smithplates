@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
+  for UUID columns, generated keys and their foreign keys. Convert text IDs
+  with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
 - Replaced the Scala build, Scalate runtime and Maven publishing workflows.
   Use the [migration guide](docs/usage/rust-migration.md) to import the
   standalone trait definitions and switch to `run::`.

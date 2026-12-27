@@ -1,6 +1,7 @@
 # Generated from petstore.db#OrderRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -39,11 +40,11 @@ async def test_derived_sql_methods_lifecycle(order_repository_service: OrderRepo
         label="integration-label", status=OrderStatus.APPROVED, priority=OrderPriority.HIGH
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await order_repository_service.get_order_record(id=entity_id)
     assert isinstance(fetched, GetOrderRecordResult)
+    assert fetched.id == entity_id
     assert fetched.label == "integration-label"
     assert fetched.status == OrderStatus.APPROVED
     assert fetched.priority == OrderPriority.HIGH
@@ -62,8 +63,7 @@ async def test_derived_sql_methods_transaction_commit(
             label="integration-label", status=OrderStatus.APPROVED, priority=OrderPriority.HIGH, transaction=connection
         )
         entity_id = entity_id_result.id
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await order_repository_service.get_order_record(id=entity_id, transaction=connection)
         assert isinstance(fetched, GetOrderRecordResult)
@@ -94,8 +94,7 @@ async def test_derived_sql_methods_transaction_rollback(
         label="integration-label", status=OrderStatus.APPROVED, priority=OrderPriority.HIGH, transaction=connection
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await order_repository_service.get_order_record(id=entity_id)

@@ -77,6 +77,12 @@ version and schema hash in `_smithplates_migrations`.
 
 ## Change map
 
+`ddl::uuid_member` follows the physical foreign key used by DDL.
+Use it for Python models, repository bindings and generated test values.
+Insert wrappers also need the source table: a plain `String` result can
+return a UUID column. Exercise both drivers with `sql-uuid`, including
+its hand-written invalid input and storage tests.
+
 | Change | Rust source | Fixture to start with |
 | --- | --- | --- |
 | Schema order and physical types | [ddl](../../rust/generator/src/ddl/) | `sql-self-referential-foreign-key-with-dependent` |

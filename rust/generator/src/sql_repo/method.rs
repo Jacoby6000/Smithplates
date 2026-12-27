@@ -17,6 +17,15 @@ impl Column {
             } else {
                 bind
             }
+        } else if self.reader == "uuid" {
+            let mut bind = format!("_require_uuid({key})");
+            if !postgres {
+                bind = format!("str({bind})");
+            }
+            if self.optional {
+                bind = format!("None if {key} is None else {bind}");
+            }
+            bind
         } else if let Some(bind) = self.timestamp_bind(postgres) {
             let guard = if self.optional {
                 format!("None if {key} is None else ")

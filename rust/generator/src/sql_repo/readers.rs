@@ -36,6 +36,7 @@ pub(super) fn render(
         result: match reader {
             "epoch_seconds" => "datetime",
             "decimal" => "Decimal",
+            "uuid" => "uuid.UUID",
             _ => reader,
         },
         postgres,

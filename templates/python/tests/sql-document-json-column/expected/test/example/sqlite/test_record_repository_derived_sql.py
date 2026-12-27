@@ -1,6 +1,7 @@
 # Generated from example#RecordRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def record_repository_service() -> AsyncIterator[RecordRepositoryAiosqlite
 async def test_derived_sql_methods_lifecycle(record_repository_service: RecordRepositoryAiosqliteService) -> None:
     entity_id_result = await record_repository_service.insert_record(metadata={"integration": True})
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await record_repository_service.get_record_by_id(id=entity_id)
     assert isinstance(fetched, Record)
+    assert fetched.id == entity_id
     assert fetched.metadata == {"integration": True}
 
 
@@ -55,8 +56,7 @@ async def test_derived_sql_methods_transaction_commit(
             metadata={"integration": True}, transaction=connection
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await record_repository_service.get_record_by_id(id=entity_id, transaction=connection)
         assert isinstance(fetched, Record)
@@ -83,8 +83,7 @@ async def test_derived_sql_methods_transaction_rollback(
         metadata={"integration": True}, transaction=connection
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await record_repository_service.get_record_by_id(id=entity_id)

@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 
 fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
     match ty {
+        Type::Uuid(_) if dump => format!("str(_require_uuid({value}))"),
+        Type::Uuid(_) => format!("uuid.UUID(cast(str, {value}))"),
         Type::List(inner) => {
             let item = expression(v, inner, "item", dump);
             if dump {

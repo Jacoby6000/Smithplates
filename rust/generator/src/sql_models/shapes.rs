@@ -1,7 +1,7 @@
 use super::{Field, Model};
-use crate::{View, name, namespace};
+use crate::{View, ddl::uuid_member, name, namespace};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 pub(super) const UNIT: &str = "smithy.api#Unit";
 pub(super) const DERIVED: &str = "smithplates.codegen.sql#DerivedStruct";
@@ -87,12 +87,6 @@ impl<'a> Closure<'a> {
         for (id, shape) in shapes.as_object().into_iter().flatten() {
             if shape["type"] == "structure" && has(shape, TABLE) {
                 pending.push(id.as_str());
-                for (_, member) in members(shape) {
-                    let ty = target(member)?;
-                    if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
-                        tables.aliases.insert(name(ty).to_owned());
-                    }
-                }
             }
         }
         tables.walk(shapes, pending)?;
@@ -106,17 +100,28 @@ impl<'a> Closure<'a> {
                 continue;
             }
             let shape = &shapes[id];
+            let mut visit = |member: &'a Value| -> Result<(), String> {
+                let target = target(member)?;
+                if namespace(target) != "smithy.api" && uuid_member(shapes, member) {
+                    self.aliases.insert(name(target).into());
+                }
+                pending.push(target);
+                Ok(())
+            };
             match shape["type"].as_str() {
                 Some("structure" | "union") => {
                     if !self.models.insert(id) {
                         continue;
                     }
                     for (_, member) in members(shape) {
-                        pending.push(target(member)?);
+                        visit(member)?;
                     }
                 }
-                Some("list" | "set") => pending.push(target(&shape["member"])?),
-                Some("map") => pending.push(target(&shape["value"])?),
+                Some("list" | "set") => visit(&shape["member"])?,
+                Some("map") => visit(&shape["value"])?,
+                Some("string") if has(shape, UUID) => {
+                    self.aliases.insert(name(id).into());
+                }
                 Some("enum" | "intEnum") => {
                     self.enums.insert(id);
                 }
@@ -176,11 +181,51 @@ impl<'a> Shapes<'a> {
     }
 }
 
-fn uuid(shape: &Value, member: &Value) -> bool {
-    has(member, UUID) || has(member, AUTO_UUID) || has(shape, UUID)
+pub(crate) fn uuid_type<'a>(v: &View<'_>, id: &'a str, member: &Value) -> Option<&'a str> {
+    (has(v.shape(id), UUID) || uuid_member(&v.model["shapes"], member)).then(|| {
+        if namespace(id) == "smithy.api" {
+            "uuid.UUID"
+        } else {
+            name(id)
+        }
+    })
 }
 
-pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, String> {
+/// A shared insert wrapper must describe the same UUID fields for every RETURNING clause.
+pub(super) fn insert_tables<'a>(
+    shapes: &'a Value,
+    ops: &[&str],
+) -> Result<HashMap<&'a str, &'a str>, String> {
+    let mut tables = HashMap::new();
+    for &id in ops {
+        let op = &shapes[id];
+        let Some(table) =
+            op["traits"]["smithplates.codegen.sql#sqlDeriveInsert"]["targetTable"].as_str()
+        else {
+            continue;
+        };
+        let output = target(&op["output"])?;
+        if let Some(previous) = tables.insert(output, table)
+            && previous != table
+            && members(&shapes[output]).any(|(key, _)| {
+                let uuid = |id: &str| uuid_member(shapes, &shapes[id]["members"][key]);
+                uuid(table) != uuid(previous)
+            })
+        {
+            return Err(format!(
+                "conflicting UUID columns for insert output {output}"
+            ));
+        }
+    }
+    Ok(tables)
+}
+
+pub(super) fn model(
+    v: &View<'_>,
+    id: &str,
+    direct: bool,
+    insert_table: Option<&str>,
+) -> Result<Model, String> {
     let shape = v.shape(id);
     let table = has(shape, TABLE);
     let union = shape["type"] == "union";
@@ -198,6 +243,27 @@ pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, Strin
                 } else {
                     !required(member)
                 };
+            if let Some(source) = insert_table {
+                let column = &v.shape(source)["members"][key];
+                let uuid = uuid_member(&v.model["shapes"], column);
+                let declared = uuid_member(&v.model["shapes"], member);
+                if uuid && !declared && v.shape(target(member)?)["type"] == "string" {
+                    return Ok(Field {
+                        name: key.into(),
+                        ty: if optional {
+                            "uuid.UUID | None"
+                        } else {
+                            "uuid.UUID"
+                        }
+                        .into(),
+                    });
+                }
+                if uuid != declared {
+                    return Err(format!(
+                        "{id}${key}: incompatible UUID mapping for {source}"
+                    ));
+                }
+            }
             field(v, key, member, optional, direct)
         })
         .collect::<Result<_, _>>()?;
@@ -249,8 +315,11 @@ fn python_type<'a>(
     if id == UNIT {
         return Ok(if direct { "str" } else { "None" }.into());
     }
-    if namespace(id) != "smithy.api" && uuid(shape, member) {
-        return Ok(name(id).to_owned());
+    if let Some(ty) = uuid_type(v, id, member) {
+        if shape["type"] != "string" {
+            return Err(format!("@sqlUuid requires a string target, got {id}"));
+        }
+        return Ok(ty.to_owned());
     }
     let kind = shape["type"].as_str().unwrap_or("");
     if matches!(kind, "list" | "set" | "map") {
@@ -260,7 +329,7 @@ fn python_type<'a>(
         stack.push(id);
         let map = kind == "map";
         let inner = &shape[if map { "value" } else { "member" }];
-        let mut ty = python_type(v, target(inner)?, &Value::Null, direct, stack)?;
+        let mut ty = python_type(v, target(inner)?, inner, direct, stack)?;
         stack.pop();
         if direct
             && !map

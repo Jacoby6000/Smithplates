@@ -15,7 +15,6 @@ pub(super) fn target(member: &Value) -> Result<&str, String> {
         .ok_or_else(|| "missing Smithy member target".to_owned())
 }
 
-const UUID: &str = "smithplates.codegen.sql#sqlUuid";
 const AUTO_UUID: &str = "smithplates.codegen.sql#sqlAutoUuid";
 
 pub(super) fn has(shape: &Value, key: &str) -> bool {
@@ -37,6 +36,7 @@ pub(super) fn variant(union: &str, member: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Type {
     Scalar(&'static str),
+    Uuid(String),
     Model(String),
     List(Box<Type>),
     Map(Box<Type>),
@@ -46,17 +46,18 @@ crate::expose!(self::Type {} computed { python: Text });
 
 impl Type {
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
-        let id = target(member)?;
-        if id != "smithy.api#String" && (has(member, UUID) || has(member, AUTO_UUID)) {
-            return Ok(Self::Model(id.to_owned()));
-        }
-        Self::resolve(v, id, &mut Vec::new())
+        Self::resolve(v, member, &mut Vec::new())
     }
 
-    fn resolve<'a>(v: &'a View<'_>, id: &'a str, path: &mut Vec<&'a str>) -> Result<Self, String> {
+    fn resolve<'a>(
+        v: &'a View<'_>,
+        member: &'a Value,
+        path: &mut Vec<&'a str>,
+    ) -> Result<Self, String> {
+        let id = target(member)?;
         let shape = v.shape(id);
-        if has(shape, UUID) {
-            return Ok(Self::Model(id.to_owned()));
+        if let Some(ty) = crate::sql_models::uuid_type(v, id, member) {
+            return Ok(Self::Uuid(ty.into()));
         }
         let ty = shape["type"].as_str().unwrap_or_else(|| name(id));
         let primitive = match ty {
@@ -77,7 +78,7 @@ impl Type {
                 }
                 path.push(id);
                 let child = if ty == "list" { "member" } else { "value" };
-                let inner = Box::new(Self::resolve(v, target(&shape[child])?, path)?);
+                let inner = Box::new(Self::resolve(v, &shape[child], path)?);
                 path.pop();
                 return Ok(if ty == "list" {
                     Self::List(inner)
@@ -100,6 +101,7 @@ impl Type {
 
     pub fn python(&self) -> String {
         match self {
+            Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("list[{}]", inner.python()),
             Self::Map(inner) => format!("dict[str, {}]", inner.python()),
             Self::Model(id) => name(id).into(),
@@ -121,6 +123,7 @@ impl Type {
     // Helper identities use SQL type names before Python type substitution.
     pub fn sql_name(&self) -> String {
         match self {
+            Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
             Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
             Self::Model(id) => name(id).into(),
@@ -207,6 +210,7 @@ impl Column {
         };
         let reader = match &ty {
             _ if json => "",
+            Type::Uuid(_) => "uuid",
             Type::Scalar("Timestamp") if epoch => "epoch_seconds",
             Type::Model(_) if shape["type"] == "intEnum" => "int",
             Type::Model(_) if matches!(shape["type"].as_str(), Some("enum" | "string")) => "str",

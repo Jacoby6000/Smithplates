@@ -1,6 +1,7 @@
 # Generated from example#CategoryRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def category_repository_service() -> AsyncIterator[CategoryRepositoryAiosq
 async def test_derived_sql_methods_lifecycle(category_repository_service: CategoryRepositoryAiosqliteService) -> None:
     entity_id_result = await category_repository_service.create_category(name=None, parent_category_id=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await category_repository_service.get_category(id=entity_id)
     assert isinstance(fetched, Category)
+    assert fetched.id == entity_id
     assert fetched.name is None
     assert fetched.parent_category_id is None
 
@@ -56,8 +57,7 @@ async def test_derived_sql_methods_transaction_commit(
             name=None, parent_category_id=None, transaction=connection
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await category_repository_service.get_category(id=entity_id, transaction=connection)
         assert isinstance(fetched, Category)
@@ -86,8 +86,7 @@ async def test_derived_sql_methods_transaction_rollback(
         name=None, parent_category_id=None, transaction=connection
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await category_repository_service.get_category(id=entity_id)

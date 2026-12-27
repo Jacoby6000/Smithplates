@@ -11,6 +11,7 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
+pub(crate) use shapes::uuid_type;
 use shapes::{Closure, Shapes, members};
 
 /// Shared by services in one Python output plan. Package imports and operation
@@ -18,7 +19,7 @@ use shapes::{Closure, Shapes, members};
 pub(crate) struct Cache<'a> {
     shapes: &'a Value,
     tables: Option<Closure<'a>>,
-    definitions: HashMap<(&'a str, bool), Definition>,
+    definitions: HashMap<(&'a str, bool, Option<&'a str>), Definition>,
 }
 
 enum Definition {
@@ -83,6 +84,7 @@ struct Protocol<'a> {
 }
 
 struct Imports {
+    uuid: bool,
     dataclass: bool,
     datetime: bool,
     decimal: bool,
@@ -98,6 +100,7 @@ struct LocalImport {
 crate::expose!(Models<'_> { imports, aliases, unions, structures });
 crate::expose!(Protocol<'_> { imports, service, results, operations });
 crate::expose!(Imports {
+    uuid,
     dataclass,
     datetime,
     decimal,
@@ -160,6 +163,7 @@ impl Imports {
             }
         }
         Self {
+            uuid: used.contains("uuid.UUID") || (!protocol && !shapes.aliases.is_empty()),
             dataclass,
             datetime: used.contains("datetime"),
             decimal: used.contains("Decimal"),
@@ -189,13 +193,14 @@ impl<'a> Cache<'a> {
             "models/models.ssp" => {
                 // Direct service shapes use declaration order and Smithy timestamp
                 // and collection semantics. Other services can use the same ID as a SQL row.
+                let returning = shapes::insert_tables(self.shapes, &ops)?;
                 let keys = shapes
                     .models
                     .iter()
-                    .map(|&id| (id, shapes.direct.contains(id)));
-                for (id, direct) in keys.clone() {
-                    if let Entry::Vacant(slot) = self.definitions.entry((id, direct)) {
-                        let model = shapes::model(v, id, direct)?;
+                    .map(|&id| (id, shapes.direct.contains(id), returning.get(id).copied()));
+                for (id, direct, table) in keys.clone() {
+                    if let Entry::Vacant(slot) = self.definitions.entry((id, direct, table)) {
+                        let model = shapes::model(v, id, direct, table)?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
                         } else {
