@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python HTTPX and HTTPX2 clients honor `@timestampFormat` on the list
   member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
+- Standalone HTTPX and HTTPX2 clients pass strict mypy for empty and
+  modeled responses in sync and async methods.
 
 ## [0.12.1] - 2026-12-24
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from {{ runtime }}.http.bindings import (
-    OperationHttpBinding as {% if client %}Client{% endif %}OperationHttpBinding,
+    OperationHttpBinding as {% if client %}_{% endif %}OperationHttpBinding,
 )
 from {{ runtime }}.http.bindings import (
 {%- if client %}
@@ -115,7 +115,9 @@ async def authenticate_optional_request(
 {%- endif %}
 {% endif %}
 
-OPERATION_HTTP_BINDINGS: dict[str, {% if client %}Client{% endif %}OperationHttpBinding] = {
+{% if client %}ClientOperationHttpBinding = _OperationHttpBinding
+
+{% endif %}OPERATION_HTTP_BINDINGS: dict[str, {% if client %}Client{% endif %}OperationHttpBinding] = {
 {%- for group in responses %}
     **dict.fromkeys(
         {{ group.formatted_keys() }},

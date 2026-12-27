@@ -49,7 +49,8 @@ For a successful generation the script checks two results:
    `standalone.log` and `standalone.diff` for differences.
 2. It copies the Java-launched output to `formatted/`, applies the
    [baseline formatter commands](rust-parity.md#reproduce-the-comparison),
-   then compares all files against the tracked `expected/` tree. Check
+   then compares all files against the tracked `expected/` tree with the
+   [reviewed Python typing changes](rust-parity.md#python-http-typing-changes). Check
    `golden.diff` and any `ruff-*.log` or `rustfmt.log`. TypeScript and
    nonformatted files are compared byte for byte.
 

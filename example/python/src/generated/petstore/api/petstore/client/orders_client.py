@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -40,9 +41,12 @@ class OrdersApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["get_order"],
+        return cast(
+            GetOrderOutput | OrderNotFound,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["get_order"],
+            ),
         )
 
     async def place_order(
@@ -58,7 +62,10 @@ class OrdersApiClient:
             headers=headers,
             json=place_order_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["place_order"],
+        return cast(
+            PlaceOrderOutput | ValidationError,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["place_order"],
+            ),
         )
