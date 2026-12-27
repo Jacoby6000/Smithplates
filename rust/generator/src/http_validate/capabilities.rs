@@ -126,7 +126,7 @@ pub(super) fn check(
     language: &str,
     settings: &Value,
     root: &std::path::Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let http = &settings["http"];
     let outputs = http["outputs"]
         .as_array()
@@ -151,7 +151,7 @@ pub(super) fn check(
         }
     }
     if groups.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let protected = groups
         .iter()
@@ -204,7 +204,7 @@ pub(super) fn check(
             }
         }
     }
-    Ok(())
+    Ok(protected)
 }
 
 fn parameters(strategy: &Strategy, shapes: &Value, op: &Operation<'_>) -> Result<(), String> {

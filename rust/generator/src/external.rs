@@ -11,6 +11,7 @@ use std::rc::Rc;
 mod expression;
 mod inspect;
 pub use inspect::inspect;
+pub(crate) mod record;
 mod schema;
 mod sql;
 #[cfg(test)]
@@ -20,37 +21,179 @@ use expression::Term;
 use schema::{Data, Type};
 
 type Result<T> = std::result::Result<T, String>;
-type Block<'a> = Vec<Step<'a>>;
+type Block = Vec<Step>;
 type Scope = Vec<(String, Type)>;
 
-/// `root` must be the trusted canonical directory selected by the planner.
-pub fn render(v: &View<'_>, root: &Path) -> Result<String> {
+/// One language in one generation. The planner groups jobs by artifact,
+/// so keep only the last custom deck program and the fixed set of pages.
+#[derive(Default)]
+pub(crate) struct Programs {
+    deck: Option<DeckProgram>,
+    pages: HashMap<&'static str, (Type, Block)>,
+    protected_http: bool,
+}
+
+struct DeckProgram {
+    root: PathBuf,
+    name: String,
+    bindings: schema::Bindings,
+    block: Block,
+}
+
+impl Programs {
+    // All selected services share one set of HTTP sources, including models.
+    // Validation finishes before the first HTTP page is loaded.
+    pub fn protect_http(&mut self) {
+        self.protected_http = true;
+    }
+
+    /// `root` is the canonical directory authorized by the planner.
+    pub fn render(&mut self, v: &View<'_>, root: &Path) -> Result<String> {
+        if v.settings["enableExternalTemplates"] != true {
+            return Err(format!(
+                "{}: enableExternalTemplates required for filesystem templates",
+                v.language
+            ));
+        }
+        let bindings = schema::Bindings::new(v);
+        let program = match &self.deck {
+            Some(p) if p.root == root && p.name == v.template && p.bindings == bindings => p,
+            _ => self.deck.insert(DeckProgram {
+                root: root.into(),
+                name: v.template.into(),
+                bindings,
+                block: compile(bindings, root, v.template, None, false)?,
+            }),
+        };
+        execute(v, &program.block, vec![]).map_err(|e| format!("{}: {e}", v.template))
+    }
+
+    /// Use the same typed view and postprocessing for both sources of a page.
+    pub(crate) fn page<T: askama::Template + record::Expose>(
+        &mut self,
+        v: &View<'_>,
+        name: &'static str,
+        page: &T,
+    ) -> Result<String> {
+        if v.settings["templateSourcesDirectory"].is_null() {
+            return page.render().map_err(|e| e.to_string());
+        }
+        let (ty, block) = match self.pages.entry(name) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let root = sources(v)?.ok_or("expected templateSourcesDirectory")?;
+                let program = compile(
+                    schema::Bindings::new(v),
+                    &root,
+                    name,
+                    Some(T::TYPE),
+                    self.protected_http && v.role != "sql",
+                )?;
+                entry.insert((T::TYPE, program))
+            }
+        };
+        if *ty != T::TYPE {
+            return Err(format!("inconsistent view type for {name}"));
+        }
+        execute(v, block, vec![page.data()]).map_err(|e| format!("{name}: {e}"))
+    }
+
+    pub fn verbatim(&self, v: &View<'_>, name: &str, bundled: &str) -> Result<String> {
+        let Some(root) = sources(v)? else {
+            return Ok(bundled.to_owned());
+        };
+        let path = Path::new(name);
+        let full = resolve(&root, path)?;
+        let text =
+            fs::read_to_string(full).map_err(|e| format!("cannot read template {name}: {e}"))?;
+        if self.protected_http && v.role != "sql" {
+            require_bundled(path, &text)?;
+        }
+        Ok(text)
+    }
+}
+
+fn sources(v: &View<'_>) -> Result<Option<PathBuf>> {
+    let Some(path) = v.settings["templateSourcesDirectory"].as_str() else {
+        return Ok(None);
+    };
     if v.settings["enableExternalTemplates"] != true {
+        return Err("templateSourcesDirectory requires enableExternalTemplates".into());
+    }
+    let root = v
+        .root
+        .join(path)
+        .canonicalize()
+        .map_err(|e| format!("{path}: {e}"))?;
+    if !root.is_dir() {
+        return Err(format!("expected a template source directory: {path}"));
+    }
+    Ok(Some(root))
+}
+
+fn require_bundled(path: &Path, text: &str) -> Result<()> {
+    let name = path.to_string_lossy().replace('\\', "/");
+    if crate::resources::http_page(&name) != Some(text.as_bytes()) {
         return Err(format!(
-            "{}: enableExternalTemplates required for filesystem templates",
-            v.language
+            "{name}: authenticated or signed operations require unmodified bundled HTTP sources"
         ));
     }
+    Ok(())
+}
+
+fn resolve(root: &Path, path: &Path) -> Result<PathBuf> {
+    let full = root
+        .join(path)
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve template {}: {e}", path.display()))?;
+    if !full.starts_with(root) || !full.is_file() {
+        return Err(format!(
+            "{} must be a regular file inside the deck directory",
+            path.display()
+        ));
+    }
+    Ok(full)
+}
+
+fn compile(
+    bindings: schema::Bindings,
+    root: &Path,
+    name: &str,
+    page: Option<Type>,
+    protected: bool,
+) -> Result<Block> {
     let mut compiler = Compiler {
         root,
-        view: v,
+        bindings,
+        page: page.is_some(),
+        protected,
         sources: HashMap::new(),
         stack: vec![],
         remaining: 4 * 1024 * 1024,
     };
-    let program = compiler.file(Path::new(""), v.template, &mut vec![], 0)?;
+    let mut scope = vec![];
+    if let Some(ty) = page {
+        scope.push((String::new(), ty));
+    }
+    compiler.file(Path::new(""), name, &mut scope, 0)
+}
+
+fn execute<'a>(v: &'a View<'a>, program: &Block, locals: Vec<Data<'a>>) -> Result<String> {
     let mut run = Run {
-        locals: vec![],
+        view: v,
+        locals,
         out: String::new(),
         remaining: 2_000_000,
     };
-    run.block(&program)?;
+    run.block(program)?;
     Ok(run.out)
 }
 
 struct Compiler<'a> {
     root: &'a Path,
-    view: &'a View<'a>,
+    bindings: schema::Bindings,
+    page: bool,
+    protected: bool,
     sources: HashMap<PathBuf, Rc<str>>,
     stack: Vec<PathBuf>,
     remaining: usize,
@@ -77,13 +220,13 @@ impl Source<'_> {
 
 // Terms contain only checked projections and allowlisted operations. Locals
 // occupy the same slots in the type environment and in the runtime stack.
-enum Step<'a> {
+enum Step {
     Text(String),
-    Print(Term<'a>),
-    Bind(Term<'a>),
-    Include(Block<'a>),
-    If(Vec<(Option<Term<'a>>, Block<'a>)>),
-    For(Term<'a>, Block<'a>, Block<'a>),
+    Print(Term),
+    Bind(Term),
+    Include(PathBuf, Block),
+    If(Vec<(Option<Term>, Block)>),
+    For(Term, Block, Block),
 }
 
 fn identifier<'s>(target: &Target<'s>) -> Option<&'s str> {
@@ -105,27 +248,17 @@ fn some_binding<'s>(target: &Target<'s>) -> Option<&'s str> {
     None
 }
 
-impl<'a> Compiler<'a> {
+impl Compiler<'_> {
     fn file(
         &mut self,
         parent: &Path,
         name: &str,
         scope: &mut Scope,
         depth: usize,
-    ) -> Result<Block<'a>> {
+    ) -> Result<Block> {
         crate::deck::relative(name)?;
         let path = parent.join(name);
-        let full = self
-            .root
-            .join(&path)
-            .canonicalize()
-            .map_err(|e| format!("cannot resolve template {}: {e}", path.display()))?;
-        if !full.starts_with(self.root) || !full.is_file() {
-            return Err(format!(
-                "{} must be a regular file inside the deck directory",
-                path.display()
-            ));
-        }
+        let full = resolve(self.root, &path)?;
         if self.stack.contains(&full) {
             return Err(format!("include cycle at {}", path.display()));
         }
@@ -147,19 +280,29 @@ impl<'a> Compiler<'a> {
             self.sources.insert(full.clone(), text.clone());
             text
         };
+        if self.protected {
+            require_bundled(&path, &text)?;
+        }
         // Count repeated includes too, including empty fragments.
         self.remaining = self
             .remaining
             .checked_sub(text.len() + 256)
             .ok_or("expanded template source exceeds 4 MiB")?;
+        // Match Askama's default keep_trailing_newline=false on page sources.
+        // Standalone external decks retain their literal final newline.
+        let text = if self.page {
+            text.strip_suffix('\n').unwrap_or(&text)
+        } else {
+            &text
+        };
         let src = Source {
             path: &path,
-            text: &text,
+            text,
             lines: std::iter::once(0)
                 .chain(text.match_indices('\n').map(|(i, _)| i + 1))
                 .collect(),
         };
-        let ast = Ast::from_str(&text, None, &Syntax::default()).map_err(|e| {
+        let ast = Ast::from_str(text, None, &Syntax::default()).map_err(|e| {
             src.error_at(
                 e.offset,
                 e.message.as_deref().unwrap_or("invalid Askama syntax"),
@@ -178,7 +321,7 @@ impl<'a> Compiler<'a> {
         scope: &mut Scope,
         depth: usize,
         edges: Ws,
-    ) -> Result<Block<'a>> {
+    ) -> Result<Block> {
         if depth > 48 {
             return Err(format!(
                 "{}: template nesting exceeds 48 blocks",
@@ -189,7 +332,7 @@ impl<'a> Compiler<'a> {
         let mut steps = Vec::new();
         for (i, node) in nodes.iter().enumerate() {
             let error = |msg: &str| src.err(node.span(), msg);
-            let term = |expr| src.term(self.view, scope, expr);
+            let term = |expr| src.term(self.bindings, scope, expr);
             steps.push(match node.as_ref() {
                 Node::Lit(lit) => {
                     if let Some(pos) = lit.val.find("<%") {
@@ -233,8 +376,13 @@ impl<'a> Compiler<'a> {
                     Step::Bind(value)
                 }
                 Node::Include(inc) => {
-                    let dir = src.path.parent().unwrap_or(Path::new(""));
+                    let dir = if self.page {
+                        Path::new("")
+                    } else {
+                        src.path.parent().unwrap_or(Path::new(""))
+                    };
                     Step::Include(
+                        dir.join(inc.path),
                         self.file(dir, inc.path, scope, depth + 1)
                             .map_err(|e| format!("{e}\n  {}", error("included here")))?,
                     )
@@ -244,7 +392,7 @@ impl<'a> Compiler<'a> {
                     for (idx, branch) in branches.branches.iter().enumerate() {
                         let outer = scope.len();
                         let test = if let Some(cond) = &branch.cond {
-                            let value = src.term(self.view, scope, &cond.expr)?;
+                            let value = src.term(self.bindings, scope, &cond.expr)?;
                             if let Some(target) = &cond.target {
                                 let var = some_binding(target).ok_or_else(|| {
                                     src.err(cond.span(), "expected `if let Some(name) = optional`")
@@ -278,8 +426,6 @@ impl<'a> Compiler<'a> {
                     if l.cond.is_some() {
                         return Err(error("filtered loops are unsupported; use an inner if"));
                     }
-                    let var =
-                        identifier(&l.var).ok_or_else(|| error("expected a loop variable"))?;
                     let list = term(&l.iter)?;
                     let Type::List(item) = list.ty else {
                         return Err(
@@ -287,7 +433,26 @@ impl<'a> Compiler<'a> {
                         );
                     };
                     let outer = scope.len();
-                    scope.push((var.into(), *item));
+                    if let Type::Pair(left, right) = *item {
+                        let Target::Tuple(pair) = &l.var else {
+                            return Err(error("expected two loop variables"));
+                        };
+                        let [first, second] = pair.1.as_slice() else {
+                            return Err(error("expected two loop variables"));
+                        };
+                        if !pair.0.is_empty() {
+                            return Err(error("expected a tuple pattern"));
+                        }
+                        for (var, ty) in [(first, left), (second, right)] {
+                            let var =
+                                identifier(var).ok_or_else(|| error("expected a loop variable"))?;
+                            scope.push((var.into(), *ty));
+                        }
+                    } else {
+                        let var =
+                            identifier(&l.var).ok_or_else(|| error("expected a loop variable"))?;
+                        scope.push((var.into(), *item));
+                    }
                     scope.push(("loop".into(), Type::Loop));
                     let body = self.block(src, &l.body, scope, depth + 1, Ws(l.ws1.1, l.ws2.0))?;
                     scope.truncate(outer);
@@ -345,13 +510,14 @@ fn literal(lit: &Lit<'_>, before: Option<Whitespace>, after: Option<Whitespace>)
 }
 
 struct Run<'a> {
+    view: &'a View<'a>,
     locals: Vec<Data<'a>>,
     out: String,
     remaining: usize,
 }
 
-impl<'a> Run<'a> {
-    fn block(&mut self, steps: &[Step<'a>]) -> Result<()> {
+impl Run<'_> {
+    fn block(&mut self, steps: &[Step]) -> Result<()> {
         let base = self.locals.len();
         self.remaining = self
             .remaining
@@ -360,14 +526,16 @@ impl<'a> Run<'a> {
         for step in steps {
             match step {
                 Step::Text(s) => self.out.push_str(s),
-                Step::Print(t) => self.out.push_str(&t.eval(&self.locals)?.display()),
-                Step::Bind(t) => self.locals.push(t.eval(&self.locals)?),
-                Step::Include(body) => self.block(body)?,
+                Step::Print(t) => t.eval(self.view, &self.locals)?.append_to(&mut self.out),
+                Step::Bind(t) => self.locals.push(t.eval(self.view, &self.locals)?),
+                Step::Include(path, body) => self
+                    .block(body)
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
                 Step::If(branches) => {
                     for (test, body) in branches {
                         let outer = self.locals.len();
                         if let Some(test) = test {
-                            match test.eval(&self.locals)? {
+                            match test.eval(self.view, &self.locals)? {
                                 Data::Bool(false) | Data::Optional(None) => continue,
                                 Data::Optional(Some(item)) => self.locals.push((*item).clone()),
                                 Data::Bool(true) => {}
@@ -380,7 +548,7 @@ impl<'a> Run<'a> {
                     }
                 }
                 Step::For(list, body, empty) => {
-                    let Data::List(values) = list.eval(&self.locals)? else {
+                    let Data::List(values) = list.eval(self.view, &self.locals)? else {
                         unreachable!("checked iteration")
                     };
                     if values.is_empty() {
@@ -388,7 +556,11 @@ impl<'a> Run<'a> {
                     }
                     let outer = self.locals.len();
                     for (index, value) in values.iter().enumerate() {
-                        self.locals.push(value.clone());
+                        if let Data::Pair(pair) = value {
+                            self.locals.extend([pair.0.clone(), pair.1.clone()]);
+                        } else {
+                            self.locals.push(value.clone());
+                        }
                         self.locals.push(Data::Loop(index, values.len()));
                         self.block(body)?;
                         self.locals.truncate(outer);

@@ -14,6 +14,18 @@ struct Mode {
     close: &'static str,
 }
 
+crate::expose!(Mode {
+    prefix,
+    wait,
+    client,
+    manager,
+    iterator,
+    iterable,
+    iter_bytes,
+    read,
+    close
+});
+
 impl Mode {
     fn new(sync: bool) -> Self {
         if sync {
@@ -74,6 +86,12 @@ pub(super) struct Route<'a> {
     pad: &'static str,
 }
 
+crate::expose!(Route<'_> {
+    common, mode, fw, models, class_name, methods, uploads, downloads, decimal, datetime, query,
+    encode_query, path_labels, uses_auth, signed, signed_json, masked, member_json, cast, headers,
+    url, content, request, indent, pad,
+});
+
 struct Method {
     method: String,
     name_literal: String,
@@ -101,6 +119,34 @@ struct Method {
     blob_arg: String,
     cast: bool,
 }
+
+crate::expose!(Method {
+    method,
+    name_literal,
+    uri_literal,
+    verb,
+    status,
+    params,
+    documentation,
+    annotation,
+    result_type,
+    signature,
+    signature_label,
+    blob,
+    body,
+    omitted,
+    optional_blob,
+    media,
+    header_lines,
+    path_lines,
+    query_lines,
+    upload,
+    download,
+    multipart,
+    argument,
+    blob_arg,
+    cast,
+});
 
 pub(super) fn client<'a>(
     v: &View<'_>,
@@ -176,6 +222,8 @@ pub(super) fn client<'a>(
         methods,
     })
 }
+
+crate::expose!(Framework {} methods { fresh, binding, local } computed { builtins: TextList });
 
 impl Framework {
     fn builtins(&self) -> impl Iterator<Item = &str> {

@@ -5,7 +5,7 @@ use std::path::Path;
 
 fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
     let model = model::normalize(&json!({"smithy":"2.0", "shapes": shapes}))?;
-    render(&View {
+    let view = View {
         model: &model,
         language: "python",
         settings,
@@ -22,7 +22,8 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, 
         package: "my.sdk",
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
-    })
+    };
+    render(&view, &mut Programs::default())
 }
 
 fn shapes() -> Value {

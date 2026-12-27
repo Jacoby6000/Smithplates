@@ -42,6 +42,8 @@ pub(super) enum Type {
     Map(Box<Type>),
 }
 
+crate::expose!(self::Type {} computed { python: Text });
+
 impl Type {
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
@@ -159,6 +161,12 @@ pub(super) struct Column {
     pub foreign: Option<(String, Option<String>, bool)>,
     pub reader: &'static str,
 }
+
+crate::expose!(Column {
+    member,
+    ty,
+    optional
+});
 
 impl Column {
     fn build(v: &View<'_>, field: &str, member: &Value) -> Result<Self, String> {

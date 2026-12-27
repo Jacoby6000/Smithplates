@@ -85,7 +85,7 @@ fn ambiguous_relationships_are_rejected_before_rendering() {
     }});
     let ops = ["demo.db#Read".to_owned()];
     let err = Cache::new(&model)
-        .render(&view(&model, &strategy, &ops))
+        .render(&view(&model, &strategy, &ops), &mut Programs::default())
         .unwrap_err();
     assert!(err.contains("ambiguous foreign key"), "{err}");
 }
@@ -106,7 +106,8 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
     let ops = ["demo.db#Run".to_owned()];
     let v = view(&model, &strategy, &ops);
     let mut cache = Cache::new(&model);
-    let artifacts = cache.enums(&v).unwrap();
+    let mut programs = Programs::default();
+    let artifacts = cache.enums(&v, &mut programs).unwrap();
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].0, "demo/db/state.py");
     assert!(
@@ -114,7 +115,7 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
             .1
             .ends_with("    A = \"A\"\n    Z = \"a\\\"b\\\\c\\nd\"\n")
     );
-    let protocol = cache.render(&v).unwrap();
+    let protocol = cache.render(&v, &mut programs).unwrap();
     assert!(protocol.contains("from custom.repo.state import State"));
     assert!(protocol.contains("from custom.repo.models.class__models import (\n    Failure,"));
     assert!(protocol.contains("states: list[State] | None,"));
@@ -151,26 +152,30 @@ fn shared_tables_keep_service_order_types_and_local_enums() {
         ..local
     };
     let mut cache = Cache::new(&model);
-    assert!(cache.enums(&remote).unwrap().is_empty());
-    assert_eq!(cache.enums(&local).unwrap()[0].0, "demo/db/state.py");
-    let indirect = cache.render(&remote).unwrap();
+    let mut programs = Programs::default();
+    assert!(cache.enums(&remote, &mut programs).unwrap().is_empty());
+    assert_eq!(
+        cache.enums(&local, &mut programs).unwrap()[0].0,
+        "demo/db/state.py"
+    );
+    let indirect = cache.render(&remote, &mut programs).unwrap();
     assert!(
         indirect.contains(
             "class Row:\n    id: str\n    state: State | None\n    when: datetime | None"
         )
     );
     assert!(indirect.contains("class Request:"));
-    let direct = cache.render(&local).unwrap();
+    let direct = cache.render(&local, &mut programs).unwrap();
     assert!(direct.contains("class Row:\n    when: float | None\n    id: str"));
     assert!(!direct.contains("class Request:"));
-    assert_eq!(cache.render(&remote).unwrap(), indirect);
+    assert_eq!(cache.render(&remote, &mut programs).unwrap(), indirect);
     let bad = ["other#Bad".to_owned()];
     let invalid = View {
         operations: &bad,
         ..remote
     };
     assert_eq!(
-        cache.render(&invalid).unwrap_err(),
+        cache.render(&invalid, &mut programs).unwrap_err(),
         "undefined SQL shape other#Missing"
     );
 }

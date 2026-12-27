@@ -32,7 +32,7 @@
     status_code={{ op.status }},
 {% endif %}{% if op.default_body %}    dependencies=[{{ fw.get("Depends") }}({{ fw.get("reject_null_body") }})],
 {% endif %}    responses={
-{% for status in op.statuses %}{% if *status == op.status && op.response_blob %}        {{ status }}: {
+{% for status in op.statuses %}{% if status == &op.status && op.response_blob %}        {{ status }}: {
             "description": "Response",
             "content": { {{- op.response_media }}: {"schema": {"type": "string", "format": "binary"}}},
         },

@@ -6,12 +6,16 @@ struct Import<'a> {
     request: bool,
 }
 
+crate::expose!(Import<'_> { name, module, request });
+
 struct Method<'a> {
     name: &'a str,
     params: Vec<String>,
     result: String,
     doc: String,
 }
+
+crate::expose!(Method<'_> { name, params, result, doc });
 
 #[derive(Template)]
 #[template(path = "fastapi/protocol.py", escape = "none")]
@@ -26,6 +30,8 @@ struct Protocol<'a> {
     datetime: bool,
     auth: bool,
 }
+
+crate::expose!(Protocol<'_> { s, group, fw, imports, methods, streams, decimal, datetime, auth });
 
 fn method<'a>(val: &Validation<'_>, op: &'a Operation<'_>, native: bool) -> Method<'a> {
     let fw = &val.fw;
@@ -177,6 +183,12 @@ struct Adapter {
     schema: String,
 }
 
+crate::expose!(Adapter {
+    name,
+    shared,
+    schema
+});
+
 struct Route<'a> {
     name: &'a str,
     namespace: &'a str,
@@ -220,6 +232,14 @@ struct Route<'a> {
     call: String,
     result: String,
 }
+
+crate::expose!(Route<'_> {
+    name, namespace, method, verb, path, params, fields, payload, adapters, manual, signed,
+    signature, signature_schema, signature_adapter, key, location, values, auth, auth_name,
+    authenticate, indent, required, blob, media, adapter, document, text, streaming,
+    optional_blob, limits, target, default, value, default_body, response_blob, response_media,
+    response, status, statuses, call, result,
+});
 
 impl<'a> Route<'a> {
     fn new(
@@ -457,11 +477,18 @@ struct Routes<'a> {
     validation: bool,
 }
 
+crate::expose!(Routes<'_> {
+    s, group, fw, imports, operations, raw, extra, export, payloads, adapters, after, decimal,
+    body, request, blobs, exceptions, headers, paths, queries, datetime, limits, optional_streams,
+    dispatch, signed, signed_json, unsigned, auth, defaults, validation,
+});
+
 pub(super) fn render(
     v: &View<'_>,
     s: &Service<'_>,
     ops: &[Operation<'_>],
     schema: &RequestSchema,
+    programs: &mut Programs,
 ) -> Result<String, String> {
     let group = Group::new(v, v.tag.ok_or("Missing FastAPI route tag")?);
     let rest: Vec<_> = ops.iter().filter(|op| !op.ws).collect();
@@ -523,7 +550,7 @@ pub(super) fn render(
         let streams = rest
             .iter()
             .any(|op| op.streaming() || op.response_blob.is_some_and(|b| b.streaming));
-        return text(Protocol {
+        let page = Protocol {
             s,
             group: &group,
             fw,
@@ -533,7 +560,8 @@ pub(super) fn render(
             decimal,
             datetime,
             auth,
-        });
+        };
+        return programs.page(v, "fastapi/protocol.py", &page).map(text);
     }
     let operations = rest
         .iter()
@@ -560,7 +588,7 @@ pub(super) fn render(
     };
     let limits = operations.iter().any(|op| !op.limits.is_empty());
     let blobs = operations.iter().any(|op| op.response_blob);
-    text(Routes {
+    let page = Routes {
         s,
         group: &group,
         fw,
@@ -592,5 +620,6 @@ pub(super) fn render(
         defaults: operations.iter().any(|op| op.default_body),
         validation: rendered.contains(&format!("{}.", fw.validation)),
         operations,
-    })
+    };
+    programs.page(v, "fastapi/routes.py", &page).map(text)
 }

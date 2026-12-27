@@ -52,11 +52,11 @@ from starlette.requests import HTTPConnection
 
 AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
 {%- for scheme in schemes %}
-    {{ self::literal(scheme.id) }}: AuthSchemeBinding(
-        scheme_id={{ self::literal(scheme.id) }},
-        location={{ self::literal(scheme.location) }},
-        name={{ self::literal(scheme.name) }},
-        prefix={{ scheme.prefix_literal(client) }},
+    {{ scheme.id }}: AuthSchemeBinding(
+        scheme_id={{ scheme.id }},
+        location={{ scheme.location }},
+        name={{ scheme.name }},
+        prefix={{ scheme.prefix }},
     ),
 {%- endfor %}
 }
@@ -65,9 +65,9 @@ AUTH_SCHEME_BINDINGS: dict[str, AuthSchemeBinding] = {
 OPERATION_AUTH_BINDINGS: dict[str, OperationAuthBinding] = {
 {%- for group in authentication %}
     **dict.fromkeys(
-        {{ self::string_tuple(group.keys, 8) }},
+        {{ group.formatted_keys() }},
         OperationAuthBinding(
-            {% if client %}alternatives{% else %}scheme_ids{% endif %}={{ self::string_tuple(group.binding.ids, 12) }},
+            {% if client %}alternatives{% else %}scheme_ids{% endif %}={{ group.binding.formatted_ids() }},
             allows_anonymous={% if group.binding.anonymous %}True{% else %}False{% endif %},
         ),
     ),
@@ -118,21 +118,21 @@ async def authenticate_optional_request(
 OPERATION_HTTP_BINDINGS: dict[str, {% if client %}Client{% endif %}OperationHttpBinding] = {
 {%- for group in responses %}
     **dict.fromkeys(
-        {{ self::string_tuple(group.keys, 8) }},
+        {{ group.formatted_keys() }},
         responses(
 {%- for variant in group.binding %}
-{%- if variant.headers.is_empty() && variant.static_headers.is_empty() %}
-            ResponseVariantBinding({{ self::literal(variant.type_name) }}, {{ variant.status }}, {{ self::optional_literal(variant.media_type) }}),
+{%- if !variant.has_headers() && !variant.has_static_headers() %}
+            ResponseVariantBinding({{ variant.type_literal() }}, {{ variant.status }}, {{ variant.media_type_literal() }}),
 {%- else %}
             ResponseVariantBinding(
-                {{ self::literal(variant.type_name) }},
+                {{ variant.type_literal() }},
                 {{ variant.status }},
-                {{ self::optional_literal(variant.media_type) }},
-{%- if !variant.headers.is_empty() %}
-                header_bindings={{ response::pairs(variant.headers) }},
+                {{ variant.media_type_literal() }},
+{%- if variant.has_headers() %}
+                header_bindings={{ variant.header_pairs() }},
 {%- endif %}
-{%- if !variant.static_headers.is_empty() %}
-                static_headers={{ response::pairs(variant.static_headers) }},
+{%- if variant.has_static_headers() %}
+                static_headers={{ variant.static_header_pairs() }},
 {%- endif %}
             ),
 {%- endif %}
@@ -140,4 +140,4 @@ OPERATION_HTTP_BINDINGS: dict[str, {% if client %}Client{% endif %}OperationHttp
         ),
     ),
 {%- endfor %}
-}{{ "\n" }}
+}{{ "\n" -}}

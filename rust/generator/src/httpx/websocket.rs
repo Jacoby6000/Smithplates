@@ -7,6 +7,12 @@ struct MessageField {
     annotation: String,
 }
 
+crate::expose!(MessageField {
+    name,
+    presence,
+    annotation
+});
+
 struct Connection {
     method: String,
     labels: Vec<String>,
@@ -19,6 +25,19 @@ struct Connection {
     output: String,
     members: Vec<MessageField>,
 }
+
+crate::expose!(Connection {
+    method,
+    labels,
+    name_literal,
+    path_literal,
+    connect_path,
+    auth,
+    connection,
+    input,
+    output,
+    members,
+});
 
 #[derive(Template)]
 #[template(path = "httpx/websocket_client.txt", escape = "none")]
@@ -38,6 +57,11 @@ pub(super) struct Websocket<'a> {
     member_messages: bool,
     aliased: bool,
 }
+
+crate::expose!(Websocket<'_> {
+    common, fw, ops, imports, auth, socket_type, needs_json, datetime, decimal, path_labels,
+    has_output, has_auth, member_messages, aliased,
+});
 
 pub(super) fn client<'a>(
     v: &View<'_>,

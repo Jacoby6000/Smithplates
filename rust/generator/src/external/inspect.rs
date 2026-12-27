@@ -31,9 +31,9 @@ pub fn inspect(v: &View<'_>) -> Result<Value> {
         roots.push("sql_protocol");
     }
     for key in roots {
-        let term = schema::root(v, key)?;
+        let term = schema::root(schema::Bindings::new(v), key)?;
         types[key] = format!("{:?}", term.ty).into();
-        values[key] = describe(v, term.ty, term.eval(&[])?)?;
+        values[key] = describe(v, term.ty, term.eval(v, &[])?)?;
     }
     Ok(json!({"types": types, "values": values}))
 }
@@ -112,8 +112,9 @@ fn describe<'a>(v: &'a View<'a>, ty: Type, value: Data<'a>) -> Result<Value> {
     };
     let mut result = json!({});
     for key in keys {
-        let term = schema::property(v, Term::constant(ty, value.clone()), key)?;
-        result[*key] = describe(v, term.ty, term.eval(&[])?)?;
+        let parent = Term::new(ty, |_, locals| Ok(locals[0].clone()));
+        let term = schema::property(parent, key)?;
+        result[*key] = describe(v, term.ty, term.eval(v, std::slice::from_ref(&value))?)?;
     }
     Ok(result)
 }

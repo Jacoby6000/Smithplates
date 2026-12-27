@@ -6,6 +6,8 @@ struct Label<'a> {
     ty: String,
 }
 
+crate::expose!(Label<'_> { name, argument, ty });
+
 struct Endpoint<'a> {
     name: &'a str,
     method: &'a str,
@@ -22,6 +24,11 @@ struct Endpoint<'a> {
     dispatch: String,
     args: Vec<String>,
 }
+
+crate::expose!(Endpoint<'_> {
+    name, method, path, auth, optional, authenticate, labels, input, validated, output, keys,
+    fields, dispatch, args,
+});
 
 #[derive(Template)]
 #[template(path = "fastapi/websocket.py", escape = "none")]
@@ -46,6 +53,11 @@ struct WebSockets<'a> {
     connection: &'static str,
     indent: &'static str,
 }
+
+crate::expose!(WebSockets<'_> {
+    s, fw, ops, imports, auth, inputs, messages, decimal, datetime, paths, keys, annotated,
+    field, after, configure, extra, validation, connection, indent,
+});
 
 fn input(v: &View<'_>, op: &Operation<'_>) -> String {
     match op.body {
@@ -86,6 +98,7 @@ pub(super) fn render(
     s: &Service<'_>,
     ops: &[Operation<'_>],
     schema: &RequestSchema,
+    programs: &mut Programs,
 ) -> Result<String, String> {
     let ws: Vec<_> = ops.iter().filter(|op| op.ws).collect();
     let mut reserved = Names::new();
@@ -238,7 +251,7 @@ pub(super) fn render(
         .join("\n");
     let keys = endpoints.iter().any(|op| !op.keys.is_empty());
     let uses = |key: &str| annotations.contains(&format!("{}(", fw.get(key)));
-    text(WebSockets {
+    let page = WebSockets {
         s,
         fw,
         imports,
@@ -258,5 +271,6 @@ pub(super) fn render(
         connection,
         indent,
         ops: endpoints,
-    })
+    };
+    programs.page(v, "fastapi/websocket.py", &page).map(text)
 }

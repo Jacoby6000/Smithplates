@@ -31,6 +31,7 @@ fn check(m: &Value, language: &str, settings: &Value) -> Result<Vec<String>, Str
         settings,
         std::path::Path::new("."),
     )
+    .map(|(warnings, _)| warnings)
 }
 
 fn python(m: &Value) -> Result<Vec<String>, String> {
@@ -457,6 +458,51 @@ fn signatures_are_checked_across_all_http_services() {
     m["shapes"][OP]["output"]["target"] = json!(OUTPUT);
     m["shapes"]["example#Share"]["input"]["target"] = json!(UNIT);
     reject(&m, "only supported on HTTP input payloads");
+}
+
+#[test]
+fn protected_services_require_original_http_pages_and_includes() {
+    let tmp = tempfile::tempdir().unwrap();
+    for group in ["fastapi", "httpx", "py_models", "py_bindings"] {
+        let dest = tmp.path().join(group);
+        std::fs::create_dir(&dest).unwrap();
+        for entry in std::fs::read_dir(std::path::Path::new("templates").join(group)).unwrap() {
+            let file = entry.unwrap();
+            if file.path().is_file() {
+                std::fs::copy(file.path(), dest.join(file.file_name())).unwrap();
+            }
+        }
+    }
+    let settings = json!({"python":{
+        "enableExternalTemplates":true,"templateSourcesDirectory":".",
+        "http":{"server":{},"client":{"httpLibrary":"httpx2","mode":"both"},
+            "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}
+    }});
+    let generator = crate::Generator::new(&settings, tmp.path()).unwrap();
+    let mut bearer = api();
+    bearer["shapes"][API]["traits"][BEARER] = json!({});
+    let mut socket = bearer.clone();
+    socket["shapes"][OP]["traits"][SOCKET] = json!({});
+    socket["shapes"][OP]["input"]["target"] = json!(UNIT);
+    socket["shapes"][OUTPUT] =
+        json!({"type":"union","members":{"event":{"target":"smithy.api#String"}}});
+    for (model, file) in [
+        (&bearer, "py_bindings/operation_bindings.py"),
+        (&bearer, "py_models/model_validation.py"),
+        (&socket, "httpx/websocket_client.txt"),
+        (&signed(), "fastapi/operation.py"),
+    ] {
+        generator.generate(model).unwrap();
+        let path = tmp.path().join(file);
+        let original = std::fs::read(&path).unwrap();
+        std::fs::write(&path, "# replaced").unwrap();
+        let err = generator.generate(model).unwrap_err().message;
+        assert!(
+            err.contains(file) && err.contains("unmodified bundled HTTP"),
+            "{err}"
+        );
+        std::fs::write(path, original).unwrap();
+    }
 }
 
 #[test]

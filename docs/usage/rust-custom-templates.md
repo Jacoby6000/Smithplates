@@ -106,6 +106,51 @@ which requires migration. Replace Scala declarations, code and `${...}`
 interpolation with typed expressions, loops and includes; update `template`
 in `outputs.json` to the new filename.
 
+## Edit the Python template sources
+
+To change an existing Python page while keeping the bundled output plan,
+copy `generator/templates` from the matching source archive to `pages/`
+in your project. In a checkout the directory is
+[`rust/generator/templates`](../../rust/generator/templates/). Keep the
+subdirectories intact. Add these two fields to your `python` settings:
+
+```json
+{
+  "python": {
+    "enableExternalTemplates": true,
+    "templateSourcesDirectory": "pages",
+    "http": {
+      "server": { "webFramework": "fastapi" },
+      "outputs": [{ "sourceOutputDir": "src", "testOutputDir": "tests" }]
+    }
+  }
+}
+```
+
+For example, add `# Generated structure: {{ class }}` to the first line of
+`pages/py_models/structure.py`. Run the same command again. Every structure
+module now names its generated class in a comment. No Rust tools are needed.
+
+- The directory supplies HTTP models, bindings, FastAPI, HTTPX/HTTPX2 and
+  SQL pages, fragments and their verbatim helpers. Each selected source
+  must exist. Missing files and type errors stop generation. A new call
+  reloads the sources, including when reusing a `Generator`.
+- If any selected operation uses authentication or `@signedBy`, the HTTP
+  pages, includes and helpers used by that generation must match the
+  bundled sources byte-for-byte. This protects the generated transport
+  checks. You can still edit SQL sources in the same project.
+- Page variables come from the renderer for that file. Start with the fields
+  and methods in the matching version of the page. These can change between
+  versions. `--inspect` describes the neutral deck binding. It does not
+  expose the renderer's internal fields.
+- Page includes start at `pages/`. As in bundled Askama, a single trailing
+  newline is stripped from each parsed file. Verbatim helpers retain it.
+  Python pages also support loops over pairs, `optional.iter()` and the
+  methods exposed for their specific types.
+- The bundled decks, static deck assets, SQL migrations and Rust code that
+  prepares data or assembles fragments stay in the executable. Additional
+  decks and overrides still use their own directories and the variables below.
+
 ## Variables and fields
 
 `Text`, `Bool` and `Int` can be printed. Use `for` to read a `List` and

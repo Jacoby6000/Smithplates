@@ -58,6 +58,7 @@ jobs:
       - name: Audit v0.12.1 references and check native and stdin results against Scala goldens
         shell: bash
         run: |
+          python3 -B scripts/rust-benchmark/test_scale.py
           scripts/rust-parity/project.sh
           scripts/rust-parity/compare.sh | tee rust/target/comparison.log
           report=$(sed -n 's/^Report: //p' rust/target/comparison.log)

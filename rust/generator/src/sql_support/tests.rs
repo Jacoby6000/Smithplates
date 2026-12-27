@@ -14,7 +14,7 @@ fn generate(model: &Value, settings: &Value, template: &str) -> String {
         .filter(|(_, s)| s["type"] == "operation")
         .map(|(id, _)| id.clone())
         .collect::<Vec<_>>();
-    render(&View {
+    let view = View {
         model,
         language: "python",
         settings,
@@ -31,8 +31,8 @@ fn generate(model: &Value, settings: &Value, template: &str) -> String {
         package: "custom.storage",
         strategy: &Strategy::new("python").unwrap(),
         root: Path::new("."),
-    })
-    .unwrap()
+    };
+    render(&view, &mut Programs::default()).unwrap()
 }
 
 fn schema() -> Value {

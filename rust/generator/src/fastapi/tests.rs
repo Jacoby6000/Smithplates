@@ -46,6 +46,7 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> String {
             root: Path::new("."),
         },
         &mut None,
+        &mut Programs::default(),
     )
     .unwrap()
 }

@@ -4,6 +4,7 @@ set -euo pipefail
 install=$(realpath "${1:?pass the unpacked binary distribution directory}")
 consumer=$(realpath "${2:?pass the separate Rust host executable}")
 version=${3:?pass the distribution version}
+pages=${4:?pass the source distribution template directory}
 dist="$(dirname "$0")/../../rust/target/dist"
 mkdir -p "$dist"
 work=$(mktemp -d "$dist/offline.XXXXXXXX")
@@ -101,5 +102,20 @@ diff -ru "$work/edited" "$work/output/generated"
 echo 'API {{ service.id }}' > "$leaf"
 generate
 diff -ru "$work/first" "$work/output/generated"
+
+# Use the actual source archive in an installation with no compiler or network.
+cp -R "$pages" "$project/pages"
+cat > "$project/python.json" <<'JSON'
+{"python":{"http":{"server":{"webFramework":"fastapi"},"client":{"httpLibrary":"httpx"},
+  "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}}}
+JSON
+sed 's/"python":{/"python":{"enableExternalTemplates":true,"templateSourcesDirectory":"pages",/' \
+    "$project/python.json" > "$project/runtime.json"
+cli --settings python.json --output /output/bundled < "$project/model.json"
+cli --settings runtime.json --output /output/runtime < "$project/model.json"
+diff -ru "$work/output/bundled" "$work/output/runtime"
+echo '# Runtime page: {{ class }}' >> "$project/pages/py_models/structure.py"
+cli --settings runtime.json --output /output/changed < "$project/model.json"
+grep -rFx '# Runtime page: Item' "$work/output/changed"
 test -z "$(find "$work/home" -mindepth 1 -print -quit)"
 echo 'Offline CLI and Rust host outputs match. Template edits, diagnostics and recovery passed.'

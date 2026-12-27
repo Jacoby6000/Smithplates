@@ -5,7 +5,7 @@ from __future__ import annotations
 {% endif %}{% if imports.decimal %}from decimal import Decimal
 {% endif %}{% if imports.protocol %}from typing import Protocol, TypeVar
 {% endif %}{% if !imports.local.is_empty() %}
-{% for (module, names) in imports.local %}from {{ module }} import {% match names %}{% when LocalImport::Enum with (class) %}{{ class }}{% when LocalImport::Models with (models) %}(
-{% for class in models %}    {{ class }},
-{% endfor %}){% endmatch %}
+{% for (module, names) in imports.local %}from {{ module }} import {% if let Some(class) = names.class %}{{ class }}{% else %}(
+{% for class in names.models %}    {{ class }},
+{% endfor %}){% endif %}
 {% endfor %}{% endif %}

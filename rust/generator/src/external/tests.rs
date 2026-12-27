@@ -1,7 +1,11 @@
-use super::{inspect, render};
+use super::{Programs, inspect};
 use crate::{Strategy, View};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
+
+fn render(v: &View<'_>, root: &Path) -> super::Result<String> {
+    Programs::default().render(v, root)
+}
 
 fn example(run: impl FnOnce(View<'_>, &Path)) {
     let tmp = tempfile::tempdir().unwrap();
@@ -37,6 +41,43 @@ fn example(run: impl FnOnce(View<'_>, &Path)) {
         },
         &root,
     );
+}
+
+#[test]
+fn reuse_binds_each_job_and_rechecks_different_schemas_and_directories() {
+    example(|mut v, root| {
+        let mut programs = Programs::default();
+        fs::write(
+            root.join(v.template),
+            "{{ package }}:{{ model.name }}:{{ operations.len() }}",
+        )
+        .unwrap();
+        v.subject = Some("demo#Item");
+        assert_eq!(programs.render(&v, root).unwrap(), "catalog:Item:1");
+        v.subject = Some("demo#Catalog");
+        v.package = "second";
+        v.operations = &[];
+        assert_eq!(programs.render(&v, root).unwrap(), "second:Catalog:0");
+        v.subject = Some("demo#GetItem");
+        assert!(
+            programs
+                .render(&v, root)
+                .unwrap_err()
+                .contains("Operation binding")
+        );
+        v.subject = None;
+        assert!(
+            programs
+                .render(&v, root)
+                .unwrap_err()
+                .contains("requires a single")
+        );
+        v.subject = Some("demo#Item");
+        let other = root.join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join(v.template), "{{ model.kind }}").unwrap();
+        assert_eq!(programs.render(&v, &other).unwrap(), "structure");
+    });
 }
 
 #[test]

@@ -6,11 +6,25 @@ const API_KEY: &str = "smithy.api#httpApiKeyAuth";
 const COOKIE: &str = "smithplates.codegen.http#httpCookieAuth";
 const ANONYMOUS: &str = "smithy.api#noAuth";
 
-pub(super) struct Scheme {
+pub(super) struct SchemeLiterals {
     pub id: String,
     pub location: String,
     pub name: String,
-    pub prefix: Option<String>,
+    pub prefix: String,
+}
+
+crate::expose!(SchemeLiterals {
+    id,
+    location,
+    name,
+    prefix
+});
+
+pub(super) struct Scheme {
+    id: String,
+    location: String,
+    name: String,
+    prefix: Option<String>,
 }
 
 impl Scheme {
@@ -22,8 +36,8 @@ impl Scheme {
         }
     }
 
-    pub fn prefix_literal(&self, client: &bool) -> String {
-        match &self.prefix {
+    pub fn literals(&self, client: bool) -> SchemeLiterals {
+        let prefix = match &self.prefix {
             Some(text)
                 if !client
                     && !text.contains(['"', '\\'])
@@ -32,6 +46,12 @@ impl Scheme {
                 format!("\"\"\"{text}\"\"\"")
             }
             prefix => super::optional_literal(prefix),
+        };
+        SchemeLiterals {
+            id: super::literal(&self.id),
+            location: super::literal(&self.location),
+            name: super::literal(&self.name),
+            prefix,
         }
     }
 }
@@ -43,11 +63,17 @@ pub(super) struct ServiceAuth {
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Auth {
-    pub ids: Vec<String>,
+    ids: Vec<String>,
     pub anonymous: bool,
 }
 
+crate::expose!(Auth { anonymous } computed { formatted_ids: Text });
+
 impl Auth {
+    pub fn formatted_ids(&self) -> String {
+        super::string_tuple(&self.ids, 12)
+    }
+
     pub fn authenticated(&self) -> bool {
         self.ids.iter().any(|id| id != ANONYMOUS)
     }

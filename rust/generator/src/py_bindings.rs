@@ -5,9 +5,9 @@ mod response;
 #[cfg(test)]
 mod tests;
 
-use crate::{View, name};
+use crate::{View, external::Programs, name};
 use askama::Template;
-use auth::{Auth, Scheme, ServiceAuth};
+use auth::{Auth, SchemeLiterals, ServiceAuth};
 use response::Variant;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -17,16 +17,34 @@ use std::collections::BTreeMap;
 struct Bindings {
     runtime: String,
     client: bool,
-    schemes: Vec<Scheme>,
+    schemes: Vec<SchemeLiterals>,
     websocket_auth: bool,
     authentication: Vec<Group<Auth>>,
     responses: Vec<Group<Vec<Variant>>>,
 }
 
+crate::expose!(Bindings {
+    runtime,
+    client,
+    schemes,
+    websocket_auth,
+    authentication,
+    responses
+});
+
 struct Group<T> {
     keys: Vec<String>,
     binding: T,
 }
+
+impl<T> Group<T> {
+    fn formatted_keys(&self) -> String {
+        string_tuple(&self.keys, 8)
+    }
+}
+
+crate::expose!(Group<Auth> { binding } computed { formatted_keys: Text });
+crate::expose!(Group<Vec<Variant>> { binding } computed { formatted_keys: Text });
 
 fn groups<T>(bindings: BTreeMap<T, Vec<String>>) -> Vec<Group<T>> {
     let mut groups: Vec<_> = bindings
@@ -71,7 +89,7 @@ fn runtime_module(v: &View<'_>) -> String {
         .join(v.strategy.separator())
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let client = match v.role {
         "client" => true,
         "server" => false,
@@ -126,14 +144,13 @@ pub fn render(v: &View<'_>) -> Result<String, String> {
             .or_insert_with(Vec::new)
             .extend(keys);
     }
-    Bindings {
+    let bindings = Bindings {
         runtime: runtime_module(v),
         client,
-        schemes: auth.schemes,
+        schemes: auth.schemes.iter().map(|s| s.literals(client)).collect(),
         websocket_auth,
         authentication: groups(authentication),
         responses: groups(responses),
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    };
+    programs.page(v, "py_bindings/operation_bindings.py", &bindings)
 }

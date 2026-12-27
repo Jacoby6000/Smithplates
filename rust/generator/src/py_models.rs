@@ -1,6 +1,6 @@
 //! Python HTTP model modules and the shared wire validation helpers.
 
-use crate::{View, name, namespace};
+use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,23 +25,37 @@ impl ValidationCache {
     }
 }
 
-pub(crate) fn render(v: &View<'_>, cache: &mut ValidationCache) -> Result<String, String> {
+pub(crate) fn render(
+    v: &View<'_>,
+    cache: &mut ValidationCache,
+    programs: &mut Programs,
+) -> Result<String, String> {
     let template = v.template.strip_prefix("models/").unwrap_or(v.template);
     match template {
         // The static helpers are shared by both HTTP roles.
-        "__init__.ssp" => Ok(include_str!("../templates/py_models/__init__.py").into()),
-        "http_problem.ssp" => Ok(include_str!("../templates/py_models/http_problem.py").into()),
-        "model_validation.ssp" => {
-            Ok(include_str!("../templates/py_models/model_validation.py").into())
-        }
+        "__init__.ssp" => programs.verbatim(
+            v,
+            "py_models/__init__.py",
+            include_str!("../templates/py_models/__init__.py"),
+        ),
+        "http_problem.ssp" => programs.verbatim(
+            v,
+            "py_models/http_problem.py",
+            include_str!("../templates/py_models/http_problem.py"),
+        ),
+        "model_validation.ssp" => programs.verbatim(
+            v,
+            "py_models/model_validation.py",
+            include_str!("../templates/py_models/model_validation.py"),
+        ),
         _ => {
             let id = v
                 .subject
                 .ok_or_else(|| format!("{} needs a model", v.template))?;
             match template {
-                "enum.ssp" => enumeration(v, id),
-                "structure.ssp" => Module::new(v, id, false, cache)?.structure(),
-                "union.ssp" => Module::new(v, id, true, cache)?.union(),
+                "enum.ssp" => enumeration(v, id, programs),
+                "structure.ssp" => Module::new(v, id, false, cache)?.structure(programs),
+                "union.ssp" => Module::new(v, id, true, cache)?.union(programs),
                 _ => Err(format!("unknown Python model template: {}", v.template)),
             }
         }
@@ -96,8 +110,9 @@ struct Enum<'a> {
     base: &'static str,
     values: BTreeMap<&'a str, String>,
 }
+crate::expose!(Enum<'_> {class, base, values});
 
-fn enumeration(v: &View<'_>, id: &str) -> Result<String, String> {
+fn enumeration(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, String> {
     let shape = v.shape(id);
     let int = shape["type"] == "intEnum";
     let mut values = BTreeMap::new();
@@ -113,13 +128,15 @@ fn enumeration(v: &View<'_>, id: &str) -> Result<String, String> {
         };
         values.insert(key, rendered);
     }
-    Enum {
-        class: v.strategy.class(name(id)),
-        base: if int { "IntEnum" } else { "StrEnum" },
-        values,
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    programs.page(
+        v,
+        "py_models/enum.py",
+        &Enum {
+            class: v.strategy.class(name(id)),
+            base: if int { "IntEnum" } else { "StrEnum" },
+            values,
+        },
+    )
 }
 
 fn variant(class: &str, field: &str) -> String {
@@ -401,7 +418,7 @@ impl<'a> Module<'a> {
         }
     }
 
-    fn structure(&self) -> Result<String, String> {
+    fn structure(&self, programs: &mut Programs) -> Result<String, String> {
         let shape = self.v.shape(self.id);
         let problem = &shape["traits"]["smithplates.codegen.http#httpProblem"];
         let policy = &shape["traits"]["smithplates.codegen.http#modelPolicy"];
@@ -495,21 +512,23 @@ impl<'a> Module<'a> {
         if extra.is_none() {
             request_base.push_str(&format!(", extra={}", literal(&self.validation.extra)));
         }
-        Structure {
-            imports: self.imports(false, problem.is_object(), !shadowed.is_empty(), &overrides),
-            class: &self.class,
-            base,
-            declarations,
-            input: self.input(),
-            request_name: &self.validation.export,
-            request_base,
-            overrides,
-        }
-        .render()
-        .map_err(|e| e.to_string())
+        programs.page(
+            self.v,
+            "py_models/structure.py",
+            &Structure {
+                imports: self.imports(false, problem.is_object(), !shadowed.is_empty(), &overrides),
+                class: &self.class,
+                base,
+                declarations,
+                input: self.input(),
+                request_name: &self.validation.export,
+                request_base,
+                overrides,
+            },
+        )
     }
 
-    fn union(&self) -> Result<String, String> {
+    fn union(&self, programs: &mut Programs) -> Result<String, String> {
         let mut variants = Vec::new();
         let mut overrides = Vec::new();
         let mut names = Vec::new();
@@ -561,21 +580,24 @@ impl<'a> Module<'a> {
             .map(|v| v.field.clone())
             .collect::<Vec<_>>();
         let suffix = self.v.strategy.member(name(self.id));
-        Union {
-            imports: self.imports(true, false, aliases, &fields),
-            class: &self.class,
-            variants,
-            shared: union_alias(&names),
-            input: self.input(),
-            overrides,
-            request_name: &self.validation.export,
-            request: union_alias(&requests),
-            adapter: self.fw("TypeAdapter"),
-            suffix: suffix.strip_suffix('_').unwrap_or(&suffix),
-        }
-        .render()
-        .map(|body| body + "\n")
-        .map_err(|e| e.to_string())
+        programs
+            .page(
+                self.v,
+                "py_models/union.py",
+                &Union {
+                    imports: self.imports(true, false, aliases, &fields),
+                    class: &self.class,
+                    variants,
+                    shared: union_alias(&names),
+                    input: self.input(),
+                    overrides,
+                    request_name: &self.validation.export,
+                    request: union_alias(&requests),
+                    adapter: self.fw("TypeAdapter"),
+                    suffix: suffix.strip_suffix('_').unwrap_or(&suffix),
+                },
+            )
+            .map(|body| body + "\n")
     }
 }
 
@@ -606,6 +628,9 @@ struct Variant {
     base: String,
     field: String,
 }
+crate::expose!(Structure<'_> {imports, class, base, declarations, input, request_name, request_base, overrides});
+crate::expose!(Variant { class, base, field });
+crate::expose!(Union<'_> {imports, class, variants, shared, input, overrides, request_name, request, adapter, suffix});
 
 #[derive(Template)]
 #[template(path = "py_models/union.py", escape = "none")]

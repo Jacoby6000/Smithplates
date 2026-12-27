@@ -8,12 +8,16 @@ fn collect(dir: &Path, root: &Path, assets: &mut Vec<String>) {
         let ty = entry.file_type().unwrap();
         if ty.is_dir() {
             collect(&path, root, assets);
-        } else if ty.is_file()
-            && matches!(
-                path.extension().and_then(|s| s.to_str()),
-                Some("json" | "py" | "pyi" | "ts" | "rs")
-            )
-        {
+        } else if ty.is_file() {
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if !matches!(ext, "json" | "py" | "pyi" | "ts" | "rs")
+                && !(root == Path::new("templates") && ext == "txt")
+            {
+                continue;
+            }
             let key = path
                 .strip_prefix(root)
                 .unwrap()
@@ -47,11 +51,19 @@ fn main() {
         ));
     }
     assets.sort();
+    let pages = Path::new("templates");
+    let mut http = Vec::new();
+    for group in ["fastapi", "httpx", "py_bindings", "py_models"] {
+        collect(&pages.join(group), pages, &mut http);
+    }
+    http.sort();
     fs::write(
         Path::new(&env::var_os("OUT_DIR").unwrap()).join("assets.rs"),
         format!(
-            "pub fn asset(key:&str)->Option<&'static [u8]> {{match key {{ {} _ => None }} }}",
-            assets.join("\n")
+            "pub fn asset(key:&str)->Option<&'static [u8]> {{match key {{ {} _ => None }} }}
+             pub fn http_page(key:&str)->Option<&'static [u8]> {{match key {{ {} _ => None }} }}",
+            assets.join("\n"),
+            http.join("\n")
         ),
     )
     .unwrap();

@@ -1,3 +1,4 @@
+use crate::{View, external::Programs};
 use askama::Template;
 
 pub(super) fn row_args(postgres: bool, named: bool) -> &'static str {
@@ -21,8 +22,16 @@ struct Reader<'a> {
     key: &'a str,
 }
 
-pub(super) fn render(reader: &str, postgres: bool, named: bool) -> Result<String, String> {
-    Reader {
+crate::expose!(Reader<'_> { reader, result, postgres, named, args, key });
+
+pub(super) fn render(
+    v: &View<'_>,
+    reader: &str,
+    postgres: bool,
+    named: bool,
+    programs: &mut Programs,
+) -> Result<String, String> {
+    let page = Reader {
         reader,
         result: match reader {
             "epoch_seconds" => "datetime",
@@ -33,9 +42,8 @@ pub(super) fn render(reader: &str, postgres: bool, named: bool) -> Result<String
         named,
         args: row_args(postgres, named),
         key: if named { "column" } else { "index" },
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    };
+    programs.page(v, "sql_repo/reader.py.askama", &page)
 }
 
 #[derive(Template)]
@@ -45,13 +53,17 @@ struct Timestamp {
     postgres: bool,
 }
 
-pub(super) fn timestamp(bind: &str, postgres: bool) -> Result<String, String> {
-    Timestamp {
+crate::expose!(Timestamp { epoch, postgres });
+
+pub(super) fn timestamp(
+    v: &View<'_>,
+    bind: &str,
+    postgres: bool,
+    programs: &mut Programs,
+) -> Result<String, String> {
+    let page = Timestamp {
         epoch: bind == "epoch_seconds",
         postgres,
-    }
-    .render()
-    .map_err(|e| e.to_string())
+    };
+    programs.page(v, "sql_repo/bind_timestamp.py.askama", &page)
 }
-
-pub(super) const NAMED_ROW: &str = include_str!("../../templates/sql_repo/named_row.py");

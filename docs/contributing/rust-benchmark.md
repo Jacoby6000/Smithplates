@@ -137,7 +137,7 @@ relative template paths.
 Each sample starts a fresh process and publishes into a fresh empty directory.
 The timer includes reading stdin, validation, planning, rendering and writes.
 One warm-up pair is discarded. Sample order alternates. Every run checks
-relative paths, file hashes, stdout and stderr against the first baseline run.
+relative paths, file bytes, stdout and stderr against the first baseline run.
 The report includes individual timings and binary, input and output hashes.
 Model assembly and projection happen outside this measurement.
 
@@ -159,6 +159,73 @@ implementation shares that analysis within a single output selection. Larger
 models benefit most. Other builds ran concurrently. At 1,000 operations the
 baseline ranged from 26.1 to 35.8 seconds and the candidate from 416 to 583 ms.
 These timings do not predict the speedup of a complete Java Smithy build.
+
+## Compare bundled and runtime Python sources
+
+Use one release executable and its matching [page sources](../usage/rust-custom-templates.md#edit-the-python-template-sources).
+Run from the repository root:
+
+```sh
+python3 -B scripts/rust-benchmark/test_scale.py
+taskset -c 6 python3 scripts/rust-benchmark/scale.py rust/target/release/smithplates \
+  --template-sources rust/generator/templates --operations 1000 --groups 12 --samples 16
+```
+
+For Petstore, set `RUN` to the paired Java benchmark directory above:
+
+```sh
+for case in http sql combined; do
+  taskset -c 6 python3 scripts/rust-benchmark/scale.py rust/target/release/smithplates \
+    --template-sources rust/generator/templates --samples 48 \
+    --model "$RUN/$case-host-1/out/source/model/model.json" \
+    --settings "$RUN/$case-rust-1/settings.json"
+done
+```
+
+Before timing, the script edits disposable copies and requires markers
+from each selected renderer: FastAPI, HTTPX, operation bindings, models
+and SQL protocols. With SQL dialects enabled, it also checks a repository
+method and each dialect's transaction helper. Use workloads that emit
+those pages. Static-only outputs and protected HTTP services cannot run
+the edit probe. The timed runs use the unmodified files. The source manifest
+covers all seven Python template directories, including unused pages.
+
+Both modes use the same typed Rust views, output plan, static deck assets,
+DDL and repository assembly. Runtime mode loads, checks and interprets each
+selected page in process. Checked programs live for one generation; each
+render binds new values. No generated files are cached.
+
+Linux x86-64, Core Ultra 9 285H, Rust 1.100.1, `b57f0857`, 48 paired samples
+for Petstore and 16 for scaled workloads. Times are medians in milliseconds.
+The ratio is the median of per-pair runtime time divided by bundled time.
+It can differ from dividing the two medians.
+
+| Workload | Files | Bundled | Runtime | Paired ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Petstore HTTP | 77 | 13.93 | 21.87 | 1.58× |
+| Petstore SQL | 30 | 10.10 | 13.59 | 1.34× |
+| Petstore combined | 107 | 19.38 | 30.67 | 1.58× |
+| 300 POST operations | 657 | 108.11 | 125.38 | 1.17× |
+| 1,000 POST operations | 2,057 | 402.58 | 442.55 | 1.10× |
+
+The fixed parsing cost matters most for small projects. Timings vary
+with machine load: a separate 16-pair run during other builds measured
+1.61×, 1.37×, 1.52×, 1.04× and 1.06× respectively. All paths, bytes and
+diagnostics matched in both runs.
+
+To check the overall speedup at 1,000 operations, a separate run compared
+the original Rust CLI (`689ccbb8`) with both modes of `b57f0857`. After
+one warmup, the six rounds used all six possible execution orders. Median
+times were 28,722 ms for the original, 470 ms bundled and 499 ms with
+runtime sources. Median within-round speedups were 62.23× and 57.53×.
+All 2,057 files and both diagnostic streams matched.
+
+On the 300-operation runtime case, Callgrind attributed 19.94 million
+instructions to loading and checking pages (`external::compile`) and 29.65
+million to interpretation (`external::execute`), out of 401.13 million for
+the whole CLI. Parsing alone fell from 183.42 million instructions in a
+development build that rechecked each artifact to 15.73 million with
+program reuse. Instruction counts exclude kernel time and disk waits.
 
 ## Paired run, 2026-12-26
 

@@ -48,7 +48,7 @@ pub fn validate(
     language: &str,
     settings: &Value,
     root: &std::path::Path,
-) -> Result<Vec<String>, String> {
+) -> Result<(Vec<String>, bool), String> {
     let shapes = &model["shapes"];
     let api = &shapes[service];
     let invalid = |reason: String| format!("Invalid @httpService '{service}': {reason}");
@@ -105,8 +105,9 @@ pub fn validate(
         return Err(failures.join("\n"));
     }
     check_models(model, service, operations)?;
-    capabilities::check(shapes, service, &checked, language, settings, root).map_err(invalid)?;
-    Ok(warnings)
+    let protected = capabilities::check(shapes, service, &checked, language, settings, root)
+        .map_err(invalid)?;
+    Ok((warnings, protected))
 }
 
 struct Operation<'a> {

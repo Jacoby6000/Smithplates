@@ -6,7 +6,7 @@ use crate::{model::Service, name, namespace};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-pub(super) struct Protocol {
+pub(crate) struct Protocol {
     operations: Vec<Rc<Method>>,
     results: Vec<Rc<ResultModel>>,
     imports: Vec<Rc<Import>>,
@@ -14,23 +14,23 @@ pub(super) struct Protocol {
     decimal: bool,
 }
 
-pub(super) struct Method {
+pub(crate) struct Method {
     name: String,
     response: String,
     parameters: Vec<Rc<Parameter>>,
 }
 
-pub(super) struct ResultModel {
+pub(crate) struct ResultModel {
     name: String,
     fields: Vec<Rc<Parameter>>,
 }
 
-pub(super) struct Parameter {
+pub(crate) struct Parameter {
     name: String,
     ty: String,
 }
 
-pub(super) struct Import {
+pub(crate) struct Import {
     module: String,
     names: BTreeSet<String>,
     grouped: bool,
@@ -40,7 +40,7 @@ pub(super) fn available(v: &View<'_>) -> bool {
     v.language == "python" && v.role == "sql"
 }
 
-pub(super) fn property<'a>(base: Term<'a>, key: &str) -> Result<Term<'a>> {
+pub(super) fn property(base: Term, key: &str) -> Result<Term> {
     use Type::*;
     macro_rules! field {
         ($variant:ident, $ty:expr, $item:ident, $expr:expr) => {

@@ -1,6 +1,7 @@
 use crate::{
     Generation, Strategy, View,
     deck::{self, Artifact, Source},
+    external::Programs,
     model::{self, Service, selector},
     name, namespace,
 };
@@ -58,6 +59,7 @@ pub fn generate(
     let mut result = Generation::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
+        let mut programs = Programs::default();
         for (feature, marker) in [("sql", model::SQL), ("http", model::HTTP)] {
             let section = &settings[feature];
             if section.is_null() {
@@ -72,14 +74,18 @@ pub fn generate(
                 }
             } else {
                 for service in &available {
-                    result.warnings.extend(crate::http_validate::validate(
+                    let (warnings, protected) = crate::http_validate::validate(
                         model,
                         &service.id,
                         &service.operations,
                         language,
                         settings,
                         root,
-                    )?);
+                    )?;
+                    result.warnings.extend(warnings);
+                    if protected {
+                        programs.protect_http();
+                    }
                 }
             }
             for (index, entry) in section["outputs"]
@@ -147,7 +153,7 @@ pub fn generate(
                         section,
                         target,
                     };
-                    plan.run(&mut result, &outputs, sql, &mut inspect)
+                    plan.run(&mut result, &outputs, sql, &mut inspect, &mut programs)
                         .map_err(|e| {
                             format!("{language}.{feature}.outputs[{index}] {role}: {e}")
                         })?;
@@ -197,6 +203,7 @@ impl Plan<'_> {
         outputs: &[Artifact],
         sql: bool,
         inspect: &mut Inspection<'_>,
+        programs: &mut Programs,
     ) -> Result<()> {
         let mut paths = BTreeMap::new();
         let mut jobs = vec![];
@@ -223,7 +230,7 @@ impl Plan<'_> {
             for service in self.services {
                 let package = self.package(namespace(&service.id));
                 let view = self.view(service, &package);
-                for (file, text) in cache.sql_models.enums(&view)? {
+                for (file, text) in cache.sql_models.enums(&view, programs)? {
                     let path = self.destination(false, &file)?;
                     if paths.contains_key(&path) {
                         return Err(format!("Duplicate resolved output path '{path}'"));
@@ -263,15 +270,16 @@ impl Plan<'_> {
             }
             let data = match &a.source {
                 Source::Copy(bytes) => bytes.clone(),
-                Source::Template(dir) => crate::external::render(&v, dir)
+                Source::Template(dir) => programs
+                    .render(&v, dir)
                     .map_err(|e| format!("{}: {e}", a.id))?
                     .into_bytes(),
                 Source::Bundled => {
                     // A model group can narrow the set of reserved class names.
                     let text = if a.binding.kind == "model" && g.members.is_some() {
-                        render(&v, &mut RenderCache::new(self.model))
+                        render(&v, &mut RenderCache::new(self.model), programs)
                     } else {
-                        render(&v, &mut cache)
+                        render(&v, &mut cache, programs)
                     }
                     .map_err(|e| format!("{} ({}): {e}", a.id, g.service.id))?;
                     if text.is_empty() && sql {
@@ -504,24 +512,24 @@ impl<'a> RenderCache<'a> {
     }
 }
 
-fn render(v: &View<'_>, cache: &mut RenderCache<'_>) -> Result<String> {
+fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) -> Result<String> {
     match (v.language, v.role, v.template) {
         ("rust", _, _) => crate::reqwest::render(v),
         ("typescript", "models", _) => crate::ts_models::render(v),
         ("typescript", "client", _) => crate::ts_client::render(v),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
-            cache.sql_models.render(v)
+            cache.sql_models.render(v, programs)
         }
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
-            crate::sql_repo::render(v)
+            crate::sql_repo::render(v, programs)
         }
-        ("python", "sql", _) => crate::sql_support::render(v),
+        ("python", "sql", _) => crate::sql_support::render(v, programs),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {
-            crate::py_models::render(v, &mut cache.py_models)
+            crate::py_models::render(v, &mut cache.py_models, programs)
         }
-        ("python", _, "operation_bindings.ssp") => crate::py_bindings::render(v),
-        ("python", "server", _) => crate::fastapi::render(v, &mut cache.fastapi),
-        ("python", "client", _) => crate::httpx::render(v),
+        ("python", _, "operation_bindings.ssp") => crate::py_bindings::render(v, programs),
+        ("python", "server", _) => crate::fastapi::render(v, &mut cache.fastapi, programs),
+        ("python", "client", _) => crate::httpx::render(v, programs),
         _ => Err(format!("no bundled renderer for {}", v.id)),
     }
 }

@@ -6,6 +6,7 @@ use std::{
 
 mod ddl;
 mod external;
+pub(crate) use external::record::expose;
 mod fastapi;
 mod http_validate;
 mod httpx;
