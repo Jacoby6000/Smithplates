@@ -15,6 +15,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import assets
+
 
 SCRIPTS = Path(__file__).resolve().parent
 RUST = SCRIPTS.parents[1] / "rust"
@@ -208,12 +210,41 @@ serde_json = {{ version = "1", features = ["preserve_order", "arbitrary_precisio
     return app / "target/debug/dist-consumer"
 
 
+def check_assets(stage: Path, check: Path, install: Path, version: str, host: str) -> None:
+    assets.verify(stage, version, host)
+    assets.verify(check, version, host)
+    if (stage / assets.INVENTORY).read_bytes() != (check / assets.INVENTORY).read_bytes():
+        raise ValueError("non-reproducible standalone inventory")
+    for name, member in assets.members(host).items():
+        expected = (install / member).read_bytes()
+        for directory in (stage, check):
+            if (directory / name).read_bytes() != expected:
+                raise ValueError(f"{name} differs from archived {member}")
+
+        # Exercise the download verifier with a missing file and a same-size edit.
+        path = check / name
+        original = path.rename(check / "original")
+        for fault in ("missing", "modified"):
+            if fault == "modified":
+                path.write_bytes(bytes([expected[0] ^ 1]) + expected[1:])
+            try:
+                assets.verify(check, version, host)
+            except ValueError as error:
+                if name not in str(error):
+                    raise
+            else:
+                raise ValueError(f"accepted {fault} asset: {name}")
+        original.replace(path)
+    print("Standalone inventories match. All six files match the archive.", flush=True)
+    print("Rejected missing and modified copies of each standalone asset.", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="rebuild offline, compare archives and check the CLI against a separate Rust host",
+        help="rebuild offline, compare archives and assets, and check CLI output against a Rust host",
     )
     args = parser.parse_args()
     host = rustc("host-tuple")
@@ -230,19 +261,22 @@ def main() -> None:
         workspace = unpack(source, stage / "build", files)
         distribution = traits | build(workspace, host, False)
         binary = archive(stage, f"{base}-{host}", distribution)
+        assets.stage(stage, version, host, distribution)
         if args.verify:
             check = stage / "check"
             check.mkdir()
             # Rebuild the same snapshot, even if a contributor edits the checkout.
             other = archive(check, f"{base}-src", dict(reversed(files.items())))
             standalone = unpack(other, check, files)
-            rebuilt = build(standalone, host, True)
-            second = archive(check, f"{base}-{host}", traits | rebuilt)
+            rebuilt = traits | build(standalone, host, True)
+            second = archive(check, f"{base}-{host}", rebuilt)
+            assets.stage(check, version, host, rebuilt)
             for artifact in (source, binary):
                 if artifact.read_bytes() != (check / artifact.name).read_bytes():
                     raise ValueError(f"non-reproducible archive: {artifact.name}")
             print("Source and binary archives match across clean builds.", flush=True)
             install = unpack(second, stage / "clean install", distribution)
+            check_assets(stage, check, install, version, host)
             consumer = build_consumer(standalone, version)
             subprocess.run(
                 [
@@ -251,6 +285,7 @@ def main() -> None:
                     consumer,
                     version,
                     standalone / "generator/templates",
+                    stage / f"smithplates-{host}",
                 ],
                 cwd=stage,
                 check=True,
@@ -263,6 +298,9 @@ def main() -> None:
             published = artifact.replace(DIST / artifact.name)
             checksum.replace(DIST / checksum.name)
             print(f"{published.name}: {published.stat().st_size:,} bytes, {digest}")
+        for name in (*assets.members(host), assets.INVENTORY):
+            (stage / name).replace(DIST / name)
+        print(f"Standalone assets: {DIST / assets.INVENTORY}")
 
 
 if __name__ == "__main__":

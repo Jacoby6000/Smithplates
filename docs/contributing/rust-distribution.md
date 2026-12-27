@@ -1,8 +1,9 @@
 # Build and release the Rust distribution
 
 The [Rust distribution workflow](../../.github/workflows/rust-distribution.yml)
-uploads one GitHub Actions artifact containing the Linux x86-64 glibc CLI,
-the standalone Rust source workspace and a SHA-256 file for each archive.
+uploads one GitHub Actions artifact containing the Linux x86-64 glibc CLI
+and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs
+and `smithplates-assets.json`.
 It has read-only repository access and publishes no release or crates.
 
 ## Start a build
@@ -32,7 +33,15 @@ To reproduce the packaging step from the repository root:
 
 ```sh
 python3 scripts/rust-dist/package.py --verify
+python3 scripts/rust-dist/assets.py rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
 ```
+
+Use the version in `rust/generator/Cargo.toml` and the native target.
+The packager stages the raw CLI and IDLs from the same bytes used for the
+binary archive. It compares two clean builds, checks the six files against
+the unpacked archive and tests missing files and same-length edits. The
+standalone process runs without the archive mounted. Local and manual
+branch dry runs leave tags and published assets untouched.
 
 See [build requirements and offline checks](../usage/rust-install.md#build-and-verify-distributions).
 After [projecting the fixtures](rust-parity.md), run
@@ -63,6 +72,9 @@ complete line, including the filename, with its `.sha256` file.
    with **Verify archive names and SHA-256 digests** in the trusted run.
    The checksum files alone cannot establish who built the archives.
    See [CLI installation](../usage/rust-install.md#verify-and-unpack).
+4. [Verify the standalone files](../usage/rust-install.md#verify-standalone-files)
+   against the inventory digest in the same run. The flat files and JSON
+   inventory are for dry runs only.
 
 ## Publish manually
 
