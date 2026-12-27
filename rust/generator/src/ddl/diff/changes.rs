@@ -64,6 +64,15 @@ impl<'a> Changes<'a> {
             );
         }
         let mut prior: BTreeMap<_, _> = before.columns.iter().map(|c| (c.member, c)).collect();
+        // ALTER TABLE ADD COLUMN appends. An existing column cannot move
+        // relative to its peers without a rebuild.
+        let mut order = before.columns.iter().map(|c| c.member);
+        for c in &table.columns {
+            if prior.contains_key(c.member) && !order.any(|name| name == c.member) {
+                self.reject(id, format!("{id}${}: existing column order changed; rebuild the table or restore its original order", c.member));
+                break;
+            }
+        }
         let primary = |c: &&Column<'_>| c.primary;
         if before
             .columns

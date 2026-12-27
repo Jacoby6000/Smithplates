@@ -174,8 +174,10 @@ fresh databases. Applying this updated snapshot and its delta together
 would duplicate changes. See [runner limits](limitations.md#migrations).
 
 The generator matches tables and members by Smithy ID across the two models.
-It creates new tables with indexes and foreign keys, adds nullable columns
-without foreign keys and creates ordinary indexes. A new unique index is
+It creates new tables with indexes and foreign keys, appends nullable columns
+without foreign keys and creates ordinary indexes. Use named column lists:
+appended columns may occupy different positions in a fresh snapshot.
+Reordering existing columns requires a manual revision. A new unique index is
 automatic only on a new table or new nullable column. PostgreSQL creates
 new string enum types once; SQLite uses inline checks. Use unquoted SQL
 identifiers containing ASCII letters, digits and underscores, starting with

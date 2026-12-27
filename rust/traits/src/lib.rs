@@ -69,6 +69,12 @@ pub fn validate_trait(id: &str, value: &Value) -> Result<(), String> {
     }
 }
 
+fn identifier(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_ascii_digit())
+        && !name.trim_start_matches('_').is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 fn validate_migration(id: &str, value: &Value) -> Result<(), String> {
     let fields = value
         .as_object()
@@ -88,9 +94,9 @@ fn validate_migration(id: &str, value: &Value) -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
     for table in tables {
         let name = table.as_str().unwrap_or_default();
-        if !name.split_once('#').is_some_and(|(ns, shape)| {
-            !ns.is_empty() && !shape.is_empty() && !shape.contains(['#', '$'])
-        }) || name.contains(char::is_whitespace)
+        if !name
+            .split_once('#')
+            .is_some_and(|(ns, shape)| ns.split('.').all(identifier) && identifier(shape))
             || !seen.insert(name)
         {
             return Err(format!(

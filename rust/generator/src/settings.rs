@@ -1,6 +1,7 @@
 //! Decode the unwrapped `plugins.smithplates` object before model or resource lookup.
 
 use serde_json::{Value, json};
+use std::path::Path;
 
 mod outputs;
 #[cfg(test)]
@@ -35,6 +36,10 @@ pub fn normalize(settings: &Value) -> Result<Value, String> {
         .normalize(config);
     }
 
+    let upgrades = languages
+        .get("python")
+        .and_then(|config| config["sql"]["migrationDiff"]["outputDirectory"].as_str())
+        .map(Path::new);
     for dialect in DIALECTS {
         let locations: Vec<_> = languages
             .iter()
@@ -44,6 +49,16 @@ pub fn normalize(settings: &Value) -> Result<Value, String> {
                 (db["enable"] == true).then_some((id, path))
             })
             .collect();
+        if let Some(upgrades) = upgrades {
+            for (language, dir) in &locations {
+                let snapshot = Path::new(dir.trim_end_matches('\\'));
+                if upgrades.starts_with(snapshot) || snapshot.starts_with(upgrades) {
+                    errors.push(format!(
+                        "smithplates.python.sql.migrationDiff.outputDirectory must be separate from {language}.sql.{dialect}.migrationLocation"
+                    ));
+                }
+            }
+        }
         if locations.windows(2).any(|pair| pair[0].1 != pair[1].1) {
             let details = locations
                 .iter()

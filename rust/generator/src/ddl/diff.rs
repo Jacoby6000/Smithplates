@@ -35,25 +35,10 @@ impl Config {
             }
             deck::relative(path).map_err(|e| format!("{field}: {e}"))?;
         }
-        let out = Path::new(&config.output_directory);
         if config.output_directory.ends_with(".sql") {
             return Err("outputDirectory must be a directory".into());
         }
-        let mut enabled = false;
-        for (key, _) in DIALECTS {
-            if sql[key]["enable"] == true {
-                enabled = true;
-                if let Some(dir) = sql[key]["migrationLocation"].as_str() {
-                    let snapshot = Path::new(dir.trim_end_matches('\\'));
-                    if out.starts_with(snapshot) || snapshot.starts_with(out) {
-                        return Err(format!(
-                            "outputDirectory must be separate from {key}.migrationLocation"
-                        ));
-                    }
-                }
-            }
-        }
-        if !enabled {
+        if !DIALECTS.iter().any(|(key, _)| sql[*key]["enable"] == true) {
             return Err("enable sqlite or postgres to generate migrations".into());
         }
         Ok(config)

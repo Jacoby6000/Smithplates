@@ -433,6 +433,42 @@ fn only_postgres_reserves_implicit_names_limits_and_enum_types() {
 }
 
 #[test]
+fn explicit_column_reordering_requires_a_rebuild_recipe() {
+    let mut old = baseline();
+    old["shapes"]["app#Item"]["members"]["note"] = json!({"target":"smithy.api#String"});
+    let mut current = old.clone();
+    current["shapes"]["app#Item"]["members"]["label"]["traits"] = json!({
+        "smithplates.codegen.sql#sqlColumnIndex":{"index":1}
+    });
+    let err = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        err.contains("app#Item$label: existing column order changed"),
+        "{err}"
+    );
+    current["shapes"]["app#Item"]["traits"][TRAIT] = json!({
+        "version":2,"tables":["app#Item"],"sqlite":{"performed":"Rebuilt items."},
+        "postgres":{"performed":"Rebuilt items."}
+    });
+    assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
+}
+
+#[test]
+fn other_languages_cannot_publish_snapshots_in_upgrade_directories() {
+    let mut config = settings();
+    config["custom"] = json!({"sql":{
+        "templateDirectory":"classpath:custom/db",
+        "postgres":{"enable":true,"migrationLocation":"changes/sqlite"},
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }});
+    config["python"]["sql"]["postgres"]["enable"] = json!(false);
+    let err = crate::settings::normalize(&config).unwrap_err();
+    assert!(
+        err.contains("separate from custom.sql.postgres.migrationLocation"),
+        "{err}"
+    );
+}
+
+#[test]
 fn no_delta_for_unrelated_changes_and_no_fallback_for_bad_baseline() {
     let old = baseline();
     let mut current = old.clone();
