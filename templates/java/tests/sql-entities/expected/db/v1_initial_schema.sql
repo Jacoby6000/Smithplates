@@ -7,7 +7,7 @@ CREATE TABLE accounts (
     label VARCHAR(80) NOT NULL,
     sponsor UUID /* FK -> accounts (account_id) */,
     status example_accounts_status,
-    tier INTEGER CHECK(tier IN (10, 50)),
+    tier INTEGER CHECK(tier IN (10, 40000)),
     metadata JSONB,
     jakarta TEXT,
     preferences JSONB,

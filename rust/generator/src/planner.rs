@@ -59,6 +59,20 @@ pub fn generate(
     let mut result = Generation::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
+        // A pre-existing Java HTTP deck owns its conventions independently
+        // of the built-in SQL target.
+        let java_http = if language == "java"
+            && crate::settings::java_entities(settings)
+            && settings["http"].is_object()
+        {
+            let http = serde_json::json!({
+                "http": settings["http"],
+                "enableExternalTemplates": settings["enableExternalTemplates"]
+            });
+            Some(Strategy::configured(language, &http, root)?)
+        } else {
+            None
+        };
         // A SQL deck can supply the only copy of a protected HTTP model.
         // Validate both features before loading or caching any pages.
         let mut features = Vec::new();
@@ -163,7 +177,11 @@ pub fn generate(
                         models: &models,
                         aliases: &aliases,
                         root,
-                        strategy: &strategy,
+                        strategy: if sql {
+                            &strategy
+                        } else {
+                            java_http.as_ref().unwrap_or(&strategy)
+                        },
                         section,
                         target,
                         tables: schema.as_ref().map_or(&[], crate::ddl::Schema::tables),

@@ -210,8 +210,9 @@ impl Language<'_> {
             config["enableExternalTemplates"] = self.external.into();
         }
         self.telemetry(&path, config, false);
-        let default_root = self.bundled() && (self.id != "java" || java_entities(config));
         for feature in ["sql", "http"] {
+            let default_root = self.bundled()
+                && (self.id != "java" || (feature == "sql" && java_entities(config)));
             if let Some(target) = config.get_mut(feature) {
                 let path = format!("{path}.{feature}");
                 if !target.is_object() {

@@ -395,7 +395,9 @@ fn customer_language_uses_its_own_strategy() {
     settings["custom"] = settings.as_object_mut().unwrap().remove("python").unwrap();
     let out = generate(&model(), &settings, root).unwrap();
     assert_eq!(out.artifacts[Path::new("src/inventory.custom")], b"sample");
-    let java = json!({"java":settings["custom"]});
+    let mut java = json!({"java":settings["custom"]});
+    assert_eq!(generate(&model(), &java, root).unwrap(), out);
+    java["java"]["sql"] = json!({"outputs":[{"sourceOutputDir":"db","testOutputDir":"tests"}]});
     assert_eq!(generate(&model(), &java, root).unwrap(), out);
     base["typeSyntax"]["primitives"]["typo"] = "string".into();
     fs::write(file, base.to_string()).unwrap();

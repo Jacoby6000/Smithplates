@@ -87,6 +87,7 @@ SQL output settings still require `testOutputDir`.
 - `Document` and `@sqlJson` use serialized JSON strings. Supply valid JSON;
   Java `null` represents SQL NULL. Enabling PostgreSQL selects `jsonb`
   and native enum definitions, otherwise JSON uses `text`.
-- Nested Java enums use `@EnumeratedValue` for exact Smithy string and
-  integer values, including nonconsecutive integers. This and record ID
-  classes require Persistence 3.2 support.
+- Nested Java enums use `@EnumeratedValue` for Smithy strings and an
+  `AttributeConverter` for 32-bit integers. Integer enum primary keys use
+  `Integer` directly because JPA excludes IDs from conversion. Record ID
+  classes and `@EnumeratedValue` require Persistence 3.2 support.

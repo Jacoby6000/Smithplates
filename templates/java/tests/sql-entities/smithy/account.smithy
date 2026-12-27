@@ -22,7 +22,7 @@ enum Status {
 
 intEnum Tier {
     NORMAL = 10
-    PREMIUM = 50
+    PREMIUM = 40000
 }
 
 structure Preferences {

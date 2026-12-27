@@ -22,7 +22,11 @@ public class Check {
         account.beforeUpdate();
         assert account.getUpdated().signum() > 0 && account.getCreated().equals(created);
         assert Account.StatusValue.NEW.value.equals("new-account");
-        assert Account.TierValue.PREMIUM.value == 50;
+        var converter = new Account.TierValue.AccountConverter();
+        assert converter.convertToDatabaseColumn(Account.TierValue.PREMIUM) == 40000;
+        assert converter.convertToEntityAttribute(40000) == Account.TierValue.PREMIUM;
+        assert converter.convertToEntityAttribute(null) == null;
+        assert converter.convertToDatabaseColumn(null) == null;
 
         var sponsor = Account.class.getDeclaredField("sponsor");
         assert sponsor.getAnnotation(ManyToOne.class).optional();

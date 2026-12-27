@@ -103,6 +103,19 @@ fn a_service_template_cannot_silently_replace_the_entity_job() {
 }
 
 #[test]
+fn reject_class_names_that_are_also_package_prefixes() {
+    let mut model = model();
+    model["shapes"]["example.Item.nested#Part"] = model["shapes"]["example#Item"].clone();
+    model["shapes"]["example.Item.nested#Part"]["traits"]["smithplates.codegen.sql#sqlTable"]["name"] =
+        "parts".into();
+    reject(
+        &model,
+        &settings(),
+        "Java class conflicts with package generated.example.Item",
+    );
+}
+
+#[test]
 fn reject_ambiguous_fields_invalid_joins_and_nonportable_generated_keys() {
     for (key, traits, error) in [
         ("ID", json!({}), "duplicate Java field"),

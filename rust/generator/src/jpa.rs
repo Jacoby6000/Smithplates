@@ -81,6 +81,15 @@ pub(crate) fn entities<'a>(
 ) -> Result<Vec<Entity<'a>>, String> {
     let catalog: BTreeMap<_, _> = tables.iter().map(|t| (t.id, t)).collect();
     let mut classes = BTreeSet::new();
+    let mut packages = BTreeSet::new();
+    for table in tables {
+        let mut path = package(namespace(table.id));
+        loop {
+            packages.insert(path.clone());
+            let Some(dot) = path.rfind('.') else { break };
+            path.truncate(dot);
+        }
+    }
     let mut result = vec![];
     for table in tables {
         let id = table.id;
@@ -95,6 +104,11 @@ pub(crate) fn entities<'a>(
         if !identifier(&class) || !classes.insert(class.clone()) {
             return Err(format!(
                 "{id}: invalid or duplicate JPA entity name '{class}'"
+            ));
+        }
+        if packages.contains(&format!("{package_name}.{class}")) {
+            return Err(format!(
+                "{id}: Java class conflicts with package {package_name}.{class}"
             ));
         }
         let mut entity = Entity {
@@ -345,6 +359,8 @@ impl Field {
             Boolean => "java.lang.Boolean",
             Uuid => "java.util.UUID",
             Blob => "byte[]",
+            // JPA does not apply AttributeConverters to primary keys.
+            IntEnum { .. } if self.primary => "java.lang.Integer",
             Json => {
                 self.definition = Some(literal(if postgres { "jsonb" } else { "text" }));
                 "java.lang.String"

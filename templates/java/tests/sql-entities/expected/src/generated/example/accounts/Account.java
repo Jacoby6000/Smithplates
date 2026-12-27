@@ -69,17 +69,33 @@ public class Account {
 
     public enum TierValue {
         NORMAL(10),
-        PREMIUM(50);
+        PREMIUM(40000);
 
-        @jakarta.persistence.EnumeratedValue
         public final int value;
 
         TierValue(int value) {
             this.value = value;
         }
+
+        @jakarta.persistence.Converter
+        public static class AccountConverter implements jakarta.persistence.AttributeConverter<TierValue, java.lang.Integer> {
+            @java.lang.Override
+            public java.lang.Integer convertToDatabaseColumn(TierValue attribute) {
+                return attribute == null ? null : attribute.value;
+            }
+
+            @java.lang.Override
+            public TierValue convertToEntityAttribute(java.lang.Integer value) {
+                if (value == null) return null;
+                for (TierValue candidate : values()) {
+                    if (candidate.value == value) return candidate;
+                }
+                throw new java.lang.IllegalArgumentException("Unknown TierValue: " + value);
+            }
+        }
     }
 
-    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.ORDINAL)
+    @jakarta.persistence.Convert(converter = TierValue.AccountConverter.class)
     @jakarta.persistence.Column(name = "tier", nullable = true)
     private TierValue tier;
 
