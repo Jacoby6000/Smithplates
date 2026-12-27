@@ -1,4 +1,4 @@
-{% include "index.ts" %}
+{% include "ts_models/index.ts" %}
 
 /** RFC 9457 problem details object (`application/problem+json`). */
 export interface {{ class }} {
@@ -9,4 +9,4 @@ export interface {{ class }} {
   instance?: string | null;
 }
 
-{% include "codecs.ts" %}
+{% include "ts_models/codecs.ts" %}

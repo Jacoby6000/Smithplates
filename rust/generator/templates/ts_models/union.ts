@@ -1,4 +1,4 @@
-{% include "imports.ts" %}
+{% include "ts_models/imports.ts" %}
 {% for variant in variants -%}
 export interface {{ variant.class }} {
   {{ variant.name }}: {{ variant.ty }};
@@ -7,4 +7,4 @@ export interface {{ variant.class }} {
 {% endfor -%}
 export type {{ class }} = {% for variant in variants %}{% if !loop.first %} | {% endif %}{{ variant.class }}{% endfor %};
 
-{% include "codecs.ts" %}
+{% include "ts_models/codecs.ts" %}

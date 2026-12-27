@@ -1,5 +1,5 @@
 use super::render;
-use crate::{Strategy, View, external::Programs};
+use crate::{Strategy, View};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -29,17 +29,7 @@ fn bindings(role: &str, shapes: &Value) -> Result<String, String> {
         strategy: &Strategy::new("python")?,
         root: Path::new(env!("CARGO_MANIFEST_DIR")),
     };
-    let bundled = render(&view, &mut Programs::default())?;
-    let mut settings = view.settings.clone();
-    settings["enableExternalTemplates"] = json!(true);
-    settings["templateSourcesDirectory"] = json!("templates");
-    let checked_view = View {
-        settings: &settings,
-        ..view
-    };
-    let checked = render(&checked_view, &mut Programs::default())?;
-    assert_eq!(checked, bundled);
-    Ok(bundled)
+    crate::external::compare_pages(view, render)
 }
 
 #[test]

@@ -67,8 +67,8 @@ file and checks its byte size against the inventory. It never runs the CLI.
 The separate installation test imports all five declared IDLs with Java
 Smithy and checks a shape from each in the projected JSON. It invokes the
 declared arguments in an empty output directory under Bubblewrap and
-compares the results with the archive install, including a Python template
-source edit and a TypeScript include edit.
+compares the results with the archive install, including renderer edits for
+Python, TypeScript and Rust and a TypeScript include edit.
 
 ### Extended checks
 

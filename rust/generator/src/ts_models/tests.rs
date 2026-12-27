@@ -9,7 +9,7 @@ fn generate(shapes: &Value, id: &str, http: Value) -> Result<String, String> {
         Some("union") => "models/union.ssp",
         _ => "models/structure.ssp",
     };
-    render(&View {
+    let view = View {
         model: &json!({"shapes": shapes}),
         language: "typescript",
         settings: &json!({"http": http}),
@@ -25,8 +25,9 @@ fn generate(shapes: &Value, id: &str, http: Value) -> Result<String, String> {
         id: "",
         package: "",
         strategy: &Strategy::new("typescript")?,
-        root: Path::new("."),
-    })
+        root: Path::new(env!("CARGO_MANIFEST_DIR")),
+    };
+    crate::external::compare_pages(view, render)
 }
 
 #[test]

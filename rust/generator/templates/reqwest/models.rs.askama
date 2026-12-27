@@ -5,7 +5,7 @@ pub {% if model.structure %}struct{% else %}enum{% endif %} {{ model.name }} {
 {% if model.problem %}    #[serde(flatten)]
     pub http_problem: super::http_problem::HttpProblem,
 {% endif -%}
-{% for field in model.fields %}    #[serde(rename = {{ field.wire|quote }}{% if field.optional %}, default, skip_serializing_if = "Option::is_none"{% endif %})]
+{% for field in model.fields %}    #[serde(rename = {{ rust.quote(field.wire) }}{% if field.optional %}, default, skip_serializing_if = "Option::is_none"{% endif %})]
 {% if model.structure %}    pub {{ field.name }}: {% if let Some(ty) = field.ty %}{{ ty }}{% endif %},
 {% else %}    {{ field.name }}{% if let Some(ty) = field.ty %}({{ ty }}){% endif %},
 {% endif -%}
