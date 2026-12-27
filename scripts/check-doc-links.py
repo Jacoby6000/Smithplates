@@ -9,24 +9,29 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@cache
-def anchors(path):
-    text = path.read_text()
-    names = set(re.findall(r'<a (?:name|id)="([^"]+)"', text))
-    for title in re.findall(r"^#{1,6} (.+)$", text, re.M):
-        title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", title)
-        slug = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
-        names.add(slug)
-    return names
-
-
-def check(path):
+def prose(path):
     fenced = False
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if line.lstrip().startswith("```"):
             fenced = not fenced
-        if fenced:
-            continue
+        elif not fenced:
+            yield number, line
+
+
+@cache
+def anchors(path):
+    names = set()
+    for _, line in prose(path):
+        names.update(re.findall(r'<a (?:name|id)="([^"]+)"', line))
+        if match := re.match(r"^#{1,6} (.+)$", line):
+            title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", match[1])
+            slug = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
+            names.add(slug)
+    return names
+
+
+def check(path):
+    for number, line in prose(path):
         for raw in re.findall(r"\]\(([^ )]+)\)", line):
             link = urlsplit(raw)
             if link.scheme or link.netloc:

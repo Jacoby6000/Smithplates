@@ -1,52 +1,46 @@
 # Smithplates
 
-Pulling the AI Slop Machine lever to non-deterministically generate deterministic code-generators.
+Smithplates generates database and HTTP code from Smithy models:
 
-Smithplates generates Python SQL repositories, PostgreSQL and SQLite migrations,
-FastAPI servers and HTTP clients for Python, TypeScript and Rust from Smithy models.
+- **Python SQL:** initial SQLite and PostgreSQL migrations, async repositories
+  with derived queries, transaction helpers and tests.
+- **Python HTTP servers:** FastAPI routes, service protocols and Pydantic models.
+- **HTTP clients:** Python (HTTPX or HTTPX2), TypeScript (Fetch or axios)
+  and Rust (async reqwest for a subset of JSON APIs).
 
-**This checkout uses the Rust generator.** It hasn't been released yet.
-See the [support matrix](docs/usage/support.md) for bundled targets and limits.
-Using the Scala plugin? Follow the [v0.12.1 docs](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
-or [compare your build and migrate](docs/usage/rust-migration.md).
-
-> **Heavy construction.** Smithplates is early and actively evolving. APIs, generator settings, generated output, module layout, and documentation are all subject to frequent change — sometimes without a long deprecation window. If you try it today, expect churn: breaking changes, moving docs, and shifting golden-test expectations are normal for now. Pin versions if you experiment, and treat anything outside the documented quick-start paths as provisional.
+See the [support matrix](docs/usage/support.md) for runtime requirements and limits.
+Keep your service implementations, custom queries and subsequent migrations
+outside the generated tree so you can regenerate it safely.
 
 ## Quick start
 
-On x86-64 Linux with glibc, [download and verify the CLI](docs/usage/rust-install.md)
-from a trusted build. The executable includes the generator and bundled
-templates. You can edit your own templates without installing Rust or rustup.
+**[Generate your first project with the released 0.12.1 plugin](docs/usage/getting-started.md#1-use-the-released-plugin).**
+Java Smithy downloads `com.jacoby6000:smithplates-plugin:0.12.1` from Maven
+Central. This is the historical Scala baseline. Try a
+[SQLite insert and lookup](docs/usage/getting-started.md#sql-quickstart)
+or a [FastAPI `GET /health` request](docs/usage/getting-started.md#http-quickstart).
 
-<details>
-<summary>Build from a checkout and try the Rust embedding example</summary>
+### Rust preview (this checkout)
 
-```sh
-cd rust
-cargo build --locked --release --bin smithplates
-cargo run --locked --release -p smithplates --example embed
-export PATH="$PWD/target/release:$PATH"
-```
+The current implementation is Rust and is unreleased. [Install the verified
+Linux CLI](docs/usage/rust-install.md) to generate code and edit checked
+templates without Rust, rustup or a JVM plugin.
+[Run the same tutorials with the Rust CLI](docs/usage/getting-started.md#1-connect-java-smithy-to-the-cli)
+using Java Smithy's `run::smithplates`, or [compare and migrate an existing build](docs/usage/rust-migration.md).
 
-The [example](rust/generator/examples/embed.rs) prints the files it would
-generate for a small catalog service. The CLI is at `target/release/smithplates`.
-
-</details>
-
-For your own model, import the [Smithplates traits](rust/traits/models/) into
-your Smithy assembler. Pass the projected Smithy 2.0 JSON model to the CLI
-with a [settings file](docs/usage/configuration.md). From your project directory:
+If you already have a projected Smithy 2.0 JSON model, [run the CLI directly](docs/usage/rust-run.md)
+with a [settings file](docs/usage/configuration.md):
 
 ```sh
 smithplates --settings settings.json --output out < model.json
 ```
 
-See [Getting started](docs/usage/getting-started.md) for a first project,
-[Run with Java Smithy](docs/usage/rust-run.md#run-with-java-smithy) for
-`run::` configuration or [Embed in Rust](docs/usage/rust-embedding.md) to
-generate files in memory.
+Smithplates is evolving quickly. Pin your version and review generated changes
+before upgrading.
 
 ## AI Generated
+
+Pulling the AI Slop Machine lever to non-deterministically generate deterministic code-generators.
 
 AI Code in production is a recipe for disaster. Deterministically generated code is a huge boon, and this has been
 demonstrably true for so long that code generation pipelines continue to be one of the best ways to produce client/server
@@ -60,11 +54,6 @@ Smithplates checks the SQL and HTTP contracts, works out which files to
 generate from `outputs.json`, then renders them. The CLI and Rust library
 share the [same generator](docs/contributing/rust-generator.md).
 
-Keep generated files separate from your application code. The database
-access layer generates an interface and implements derived queries. You can
-provide your own implementation without overwriting generated output.
-There are no stubs you have to edit every time you regenerate.
-
 ## Where it is headed
 
 - **Broader language coverage** — SQL and HTTP *server* templates beyond Python, and additional client libraries
@@ -73,15 +62,7 @@ There are no stubs you have to edit every time you regenerate.
 
 ## Documentation
 
-| Audience | Index |
-|----------|-------|
-| **Users** (generate code in your Smithy project) | [`docs/usage/`](docs/usage/) |
-| **Contributors** (develop Smithplates) | [`docs/contributing/`](docs/contributing/) |
-
-**Usage:** [SQL](docs/usage/sql-plugin.md) · [HTTP](docs/usage/http-plugin.md) · [Custom templates](docs/usage/rust-custom-templates.md) · [Examples](docs/usage/examples.md)
-
-**Contributing:** [Build and test](CONTRIBUTING.md) · [Compatibility checks](docs/contributing/rust-parity.md) · [Packaging](docs/contributing/rust-distribution.md)
-
-**Release history:** [`CHANGELOG.md`](CHANGELOG.md) (notable changes since v0.2.5, including the v0.3.0 migration notes)
-
-Conventions: [`AGENTS.md`](AGENTS.md)
+- **Tutorials:** [Getting started](docs/usage/getting-started.md) · [Example projects](docs/usage/examples.md)
+- **Task guides:** [SQL](docs/usage/sql-plugin.md) · [HTTP](docs/usage/http-plugin.md) · [Custom templates](docs/usage/rust-custom-templates.md) · [Embed in Rust](docs/usage/rust-embedding.md)
+- **Reference:** [Usage index](docs/usage/) · [Configuration](docs/usage/configuration.md) · [Release history](CHANGELOG.md) · [v0.12.1 docs](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
+- **Contributors:** [Build and test](CONTRIBUTING.md) · [Architecture](docs/contributing/rust-generator.md) · [Contributor guides](docs/contributing/) · [Conventions](AGENTS.md)

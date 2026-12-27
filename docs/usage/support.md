@@ -15,17 +15,16 @@
 
 ## SQL and migrations
 
-- **Schema:** Mark tables with `@sqlTable`. For each enabled dialect set a
-  `migrationLocation`. Smithplates writes the full schema to
-  `v1_initial_schema.sql`. It doesn't diff successive models. Supply later
-  migrations yourself; the generated runners apply them in order and track
-  `_smithplates_migrations`.
+- **Schema:** Mark tables with `@sqlTable` and set
+  [`migrationLocation`](configuration.md#sql-settings) for each enabled dialect.
+  Smithplates writes the full schema to `v1_initial_schema.sql`. Generated
+  runners apply only that file. [Manage later migrations separately](limitations.md#migrations).
 - **Repositories:** `@sqlService` produces query models and a Python protocol
-  even with no dialect enabled. Enabling a dialect adds implementations for
-  derived queries, transaction helpers, migration runners for modeled tables
-  and integration tests for eligible operations. See [SQL modeling and
-  derivation rules](sql-plugin.md).
-- **Tests:** Derived repository tests need both `@sqlDeriveInsert` and
+  even with no dialect enabled. Enable SQLite (`aiosqlite`) or PostgreSQL
+  (`psycopg`) for derived queries, transaction helpers, migration runners
+  for modeled tables and integration tests for eligible operations.
+  See [SQL modeling and derivation rules](sql-plugin.md).
+- **Tests:** The same service needs both `@sqlDeriveInsert` and
   `@sqlDeriveSelectOne`. Keep the generated root `conftest.py`. For PostgreSQL, provide a
   dedicated `SMITHPLATES_TEST_POSTGRES_DSN` with permission to create and drop
   databases, or run Testcontainers with Docker.
@@ -37,6 +36,7 @@ binding and at least one `@tags` value. Add `@websocket` for a bidirectional
 endpoint. Its URI comes from `@http`; it gets separate WebSocket code and no
 REST route. See [HTTP modeling](http-plugin.md) and [WebSockets](http-plugin.md#websockets).
 
+Python HTTP models use Pydantic 2. See the [tested Python dependencies](../../language-test-harnesses/python/pyproject.toml).
 Python and TypeScript clients include a registry, route-group clients,
 operation bindings and shared models. FastAPI generates the matching route
 modules, service protocols and app factory. The Rust client exposes async
@@ -73,5 +73,5 @@ fixtures that fail host validation.
 For **v0.12.1**, use the [versioned installation guide](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/getting-started.md).
 When [migrating](rust-migration.md), compare your generated trees and run
 your application tests. External templates now use a [checked subset of
-Askama](rust-custom-templates.md). Custom decks and [future work](limitations.md)
+Askama](rust-custom-templates.md). Custom decks and [future work](../contributing/roadmap.md)
 are outside the bundled matrix.

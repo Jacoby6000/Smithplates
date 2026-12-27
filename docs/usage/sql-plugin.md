@@ -1,8 +1,8 @@
 # SQL plugin
 
-Generate SQLite and PostgreSQL schema migrations and Python repositories
-with the [Rust CLI](rust-run.md). Start with the [SQL quickstart](getting-started.md#sql-quickstart)
-or go straight to [settings](#configuration).
+Generate an initial SQLite or PostgreSQL schema and Python repositories with
+the [unreleased Rust CLI](rust-run.md). Check [drivers and test prerequisites](support.md#sql-and-migrations)
+or run the [SQLite quickstart](getting-started.md#sql-quickstart).
 
 For optional repository and transaction tracing, timings and row counts, see
 [Python OpenTelemetry](python-opentelemetry.md).
@@ -202,30 +202,31 @@ Save this as `settings.json` and [run the generator](rust-run.md):
 }
 ```
 
-Each `outputs` entry supports the same fields as HTTP: `sourceOutputDir` (required), `testOutputDir` (required), `services` (optional — accepts full shape IDs `com.example#ServerDb` or just shape names `ServerDb`; omit or set an empty list to generate all `@sqlService` shapes), and `packageName` (optional). When the model has multiple `@sqlService` shapes for different deployables, use multiple entries:
+To package `ServerDb` and `RunnerDb` separately, use these
+[output entries](configuration.md#output-entry-fields) under `python.sql`:
 
 ```json
 {
   "outputs": [
     {
       "services": ["ServerDb"],
-      "sourceOutputDir": "src/generated/server",
+      "sourceOutputDir": "server/src/generated",
       "testOutputDir": "server/tests"
     },
     {
       "services": ["RunnerDb"],
-      "sourceOutputDir": "src/generated/runner",
+      "sourceOutputDir": "runner/src/generated",
       "testOutputDir": "runner/tests"
     }
   ]
 }
 ```
 
-`migrationLocation` is relative to the generation root, independent of `sourceOutputDir`.
-The generator writes the initial schema there. Pass the deployed directory
-to the runtime migration service so it can read and apply the files.
+Both repositories share the initial schema. [Run `SqliteMigrationService`](getting-started.md#minimal-sql-wiring-python)
+with the directory containing `v1_initial_schema.sql`.
+[Manage later migrations separately](limitations.md#migrations).
 
-See [Configuration](configuration.md) for the settings matrix and [Integration](integration.md) for a combined SQL + HTTP walkthrough.
+See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
 
 ## Python JSON value mapping
 

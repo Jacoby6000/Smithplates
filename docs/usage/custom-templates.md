@@ -24,7 +24,9 @@ See [Configuration — Custom codegen outputs](configuration.md#custom-codegen-o
 
 ## Tutorial: append a custom artifact
 
-This walkthrough adds one extra file next to bundled SQL output without replacing the whole deck.
+Use the Rust preview and the [SQL quickstart](getting-started.md#sql-quickstart).
+Keep the model, `traits/`, `tools/` and `smithy-build.json` from the CLI
+setup. This walkthrough adds a Markdown file beside the generated repository.
 
 ### 1. Create a small template tree
 
@@ -86,10 +88,21 @@ Save this as `settings.json`:
 }
 ```
 
-With the [SQL quickstart](getting-started.md#sql-quickstart), run
-`smithy build --projection source --plugin smithplates`. Look under
-`build/smithy/source/smithplates/src/generated/example/db/` for
-`widget_repository_README.md`. Edit the template and rerun the same command.
+Run from the project root:
+
+```sh
+smithy build --projection source --plugin smithplates
+```
+
+Check these two paths. The first file lists the repository operations.
+The second is the bundled SQLite implementation.
+
+```text
+build/smithy/source/smithplates/src/generated/example/db/widget_repository_README.md
+build/smithy/source/smithplates/src/generated/example/db/sqlite/widget_repository_aiosqlite.py
+```
+
+Edit the template and rerun the same command to update the Markdown file.
 
 ### 4. Override a bundled file (optional)
 
@@ -226,7 +239,8 @@ Each output has common keys plus type-specific keys.
 
 Static entries work in additional and replacement decks. They use service
 paths and preserve bytes, including template delimiters in a `.txt` file.
-For example, add this entry to `shared` and place `notice.txt` beside the deck:
+**Fragment:** Add this entry to `shared` in `outputs.json` and place
+`notice.txt` beside the deck:
 
 ```json
 {
