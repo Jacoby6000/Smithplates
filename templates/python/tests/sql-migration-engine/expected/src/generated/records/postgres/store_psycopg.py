@@ -7,10 +7,11 @@ from typing import cast, override
 import psycopg
 from generated.records.models.store_models import (
     Item,
+    Saved,
 )
 from generated.records.postgres.psycopg_transaction_run import run
 from generated.records.store_protocol import StoreServiceProtocol
-from psycopg.rows import class_row
+from psycopg.rows import class_row, dict_row
 from psycopg.types.string import TextLoader
 
 
@@ -26,16 +27,19 @@ class StorePsycopgService(StoreServiceProtocol[psycopg.AsyncTransaction]):
         label: str | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
-            cur = await self._connection.execute(
-                """INSERT INTO items (label) VALUES (%s) RETURNING id;""",
-                (label,),
-            )
-            row = await cur.fetchone()
-            if row is None:
-                raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+    ) -> Saved:
+        async def execute() -> Saved:
+            async with self._connection.cursor(row_factory=dict_row) as cur:
+                await cur.execute(
+                    """INSERT INTO items (label) VALUES (%s) RETURNING id;""",
+                    (label,),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    raise RuntimeError("INSERT RETURNING produced no row")
+                return Saved(
+                    id=_read_str_col(row, "id"),
+                )
 
         return await run(self._connection, transaction, execute)
 
@@ -59,8 +63,8 @@ WHERE id = %s;""",
         return await run(self._connection, transaction, execute)
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
-    value = row[index]
+def _read_str_col(row: dict[str, object], column: str) -> str:
+    value = row[column]
     if isinstance(value, uuid.UUID):
         return str(value)
     return cast(str, value)

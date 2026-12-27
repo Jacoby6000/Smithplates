@@ -1,5 +1,6 @@
 """Exercise the generated runners against real catalogs and committed history."""
 
+import asyncio
 import shutil
 from pathlib import Path
 from typing import Protocol
@@ -80,6 +81,54 @@ async def exercise(
 
 @pytest.mark.integration
 @pytest.mark.sqlite
+async def test_sqlite_cancel_waiting_writer(tmp_path: Path) -> None:
+    (tmp_path / "initial.sql").write_text("CREATE TABLE items (id INT);")
+    async with aiosqlite.connect(tmp_path / "db") as writer, aiosqlite.connect(tmp_path / "db") as db:
+        await writer.execute("BEGIN IMMEDIATE")
+        loop = asyncio.get_running_loop()
+        waiting = asyncio.Event()
+
+        def signal_begin(statement: str) -> None:
+            if statement == "BEGIN IMMEDIATE":
+                loop.call_soon_threadsafe(waiting.set)
+
+        await db.set_trace_callback(signal_begin)
+        service = SqliteMigrationService(db, tmp_path)
+        task = asyncio.create_task(service.migrate_next())
+        await asyncio.wait_for(waiting.wait(), timeout=5)
+        task.cancel()
+        await writer.rollback()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await db.execute("SELECT 1")
+        assert not db.in_transaction
+        assert await service.migrate_next()
+
+
+@pytest.mark.integration
+@pytest.mark.sqlite
+async def test_sqlite_foreign_keys_and_trigger_drift(tmp_path: Path) -> None:
+    (tmp_path / "initial.sql").write_text(
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INT REFERENCES parent(id));"
+    )
+    async with aiosqlite.connect(":memory:") as db:
+        service = SqliteMigrationService(db, tmp_path)
+        await service.migrate_all()
+        step = tmp_path / "seed.sql"
+        step.write_text("INSERT INTO child VALUES (1);")
+        with pytest.raises(aiosqlite.IntegrityError):
+            await service.migrate_all()
+        step.write_text("INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1);")
+        await service.migrate_all()
+        await db.execute(
+            "CREATE TRIGGER _smithplates_migrations BEFORE INSERT ON parent BEGIN SELECT RAISE(ABORT, 'denied'); END;"
+        )
+        with pytest.raises(ValueError, match="schema has drifted"):
+            await service.migrate_next()
+
+
+@pytest.mark.integration
+@pytest.mark.sqlite
 async def test_sqlite_migrations(tmp_path: Path) -> None:
     async with aiosqlite.connect(tmp_path / "db") as db:
         await exercise(SqliteMigrationService(db, tmp_path), db, tmp_path, "sqlite")
@@ -98,9 +147,16 @@ async def test_postgres_migrations(tmp_path: Path, postgres_container: PostgresC
         await exercise(PsycopgMigrationService(db, tmp_path), db, tmp_path, "postgres")
         await db.execute("DROP INDEX manual_change")
         await db.commit()
-        (tmp_path / "v12_pending.sql").write_text("CREATE TYPE status AS ENUM ('open', 'closed');")
+        (tmp_path / "v12_pending.sql").write_text(
+            "CREATE TYPE status AS ENUM ('open', 'closed'); CREATE TABLE child (id UUID REFERENCES items(id));"
+        )
         service = PsycopgMigrationService(db, tmp_path)
         await service.migrate_all()
+        await db.execute("ALTER TABLE child DISABLE TRIGGER ALL")
+        await db.commit()
+        with pytest.raises(ValueError, match="schema has drifted"):
+            await service.migrate_all()
+        await db.execute("ALTER TABLE child ENABLE TRIGGER ALL")
         await db.execute("ALTER TYPE status ADD VALUE 'other'")
         await db.commit()
         with pytest.raises(ValueError, match="schema has drifted"):

@@ -20,7 +20,12 @@ structure Item {
 @sqlDeriveInsert(targetTable: "records#Item")
 operation Save {
     input: DerivedStruct
-    output: String
+    output: Saved
+}
+
+structure Saved {
+    @required
+    id: String
 }
 
 @sqlDeriveSelectOne(targetTable: "records#Item")

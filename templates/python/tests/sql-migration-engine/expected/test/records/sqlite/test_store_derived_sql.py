@@ -33,7 +33,7 @@ async def store_service() -> AsyncIterator[StoreAiosqliteService]:
 @pytest.mark.asyncio
 async def test_derived_sql_methods_lifecycle(store_service: StoreAiosqliteService) -> None:
     entity_id_result = await store_service.save(label=None)
-    entity_id = entity_id_result
+    entity_id = entity_id_result.id
     assert isinstance(entity_id, str)
     assert entity_id
 
@@ -50,7 +50,7 @@ async def test_derived_sql_methods_transaction_commit(store_service: StoreAiosql
     await connection.execute("BEGIN")
     try:
         entity_id_result = await store_service.save(label=None, transaction=connection)
-        entity_id = entity_id_result
+        entity_id = entity_id_result.id
         assert isinstance(entity_id, str)
         assert entity_id
 
@@ -74,7 +74,7 @@ async def test_derived_sql_methods_transaction_rollback(store_service: StoreAios
     connection = store_service._connection
     await connection.execute("BEGIN")
     entity_id_result = await store_service.save(label=None, transaction=connection)
-    entity_id = entity_id_result
+    entity_id = entity_id_result.id
     assert isinstance(entity_id, str)
     assert entity_id
     await connection.rollback()

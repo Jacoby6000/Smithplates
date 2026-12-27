@@ -5,6 +5,11 @@ from dataclasses import dataclass
 
 
 @dataclass
+class Saved:
+    id: str
+
+
+@dataclass
 class Item:
     id: str
     label: str | None

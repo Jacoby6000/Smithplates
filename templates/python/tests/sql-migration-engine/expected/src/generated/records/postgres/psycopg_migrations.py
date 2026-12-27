@@ -45,6 +45,11 @@ UNION ALL
 SELECT ARRAY['trigger', r.relname::text, t.tgenabled::text, pg_get_triggerdef(t.oid)]
 FROM relations r JOIN pg_trigger t ON t.tgrelid = r.oid WHERE NOT t.tgisinternal
 UNION ALL
+SELECT ARRAY['foreign key trigger', r.relname::text, c.conrelid::regclass::text, c.conname::text,
+             t.tgfoid::regproc::text, t.tgenabled::text]
+FROM relations r JOIN pg_trigger t ON t.tgrelid = r.oid
+JOIN pg_constraint c ON c.oid = t.tgconstraint WHERE t.tgisinternal AND c.contype = 'f'
+UNION ALL
 SELECT ARRAY['sequence', r.relname::text, s.seqstart::text, s.seqincrement::text, s.seqmin::text,
              s.seqmax::text, s.seqcache::text, s.seqcycle::text]
 FROM relations r JOIN pg_sequence s ON s.seqrelid = r.oid

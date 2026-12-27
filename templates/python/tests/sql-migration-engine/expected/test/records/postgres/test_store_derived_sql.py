@@ -35,7 +35,7 @@ async def store_service(
 @pytest.mark.asyncio
 async def test_derived_sql_methods_lifecycle(store_service: StorePsycopgService) -> None:
     entity_id_result = await store_service.save(label=None)
-    entity_id = entity_id_result
+    entity_id = entity_id_result.id
     assert isinstance(entity_id, str)
     assert entity_id
 
@@ -51,7 +51,7 @@ async def test_derived_sql_methods_transaction_commit(store_service: StorePsycop
     connection = store_service._connection
     async with connection.transaction() as tx:
         entity_id_result = await store_service.save(label=None, transaction=tx)
-        entity_id = entity_id_result
+        entity_id = entity_id_result.id
         assert isinstance(entity_id, str)
         assert entity_id
 
@@ -73,7 +73,7 @@ async def test_derived_sql_methods_transaction_rollback(store_service: StorePsyc
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await store_service.save(label=None, transaction=tx)
-            entity_id = entity_id_result
+            entity_id = entity_id_result.id
             raise RuntimeError("rollback probe")
 
     assert entity_id is not None

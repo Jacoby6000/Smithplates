@@ -5,6 +5,7 @@ from typing import Protocol, TypeVar
 
 from generated.records.models.store_models import (
     Item,
+    Saved,
 )
 
 T = TypeVar("T", contravariant=True)
@@ -16,7 +17,7 @@ class StoreServiceProtocol(Protocol[T]):
         label: str | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> Saved: ...
     async def get(
         self,
         id: str,

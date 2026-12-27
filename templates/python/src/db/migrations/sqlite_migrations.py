@@ -44,16 +44,17 @@ class SqliteMigrationService(MigrationService):
     async def _schema_hash(self) -> str:
         rows = await self._connection.execute_fetchall("""
             SELECT type, name, tbl_name, sql FROM main.sqlite_schema
-            WHERE name NOT GLOB 'sqlite_*' AND name <> '_smithplates_migrations' AND sql IS NOT NULL
+            WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL
+              AND NOT (type = 'table' AND name = '_smithplates_migrations')
         """)
         return schema_hash([tuple(row) for row in rows])
 
     async def _step(self, files: list[Migration]) -> bool:
         db = self._connection
-        if self._connection.in_transaction:
+        if db.in_transaction:
             raise ValueError("Migrations require an idle SQLite connection")
-        await db.execute("BEGIN IMMEDIATE")
         try:
+            await db.execute("BEGIN IMMEDIATE")
             await db.execute(_HISTORY)
             rows = await db.execute_fetchall(
                 "SELECT position, version, file_hash, schema_hash FROM main._smithplates_migrations ORDER BY position"
@@ -61,13 +62,16 @@ class SqliteMigrationService(MigrationService):
             history = [(row[0], row[1], row[2], row[3]) for row in rows]
             migration = pending(files, history, await self._schema_hash())
             if migration:
-                await db.set_authorizer(_authorize)
                 try:
+                    await db.set_authorizer(_authorize)
                     for statement in _statements(migration.script):
                         async with db.execute(statement) as cursor:
                             await cursor.fetchall()
                 finally:
                     await db.set_authorizer(None)
+                async with db.execute("PRAGMA main.foreign_key_check") as cursor:
+                    if violation := await cursor.fetchone():
+                        raise sqlite3.IntegrityError(f"Foreign key violation in {migration.name}: {tuple(violation)}")
                 await db.execute(
                     "INSERT INTO main._smithplates_migrations (position, version, file_hash, schema_hash) "
                     "VALUES (?, ?, ?, ?)",
@@ -76,6 +80,10 @@ class SqliteMigrationService(MigrationService):
             await db.execute("COMMIT")
             return migration is not None
         except BaseException:
-            if db.in_transaction:
+            # Queue rollback even if cancelled while the worker is still waiting for BEGIN.
+            try:
                 await db.execute("ROLLBACK")
+            except sqlite3.OperationalError as error:
+                if "no transaction is active" not in str(error):
+                    raise
             raise
