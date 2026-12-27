@@ -235,6 +235,13 @@ fn json_reader_changes_require_a_recipe_even_with_unchanged_storage() {
     let mut current = old.clone();
     current["shapes"]["app#Entry"]["traits"] = json!({"smithy.api#documentation":"Entry"});
     assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
+    current["shapes"]["app#Entry"]["members"]["name"]["traits"] =
+        json!({"smithplates.codegen.sql#sqlUuid":{}});
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("app#Item$data: persisted JSON")
+    );
     current["shapes"]["app#Entry"]["members"]["name"]["traits"] = json!({"smithy.api#required":{}});
     assert!(
         run(&old, &current, &settings())
@@ -266,13 +273,18 @@ fn reject_chained_foreign_keys_with_incompatible_postgres_storage() {
     old["shapes"]["app#Detail"] = table("details", json!({"id":key}));
     let mut current = old.clone();
     current["shapes"]["app#Note"] = table("notes", json!({"id":id(),"detail":fk("app#Detail")}));
+    let files = run(&old, &current, &settings()).unwrap();
+    assert!(text(&files, POSTGRES).contains("detail UUID"));
+    // A case-only column match keeps the source's TEXT storage.
+    current["shapes"]["app#Note"]["members"]["detail"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
+        ["column"] = "ID".into();
     let err = run(&old, &current, &settings()).unwrap_err();
     assert!(
         err.contains("app#Note$detail") && err.contains("app#Detail$id"),
         "{err}"
     );
-    current["shapes"]["app#Detail"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
-        json!({});
+    current["shapes"]["app#Note"]["members"]["detail"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
+        ["column"] = "id".into();
     let files = run(&old, &current, &settings()).unwrap();
     assert!(text(&files, POSTGRES).contains("detail UUID"));
 }

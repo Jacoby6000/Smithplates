@@ -274,14 +274,15 @@ fn declared_uuid(shapes: &Value, member: &Value) -> bool {
             .is_some_and(|id| shapes[id]["traits"].get(UUID).is_some())
 }
 
-// Keep the immediate constraint, but inherit storage through the key chain.
+// Inherit UUIDs through the chain. Preserve one-hop storage for other types.
 fn foreign_key<'a>(
     shapes: &'a Value,
     source: &str,
     name: &str,
     foreign: &'a Value,
 ) -> Result<(ForeignKey<'a>, Option<&'a Value>), String> {
-    let (key, mut member) = reference(shapes, source, name, foreign)?;
+    let (key, immediate) = reference(shapes, source, name, foreign)?;
+    let mut member = immediate;
     let mut seen = HashSet::new();
     while let Some(fk) = member.and_then(|m| m["traits"].get(FOREIGN)) {
         let Ok((target, Some(next))) = reference(shapes, "", "", fk) else {
@@ -292,7 +293,10 @@ fn foreign_key<'a>(
         }
         member = Some(next);
     }
-    Ok((key, member))
+    Ok((
+        key,
+        member.filter(|m| declared_uuid(shapes, m)).or(immediate),
+    ))
 }
 
 /// Follow the same physical column as DDL, including renamed and self-referencing keys.
