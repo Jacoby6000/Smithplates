@@ -11,6 +11,8 @@ pub(super) struct Member {
     structured: bool,
 }
 
+crate::expose!(Member { param, ty, required, wire, list } computed { indent: Text });
+
 fn model_id<'a>(v: &'a View<'_>, mut id: &'a str) -> Result<Option<&'a str>, String> {
     let mut visited = Vec::new();
     loop {
@@ -90,6 +92,8 @@ pub(super) struct Request {
     pub path: String,
     pub content_type: bool,
 }
+
+crate::expose!(Request { headers, queries, path, content_type } computed { params: TextList });
 
 impl Request {
     pub fn new(v: &View<'_>, operation: &str) -> Result<Self, String> {
@@ -205,7 +209,7 @@ impl Request {
         params
     }
 
-    pub fn data(&self) -> Option<String> {
+    pub fn body_expression(&self) -> Option<String> {
         if let Some(doc) = &self.document {
             return Some(format!("dumpApiModel({})", doc.param));
         }

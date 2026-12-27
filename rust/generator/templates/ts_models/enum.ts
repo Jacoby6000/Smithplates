@@ -1,4 +1,4 @@
-{% include "index.ts" %}
+{% include "ts_models/index.ts" %}
 
 export enum {{ class }} {
 {% for (name, value) in values %}  {{ name }} = {{ value }},

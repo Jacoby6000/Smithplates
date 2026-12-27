@@ -11,7 +11,7 @@ fn generate(model: &Value, template: &str) -> Result<String, String> {
         .filter(|(_, shape)| shape["type"] == "operation")
         .map(|(id, _)| id.to_owned())
         .collect::<Vec<_>>();
-    render(&View {
+    let view = View {
         model,
         language: "typescript",
         settings: &json!({"http":{"rootNamespace":"client.sdk"}}),
@@ -27,8 +27,25 @@ fn generate(model: &Value, template: &str) -> Result<String, String> {
         id: "",
         package: "",
         strategy: &Strategy::new("typescript")?,
-        root: Path::new("."),
-    })
+        root: Path::new(env!("CARGO_MANIFEST_DIR")),
+    };
+    crate::external::compare_pages(view, render)
+}
+
+#[test]
+fn index_and_registries_share_client_names() {
+    let model = json!({"shapes":{
+        "org.api#List":{"type":"operation","traits":{"smithy.api#tags":["file_IO"]}}
+    }});
+    for template in [
+        "clients/index.ssp",
+        "fetch/client_registry.ssp",
+        "axios/client_registry.ssp",
+    ] {
+        let text = generate(&model, template).unwrap();
+        assert!(text.contains("FileIOApiClient"));
+        assert!(text.contains("client/sdk/org/api/files/clients/fileIoClient"));
+    }
 }
 
 #[test]

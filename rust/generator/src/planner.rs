@@ -59,22 +59,25 @@ pub fn generate(
     let mut result = Generation::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
-        let mut programs = Programs::default();
+        // A SQL deck can supply the only copy of a protected HTTP model.
+        // Validate both features before loading or caching any pages.
+        let mut features = Vec::new();
+        let mut protected_http = false;
         for (feature, marker) in [("sql", model::SQL), ("http", model::HTTP)] {
             let section = &settings[feature];
             if section.is_null() {
                 continue;
             }
-            let sql = feature == "sql";
             let available = model::services(model, marker)?;
-            if sql {
+            let mut warnings = Vec::new();
+            if feature == "sql" {
                 let (_, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
                 for (path, content) in ddl.migrations(section)? {
                     result.insert(&path, content.into_bytes())?;
                 }
             } else {
                 for service in &available {
-                    let (warnings, protected) = crate::http_validate::validate(
+                    let (service_warnings, protected) = crate::http_validate::validate(
                         model,
                         &service.id,
                         &service.operations,
@@ -82,12 +85,17 @@ pub fn generate(
                         settings,
                         root,
                     )?;
-                    result.warnings.extend(warnings);
-                    if protected {
-                        programs.protect_http();
-                    }
+                    warnings.extend(service_warnings);
+                    protected_http |= protected;
                 }
             }
+            features.push((feature, marker, available, warnings));
+        }
+        let mut programs = Programs::new(protected_http);
+        for (feature, marker, available, warnings) in features {
+            result.warnings.extend(warnings);
+            let section = &settings[feature];
+            let sql = feature == "sql";
             for (index, entry) in section["outputs"]
                 .as_array()
                 .ok_or("missing outputs")?
@@ -514,9 +522,9 @@ impl<'a> RenderCache<'a> {
 
 fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) -> Result<String> {
     match (v.language, v.role, v.template) {
-        ("rust", _, _) => crate::reqwest::render(v),
-        ("typescript", "models", _) => crate::ts_models::render(v),
-        ("typescript", "client", _) => crate::ts_client::render(v),
+        ("rust", _, _) => crate::reqwest::render(v, programs),
+        ("typescript", "models", _) => crate::ts_models::render(v, programs),
+        ("typescript", "client", _) => crate::ts_client::render(v, programs),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
             cache.sql_models.render(v, programs)
         }

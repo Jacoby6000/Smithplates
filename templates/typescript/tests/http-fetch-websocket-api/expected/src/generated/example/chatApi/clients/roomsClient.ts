@@ -11,7 +11,7 @@ export class RoomsApiClient {
 
   constructor(baseUrl: string, fetchFn: typeof fetch = fetch) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.fetchFn = fetchFn;
+    this.fetchFn = fetchFn.bind(globalThis);
   }
 
   async listRooms(

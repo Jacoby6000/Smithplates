@@ -21,7 +21,7 @@ export class AuthApiClient {
 
   constructor(baseUrl: string, fetchFn: typeof fetch = fetch, authProvider?: AuthProvider) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.fetchFn = fetchFn;
+    this.fetchFn = fetchFn.bind(globalThis);
     this.authProvider = authProvider;
   }
 
