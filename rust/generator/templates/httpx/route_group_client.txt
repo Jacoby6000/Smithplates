@@ -159,24 +159,19 @@ class {{ class_name }}:
             result = _parse_response(
                 _observation, response, OPERATION_HTTP_BINDINGS["{{ op.method }}"]{{ op.blob_arg }}
             )
-{% if op.cast %}            return {{ fw.local("cast") }}({{ op.result_type }}, result)
-{% else %}            return result
-{% endif %}{% else %}{% if op.optional_blob %}        response = {{ mode.wait }}self._client.send({{ request }})
+            return {{ fw.local("cast") }}({{ op.result_type }}, result)
+{% else %}{% if op.optional_blob %}        response = {{ mode.wait }}self._client.send({{ request }})
 {% else %}        response = {{ mode.wait }}self._client.request(
             {{ op.verb }},
             {{ url }},
             headers={{ headers }}{{ op.argument }},
         )
-{% endif %}{% if op.cast %}        return {{ fw.local("cast") }}(
+{% endif %}        return {{ fw.local("cast") }}(
             {{ op.result_type }},
             parse_client_response(
                 response,
                 OPERATION_HTTP_BINDINGS["{{ op.method }}"]{{ op.blob_arg }},
             ),
         )
-{% else %}        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["{{ op.method }}"],
-        )
-{% endif %}{% endif %}
+{% endif %}
 {% endfor %}
