@@ -9,9 +9,9 @@ from jsonschema import Draft202012Validator, ValidationError
 from referencing import Registry, Resource
 
 import assets
+from assets import MANIFEST
 
 
-MANIFEST = "rusty-smithy.json"
 TARGET = "x86_64-unknown-linux-gnu"
 SCHEMAS = Path(__file__).resolve().parent / "schemas/v1"
 

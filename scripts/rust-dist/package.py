@@ -271,11 +271,11 @@ def main() -> None:
         distribution = traits | build(workspace, host, False)
         binary = archive(stage, f"{base}-{host}", distribution)
         assets.stage(stage, version, host, distribution)
-        extras = []
+        manifest_args = []
         if args.manifest:
             manifest.stage(stage, version, host)
             manifest.verify(stage, version, host)
-            extras.append(manifest.MANIFEST)
+            manifest_args.append(stage / assets.MANIFEST)
         if args.verify:
             check = stage / "check"
             check.mkdir()
@@ -293,7 +293,7 @@ def main() -> None:
             check_assets(stage, check, install, version, host)
             if args.manifest:
                 manifest.stage(check, version, host)
-                if (stage / manifest.MANIFEST).read_bytes() != (check / manifest.MANIFEST).read_bytes():
+                if (stage / assets.MANIFEST).read_bytes() != (check / assets.MANIFEST).read_bytes():
                     raise ValueError("non-reproducible executable manifest")
             consumer = build_consumer(standalone, version)
             subprocess.run(
@@ -304,7 +304,7 @@ def main() -> None:
                     version,
                     standalone / "generator/templates",
                     stage / f"smithplates-{host}",
-                    *(stage / name for name in extras),
+                    *manifest_args,
                 ],
                 cwd=stage,
                 check=True,
@@ -317,8 +317,7 @@ def main() -> None:
             published = artifact.replace(DIST / artifact.name)
             checksum.replace(DIST / checksum.name)
             print(f"{published.name}: {published.stat().st_size:,} bytes, {digest}")
-        for name in (*assets.members(host), assets.INVENTORY, *extras):
-            (stage / name).replace(DIST / name)
+        assets.publish(stage, DIST, host, include_manifest=args.manifest)
         print(f"Standalone assets: {DIST / assets.INVENTORY}")
 
 

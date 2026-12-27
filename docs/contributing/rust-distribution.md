@@ -53,7 +53,9 @@ branch dry runs leave tags and published assets untouched.
 
 `--manifest` requires `--verify` on `x86_64-unknown-linux-gnu`. Omit it
 for the existing archive and standalone checks without Java or JSON Schema
-dependencies. The [manifest verifier](../../scripts/rust-dist/manifest.py)
+dependencies. Replacing the standalone files without `--manifest` removes
+any previous `rusty-smithy.json` from `rust/target/dist/`.
+The [manifest verifier](../../scripts/rust-dist/manifest.py)
 uses the [draft v1 schemas](../../scripts/rust-dist/schemas/v1/) pinned at
 `af5abb5b8b98462e424e75a1e272607395e78afe`. The snapshots omit the upstream
 `$id` lines. The verifier assigns local file URIs and resolves references

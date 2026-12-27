@@ -19,13 +19,24 @@ class ManifestTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.directory = Path(tmp.name)
         self.inventory = self.directory / assets.INVENTORY
-        self.path = self.directory / manifest.MANIFEST
+        self.path = self.directory / assets.MANIFEST
         files = {member: member.encode() for member in assets.members(TARGET).values()}
         assets.stage(self.directory, VERSION, TARGET, files)
         manifest.stage(self.directory, VERSION, TARGET)
 
     def verify(self):
         return manifest.verify(self.directory, VERSION, TARGET)
+
+    def test_packaging_without_manifest_removes_previous_declarations(self):
+        dist = self.directory / "dist"
+        dist.mkdir()
+        assets.publish(self.directory, dist, TARGET, include_manifest=True)
+        manifest.verify(dist, VERSION, TARGET)
+        changed = {member: b"new bytes" for member in assets.members(TARGET).values()}
+        assets.stage(self.directory, VERSION, TARGET, changed)
+        assets.publish(self.directory, dist, TARGET, include_manifest=False)
+        assets.verify(dist, VERSION, TARGET)
+        self.assertFalse((dist / assets.MANIFEST).exists())
 
     def test_only_inventory_files_are_declared(self):
         document = self.verify()

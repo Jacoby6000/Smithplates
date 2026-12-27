@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 INVENTORY = "smithplates-assets.json"
+MANIFEST = "rusty-smithy.json"
 MODELS = (
     "smithplates.codegen.http.client-bindings.smithy",
     "smithplates.codegen.http.model-policies.smithy",
@@ -45,6 +46,15 @@ def stage(directory: Path, version: str, target: str, distribution: dict[str, by
     (directory / INVENTORY).write_text(
         json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+
+
+def publish(stage: Path, directory: Path, target: str, *, include_manifest: bool) -> None:
+    # Retire the previous manifest before replacing any file it describes.
+    (directory / MANIFEST).unlink(missing_ok=True)
+    for name in (*members(target), INVENTORY):
+        (stage / name).replace(directory / name)
+    if include_manifest:
+        (stage / MANIFEST).replace(directory / MANIFEST)
 
 
 def read_json(path: Path) -> dict:
