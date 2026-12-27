@@ -171,7 +171,23 @@ impl<'a> Shapes<'a> {
         };
         all.walk(shapes, pending)?;
         models.extend(all.models.difference(&direct));
-        all.enums.retain(|id| namespace(id) == namespace(service));
+        // The shared table closure can include unions from other services.
+        // Their validators need local enum modules even in a filtered output.
+        if all
+            .enums
+            .iter()
+            .any(|id| namespace(id) != namespace(service))
+        {
+            let mut payloads = Closure::default();
+            let unions = models
+                .iter()
+                .copied()
+                .filter(|id| shapes[*id]["type"] == "union")
+                .collect();
+            payloads.walk(shapes, unions)?;
+            all.enums
+                .retain(|id| namespace(id) == namespace(service) || payloads.enums.contains(id));
+        }
         Ok(Self {
             models,
             direct,

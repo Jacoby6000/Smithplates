@@ -269,6 +269,8 @@ If a payload also serves as an operation input or output, its scalar
 `epoch-seconds` fields use `float`. The reader accepts numeric seconds
 and ISO timestamps; repository writes use UTC ISO timestamps.
 Generation rejects model names that shadow validators or their dependencies.
-Keep payload enums in the SQL service namespace. Sparse lists and maps
-preserve `None` elements and values.
+Each service package includes the enums needed by its union validators,
+including those declared in other namespaces. Payloads and generated
+variants must have distinct Python names. Sparse lists and maps preserve
+`None` elements and values.
 The helper itself needs neither Pydantic nor a database driver.

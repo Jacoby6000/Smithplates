@@ -67,6 +67,18 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
         model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":id});
         assert!(render(&model).unwrap_err().contains(symbol));
     }
+    model["shapes"]["demo.db#Job"]["members"]
+        .as_object_mut()
+        .unwrap()
+        .remove("other");
+    model["shapes"]["demo.db#JobActionCopy"] = model["shapes"]["demo.db#CopyAction"].clone();
+    model["shapes"]["demo.db#JobAction"]["members"]["copy"]["target"] =
+        json!("demo.db#JobActionCopy");
+    assert!(
+        render(&model)
+            .unwrap_err()
+            .contains("duplicate SQL model export JobActionCopy")
+    );
 }
 
 #[test]
@@ -103,8 +115,23 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
     model["shapes"]["demo.db#States"]["value"]["target"] = json!("shared#Status");
     assert!(
         render(&model)
-            .unwrap_err()
-            .contains("enum shared#Status outside the service namespace")
+            .unwrap()
+            .contains("from custom.repo.status import Status")
+    );
+    let remote = View {
+        service: "other#AccountRepository",
+        package: "custom.other",
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &[])
+    };
+    let mut cache = Cache::new(&model);
+    let mut programs = Programs::default();
+    let page = cache.render(&remote, &mut programs).unwrap();
+    assert!(page.contains("from custom.other.status import Status"));
+    assert!(page.contains("Status(mapped_value)"));
+    assert_eq!(
+        cache.enums(&remote, &mut programs).unwrap()[0].0,
+        "other/status.py"
     );
 }
 

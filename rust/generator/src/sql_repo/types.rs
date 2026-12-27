@@ -50,16 +50,7 @@ impl Type {
         if crate::sql_models::json_epoch_seconds(v, owner, member) {
             return Ok(Self::Scalar("EpochSeconds"));
         }
-        let ty = Self::member(v, member)?;
-        if let Self::Model(id) = ty.leaf()
-            && matches!(v.shape(id)["type"].as_str(), Some("enum" | "intEnum"))
-            && crate::namespace(id) != crate::namespace(v.service)
-        {
-            return Err(format!(
-                "SQL JSON payload {owner} references enum {id} outside the service namespace"
-            ));
-        }
-        Ok(ty)
+        Self::member(v, member)
     }
 
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {

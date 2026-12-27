@@ -229,19 +229,27 @@ impl<'a> Cache<'a> {
                 let validators = if unions.is_empty() {
                     Vec::new()
                 } else {
-                    let exports = shapes
+                    let names = shapes
                         .models
                         .iter()
                         .chain(&shapes.enums)
-                        .map(|id| name(id).to_owned())
-                        .chain(shapes.aliases.iter().cloned())
+                        .map(|id| name(id))
+                        .chain(shapes.aliases.iter().map(String::as_str))
                         .chain(
                             unions
                                 .iter()
                                 .flat_map(|u| &u.variants)
-                                .map(|m| m.name.clone()),
-                        )
-                        .collect();
+                                .map(|m| m.name.as_str()),
+                        );
+                    let mut exports = BTreeSet::new();
+                    for symbol in names {
+                        if !exports.insert(symbol.to_owned()) {
+                            return Err(format!(
+                                "duplicate SQL model export {symbol} in {}",
+                                v.service
+                            ));
+                        }
+                    }
                     crate::sql_repo::union_validators(v, &shapes.models, exports, programs)?
                 };
                 let page = Models {
