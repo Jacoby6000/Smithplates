@@ -225,6 +225,89 @@ fn reject_ambiguous_or_invalid_new_column_names() {
 }
 
 #[test]
+fn json_reader_changes_require_a_recipe_even_with_unchanged_storage() {
+    let mut old = baseline();
+    old["shapes"]["app#Data"] = json!({"type":"list","member":{"target":"app#Entry"}});
+    old["shapes"]["app#Entry"] =
+        json!({"type":"structure","members":{"name":{"target":"smithy.api#String"}}});
+    old["shapes"]["app#Item"]["members"]["data"] =
+        json!({"target":"app#Data","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    let mut current = old.clone();
+    current["shapes"]["app#Entry"]["traits"] = json!({"smithy.api#documentation":"Entry"});
+    assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
+    current["shapes"]["app#Entry"]["members"]["name"]["traits"] = json!({"smithy.api#required":{}});
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("app#Item$data: persisted JSON")
+    );
+    current["shapes"]["app#Data"] =
+        json!({"type":"map","key":{"target":"smithy.api#String"},"value":{"target":"app#Entry"}});
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("app#Item$data: persisted JSON")
+    );
+    current["shapes"]["app#Item"]["traits"][TRAIT] = json!({
+        "version":2,"tables":["app#Item"],"sqlite":{"performed":"Rewrote data as objects."},
+        "postgres":{"up":"UPDATE items SET data = '{}' WHERE data IS NOT NULL;"}
+    });
+    assert!(text(&run(&old, &current, &settings()).unwrap(), POSTGRES).starts_with("UPDATE items"));
+}
+
+#[test]
+fn reject_chained_foreign_keys_with_incompatible_postgres_storage() {
+    let mut old = baseline();
+    old["shapes"]["app#Item"]["members"]["id"] = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlPrimaryKey":{},"smithplates.codegen.sql#sqlAutoUuid":{}
+    }});
+    let mut key = fk("app#Item");
+    key["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+    old["shapes"]["app#Detail"] = table("details", json!({"id":key}));
+    let mut current = old.clone();
+    current["shapes"]["app#Note"] = table("notes", json!({"id":id(),"detail":fk("app#Detail")}));
+    let err = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        err.contains("app#Note$detail") && err.contains("app#Detail$id"),
+        "{err}"
+    );
+    current["shapes"]["app#Detail"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
+        json!({});
+    let files = run(&old, &current, &settings()).unwrap();
+    assert!(text(&files, POSTGRES).contains("detail UUID"));
+}
+
+#[test]
+fn only_postgres_reserves_implicit_names_limits_and_enum_types() {
+    let old = baseline();
+    let mut sqlite = settings();
+    sqlite["python"]["sql"]["postgres"]["enable"] = json!(false);
+    for name in ["items_pkey".to_owned(), "x".repeat(64)] {
+        let mut current = old.clone();
+        current["shapes"]["app#Item"]["members"]["label"]["traits"] =
+            json!({"smithplates.codegen.sql#sqlIndex":{"name":name}});
+        let err = run(&old, &current, &settings()).unwrap_err();
+        assert!(err.contains(&name), "{err}");
+        let files = run(&old, &current, &sqlite).unwrap();
+        assert!(text(&files, SQLITE).contains(&name));
+    }
+    let mut current = old.clone();
+    current["shapes"]["app#Color"] =
+        json!({"type":"enum","members":{"RED":{"target":"smithy.api#Unit"}}});
+    current["shapes"]["app#Shade"] = table(
+        "app_color",
+        json!({"id":id(),"color":{"target":"app#Color"}}),
+    );
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("enum type app_color")
+    );
+    let files = run(&old, &current, &sqlite).unwrap();
+    assert!(text(&files, SQLITE).contains("color TEXT CHECK(color IN ('RED'))"));
+}
+
+#[test]
 fn no_delta_for_unrelated_changes_and_no_fallback_for_bad_baseline() {
     let old = baseline();
     let mut current = old.clone();

@@ -80,6 +80,11 @@ impl Generator {
         self.plan(projection, None)
     }
 
+    /// An incremental migration can intentionally produce no artifacts.
+    pub fn migration_diff_enabled(&self) -> bool {
+        self.settings["python"]["sql"]["migrationDiff"].is_object()
+    }
+
     /// Show the checked template bindings for a planned relative output path.
     /// The source may still contain errors. No template is evaluated.
     pub fn inspect(&self, projection: &Value, path: &str) -> Result<Value, Diagnostic> {

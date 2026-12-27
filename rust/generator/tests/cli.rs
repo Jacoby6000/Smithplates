@@ -201,7 +201,7 @@ fn relative_plugin_directory_is_resolved_once_per_alias() {
 fn diff_validates_before_publication_and_accepts_a_documented_final_drop() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
-    let config = json!({"python":{"sql":{
+    let config = json!({"python":{"SQL":{
         "sqlite":{"enable":true,"migrationLocation":"schema"},
         "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"},
         "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]

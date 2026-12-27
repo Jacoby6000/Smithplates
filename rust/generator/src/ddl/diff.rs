@@ -106,7 +106,13 @@ impl Schema<'_> {
         };
         let baseline = config.load(root).map_err(baseline_error)?;
         let old = Schema::extract(&baseline).map_err(baseline_error)?;
-        let changes = Changes::compare(&old.0, &self.0)?;
+        let changes = Changes::compare(
+            &old.0,
+            &self.0,
+            &baseline,
+            model,
+            sql["postgres"]["enable"] == true,
+        )?;
         let version = config.version;
         let manual = recipe(model, version)?;
         if let Some(node) = manual {

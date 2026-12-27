@@ -188,7 +188,7 @@ impl Dialect {
         line
     }
 
-    fn storage(self, kind: &ColumnType<'_>) -> String {
+    pub(super) fn storage(self, kind: &ColumnType<'_>) -> String {
         use ColumnType::*;
         match (self, kind) {
             (_, Integer | IntEnum(_)) => "INTEGER",

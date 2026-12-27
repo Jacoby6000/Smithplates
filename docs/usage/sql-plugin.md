@@ -179,13 +179,15 @@ without foreign keys and creates ordinary indexes. A new unique index is
 automatic only on a new table or new nullable column. PostgreSQL creates
 new string enum types once; SQLite uses inline checks. Use unquoted SQL
 identifiers containing ASCII letters, digits and underscores, starting with
-a letter or underscore. Avoid reserved words. Review locking and deployment
-order before applying SQL.
+a letter or underscore. Avoid reserved words. With PostgreSQL enabled,
+keep names within 63 bytes, including generated names for primary indexes,
+foreign keys and identity sequences. For chained foreign keys, explicitly
+match SQL types at each link. Review locking and deployment order before applying SQL.
 
 ### Manual revisions
 
-Removals, renames, required column additions, changes to types, enum values,
-nullability, generation, keys or indexes, and unique indexes over existing
+Removals, renames, required column additions, changes to types, stored JSON
+shapes, enum values, nullability, generation, keys or indexes, and unique indexes over existing
 data require review. Generation fails before publishing files. Diagnostics
 identify the dialect, table or member, reason and required annotation.
 For example, to rename `label` to `title`:

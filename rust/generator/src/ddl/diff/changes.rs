@@ -1,7 +1,8 @@
 use super::super::{
     Dialect, render,
-    schema::{self, Column, ColumnType, Table},
+    schema::{self, Column, ColumnType, Generation, Table},
 };
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -14,18 +15,24 @@ pub(super) struct Changes<'a> {
 }
 
 impl<'a> Changes<'a> {
-    pub fn compare(old: &'a [Table<'a>], current: &'a [Table<'a>]) -> Result<Self, String> {
-        validate_names(old).map_err(|e| format!("migrationDiff baseline: {e}"))?;
-        validate_names(current)?;
+    pub fn compare(
+        old: &'a [Table<'a>],
+        current: &'a [Table<'a>],
+        baseline: &Value,
+        model: &Value,
+        postgres: bool,
+    ) -> Result<Self, String> {
+        validate_names(old, postgres).map_err(|e| format!("migrationDiff baseline: {e}"))?;
+        validate_names(current, postgres)?;
         let mut prior: BTreeMap<_, _> = old.iter().map(|t| (t.id, t)).collect();
         let mut changes = Self::default();
         for table in current {
             if let Some(before) = prior.remove(table.id) {
-                changes.compare_table(before, table);
+                changes.compare_table(before, table, baseline, model);
             } else {
                 changes.created.insert(table.id);
                 changes.tables.insert(table.id);
-                validate_references(table, current)?;
+                validate_references(table, current, postgres)?;
             }
         }
         for id in prior.keys() {
@@ -39,7 +46,13 @@ impl<'a> Changes<'a> {
         self.unsafe_changes.push(reason);
     }
 
-    fn compare_table(&mut self, before: &Table<'_>, table: &'a Table<'a>) {
+    fn compare_table(
+        &mut self,
+        before: &Table<'_>,
+        table: &'a Table<'a>,
+        baseline: &Value,
+        model: &Value,
+    ) {
         let id = table.id;
         if before.name != table.name {
             self.reject(
@@ -65,6 +78,12 @@ impl<'a> Changes<'a> {
             let member = column.member;
             let previous = prior.remove(member);
             if let Some(old) = previous {
+                if old.kind == ColumnType::Json
+                    && column.kind == ColumnType::Json
+                    && json_changed(baseline, model, id, member)
+                {
+                    self.reject(id, format!("{id}${member}: persisted JSON shape changed; verify or convert existing documents"));
+                }
                 for (changed, reason) in [
                     (
                         old.name != column.name,
@@ -164,9 +183,62 @@ impl<'a> Changes<'a> {
     }
 }
 
+// SQL JSON storage hides changes to the generated reader. Walk through
+// nested containers once per shape, ignoring documentation and member order.
+fn json_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
+    let mut pending = vec![(
+        &old["shapes"][table]["members"][member],
+        &new["shapes"][table]["members"][member],
+    )];
+    let mut visited = BTreeSet::new();
+    while let Some((before, after)) = pending.pop() {
+        if before["target"] != after["target"]
+            || ["smithy.api#required", "smithy.api#enumValue"]
+                .iter()
+                .any(|key| before["traits"][key] != after["traits"][key])
+        {
+            return true;
+        }
+        let Some(id) = after["target"].as_str() else {
+            continue;
+        };
+        if !visited.insert(id) {
+            continue;
+        }
+        let (a, b) = (&old["shapes"][id], &new["shapes"][id]);
+        if a["type"] != b["type"]
+            || a["traits"]["smithy.api#sparse"] != b["traits"]["smithy.api#sparse"]
+        {
+            return true;
+        }
+        for slot in ["key", "value", "member"] {
+            if a.get(slot).is_some() || b.get(slot).is_some() {
+                pending.push((&a[slot], &b[slot]));
+            }
+        }
+        let am = a["members"].as_object();
+        let bm = b["members"].as_object();
+        if am.map(|m| m.len()) != bm.map(|m| m.len()) {
+            return true;
+        }
+        for (key, field) in am.into_iter().flatten() {
+            let Some(other) = b["members"].get(key) else {
+                return true;
+            };
+            pending.push((field, other));
+        }
+    }
+    false
+}
+
 // Snapshot DDL uses unquoted identifiers. Detect collisions before classifying
 // a second physical name as a safe addition.
-fn identifier(id: &str, name: &str) -> Result<String, String> {
+fn identifier(id: &str, name: &str, postgres: bool) -> Result<String, String> {
+    if postgres && name.len() > 63 {
+        return Err(format!(
+            "{id}: PostgreSQL identifier {name:?} exceeds 63 bytes; use a shorter name"
+        ));
+    }
     if !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
@@ -177,36 +249,46 @@ fn identifier(id: &str, name: &str) -> Result<String, String> {
     Ok(name.to_ascii_lowercase())
 }
 
-fn validate_names(tables: &[Table<'_>]) -> Result<(), String> {
+fn validate_names(tables: &[Table<'_>], postgres: bool) -> Result<(), String> {
     let mut relations = BTreeSet::new();
     let mut enums = BTreeMap::new();
+    let mut relation = |owner: &str, name: &str| {
+        if relations.insert(identifier(owner, name, postgres)?) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{owner}: duplicate table, index or sequence name {name}"
+            ))
+        }
+    };
     for table in tables {
-        if !relations.insert(identifier(table.id, table.name)?) {
-            return Err(format!(
-                "{}: duplicate table or index name {}",
-                table.id, table.name
-            ));
+        relation(table.id, table.name)?;
+        if postgres {
+            relation(table.id, &format!("{}_pkey", table.name))?;
         }
         let mut columns = BTreeSet::new();
         for c in &table.columns {
             let member = format!("{}${}", table.id, c.member);
-            if !columns.insert(identifier(&member, c.name)?) {
+            if !columns.insert(identifier(&member, c.name, postgres)?) {
                 return Err(format!(
                     "{}${}: duplicate column name {}",
                     table.id, c.member, c.name
                 ));
             }
             if let Some(index) = &c.index {
-                let name = index.name(table, c);
-                if !relations.insert(identifier(&member, &name)?) {
-                    return Err(format!(
-                        "{}${}: duplicate table or index name {name}",
-                        table.id, c.member
-                    ));
-                }
+                relation(&member, &index.name(table, c))?;
+            }
+            if !postgres {
+                continue;
+            }
+            if c.generation == Some(Generation::Increment) {
+                relation(&member, &format!("{}_{}_seq", table.name, c.name))?;
+            }
+            if c.foreign.is_some() {
+                identifier(&member, &format!("fk_{}_{}", table.name, c.name), postgres)?;
             }
             if let ColumnType::StringEnum { id, name, .. } = &c.kind
-                && let Some(other) = enums.insert(identifier(id, name)?, id)
+                && let Some(other) = enums.insert(identifier(id, name, postgres)?, id)
                 && other != id
             {
                 return Err(format!("{id} and {other} map to the same enum type {name}"));
@@ -226,18 +308,30 @@ fn validate_names(tables: &[Table<'_>]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_references(table: &Table<'_>, tables: &[Table<'_>]) -> Result<(), String> {
+fn validate_references(
+    table: &Table<'_>,
+    tables: &[Table<'_>],
+    postgres: bool,
+) -> Result<(), String> {
     for column in &table.columns {
         let Some(fk) = &column.foreign else { continue };
         let parent = tables.iter().find(|t| t.id == fk.id).unwrap();
         let single_key = parent.columns.iter().filter(|c| c.primary).count() == 1;
-        if !parent.columns.iter().any(|c| {
+        let Some(target) = parent.columns.iter().find(|c| {
             c.name == fk.column
                 && (c.primary && single_key || c.index.as_ref().is_some_and(|i| i.unique))
-        }) {
+        }) else {
             return Err(format!(
                 "{}${}: foreign key must reference a primary or unique column, got {}.{}",
                 table.id, column.member, fk.table, fk.column
+            ));
+        };
+        if postgres
+            && Dialect::Postgres.storage(&column.kind) != Dialect::Postgres.storage(&target.kind)
+        {
+            return Err(format!(
+                "{}${}: PostgreSQL foreign key type differs from {}${}; explicitly match the referenced SQL type along the foreign key chain",
+                table.id, column.member, parent.id, target.member
             ));
         }
     }
