@@ -53,7 +53,13 @@ class SqliteMigrationService(MigrationService):
         db = self._connection
         if db.in_transaction:
             raise ValueError("Migrations require an idle SQLite connection")
+        async with db.execute("PRAGMA foreign_keys") as cursor:
+            setting = await cursor.fetchone()
+        if setting is None:
+            raise RuntimeError("SQLite migrations require foreign key support")
         try:
+            if not setting[0]:
+                await db.execute("PRAGMA foreign_keys = ON")
             await db.execute("BEGIN IMMEDIATE")
             await db.execute(_HISTORY)
             rows = await db.execute_fetchall(
@@ -87,3 +93,6 @@ class SqliteMigrationService(MigrationService):
                 if "no transaction is active" not in str(error):
                     raise
             raise
+        finally:
+            if not setting[0]:
+                await db.execute("PRAGMA foreign_keys = OFF")

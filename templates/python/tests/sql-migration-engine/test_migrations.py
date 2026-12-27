@@ -109,17 +109,25 @@ async def test_sqlite_cancel_waiting_writer(tmp_path: Path) -> None:
 @pytest.mark.sqlite
 async def test_sqlite_foreign_keys_and_trigger_drift(tmp_path: Path) -> None:
     (tmp_path / "initial.sql").write_text(
-        "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INT REFERENCES parent(id));"
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY);"
+        "CREATE TABLE child (id INT REFERENCES parent(id) ON DELETE CASCADE);"
     )
     async with aiosqlite.connect(":memory:") as db:
+        await db.execute("PRAGMA foreign_keys = OFF")
         service = SqliteMigrationService(db, tmp_path)
         await service.migrate_all()
         step = tmp_path / "seed.sql"
         step.write_text("INSERT INTO child VALUES (1);")
         with pytest.raises(aiosqlite.IntegrityError):
             await service.migrate_all()
-        step.write_text("INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1);")
+        assert [row[0] for row in await db.execute_fetchall("PRAGMA foreign_keys")] == [0]
+        step.write_text(
+            "INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1);"
+            "DELETE FROM parent; INSERT INTO parent VALUES (1);"
+        )
         await service.migrate_all()
+        assert [row[0] for row in await db.execute_fetchall("PRAGMA foreign_keys")] == [0]
+        assert await db.execute_fetchall("SELECT * FROM child") == []
         await db.execute(
             "CREATE TRIGGER _smithplates_migrations BEFORE INSERT ON parent BEGIN SELECT RAISE(ABORT, 'denied'); END;"
         )
@@ -135,6 +143,24 @@ async def test_sqlite_migrations(tmp_path: Path) -> None:
     async with aiosqlite.connect(tmp_path / "db") as db:
         with pytest.raises(ValueError, match="schema has drifted"):
             await SqliteMigrationService(db, tmp_path).migrate_all()
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
+async def test_postgres_partition_and_time_zone(tmp_path: Path, postgres_container: PostgresContainer) -> None:
+    (tmp_path / "initial.sql").write_text(
+        "CREATE TABLE events (id INT, ts TIMESTAMPTZ DEFAULT '2025-01-01 00:00:00+00') PARTITION BY LIST (id);"
+        "CREATE TABLE first_event PARTITION OF events FOR VALUES IN (1);"
+    )
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(), autocommit=True) as db:
+        service = PsycopgMigrationService(db, tmp_path)
+        await service.migrate_all()
+        await db.execute("SET TIME ZONE 'America/New_York'")
+        assert not await service.migrate_next()
+        assert await (await db.execute("SHOW TIME ZONE")).fetchone() == ("America/New_York",)
+        await db.execute("ALTER TABLE events DETACH PARTITION first_event")
+        with pytest.raises(ValueError, match="schema has drifted"):
+            await service.migrate_all()
 
 
 @pytest.mark.integration

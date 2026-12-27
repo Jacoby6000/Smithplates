@@ -21,13 +21,17 @@ _CATALOG = """
 WITH target AS (
     SELECT oid FROM pg_namespace WHERE nspname = current_schema()
 ), relations AS (
-    SELECT oid, relname, relkind, relpersistence, relrowsecurity
+    SELECT oid, relname, relkind, relpersistence, relrowsecurity, relpartbound
     FROM pg_class
     WHERE relnamespace = (SELECT oid FROM target)
       AND relname <> '_smithplates_migrations' AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
 )
 SELECT ARRAY['relation', relname::text, relkind::text, relpersistence::text, relrowsecurity::text,
+             CASE WHEN relkind = 'p' THEN pg_get_partkeydef(oid) END, pg_get_expr(relpartbound, oid),
              CASE WHEN relkind IN ('v', 'm') THEN pg_get_viewdef(oid) END] FROM relations
+UNION ALL
+SELECT ARRAY['parent', r.relname::text, i.inhparent::regclass::text, i.inhseqno::text]
+FROM relations r JOIN pg_inherits i ON i.inhrelid = r.oid
 UNION ALL
 SELECT ARRAY['column', r.relname::text, a.attnum::text, a.attname::text,
              format_type(a.atttypid, a.atttypmod), a.attnotnull::text, a.attidentity::text,
@@ -76,6 +80,10 @@ class PsycopgMigrationService(MigrationService):
         async with db.transaction():
             # Serialize first use too, before there is a history table to lock.
             await db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            # Catalog deparsers render literal defaults using session formats.
+            await db.execute("SET LOCAL TIME ZONE 'UTC'")
+            await db.execute("SET LOCAL DateStyle = 'ISO, MDY'")
+            await db.execute("SET LOCAL IntervalStyle = 'postgres'")
             await db.execute("SELECT pg_advisory_xact_lock(hashtext('_smithplates_migrations'))")
             await db.execute("SELECT set_config('search_path', quote_ident(current_schema()) || ', pg_temp', true)")
             await db.execute(_HISTORY)
