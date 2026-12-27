@@ -129,7 +129,7 @@ fn check_class_package_conflicts_across_entries_sharing_a_source_root() {
 }
 
 #[test]
-fn self_references_use_simple_names_and_cross_namespace_joins_require_visible_packages() {
+fn self_references_use_simple_names_and_cross_namespace_joins_use_imports() {
     let mut config = settings();
     config["java"]["sql"]["rootNamespace"] = "Item".into();
     let mut model = model();
@@ -145,7 +145,14 @@ fn self_references_use_simple_names_and_cross_namespace_joins_require_visible_pa
         "parents".into();
     model["shapes"]["example#Item"]["members"]["parent"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
         ["references"] = "other#Parent".into();
-    reject(&model, &config, "shadows foreign key package");
+    for root in ["Item", "System"] {
+        config["java"]["sql"]["rootNamespace"] = root.into();
+        let result = generate(&model, &config, Path::new(".")).unwrap();
+        let path = format!("src/{root}/example/Item.java");
+        let src = std::str::from_utf8(&result.artifacts[Path::new(&path)]).unwrap();
+        assert!(src.contains(&format!("import {root}.other.Parent;")));
+        assert!(src.contains("private Parent parent;"));
+    }
 }
 
 #[test]

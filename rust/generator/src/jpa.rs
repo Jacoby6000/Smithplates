@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Entity<'a> {
     pub id: &'a str,
     pub package: String,
+    imports: BTreeSet<String>,
     class: String,
     table: String,
     indexes: Vec<Index>,
@@ -72,13 +73,11 @@ fn literal(value: &str) -> String {
     Value::String(value.into()).to_string()
 }
 
-/// A Java type cannot also be a package prefix or hide a package used
-/// to qualify a type in another source file in the same package.
+/// A Java type cannot also be a package prefix in the same source tree.
 #[derive(Default)]
 pub(crate) struct Names {
     classes: BTreeSet<String>,
     packages: BTreeSet<String>,
-    qualifiers: BTreeSet<String>,
 }
 
 impl Names {
@@ -99,9 +98,6 @@ impl Names {
         if self.packages.contains(&class) {
             return Err(format!("Java class conflicts with package {class}"));
         }
-        if self.qualifiers.contains(&class) {
-            return Err(format!("Java class {class} shadows a foreign key package"));
-        }
         self.classes.insert(class);
         let mut nested: BTreeSet<_> = entity
             .fields
@@ -113,17 +109,12 @@ impl Names {
             nested.insert(format!("{}Id", entity.class));
         }
         for field in entity.fields.iter().filter(|f| f.join.is_some()) {
-            let Some((root, _)) = field.ty.split_once('.') else {
-                continue;
-            };
-            let qualifier = format!("{package}.{root}");
-            if nested.contains(root) || self.classes.contains(&qualifier) {
+            if nested.contains(&field.ty) {
                 return Err(format!(
-                    "{}${}: Java type shadows foreign key package '{root}'",
-                    entity.id, field.name
+                    "{}${}: nested Java type shadows referenced entity '{}'",
+                    entity.id, field.name, field.ty
                 ));
             }
-            self.qualifiers.insert(qualifier);
         }
         Ok(())
     }
@@ -157,6 +148,7 @@ pub(crate) fn entities<'a>(
         let mut entity = Entity {
             id,
             package: package_name,
+            imports: BTreeSet::new(),
             class,
             table: literal(table.name),
             indexes: vec![],
@@ -196,15 +188,11 @@ pub(crate) fn entities<'a>(
                         fk.id, fk.column
                     ));
                 }
-                let ty = if fk.id == id {
-                    entity.class.clone()
-                } else {
-                    format!(
-                        "{}.{}",
-                        package(namespace(fk.id)),
-                        strategy.class(name(fk.id))
-                    )
-                };
+                let ty = strategy.class(name(fk.id));
+                let target_package = package(namespace(fk.id));
+                if target_package != entity.package {
+                    entity.imports.insert(format!("{target_package}.{ty}"));
+                }
                 Some((
                     ty,
                     Join {

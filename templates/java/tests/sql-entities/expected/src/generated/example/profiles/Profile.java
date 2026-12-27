@@ -1,5 +1,7 @@
 package generated.example.profiles;
 
+import generated.example.accounts.Account;
+
 @jakarta.persistence.Entity
 @jakarta.persistence.Table(name = "profiles", indexes = {
     @jakarta.persistence.Index(name = "uidx_profiles_owner_id", columnList = "owner_id", unique = true)
@@ -22,13 +24,13 @@ public class Profile {
 
     @jakarta.persistence.OneToOne(fetch = jakarta.persistence.FetchType.LAZY, optional = false)
     @jakarta.persistence.JoinColumn(name = "owner_id", referencedColumnName = "account_id", nullable = false, unique = true)
-    private generated.example.accounts.Account owner;
+    private Account owner;
 
-    public generated.example.accounts.Account getOwner() {
+    public Account getOwner() {
         return this.owner;
     }
 
-    public void setOwner(generated.example.accounts.Account value) {
+    public void setOwner(Account value) {
         this.owner = value;
     }
 }

@@ -1,5 +1,7 @@
 package generated.example.profiles;
 
+import generated.example.accounts.Account;
+
 @jakarta.persistence.Entity
 @jakarta.persistence.Table(name = "memberships")
 @jakarta.persistence.IdClass(Membership.MembershipId.class)
@@ -22,9 +24,9 @@ public class Membership {
 
     @jakarta.persistence.ManyToOne(fetch = jakarta.persistence.FetchType.LAZY, optional = false)
     @jakarta.persistence.JoinColumn(name = "account", referencedColumnName = "account_id", nullable = false, insertable = false, updatable = false)
-    private generated.example.accounts.Account accountReference;
+    private Account accountReference;
 
-    public generated.example.accounts.Account getAccountReference() {
+    public Account getAccountReference() {
         return this.accountReference;
     }
 
