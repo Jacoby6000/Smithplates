@@ -33,13 +33,13 @@ public class Account {
 
     @jakarta.persistence.ManyToOne(fetch = jakarta.persistence.FetchType.LAZY, optional = true)
     @jakarta.persistence.JoinColumn(name = "sponsor", referencedColumnName = "account_id", nullable = true)
-    private generated.example.accounts.Account sponsor;
+    private Account sponsor;
 
-    public generated.example.accounts.Account getSponsor() {
+    public Account getSponsor() {
         return this.sponsor;
     }
 
-    public void setSponsor(generated.example.accounts.Account value) {
+    public void setSponsor(Account value) {
         this.sponsor = value;
     }
 

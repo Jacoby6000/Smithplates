@@ -72,6 +72,63 @@ fn literal(value: &str) -> String {
     Value::String(value.into()).to_string()
 }
 
+/// A Java type cannot also be a package prefix or hide a package used
+/// to qualify a type in another source file in the same package.
+#[derive(Default)]
+pub(crate) struct Names {
+    classes: BTreeSet<String>,
+    packages: BTreeSet<String>,
+    qualifiers: BTreeSet<String>,
+}
+
+impl Names {
+    pub fn register(&mut self, entity: &Entity<'_>) -> Result<(), String> {
+        let package = &entity.package;
+        let class = format!("{package}.{}", entity.class);
+        let mut prefix = package.as_str();
+        loop {
+            if self.classes.contains(prefix) {
+                return Err(format!("Java class conflicts with package {prefix}"));
+            }
+            self.packages.insert(prefix.into());
+            let Some((parent, _)) = prefix.rsplit_once('.') else {
+                break;
+            };
+            prefix = parent;
+        }
+        if self.packages.contains(&class) {
+            return Err(format!("Java class conflicts with package {class}"));
+        }
+        if self.qualifiers.contains(&class) {
+            return Err(format!("Java class {class} shadows a foreign key package"));
+        }
+        self.classes.insert(class);
+        let mut nested: BTreeSet<_> = entity
+            .fields
+            .iter()
+            .filter(|f| f.enumeration.is_some())
+            .map(|f| f.ty.clone())
+            .collect();
+        if entity.keys.len() > 1 {
+            nested.insert(format!("{}Id", entity.class));
+        }
+        for field in entity.fields.iter().filter(|f| f.join.is_some()) {
+            let Some((root, _)) = field.ty.split_once('.') else {
+                continue;
+            };
+            let qualifier = format!("{package}.{root}");
+            if nested.contains(root) || self.classes.contains(&qualifier) {
+                return Err(format!(
+                    "{}${}: Java type shadows foreign key package '{root}'",
+                    entity.id, field.name
+                ));
+            }
+            self.qualifiers.insert(qualifier);
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn entities<'a>(
     model: &Value,
     tables: &'a [Table<'a>],
@@ -81,15 +138,6 @@ pub(crate) fn entities<'a>(
 ) -> Result<Vec<Entity<'a>>, String> {
     let catalog: BTreeMap<_, _> = tables.iter().map(|t| (t.id, t)).collect();
     let mut classes = BTreeSet::new();
-    let mut packages = BTreeSet::new();
-    for table in tables {
-        let mut path = package(namespace(table.id));
-        loop {
-            packages.insert(path.clone());
-            let Some(dot) = path.rfind('.') else { break };
-            path.truncate(dot);
-        }
-    }
     let mut result = vec![];
     for table in tables {
         let id = table.id;
@@ -104,11 +152,6 @@ pub(crate) fn entities<'a>(
         if !identifier(&class) || !classes.insert(class.clone()) {
             return Err(format!(
                 "{id}: invalid or duplicate JPA entity name '{class}'"
-            ));
-        }
-        if packages.contains(&format!("{package_name}.{class}")) {
-            return Err(format!(
-                "{id}: Java class conflicts with package {package_name}.{class}"
             ));
         }
         let mut entity = Entity {
@@ -153,11 +196,15 @@ pub(crate) fn entities<'a>(
                         fk.id, fk.column
                     ));
                 }
-                let ty = format!(
-                    "{}.{}",
-                    package(namespace(fk.id)),
-                    strategy.class(name(fk.id))
-                );
+                let ty = if fk.id == id {
+                    entity.class.clone()
+                } else {
+                    format!(
+                        "{}.{}",
+                        package(namespace(fk.id)),
+                        strategy.class(name(fk.id))
+                    )
+                };
                 Some((
                     ty,
                     Join {

@@ -103,6 +103,52 @@ fn a_service_template_cannot_silently_replace_the_entity_job() {
 }
 
 #[test]
+fn check_class_package_conflicts_across_entries_sharing_a_source_root() {
+    let mut config = settings();
+    let outputs = &mut config["java"]["sql"]["outputs"];
+    *outputs = json!([
+        {"sourceOutputDir":"src","testOutputDir":"tests","packageName":"app"},
+        {"sourceOutputDir":"src/","testOutputDir":"tests","packageName":"app.Item"}
+    ]);
+    reject(
+        &model(),
+        &config,
+        "Java class conflicts with package app.Item",
+    );
+    config["java"]["sql"]["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    reject(
+        &model(),
+        &config,
+        "Java class conflicts with package app.Item",
+    );
+    config["java"]["sql"]["outputs"][0]["sourceOutputDir"] = "separate".into();
+    generate(&model(), &config, Path::new(".")).unwrap();
+}
+
+#[test]
+fn self_references_use_simple_names_and_cross_namespace_joins_require_visible_packages() {
+    let mut config = settings();
+    config["java"]["sql"]["rootNamespace"] = "Item".into();
+    let mut model = model();
+    model["shapes"]["example#Item"]["members"]["parent"] = json!({
+        "target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"example#Item"}}
+    });
+    let result = generate(&model, &config, Path::new(".")).unwrap();
+    let src =
+        std::str::from_utf8(&result.artifacts[Path::new("src/Item/example/Item.java")]).unwrap();
+    assert!(src.contains("private Item parent;"));
+    model["shapes"]["other#Parent"] = model["shapes"]["example#Item"].clone();
+    model["shapes"]["other#Parent"]["traits"]["smithplates.codegen.sql#sqlTable"]["name"] =
+        "parents".into();
+    model["shapes"]["example#Item"]["members"]["parent"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
+        ["references"] = "other#Parent".into();
+    reject(&model, &config, "shadows foreign key package");
+}
+
+#[test]
 fn reject_class_names_that_are_also_package_prefixes() {
     let mut model = model();
     model["shapes"]["example.Item.nested#Part"] = model["shapes"]["example#Item"].clone();

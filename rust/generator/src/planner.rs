@@ -112,6 +112,7 @@ pub fn generate(
             result.warnings.extend(warnings);
             let section = &settings[feature];
             let sql = feature == "sql";
+            let mut java_names = BTreeMap::new();
             for (index, entry) in section["outputs"]
                 .as_array()
                 .ok_or("missing outputs")?
@@ -186,10 +187,15 @@ pub fn generate(
                         target,
                         tables: schema.as_ref().map_or(&[], crate::ddl::Schema::tables),
                     };
-                    plan.run(&mut result, &outputs, sql, &mut inspect, &mut programs)
-                        .map_err(|e| {
-                            format!("{language}.{feature}.outputs[{index}] {role}: {e}")
-                        })?;
+                    plan.run(
+                        &mut result,
+                        &outputs,
+                        sql,
+                        &mut inspect,
+                        &mut programs,
+                        &mut java_names,
+                    )
+                    .map_err(|e| format!("{language}.{feature}.outputs[{index}] {role}: {e}"))?;
                 }
             }
         }
@@ -238,6 +244,7 @@ impl Plan<'_> {
         sql: bool,
         inspect: &mut Inspection<'_>,
         programs: &mut Programs,
+        java_names: &mut BTreeMap<String, crate::jpa::Names>,
     ) -> Result<()> {
         let mut paths = BTreeMap::new();
         let mut jobs = vec![];
@@ -269,6 +276,14 @@ impl Plan<'_> {
                         .replace("{{packageDir}}", &entity.package.replace('.', "/"))
                         .replace("{{modelFileName}}", &self.strategy.file(name(entity.id)));
                     let path = self.destination(artifact.test, &file)?;
+                    let root = self.entry["sourceOutputDir"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim_end_matches('/');
+                    java_names
+                        .entry(root.into())
+                        .or_default()
+                        .register(&entity)?;
                     if paths.insert(path.clone(), &artifact.id).is_some() {
                         return Err(format!("Duplicate resolved output path '{path}'"));
                     }

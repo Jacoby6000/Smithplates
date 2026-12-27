@@ -68,7 +68,9 @@ SQL output settings still require `testOutputDir`.
 - Entities use field access, a public no-argument constructor and accessors.
   Column names, nullability, `@sqlVarchar` lengths and named or unique
   indexes follow the [SQL traits](sql-plugin.md). Simple Java entity names
-  must be unique across packages.
+  must be unique across packages. Keep package names lowercase to avoid
+  clashes with entity types. Smithplates checks for class/package conflicts
+  across entries sharing a source directory.
 - Primary keys use `@Id`. Composite keys use a nested `<Entity>Id` record
   and `@IdClass`. Assign all composite key fields before persisting.
   Generated IDs require one key: `IDENTITY` for `@sqlAutoIncrement`,
