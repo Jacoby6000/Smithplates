@@ -1,7 +1,7 @@
 # Load Smithplates traits without a JVM plugin
 
 The `smithplates-traits` ZIP contains five Smithy 2.0 files and the license.
-They define 35 traits plus their supporting shapes, including `DerivedStruct`.
+They define 36 traits plus their supporting shapes, including `DerivedStruct`.
 Import the whole `models` directory before assembling HTTP or SQL sources.
 No Smithplates JAR, `TraitService` implementation, Scala runtime or template
 engine is required.
@@ -76,7 +76,8 @@ projects and empty homes, passing only `HOME` and `PATH` to each CLI. Java
 imports the unpacked ZIP. The Rust test writes the SDK strings to its import
 directory. Both load the public Petstore API and database, check applied
 values and defaults, and reject a misplaced `@httpService`, a string
-`maxLength` and an invalid cookie name. The comparison checks every shape
+`maxLength`, an invalid cookie name and a `sqlManualMigration` without
+`tables`. The comparison checks every shape
 and member, including the definitions and applied trait values.
 
 ## Provider audit

@@ -56,7 +56,14 @@ def working_files(expected):
             file = Path(path)
             if mode == "--others" or not file.is_file() or file.is_symlink():
                 sys.exit(f"Expected a tracked regular file: {path}")
-            yield path, file.read_bytes()
+            data = file.read_bytes()
+            if path == "rust/traits/models/smithplates.codegen.sql.smithy":
+                # Check the appended migration IDL separately from the exact Scala prefix.
+                extension = hashlib.sha256(data[4267:]).hexdigest()
+                if extension != "37579d0784274db46bdd2ae04b3a1a6fecfd993b86e1886181f3f9b2f0322073":
+                    sys.exit(f"Unexpected migration trait definitions: {path}")
+                data = data[:4267]
+            yield path, data
 
 
 def hashes(files):

@@ -32,6 +32,7 @@ pub fn validate_trait(id: &str, value: &Value) -> Result<(), String> {
         "smithplates.codegen.http#httpStaticHeader" if value["name"] == "" => {
             Err(format!("{id}.name must not be empty"))
         }
+        "smithplates.codegen.sql#sqlManualMigration" => validate_migration(id, value),
         "smithplates.codegen.sql#sqlDeriveSelect" => {
             let Some(projections) = value.get("projections") else {
                 return Ok(());
@@ -66,4 +67,55 @@ pub fn validate_trait(id: &str, value: &Value) -> Result<(), String> {
         }
         _ => Ok(()),
     }
+}
+
+fn validate_migration(id: &str, value: &Value) -> Result<(), String> {
+    let fields = value
+        .as_object()
+        .ok_or_else(|| format!("{id} must be an object"))?;
+    for key in fields.keys() {
+        if !matches!(key.as_str(), "version" | "tables" | "sqlite" | "postgres") {
+            return Err(format!("{id}: unknown field {key}"));
+        }
+    }
+    if !matches!(value["version"].as_i64(), Some(2..=2147483647)) {
+        return Err(format!("{id}.version must be an Integer >= 2"));
+    }
+    let tables = value["tables"]
+        .as_array()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| format!("{id}.tables must list the changed table shape IDs"))?;
+    let mut seen = std::collections::BTreeSet::new();
+    for table in tables {
+        let name = table.as_str().unwrap_or_default();
+        if !name.split_once('#').is_some_and(|(ns, shape)| {
+            !ns.is_empty() && !shape.is_empty() && !shape.contains(['#', '$'])
+        }) || name.contains(char::is_whitespace)
+            || !seen.insert(name)
+        {
+            return Err(format!(
+                "{id}.tables must contain distinct absolute table shape IDs"
+            ));
+        }
+    }
+    if !fields.contains_key("sqlite") && !fields.contains_key("postgres") {
+        return Err(format!("{id} requires sqlite or postgres"));
+    }
+    for dialect in ["sqlite", "postgres"] {
+        if let Some(action) = fields.get(dialect)
+            && !action.as_object().is_some_and(|a| {
+                a.len() == 1
+                    && ["up", "performed"].iter().any(|k| {
+                        a.get(*k)
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.trim().is_empty() && !s.contains('\0'))
+                    })
+            })
+        {
+            return Err(format!(
+                "{id}.{dialect} requires exactly one nonblank up or performed string"
+            ));
+        }
+    }
+    Ok(())
 }

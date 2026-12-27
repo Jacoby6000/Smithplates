@@ -1,5 +1,5 @@
 use super::Dialect::{self, Postgres, Sqlite};
-use super::schema::{Column, ColumnType, ForeignKey, Generation, Table};
+use super::schema::{Column, ColumnType, ForeignKey, Generation, Index, Table};
 use std::collections::BTreeMap;
 
 const SQLITE_UUID: &str = "(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || \
@@ -14,22 +14,23 @@ fn literals(values: &[&str]) -> String {
         .join(", ")
 }
 
-fn enum_statements(tables: &[Table<'_>]) -> Vec<String> {
+pub(super) fn enums<'a>(tables: &'a [Table<'_>]) -> BTreeMap<&'a str, (&'a str, &'a [&'a str])> {
     let mut enums = BTreeMap::new();
     for column in tables.iter().flat_map(|t| &t.columns) {
         if let ColumnType::StringEnum { id, name, values } = &column.kind {
-            enums.entry(name).or_insert((id, values));
+            enums
+                .entry(name.as_str())
+                .or_insert((*id, values.as_slice()));
         }
     }
     enums
-        .into_iter()
-        .map(|(name, (id, values))| {
-            format!(
-                "-- {id}\nCREATE TYPE {name} AS ENUM ({});",
-                literals(values)
-            )
-        })
-        .collect()
+}
+
+pub(super) fn create_enum(name: &str, id: &str, values: &[&str]) -> String {
+    format!(
+        "-- {id}\nCREATE TYPE {name} AS ENUM ({});",
+        literals(values)
+    )
 }
 
 fn foreign_key(name: &str, fk: &ForeignKey<'_>) -> String {
@@ -39,7 +40,7 @@ fn foreign_key(name: &str, fk: &ForeignKey<'_>) -> String {
     )
 }
 
-fn constraints(table: &Table<'_>) -> Vec<String> {
+pub(super) fn constraints(table: &Table<'_>) -> Vec<String> {
     let mut keys: Vec<_> = table
         .columns
         .iter()
@@ -59,29 +60,38 @@ fn constraints(table: &Table<'_>) -> Vec<String> {
         .collect()
 }
 
-fn indexes<'a>(table: &'a Table<'_>) -> impl Iterator<Item = String> + 'a {
-    table.columns.iter().filter_map(move |column| {
-        let index = column.index.as_ref()?;
-        let (prefix, keyword) = if index.unique {
-            ("uidx", "UNIQUE ")
-        } else {
-            ("idx", "")
-        };
-        let name = index
-            .name
+impl Index<'_> {
+    pub(super) fn name(&self, table: &Table<'_>, column: &Column<'_>) -> String {
+        let prefix = if self.unique { "uidx" } else { "idx" };
+        self.name
             .map(str::to_owned)
-            .unwrap_or_else(|| format!("{prefix}_{}_{}", table.name, column.name));
-        Some(format!(
+            .unwrap_or_else(|| format!("{prefix}_{}_{}", table.name, column.name))
+    }
+
+    pub(super) fn create(&self, table: &Table<'_>, column: &Column<'_>) -> String {
+        let name = self.name(table, column);
+        let keyword = if self.unique { "UNIQUE " } else { "" };
+        format!(
             "-- {}\nCREATE {keyword}INDEX {name} ON {} ({});",
             table.id, table.name, column.name
-        ))
-    })
+        )
+    }
+}
+
+pub(super) fn indexes<'a>(table: &'a Table<'_>) -> impl Iterator<Item = String> + 'a {
+    table
+        .columns
+        .iter()
+        .filter_map(move |column| Some(column.index.as_ref()?.create(table, column)))
 }
 
 impl Dialect {
     pub(super) fn render(self, tables: &[Table<'_>], order: &[usize]) -> String {
         let mut statements = match self {
-            Postgres => enum_statements(tables),
+            Postgres => enums(tables)
+                .into_iter()
+                .map(|(name, (id, values))| create_enum(name, id, values))
+                .collect(),
             Sqlite => Vec::new(),
         };
         for &i in order {
@@ -94,7 +104,7 @@ impl Dialect {
         statements.join("\n\n")
     }
 
-    fn create_table(self, table: &Table<'_>) -> String {
+    pub(super) fn create_table(self, table: &Table<'_>) -> String {
         let mut lines = Vec::new();
         let mut primary = Vec::new();
         let mut keys = Vec::new();
@@ -125,7 +135,7 @@ impl Dialect {
         )
     }
 
-    fn column(self, column: &Column<'_>) -> String {
+    pub(super) fn column(self, column: &Column<'_>) -> String {
         let name = column.name;
         if column.generation == Some(Generation::Increment) {
             return match self {

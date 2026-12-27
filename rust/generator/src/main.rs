@@ -107,6 +107,13 @@ fn run() -> Result<(), String> {
     } else {
         let generation =
             smithplates::generate(&model, &settings, &root).map_err(|e| e.to_string())?;
+        // A documented drop of the last table can leave no snapshot or forward SQL.
+        if generation.artifacts.is_empty()
+            && generation.warnings.is_empty()
+            && settings["python"]["sql"]["migrationDiff"].is_object()
+        {
+            return Ok(());
+        }
         for warning in generation.warnings {
             eprintln!("smithplates: warning: {warning}");
         }

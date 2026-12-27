@@ -198,6 +198,34 @@ fn relative_plugin_directory_is_resolved_once_per_alias() {
 }
 
 #[test]
+fn diff_validates_before_publication_and_accepts_a_documented_final_drop() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = json!({"python":{"sql":{
+        "sqlite":{"enable":true,"migrationLocation":"schema"},
+        "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"},
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}});
+    fs::write(root.join("settings.json"), config.to_string()).unwrap();
+    let old = json!({"smithy":"2.0","shapes":{"app#Item":{
+        "type":"structure", "traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
+        "members":{"id":{"target":"smithy.api#Integer","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}}}
+    }}});
+    fs::write(root.join("old.json"), old.to_string()).unwrap();
+    let mut cmd = command(root);
+    cmd.args(["--settings", "settings.json", "--output", "stage"]);
+    let mut current = json!({"smithy":"2.0","shapes":{}});
+    failure(pipe(&mut cmd, &current.to_string()), "@sqlManualMigration");
+    current["shapes"]["app#Retire"] = json!({"type":"structure","traits":{
+        "smithplates.codegen.sql#sqlManualMigration":{
+            "version":2,"tables":["app#Item"],"sqlite":{"performed":"Dropped items."}
+        }
+    }});
+    success(pipe(&mut cmd, &current.to_string()));
+    assert!(!root.join("stage").exists());
+}
+
+#[test]
 fn rejects_bad_invocations_and_empty_selections_before_publication() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

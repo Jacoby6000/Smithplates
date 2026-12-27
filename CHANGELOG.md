@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate [forward SQLite and PostgreSQL migrations](docs/usage/sql-plugin.md#forward-migrations)
+  from projected model changes with `python.sql.migrationDiff`. Use
+  `@sqlManualMigration` to supply SQL or record completed work.
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
   with SHA-256 digests and byte sizes.
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)

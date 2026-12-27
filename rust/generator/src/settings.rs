@@ -245,6 +245,10 @@ impl Language<'_> {
                 self.errors.push(format!("{path}.{key}: HTTP field '{key}' must use exact case and be non-null"));
                 return false;
             }
+            if name == "migrationDiff" && (key != name || field.is_null()) {
+                self.errors.push(format!("{path}.{key}: use `migrationDiff` with a non-null object"));
+                return false;
+            }
             if matches!(kind, OpenTelemetry) {
                 if key != name {
                     unknown.push(key.clone());
@@ -339,6 +343,7 @@ impl Language<'_> {
             &[
                 ("sqlite", Block),
                 ("postgres", Block),
+                ("migrationDiff", Block),
                 ("templateDirectory", Text),
                 ("additionalTemplatesDirectory", Text),
                 ("rootNamespace", Text),
@@ -369,6 +374,14 @@ impl Language<'_> {
                     "{path}.migrationLocation must be a directory path for versioned migrations, not a .sql file: {dir}"
                 )),
                 _ => (),
+            }
+        }
+        if sql.get("migrationDiff").is_some() {
+            if self.id != "python" {
+                self.errors
+                    .push(format!("{path}.migrationDiff is supported only for python"));
+            } else if let Err(e) = crate::ddl::diff::Config::parse(sql) {
+                self.errors.push(format!("{path}.migrationDiff: {e}"));
             }
         }
         self.outputs(path, sql, false);

@@ -30,6 +30,29 @@ fn provider_checks_distinguish_empty_names_from_empty_values() {
 }
 
 #[test]
+fn manual_migration_requires_table_ids_and_one_action_per_supplied_dialect() {
+    let id = "smithplates.codegen.sql#sqlManualMigration";
+    let valid = json!({"version":2,"tables":["app#Foo"],"sqlite":{"up":"DROP TABLE foo;"}});
+    validate_trait(id, &valid).unwrap();
+    for (key, value) in [
+        ("version", json!(1)),
+        ("version", json!(2.5)),
+        ("tables", json!([])),
+        ("tables", json!(["Foo"])),
+        ("tables", json!(["app#Foo", "app#Foo"])),
+        ("sqlite", json!({})),
+        ("sqlite", json!({"up":"  "})),
+        ("postgres", json!({"performed":false})),
+        ("postgres", json!({"up":"SQL","performed":"done"})),
+        ("other", json!(null)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[key] = value;
+        assert!(validate_trait(id, &invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn projection_document_accepts_star_or_typed_entries() {
     let select = "smithplates.codegen.sql#sqlDeriveSelect";
     let mut node = json!({"from":{"table":"example#Item"}});

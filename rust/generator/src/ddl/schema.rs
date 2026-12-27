@@ -34,11 +34,13 @@ pub(super) struct Column<'a> {
     pub foreign: Option<ForeignKey<'a>>,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Index<'a> {
     pub name: Option<&'a str>,
     pub unique: bool,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
@@ -52,6 +54,7 @@ pub(super) enum Generation {
     Timestamp,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) enum ColumnType<'a> {
     Text,
     Integer,
