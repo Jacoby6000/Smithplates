@@ -155,7 +155,7 @@ impl Dialect {
                     Sqlite => SQLITE_UUID,
                 });
             }
-            Some(Generation::Timestamp) => {
+            Some(Generation::Timestamp { .. }) => {
                 line.push_str(" DEFAULT ");
                 line.push_str(match (self, &column.kind) {
                     (Postgres, ColumnType::EpochSeconds) => {

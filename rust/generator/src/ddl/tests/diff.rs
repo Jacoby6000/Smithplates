@@ -323,6 +323,50 @@ fn postgres_enum_labels_have_a_byte_limit() {
 }
 
 #[test]
+fn detect_managed_timestamp_and_inherited_foreign_key_reader_changes() {
+    let mut old = baseline();
+    old["shapes"]["app#Moment"] = json!({"type":"timestamp"});
+    old["shapes"]["app#Events"] = table(
+        "events",
+        json!({"time":{
+            "target":"smithy.api#Timestamp","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}
+        }}),
+    );
+    old["shapes"]["app#Item"]["members"]["event"] = json!({
+        "target":"app#Moment","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"app#Events"}}
+    });
+    old["shapes"]["app#Item"]["members"]["recorded"] = json!({
+        "target":"smithy.api#Timestamp","traits":{"smithplates.codegen.sql#sqlCreatedTimestamp":{}}
+    });
+    let mut current = old.clone();
+    current["shapes"]["app#Item"]["members"]["recorded"]["traits"] =
+        json!({"smithplates.codegen.sql#sqlUpdatedTimestamp":{}});
+    let err = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        err.contains("app#Item$recorded") && err.contains("managed timestamp"),
+        "{err}"
+    );
+    let mut current = old.clone();
+    current["shapes"]["app#Moment"]["traits"] =
+        json!({"smithy.api#timestampFormat":"epoch-seconds"});
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("app#Item$event")
+    );
+    current["shapes"]["app#Item"]["members"]["event"]["traits"]["smithy.api#timestampFormat"] =
+        json!("date-time");
+    assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
+    current["shapes"]["app#Item"]["members"]["event"]["traits"]["smithy.api#timestampFormat"] =
+        json!("epoch-seconds");
+    assert!(
+        run(&old, &current, &settings())
+            .unwrap_err()
+            .contains("app#Item$event")
+    );
+}
+
+#[test]
 fn compare_resolved_index_names_and_match_unquoted_foreign_keys() {
     let mut old = baseline();
     old["shapes"]["app#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlColumn"] =
@@ -334,16 +378,27 @@ fn compare_resolved_index_names_and_match_unquoted_foreign_keys() {
         json!({"name":"idx_items_label"});
     assert_eq!(run(&old, &current, &settings()).unwrap().artifacts.len(), 2);
     let mut parent = fk("app#Item");
+    parent["target"] = json!("smithy.api#Integer");
     parent["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = json!("id");
     current["shapes"]["app#Child"] = table("children", json!({"id":id(),"parent":parent}));
     let files = run(&old, &current, &settings()).unwrap();
     for path in [SQLITE, POSTGRES] {
         let sql = text(&files, path);
         assert!(
-            sql.contains("parent INTEGER") && sql.contains("REFERENCES items (ID)"),
+            sql.contains("parent INTEGER") && sql.contains("REFERENCES items (id)"),
             "{sql}"
         );
         assert!(!sql.contains("CREATE INDEX"));
+    }
+    // A case-only match historically retains the source type in snapshot DDL.
+    current["shapes"]["app#Item"]["members"]["id"]["target"] = json!("smithy.api#Long");
+    let snapshots = super::migrations(
+        &crate::model::normalize(&current).unwrap(),
+        &super::settings(),
+    )
+    .unwrap();
+    for (_, sql) in snapshots {
+        assert!(sql.contains("parent INTEGER"), "{sql}");
     }
 }
 

@@ -182,7 +182,10 @@ identifiers containing ASCII letters, digits and underscores, starting with
 a letter or underscore. Avoid reserved words. With PostgreSQL enabled,
 keep enum labels and names within 63 bytes, including generated names for primary indexes,
 foreign keys and identity sequences. For chained foreign keys, explicitly
-match SQL types at each link. Review locking and deployment order before applying SQL.
+match SQL types at each link. Spell an explicit foreign key `column` exactly
+as declared to inherit its SQL type. A case-only match keeps the source
+member's type for snapshot compatibility. Review locking and deployment
+order before applying SQL.
 
 ### Manual revisions
 

@@ -107,7 +107,7 @@ impl<'a> Changes<'a> {
                     ),
                     (
                         old.generation != column.generation,
-                        "generated default changed",
+                        "generated default or managed timestamp behavior changed",
                     ),
                     (
                         old.foreign != column.foreign,
@@ -216,10 +216,13 @@ fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
         let Some(id) = after["target"].as_str() else {
             continue;
         };
+        let (a, b) = (&old["shapes"][id], &new["shapes"][id]);
+        if a["type"] == "timestamp" && timestamp_format(before, a) != timestamp_format(after, b) {
+            return true;
+        }
         if !visited.insert(id) {
             continue;
         }
-        let (a, b) = (&old["shapes"][id], &new["shapes"][id]);
         if a["type"] != b["type"]
             || a["traits"]["smithy.api#sparse"] != b["traits"]["smithy.api#sparse"]
         {
@@ -243,6 +246,14 @@ fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
         }
     }
     false
+}
+
+fn timestamp_format<'a>(member: &'a Value, target: &'a Value) -> &'a str {
+    let key = "smithy.api#timestampFormat";
+    member["traits"][key]
+        .as_str()
+        .or_else(|| target["traits"][key].as_str())
+        .unwrap_or("date-time")
 }
 
 // Snapshot DDL uses unquoted identifiers. Detect collisions before classifying

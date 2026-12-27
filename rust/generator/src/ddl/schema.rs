@@ -50,7 +50,7 @@ pub(super) struct ForeignKey<'a> {
 pub(super) enum Generation {
     Uuid,
     Increment,
-    Timestamp,
+    Timestamp { created: bool, updated: bool },
 }
 
 #[derive(PartialEq, Eq)]
@@ -247,14 +247,9 @@ fn foreign_key<'a>(
         .unwrap_or_else(|| id.rsplit('#').next().unwrap_or(id));
     let (column, member) = if let Some(column) = nonblank(&foreign["column"]) {
         // An explicit physical column without a matching member uses the source type.
-        members(target)
-            .find_map(|(key, member)| {
-                let physical = column_name(key, member);
-                physical
-                    .eq_ignore_ascii_case(column)
-                    .then_some((physical, Some(member)))
-            })
-            .unwrap_or((column, None))
+        let member = members(target)
+            .find_map(|(key, member)| (column_name(key, member) == column).then_some(member));
+        (column, member)
     } else {
         let mut keys = members(target).filter(|(_, m)| m["traits"].get(PRIMARY).is_some());
         let (key, member) = keys
@@ -310,7 +305,10 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         } else if traits.get(AUTO_INCREMENT).is_some() {
             Some(Generation::Increment)
         } else if traits.get(CREATED).is_some() || traits.get(UPDATED).is_some() {
-            Some(Generation::Timestamp)
+            Some(Generation::Timestamp {
+                created: traits.get(CREATED).is_some(),
+                updated: traits.get(UPDATED).is_some(),
+            })
         } else {
             None
         };
