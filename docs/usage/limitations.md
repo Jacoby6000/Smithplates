@@ -17,6 +17,9 @@ unexpected `.sql` files. For new databases, enable the [ordered migration
 engine](sql-plugin.md#ordered-migrations) to apply additional SQL files.
 It requires its own history format and a dedicated schema.
 
+Optional [forward migration generation](sql-plugin.md#forward-migrations) compares
+projected models. It does not inspect a live database or run upgrade SQL.
+
 ## SQL service generation
 
 Enable a [dialect](configuration.md#sql-settings) for repository implementations.

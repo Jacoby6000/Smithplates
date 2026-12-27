@@ -2,9 +2,51 @@
 
 The [Rust distribution workflow](../../.github/workflows/rust-distribution.yml)
 uploads one GitHub Actions artifact containing the Linux x86-64 glibc CLI
-and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs
-and `smithplates-assets.json`.
+and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs,
+`smithplates-assets.json` and the dry-run executable manifest `rusty-smithy.json`.
 It has read-only repository access and publishes no release or crates.
+
+## Native package dry runs
+
+The [PR workflow](../../.github/workflows/rust-native.yml) checks changes
+to packaging, the Rust workspace and bundled resources on same-repository
+pull requests. It uses [standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+with their installed Python and rustup. Each job builds once from the
+unpacked source archive with the pinned toolchain and locked dependencies.
+
+| Runner | Required native host | Standalone file |
+| --- | --- | --- |
+| `ubuntu-24.04` | `x86_64-unknown-linux-gnu` | `smithplates-x86_64-unknown-linux-gnu` |
+| `ubuntu-24.04-arm` | `aarch64-unknown-linux-gnu` | `smithplates-aarch64-unknown-linux-gnu` |
+| `macos-15-intel` | `x86_64-apple-darwin` | `smithplates-x86_64-apple-darwin` |
+| `macos-15` | `aarch64-apple-darwin` | `smithplates-aarch64-apple-darwin` |
+| `windows-2025` | `x86_64-pc-windows-msvc` | `smithplates-x86_64-pc-windows-msvc.exe` |
+
+To test one host locally, substitute its exact tuple below. Use Python
+3.11.4+ (`python` on Windows). The tuple must match `rustc --print host-tuple`
+in `rust/` and the runner architecture in CI.
+
+```sh
+python3 scripts/rust-dist/package.py --smoke aarch64-apple-darwin
+```
+
+The test checks all six standalone files against the inventory (version,
+target, names, sizes and SHA-256) and the unpacked archive. It runs both
+the standalone file and `bin/smithplates` (`bin/smithplates.exe` on Windows)
+by absolute path with no toolchain on `PATH`. It checks `--version`, pipes
+a projected model to stdin, and checks a bundled client and an edited
+custom include. Executable, settings, template and output paths contain
+spaces. The job discards the temporary package and uploads nothing.
+
+Only x86-64 Linux has the full offline and reproducibility checks below.
+Both upload workflows run the smoke test on those exact bytes during
+`--verify`. The manifest permits only that tuple. Linux ARM64 still needs
+the full offline job. macOS and Windows need alternatives to Linux
+Bubblewrap and ELF dependency discovery. Defer other ABIs and architectures
+until native runners and tests are available. A skipped, missing or failed
+job provides no support evidence. Before adding any target to the
+[support table](../usage/rust-install.md#platform-support), require the
+full native checks on the files selected for upload.
 
 ## Start a build
 
@@ -29,11 +71,17 @@ The job installs the toolchain from `rust/rust-toolchain.toml` on Ubuntu
 loads an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary
 runner and repeats the probe. A failed probe stops the build.
 
-To reproduce the packaging step from the repository root:
+To reproduce the full dry run from the repository root, install the
+[build requirements](../usage/rust-install.md#build-and-verify-distributions)
+plus `uv`, JDK 17, Coursier (`coursier` or set `COURSIER=cs`) and `jq`.
+The first run can download Python dependencies and Smithy CLI 1.71.0.
 
 ```sh
-python3 scripts/rust-dist/package.py --verify
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
 python3 scripts/rust-dist/assets.py rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
+  rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
 ```
 
 Use the version in `rust/generator/Cargo.toml` and the native target.
@@ -42,6 +90,29 @@ binary archive. It compares two clean builds, checks the six files against
 the unpacked archive and tests missing files and same-length edits. The
 standalone process runs without the archive mounted. Local and manual
 branch dry runs leave tags and published assets untouched.
+
+### Executable manifest
+
+`--manifest` requires `--verify` on `x86_64-unknown-linux-gnu`. Omit it
+for the existing archive and standalone checks without Java or JSON Schema
+dependencies. Replacing the standalone files without `--manifest` removes
+any previous `rusty-smithy.json` from `rust/target/dist/`.
+The [manifest verifier](../../scripts/rust-dist/manifest.py)
+uses the [draft v1 schemas](../../scripts/rust-dist/schemas/v1/) pinned at
+`af5abb5b8b98462e424e75a1e272607395e78afe`. The snapshots omit the upstream
+`$id` lines. The verifier assigns local file URIs and resolves references
+offline. Update both schemas and the revision together.
+
+Both clean builds must produce identical manifests. The verifier checks
+the exact command, version, target and asset declarations, rehashes each
+file and checks its byte size against the inventory. It never runs the CLI.
+The separate installation test imports all five declared IDLs with Java
+Smithy and checks a shape from each in the projected JSON. It invokes the
+declared arguments in an empty output directory under Bubblewrap and
+compares the results with the archive install, including renderer edits for
+Python, TypeScript and Rust and a TypeScript include edit.
+
+### Extended checks
 
 See [build requirements and offline checks](../usage/rust-install.md#build-and-verify-distributions).
 After [projecting the fixtures](rust-parity.md), run
@@ -73,8 +144,10 @@ complete line, including the filename, with its `.sha256` file.
    The checksum files alone cannot establish who built the archives.
    See [CLI installation](../usage/rust-install.md#verify-and-unpack).
 4. [Verify the standalone files](../usage/rust-install.md#verify-standalone-files)
-   against the inventory digest in the same run. The flat files and JSON
-   inventory are for dry runs only.
+   and compare `sha256sum rusty-smithy.json` with **Verify the executable
+   manifest and record its digest** in the same run. Run the `manifest.py`
+   command above with the extracted directory in place of `rust/target/dist`.
+   The flat files, inventory and manifest are for dry runs only.
 
 ## Publish manually
 

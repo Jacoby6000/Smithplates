@@ -18,8 +18,10 @@
 - **Schema:** Mark tables with `@sqlTable` and set
   [`migrationLocation`](configuration.md#sql-settings) for each enabled dialect.
   Smithplates writes the full schema to `v1_initial_schema.sql`. Generated
-  runners apply only that file by default. The [ordered migration engine](sql-plugin.md#ordered-migrations)
-  also runs subsequent files and checks for schema drift.
+  runners apply only that file by default. Use `python.sql.migrationDiff`
+  to [generate forward migrations](sql-plugin.md#forward-migrations) and
+  the [ordered migration engine](sql-plugin.md#ordered-migrations) to run
+  them and check for schema drift.
 - **Repositories:** `@sqlService` produces query models and a Python protocol
   even with no dialect enabled. Enable SQLite (`aiosqlite`) or PostgreSQL
   (`psycopg`) for derived queries, transaction helpers, migration runners

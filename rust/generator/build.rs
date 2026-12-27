@@ -14,7 +14,7 @@ fn collect(dir: &Path, root: &Path, assets: &mut Vec<String>) {
                 .and_then(|s| s.to_str())
                 .unwrap_or_default();
             if !matches!(ext, "json" | "py" | "pyi" | "ts" | "rs")
-                && !(root == Path::new("templates") && ext == "txt")
+                && !(root == Path::new("templates") && matches!(ext, "txt" | "askama"))
             {
                 continue;
             }
@@ -53,7 +53,15 @@ fn main() {
     assets.sort();
     let pages = Path::new("templates");
     let mut http = Vec::new();
-    for group in ["fastapi", "httpx", "py_bindings", "py_models"] {
+    for group in [
+        "fastapi",
+        "httpx",
+        "py_bindings",
+        "py_models",
+        "ts_client",
+        "ts_models",
+        "reqwest",
+    ] {
         collect(&pages.join(group), pages, &mut http);
     }
     http.sort();

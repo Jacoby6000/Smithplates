@@ -6,7 +6,7 @@ import { serialize{{ model.class }} } from "{{ model.module }}";
 import { parse{{ model.class }} } from "{{ model.module }}";
 {% endfor %}{% for model in members %}import type { {{ model.class }} } from "{{ model.module }}";
 {% endfor %}{% if encode %}
-{% include "encode.ts" %}
+{% include "ts_client/encode.ts" %}
 {% endif %}{% for socket in sockets %}{% if !socket.fields.is_empty() %}
 export interface {{ socket.message }} {
 {%- for m in socket.fields %}

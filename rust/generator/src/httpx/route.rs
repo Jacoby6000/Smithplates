@@ -182,7 +182,7 @@ pub(super) fn client<'a>(
     let signed = rest.clone().any(|op| op.signature.is_some());
     let methods = rest
         .clone()
-        .map(|op| op.render_method(v, &fw, &mode, common.auth || signed))
+        .map(|op| op.render_method(v, &fw, &mode))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Route {
         common,
@@ -203,7 +203,7 @@ pub(super) fn client<'a>(
         signed_json: rest.clone().any(Operation::signed_json),
         masked: rest.clone().any(|op| op.masked),
         member_json: rest.clone().any(Operation::member_json),
-        cast: common.auth || methods.iter().any(|op| op.cast),
+        cast: !methods.is_empty(),
         headers: fw.local("headers"),
         url: fw.local("request_url"),
         content: fw.fresh("_payload_bytes"),
@@ -385,13 +385,7 @@ impl Operation<'_> {
         params
     }
 
-    fn render_method(
-        &self,
-        v: &View<'_>,
-        fw: &Framework,
-        mode: &Mode,
-        cast: bool,
-    ) -> Result<Method, String> {
+    fn render_method(&self, v: &View<'_>, fw: &Framework, mode: &Mode) -> Result<Method, String> {
         let lookup = |key: &str| {
             self.members
                 .iter()
@@ -499,7 +493,8 @@ impl Operation<'_> {
             multipart: self.multipart.is_some(),
             argument,
             blob_arg,
-            cast: cast || self.request.is_some() || self.response.is_some(),
+            // Keep the flag for external pages. The shared parser returns object for every route.
+            cast: true,
         })
     }
 

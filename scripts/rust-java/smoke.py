@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import tempfile
 
+import variants
+
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "rust/target/rust-java"
@@ -60,8 +62,8 @@ def tree(root):
     return files
 
 
-def compare(expected, actual, log, tracked=False):
-    if tracked:
+def compare(expected, actual, log, reviewed=None):
+    if reviewed is not None:
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=expected)
         wanted = {Path(os.fsdecode(p)) for p in paths.split(b"\0") if p}
     else:
@@ -75,7 +77,10 @@ def compare(expected, actual, log, tracked=False):
         for path in sorted(found - wanted):
             diff.write(f"Extra: {path}\n".encode())
         for path in sorted(wanted & found):
-            left = (expected / path).read_bytes()
+            reference = expected / path
+            if reviewed is not None and (reviewed / path).is_file():
+                reference = reviewed / path
+            left = reference.read_bytes()
             right = (actual / path).read_bytes()
             if left != right:
                 diff.writelines(
@@ -83,7 +88,7 @@ def compare(expected, actual, log, tracked=False):
                         difflib.unified_diff,
                         left.splitlines(True),
                         right.splitlines(True),
-                        os.fsencode(expected / path),
+                        os.fsencode(reference),
                         os.fsencode(actual / path),
                     )
                 )
@@ -122,15 +127,19 @@ def normalize(language, output, case):
                 raise ValueError(f"Ruff failed; see {log.name}")
 
 
-def check(key, case, smithy, binary, invalid):
+def check(key, case, smithy, binary, invalid, reviewed, *, variant=False):
     language, name = key.split("/")
     fixture = ROOT / "templates" / language / "tests" / name
+    inputs = fixture / "smithy"
+    traits = ROOT / "rust/traits/models"
+    if variant:
+        inputs = variants.prepare(name, inputs, case, smithy, traits)
     config = case / "settings.json"
     config.write_text(json.dumps(settings(fixture), indent=2) + "\n")
     build = {
         "version": "1.0",
-        "sources": [str(fixture / "smithy")],
-        "imports": [str(ROOT / "rust/traits/models")],
+        "sources": [str(inputs)],
+        "imports": [str(traits)],
         "plugins": {
             "model": {},
             "run::generated": {
@@ -158,7 +167,7 @@ def check(key, case, smithy, binary, invalid):
     source = case / "build/source"
     generated = source / "generated"
     model = source / "model/model.json"
-    if key in invalid:
+    if not variant and key in invalid:
         validator = invalid[key]
         errors = re.findall(
             r"^─+ +(?:ERROR|DANGER) +─+ +(\S+)$", java_log.read_text(), re.M
@@ -203,16 +212,27 @@ def check(key, case, smithy, binary, invalid):
         return "COLLISION", "both commands rejected duplicate paths"
     if direct_status:
         raise ValueError(f"standalone exited {direct_status}; see standalone.log")
-    compare(standalone, generated, case / "standalone.diff")
+    count = compare(standalone, generated, case / "standalone.diff")
+    if variant:
+        detail = variants.verify(language, name, model, generated)
+        return "PASS", f"{count} files; {detail}"
     formatted = case / "formatted"
     shutil.copytree(generated, formatted)
     normalize(language, formatted, case)
-    count = compare(fixture / "expected", formatted, case / "golden.diff", tracked=True)
+    expected = fixture / "expected"
+    count = compare(
+        expected, formatted, case / "golden.diff", reviewed / expected.relative_to(ROOT)
+    )
     return "PASS", f"{count} files"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--variants",
+        action="store_true",
+        help="build validated counterparts of the fixtures in invalid.txt",
+    )
     parser.add_argument(
         "patterns", nargs="*", default=["*"], help="language/fixture globs"
     )
@@ -225,20 +245,29 @@ def main():
     version = subprocess.check_output([smithy, "--version"], text=True).strip()
     if version != "1.71.0":
         parser.error(f"expected Smithy 1.71.0, found {version}")
-    keys = sorted(
-        f"{p.parents[2].name}/{p.parent.name}"
-        for p in (ROOT / "templates").glob("*/tests/*/smithy")
-    )
-    for pattern in args.patterns:
-        if not fnmatch.filter(keys, pattern):
-            parser.error(f"no fixtures match {pattern!r}")
     invalid = {}
     for line in Path(__file__).with_name("invalid.txt").read_text().splitlines():
         key, validator = line.split()
         invalid[key] = validator
+    if args.variants:
+        keys = sorted(invalid)
+    else:
+        keys = sorted(
+            f"{p.parents[2].name}/{p.parent.name}"
+            for p in (ROOT / "templates").glob("*/tests/*/smithy")
+        )
+    for pattern in args.patterns:
+        if not fnmatch.filter(keys, pattern):
+            parser.error(f"no fixtures match {pattern!r}")
     TARGET.mkdir(parents=True, exist_ok=True)
-    report = Path(tempfile.mkdtemp(dir=TARGET, prefix="run."))
+    prefix = "variants." if args.variants else "run."
+    report = Path(tempfile.mkdtemp(dir=TARGET, prefix=prefix))
     print(f"Report: {report}", flush=True)
+    reviewed = report / "reviewed"
+    if not args.variants:
+        subprocess.run(
+            ["python3", "scripts/rust-parity/strict-httpx.py", reviewed], check=True
+        )
     counts = collections.Counter()
     for key in keys:
         if not any(fnmatch.fnmatchcase(key, pattern) for pattern in args.patterns):
@@ -247,9 +276,21 @@ def main():
         case.mkdir(parents=True)
         try:
             status, detail = check(
-                key, case, smithy, str(Path(binary).absolute()), invalid
+                key,
+                case,
+                smithy,
+                str(Path(binary).absolute()),
+                invalid,
+                reviewed,
+                variant=args.variants,
             )
-        except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as error:
+        except (
+            ValueError,
+            OSError,
+            subprocess.CalledProcessError,
+            KeyError,
+            SyntaxError,
+        ) as error:
             status, detail = "FAIL", str(error)
         counts[status] += 1
         print(f"{status} {key}: {detail}", flush=True)

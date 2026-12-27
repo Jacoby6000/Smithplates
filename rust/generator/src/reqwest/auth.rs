@@ -15,6 +15,8 @@ pub(super) struct Scheme<'a> {
     pub prefix: Option<&'a str>,
 }
 
+crate::expose!(Scheme<'_> { id, location, name, prefix });
+
 pub(super) struct Auth<'a> {
     configured: BTreeMap<&'a str, Scheme<'a>>,
     defaults: Vec<Scheme<'a>>,

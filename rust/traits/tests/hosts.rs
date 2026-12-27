@@ -96,6 +96,7 @@ fn assemble(cli: &str, java: bool) -> Value {
         "checks#WrongTarget",
         "checks#WrongLength",
         "checks#BadCookie",
+        "checks#MissingTables",
     ] {
         assert!(diagnostics.contains(shape), "{invalid:?}");
     }
@@ -103,6 +104,8 @@ fn assemble(cli: &str, java: bool) -> Value {
 }
 
 fn check_traits(shapes: &Value) {
+    let migration = "smithplates.codegen.sql#sqlManualMigration";
+    validate_trait(migration, &shapes["checks#RetireOld"]["traits"][migration]).unwrap();
     for (id, member, default) in [
         (
             "smithplates.codegen.http#httpService",

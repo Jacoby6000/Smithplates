@@ -12,6 +12,14 @@ pub(super) struct Variant {
     pub static_headers: String,
 }
 
+crate::expose!(Variant {
+    ty,
+    status,
+    media_type,
+    headers,
+    static_headers
+});
+
 fn pairs<'a>(items: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
     let entries = items
         .into_iter()

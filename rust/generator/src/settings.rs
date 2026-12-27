@@ -1,6 +1,7 @@
 //! Decode the unwrapped `plugins.smithplates` object before model or resource lookup.
 
 use serde_json::{Value, json};
+use std::path::Path;
 
 mod outputs;
 #[cfg(test)]
@@ -35,6 +36,10 @@ pub fn normalize(settings: &Value) -> Result<Value, String> {
         .normalize(config);
     }
 
+    let upgrades = languages
+        .get("python")
+        .and_then(|config| config["sql"]["migrationDiff"]["outputDirectory"].as_str())
+        .map(Path::new);
     for dialect in DIALECTS {
         let locations: Vec<_> = languages
             .iter()
@@ -44,6 +49,16 @@ pub fn normalize(settings: &Value) -> Result<Value, String> {
                 (db["enable"] == true).then_some((id, path))
             })
             .collect();
+        if let Some(upgrades) = upgrades {
+            for (language, dir) in &locations {
+                let snapshot = Path::new(dir.trim_end_matches('\\'));
+                if upgrades.starts_with(snapshot) || snapshot.starts_with(upgrades) {
+                    errors.push(format!(
+                        "smithplates.python.sql.migrationDiff.outputDirectory must be separate from {language}.sql.{dialect}.migrationLocation"
+                    ));
+                }
+            }
+        }
         if locations.windows(2).any(|pair| pair[0].1 != pair[1].1) {
             let details = locations
                 .iter()
@@ -128,7 +143,6 @@ enum Field {
     Selector,
     NamespacePackages,
     OpenTelemetry,
-    MigrationEngine,
 }
 use Field::*;
 
@@ -178,7 +192,8 @@ impl Language<'_> {
                     "{path}.{key}: `sourceOutputDir` and `testOutputDir` have been removed; specify them per-entry in the target's `outputs` array instead"
                 )),
                 _ if key == "openTelemetry" => (),
-                _ if key == "templateSourcesDirectory" && self.id == "python" => {
+                _ if key == "templateSourcesDirectory"
+                    && matches!(self.id, "python" | "typescript" | "rust") => {
                     if !self.external {
                         self.errors.push(format!(
                             "{path}.{key} requires `enableExternalTemplates` to be true"
@@ -189,7 +204,7 @@ impl Language<'_> {
                     }
                 }
                 _ => self.errors.push(format!(
-                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `enableExternalTemplates`, or Python-only `openTelemetry` or `templateSourcesDirectory`"
+                    "{path} contains unknown key '{key}'; expected `sql`, `http`, `enableExternalTemplates`, `templateSourcesDirectory` for bundled languages, or Python-only `openTelemetry`"
                 )),
             }
         }
@@ -246,7 +261,11 @@ impl Language<'_> {
                 self.errors.push(format!("{path}.{key}: HTTP field '{key}' must use exact case and be non-null"));
                 return false;
             }
-            if matches!(kind, OpenTelemetry | MigrationEngine) {
+            if matches!(name, "migrationDiff" | "migrationEngine") && (key != name || field.is_null()) {
+                self.errors.push(format!("{path}.{key}: use `{name}` with a non-null object"));
+                return false;
+            }
+            if matches!(kind, OpenTelemetry) {
                 if key != name {
                     unknown.push(key.clone());
                 }
@@ -340,7 +359,8 @@ impl Language<'_> {
             &[
                 ("sqlite", Block),
                 ("postgres", Block),
-                ("migrationEngine", MigrationEngine),
+                ("migrationDiff", Block),
+                ("migrationEngine", Block),
                 ("templateDirectory", Text),
                 ("additionalTemplatesDirectory", Text),
                 ("rootNamespace", Text),
@@ -350,12 +370,12 @@ impl Language<'_> {
             ],
         );
         let bundled = self.templates(path, sql, "db");
-        if let Some(engine) = sql.get("migrationEngine") {
+        if let Some(fields) = sql["migrationEngine"].as_object() {
             let path = format!("{path}.migrationEngine");
             if self.id != "python" {
                 self.errors
                     .push(format!("{path} is supported only for python"));
-            } else if let Some(fields) = engine.as_object() {
+            } else {
                 for (key, value) in fields {
                     if key != "enabled" {
                         self.errors
@@ -365,7 +385,7 @@ impl Language<'_> {
                             .push(format!("{path}.enabled must be a boolean"));
                     }
                 }
-                if engine["enabled"] == true {
+                if sql["migrationEngine"]["enabled"] == true {
                     if !bundled {
                         self.errors
                             .push(format!("{path} requires the bundled Python SQL deck"));
@@ -375,8 +395,6 @@ impl Language<'_> {
                             .push(format!("{path} requires an enabled SQL dialect"));
                     }
                 }
-            } else {
-                self.errors.push(format!("{path} must be an object"));
             }
         }
         self.telemetry(path, sql, true);
@@ -400,6 +418,14 @@ impl Language<'_> {
                     "{path}.migrationLocation must be a directory path for versioned migrations, not a .sql file: {dir}"
                 )),
                 _ => (),
+            }
+        }
+        if sql.get("migrationDiff").is_some() {
+            if self.id != "python" {
+                self.errors
+                    .push(format!("{path}.migrationDiff is supported only for python"));
+            } else if let Err(e) = crate::ddl::diff::Config::parse(sql) {
+                self.errors.push(format!("{path}.migrationDiff: {e}"));
             }
         }
         self.outputs(path, sql, false);

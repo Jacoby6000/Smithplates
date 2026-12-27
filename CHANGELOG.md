@@ -9,21 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate [forward SQLite and PostgreSQL migrations](docs/usage/sql-plugin.md#forward-migrations)
+  from projected model changes with `python.sql.migrationDiff`. Use
+  `@sqlManualMigration` to supply SQL or record completed work.
 - Enable [ordered Python SQL migrations](docs/usage/sql-plugin.md#ordered-migrations)
   for SQLite and PostgreSQL to track file history and detect schema drift.
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
-  with SHA-256 digests and byte sizes.
+  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest).
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
   and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
   projected-model API. The generator embeds bundled resources and checks
   consumer Askama sources in process. Existing Scala SSP sources need porting.
 - [Inspect template bindings](docs/usage/rust-inspect.md) with `--inspect`.
   The Linux command works offline with no Rust installation.
-- Edit the [Python template sources](docs/usage/rust-custom-templates.md#edit-the-python-template-sources)
-  with `templateSourcesDirectory`. The generator checks them at runtime.
+- Edit [Python, TypeScript and Rust renderer sources](docs/usage/rust-custom-templates.md#edit-renderer-sources)
+  with `templateSourcesDirectory`. The generator checks them at runtime,
+  including protected HTTP models supplied by a SQL deck.
 
 ### Changed
 
+- Distribution packaging retains files only on x86-64 Linux with glibc.
+  Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
+  to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.
 - Replaced the Scala build, Scalate runtime and Maven publishing workflows.
   Use the [migration guide](docs/usage/rust-migration.md) to import the
   standalone trait definitions and switch to `run::`.
@@ -34,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python HTTPX and HTTPX2 clients honor `@timestampFormat` on the list
   member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
+- Standalone HTTPX and HTTPX2 clients pass strict mypy for empty and
+  modeled responses in sync and async methods.
+- TypeScript fetch clients now use the global receiver for native fetch,
+  including when callers pass `window.fetch` directly in Firefox.
 
 ## [0.12.1] - 2026-12-24
 

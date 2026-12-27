@@ -7,7 +7,42 @@ import {
   parseClientResponse,
 } from "generated/example/warehouseApi/client/clientResponse";
 import type { ClientOperationHttpBinding } from "generated/example/warehouseApi/client/operationBindings";
+import { WarehouseApiClient } from "generated/example/warehouseApi/clients/warehouseClient";
 import { dumpApiModel } from "generated/example/warehouseApi/modelValidation";
+
+test("default and explicitly supplied browser fetch use the global receiver", async () => {
+  const baseUrl = "https://example.test";
+  const original = globalThis.fetch;
+  const output = { shelfId: "one", sku: "w" };
+  try {
+    globalThis.fetch = async function (this: unknown) {
+      assert.equal(this, globalThis);
+      return Response.json(output, { status: 201 });
+    };
+    for (const client of [
+      new WarehouseApiClient(baseUrl),
+      createApiClients(baseUrl).warehouseClient,
+      createApiClients(baseUrl, globalThis.fetch).warehouseClient,
+    ]) {
+      const result = await client.assignShelfSku(null, "one", "tenant", null, null, "w");
+      assert.deepEqual(result, output);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a custom fetch keeps its bound receiver", async () => {
+  const transport = {
+    output: { shelfId: "two", sku: "x" },
+    async send() {
+      return Response.json(this.output, { status: 201 });
+    },
+  };
+  const { warehouseClient } = createApiClients("https://example.test", transport.send.bind(transport));
+  const result = await warehouseClient.assignShelfSku(null, "two", "tenant", null, null, "x");
+  assert.deepEqual(result, transport.output);
+});
 
 test("fetch encodes path labels and repeated queries and sends a primitive JSON payload", async () => {
   const { warehouseClient } = createApiClients("https://example.test//", async (url, init) => {

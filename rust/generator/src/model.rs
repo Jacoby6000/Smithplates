@@ -86,6 +86,10 @@ fn check_traits(id: &str, shape: &Value) -> Result<(), String> {
             .as_object()
             .ok_or_else(|| format!("{id}: invalid traits"))?
         {
+            if key == crate::ddl::diff::MANUAL && (id.contains('$') || shape["type"] != "structure")
+            {
+                return Err(format!("{id}: @sqlManualMigration requires a structure"));
+            }
             smithplates_traits::validate_trait(key, node).map_err(|e| format!("{id}: {e}"))?;
         }
     }

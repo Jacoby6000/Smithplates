@@ -162,7 +162,7 @@ These timings do not predict the speedup of a complete Java Smithy build.
 
 ## Compare bundled and runtime Python sources
 
-Use one release executable and its matching [page sources](../usage/rust-custom-templates.md#edit-the-python-template-sources).
+Use one release executable and its matching [page sources](../usage/rust-custom-templates.md#edit-renderer-sources).
 Run from the repository root:
 
 ```sh

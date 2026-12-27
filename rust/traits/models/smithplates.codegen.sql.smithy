@@ -124,3 +124,36 @@ structure sqlColumnIndex {
     @required
     index: Integer
 }
+
+@documentation("""
+One forward revision. List every changed @sqlTable by absolute shape ID, including
+removed tables. Each supplied dialect action covers the entire revision.
+""")
+@trait(selector: "structure")
+structure sqlManualMigration {
+    @required
+    @range(min: 2)
+    version: Integer
+
+    @required
+    tables: SqlMigrationTables
+
+    sqlite: SqlMigrationAction
+    postgres: SqlMigrationAction
+}
+
+@uniqueItems
+@length(min: 1)
+list SqlMigrationTables {
+    member: String
+}
+
+union SqlMigrationAction {
+    @documentation("Complete forward SQL script for this dialect.")
+    @length(min: 1)
+    up: String
+
+    @documentation("Describe the work already performed. Emits no SQL.")
+    @length(min: 1)
+    performed: String
+}
