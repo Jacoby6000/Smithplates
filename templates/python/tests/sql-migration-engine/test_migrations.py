@@ -147,6 +147,30 @@ async def test_sqlite_migrations(tmp_path: Path) -> None:
 
 @pytest.mark.integration
 @pytest.mark.postgres
+async def test_postgres_identity_and_literal_defaults(tmp_path: Path, postgres_container: PostgresContainer) -> None:
+    (tmp_path / "initial.sql").write_text(
+        "CREATE TABLE files (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"
+        r"payload BYTEA DEFAULT '\x01'::bytea, weight DOUBLE PRECISION DEFAULT 1.2345678901234567);"
+        "CREATE TABLE labels (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY);"
+    )
+    async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(), autocommit=True) as db:
+        await db.execute("CREATE SCHEMA assets")
+        await db.execute("SET search_path TO assets")
+        service = PsycopgMigrationService(db, tmp_path)
+        await service.migrate_all()
+        await db.execute("SET bytea_output = escape")
+        await db.execute("SET extra_float_digits = -2")
+        await db.execute("SET standard_conforming_strings = off")
+        assert not await service.migrate_next()
+        await db.execute("ALTER SEQUENCE files_id_seq RENAME TO temp_seq")
+        await db.execute("ALTER SEQUENCE labels_id_seq RENAME TO files_id_seq")
+        await db.execute("ALTER SEQUENCE temp_seq RENAME TO labels_id_seq")
+        with pytest.raises(ValueError, match="schema has drifted"):
+            await service.migrate_all()
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
 async def test_postgres_invalid_index(tmp_path: Path, postgres_container: PostgresContainer) -> None:
     (tmp_path / "initial.sql").write_text("CREATE TABLE users (id INT); CREATE UNIQUE INDEX user_id ON users (id);")
     async with await psycopg.AsyncConnection.connect(postgres_container.get_connection_url(), autocommit=True) as db:

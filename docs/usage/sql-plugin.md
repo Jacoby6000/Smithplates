@@ -269,8 +269,10 @@ async def migrate_postgres(dsn: str) -> None:
 Use `aiosqlite>=0.22` with SQLite 3.33+ or Psycopg 3 with PL/pgSQL.
 Use default tuple rows. SQLite uses `main`, enables foreign keys during
 migrations and installs a temporary authorizer; use a connection without
-an existing authorizer. PostgreSQL uses `current_schema()` and sets UTC,
-ISO/MDY dates and `postgres` interval style for each transaction.
+an existing authorizer. PostgreSQL uses `current_schema()` and standard
+conforming strings. Each transaction uses UTC, ISO/MDY dates, `postgres`
+interval style, hex byte strings, `extra_float_digits = 3` and default
+identifier quoting to keep catalog text stable across connections.
 Keep all DDL in that schema. Only deploy trusted, transactional UTF-8 SQL;
 omit transaction commands, session changes and client directives.
 
@@ -295,7 +297,7 @@ The engine hashes sorted catalog records, excluding its history table:
 
 - SQLite: stored SQL for tables, indexes, views and triggers.
 - PostgreSQL: relations, partitions, columns, defaults, constraints, indexes, views,
-  triggers, sequence definitions and enum labels in the selected schema.
+  triggers, sequence definitions and owning columns, and enum labels in the selected schema.
 
 Row data, current sequence values, grants and function bodies are outside
 the check. Restrict writes to history and prevent concurrent manual DDL.

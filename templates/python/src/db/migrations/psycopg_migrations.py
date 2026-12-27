@@ -56,8 +56,11 @@ FROM relations r JOIN pg_trigger t ON t.tgrelid = r.oid
 JOIN pg_constraint c ON c.oid = t.tgconstraint WHERE t.tgisinternal AND c.contype = 'f'
 UNION ALL
 SELECT ARRAY['sequence', r.relname::text, s.seqstart::text, s.seqincrement::text, s.seqmin::text,
-             s.seqmax::text, s.seqcache::text, s.seqcycle::text]
+             s.seqmax::text, s.seqcache::text, s.seqcycle::text, s.seqtypid::regtype::text,
+             d.refobjid::regclass::text, d.refobjsubid::text, d.deptype::text]
 FROM relations r JOIN pg_sequence s ON s.seqrelid = r.oid
+LEFT JOIN pg_depend d ON d.classid = 'pg_class'::regclass AND d.objid = r.oid
+    AND d.refclassid = 'pg_class'::regclass AND d.refobjsubid > 0 AND d.deptype IN ('a', 'i')
 UNION ALL
 SELECT ARRAY['enum', t.typname::text, e.enumsortorder::text, e.enumlabel::text]
 FROM pg_type t LEFT JOIN pg_enum e ON e.enumtypid = t.oid
@@ -82,10 +85,15 @@ class PsycopgMigrationService(MigrationService):
             # Serialize first use too, before there is a history table to lock.
             await db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             # Catalog deparsers render literal defaults using session formats.
-            await db.execute("SET LOCAL TIME ZONE 'UTC'")
-            await db.execute("SET LOCAL DateStyle = 'ISO, MDY'")
-            await db.execute("SET LOCAL IntervalStyle = 'postgres'")
-            await db.execute("SET LOCAL quote_all_identifiers = off")
+            await db.execute("""
+                SELECT set_config('TimeZone', 'UTC', true),
+                       set_config('DateStyle', 'ISO, MDY', true),
+                       set_config('IntervalStyle', 'postgres', true),
+                       set_config('quote_all_identifiers', 'off', true),
+                       set_config('bytea_output', 'hex', true),
+                       set_config('extra_float_digits', '3', true),
+                       set_config('standard_conforming_strings', 'on', true)
+            """)
             await db.execute("SELECT pg_advisory_xact_lock(hashtext('_smithplates_migrations'))")
             await db.execute("SELECT set_config('search_path', quote_ident(current_schema()) || ', pg_temp', true)")
             await db.execute(_HISTORY)
