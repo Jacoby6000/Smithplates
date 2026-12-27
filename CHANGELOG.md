@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Enable [ordered Python SQL migrations](docs/usage/sql-plugin.md#ordered-migrations)
+  for SQLite and PostgreSQL to track file history and detect schema drift.
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
   with SHA-256 digests and byte sizes.
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
@@ -19,8 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The Linux command works offline with no Rust installation.
 - Edit the [Python template sources](docs/usage/rust-custom-templates.md#edit-the-python-template-sources)
   with `templateSourcesDirectory`. The generator checks them at runtime.
-- Enable [ordered Python SQL migrations](docs/usage/sql-plugin.md#ordered-migrations)
-  for SQLite and PostgreSQL to track file history and detect schema drift.
 
 ### Changed
 
