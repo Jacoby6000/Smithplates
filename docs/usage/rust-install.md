@@ -67,6 +67,27 @@ smithplates --version
 Use `"imports": ["models"]` in the example below. For redistribution,
 include the license and dependency notices from the matching Linux archive.
 
+### Inspect the dry-run manifest
+
+`rusty-smithy.json` describes the same six files. Compare its SHA-256 with
+the reviewed run and [verify the manifest](../contributing/rust-distribution.md#executable-manifest)
+before use. Each entry has an `asset` filename and `sha256`. Byte sizes
+are in `smithplates-assets.json`. Import all five `models` before projection.
+
+The `smithplates` plugin uses `smithy-run-v1`. Select the executable for
+`x86_64-unknown-linux-gnu` and run it from an empty output directory with
+these arguments:
+
+```json
+["--settings", "{settings}", "--output", "{output}"]
+```
+
+Replace each placeholder with one absolute path: the unwrapped settings
+file and the output directory, respectively. Pass the arguments directly
+without a shell. Set `SMITHY_ROOT_DIR` to the project directory for relative
+template paths and supply the projected JSON on stdin. Check the exit status
+and read diagnostics on stderr. The manifest grants no permission to run code.
+
 ## Generate a client
 
 If you already have a projected `model.json`, skip assembly. Otherwise,

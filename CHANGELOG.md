@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
-  with SHA-256 digests and byte sizes.
+  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest).
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
   and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
   projected-model API. The generator embeds bundled resources and checks
