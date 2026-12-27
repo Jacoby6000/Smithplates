@@ -322,9 +322,95 @@ To package `ServerDb` and `RunnerDb` separately, use these
 
 Both repositories share the initial schema. [Run `SqliteMigrationService`](getting-started.md#minimal-sql-wiring-python)
 with the directory containing `v1_initial_schema.sql`.
-[Manage later migrations separately](limitations.md#migrations).
+The default service applies only the initial migration.
 
 See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
+
+## Ordered migrations
+
+Set `"migrationEngine": {"enabled": true}` under `python.sql` with the bundled
+deck. For each selected `@sqlService` namespace, Smithplates copies
+`_migration_engine.py` and replaces each enabled dialect's runner at its usual
+import path. Keep these files together. The setting leaves generated DDL unchanged.
+
+1. Start with an empty SQLite database or an empty PostgreSQL schema. The
+   default runner's three-column history is incompatible. For an existing
+   installation, keep the default runner or migrate data to a freshly
+   initialized database after testing the transfer.
+2. Copy the first release's `v1_initial_schema.sql` from each
+   `migrationLocation` into a dedicated, version-controlled directory per
+   dialect. Keep that copy unchanged when rebuilding the full schema. Add
+   forward SQL files such as `v2_add_label.sql` and `v10_index_label.sql`,
+   or copy each [model diff](#forward-migrations) from `upgrades/<dialect>/`.
+3. Deploy the entire directory. At startup, before repository calls, pass
+   its path to `migrate_all()` on a dedicated idle connection. For example,
+   with Smithy namespace `records` and the default root:
+
+```python
+from pathlib import Path
+
+import aiosqlite
+import psycopg
+from generated.records.sqlite.sqlite_migrations import SqliteMigrationService
+from generated.records.postgres.psycopg_migrations import PsycopgMigrationService
+
+
+async def migrate_sqlite(database: Path) -> None:
+    async with aiosqlite.connect(database) as db:
+        await SqliteMigrationService(db, Path("migrations/sqlite")).migrate_all()
+
+
+async def migrate_postgres(dsn: str) -> None:
+    async with await psycopg.AsyncConnection.connect(dsn) as db:
+        await PsycopgMigrationService(db, Path("migrations/postgres")).migrate_all()
+```
+
+To use both features, add `"migrationEngine": {"enabled": true}` beside
+`migrationDiff` in the [forward migration example](#forward-migrations).
+For revision 2, deploy `migrations/sqlite/v1_initial_schema.sql` from the
+first release and copy `out/upgrades/sqlite/v0000000002_model_diff.sql`
+into `migrations/sqlite/`. Do the same for PostgreSQL. On a new database,
+the runner executes both files. On a database initialized with the first
+file, it applies only the second. A manual `up` recipe follows the same
+path. `performed` emits no file and cannot authorize a live schema change;
+use `up` for revisions the engine must apply or replay.
+
+Use `aiosqlite>=0.22` with SQLite 3.33+ or Psycopg 3 with PL/pgSQL.
+Use default tuple rows. SQLite uses `main`, enables foreign keys during
+migrations and installs a temporary authorizer; use a connection without
+an existing authorizer. PostgreSQL uses `current_schema()` and standard
+conforming strings. Each transaction uses UTC, ISO/MDY dates, `postgres`
+interval style, hex byte strings, `extra_float_digits = 3` and default
+identifier quoting to keep catalog text stable across connections.
+Keep all DDL in that schema. Only deploy trusted, transactional UTF-8 SQL;
+omit transaction commands, session changes and client directives.
+
+`list_migration_files()` selects top-level `.sql` files (extension case
+insensitive), ignoring subdirectories and other extensions. The initial
+schema runs first when present. Remaining names sort case-sensitively with
+digit runs compared numerically and the exact name breaking ties. Empty or
+missing directories fail. `migrate_next()` applies one file and returns
+`True`, or `False` when current.
+
+Each step locks out other runners, checks the applied prefix, and compares
+the live schema with the last recorded SHA-256 hash, even on a no-op run.
+The file and its `_smithplates_migrations` row commit together. Rows store
+position, filename (`version`), SHA-256 of the original bytes, resulting
+schema hash and application time. If a step fails, earlier steps stay
+committed. Fix the pending file and retry. Missing, changed or reordered
+applied files and schema drift raise `ValueError`. Restore the original files
+or investigate and reverse the out-of-band DDL before retrying.
+
+The expected schema comes from executing the baseline and subsequent files.
+The engine hashes sorted catalog records, excluding its history table:
+
+- SQLite: stored SQL for tables, indexes, views and triggers.
+- PostgreSQL: relations, partitions, columns, defaults, constraints, indexes, views,
+  triggers, sequence definitions and owning columns, and enum labels in the selected schema.
+
+Row data, current sequence values, grants and function bodies are outside
+the check. Restrict writes to history and prevent concurrent manual DDL.
+Catalog text can change across database upgrades; verify on a copy first.
 
 ## Python JSON value mapping
 

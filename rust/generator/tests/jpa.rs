@@ -30,6 +30,16 @@ fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     current["shapes"]["example#Item"]["members"]["label"] = json!({
         "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlIndex":{}}
     });
+    current["shapes"]["smithplates.codegen.sql#DerivedStruct"] = json!({"type":"structure"});
+    current["shapes"]["example#Get"] = json!({
+        "type":"operation", "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+        "output":{"target":"example#Item"},
+        "traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{"targetTable":"example#Item"}}
+    });
+    current["shapes"]["example#Store"] = json!({
+        "type":"service","version":"1","operations":[{"target":"example#Get"}],
+        "traits":{"smithplates.codegen.sql#sqlService":{}}
+    });
     let mut config = settings();
     let postgres = json!({"enable":true,"migrationLocation":"db"});
     config["java"]["sql"]["postgres"] = postgres.clone();
@@ -37,11 +47,18 @@ fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     let mut python = json!({"python":{"sql":{
         "outputs":[{"sourceOutputDir":"py","testOutputDir":"tests"}],
         "postgres":postgres,
+        "migrationEngine":{"enabled":true},
         "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"}
     }}});
     let migrations = generate(&current, &python, dir.path()).unwrap();
     python["java"] = config["java"].clone();
     let combined = generate(&current, &python, dir.path()).unwrap();
+    assert!(
+        combined
+            .artifacts
+            .keys()
+            .any(|path| path.ends_with("_migration_engine.py"))
+    );
     let mut expected = migrations.artifacts;
     expected.extend(java.artifacts);
     assert_eq!(combined.artifacts, expected);

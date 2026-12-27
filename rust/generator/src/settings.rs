@@ -273,8 +273,8 @@ impl Language<'_> {
                 self.errors.push(format!("{path}.{key}: HTTP field '{key}' must use exact case and be non-null"));
                 return false;
             }
-            if name == "migrationDiff" && (key != name || field.is_null()) {
-                self.errors.push(format!("{path}.{key}: use `migrationDiff` with a non-null object"));
+            if matches!(name, "migrationDiff" | "migrationEngine") && (key != name || field.is_null()) {
+                self.errors.push(format!("{path}.{key}: use `{name}` with a non-null object"));
                 return false;
             }
             if matches!(kind, OpenTelemetry) {
@@ -373,6 +373,7 @@ impl Language<'_> {
                 ("sqlite", Block),
                 ("postgres", Block),
                 ("migrationDiff", Block),
+                ("migrationEngine", Block),
                 ("templateDirectory", Text),
                 ("additionalTemplatesDirectory", Text),
                 ("rootNamespace", Text),
@@ -381,7 +382,34 @@ impl Language<'_> {
                 ("openTelemetry", OpenTelemetry),
             ],
         );
-        self.templates(path, sql, "db");
+        let bundled = self.templates(path, sql, "db");
+        if let Some(fields) = sql["migrationEngine"].as_object() {
+            let path = format!("{path}.migrationEngine");
+            if self.id != "python" {
+                self.errors
+                    .push(format!("{path} is supported only for python"));
+            } else {
+                for (key, value) in fields {
+                    if key != "enabled" {
+                        self.errors
+                            .push(format!("{path}.{key} is unknown; expected enabled"));
+                    } else if !value.is_boolean() {
+                        self.errors
+                            .push(format!("{path}.enabled must be a boolean"));
+                    }
+                }
+                if sql["migrationEngine"]["enabled"] == true {
+                    if !bundled {
+                        self.errors
+                            .push(format!("{path} requires the bundled Python SQL deck"));
+                    }
+                    if !DIALECTS.iter().any(|key| sql[*key]["enable"] == true) {
+                        self.errors
+                            .push(format!("{path} requires an enabled SQL dialect"));
+                    }
+                }
+            }
+        }
         self.telemetry(path, sql, true);
         for key in DIALECTS {
             let Some(dialect) = sql.get_mut(key) else {

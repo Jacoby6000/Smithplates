@@ -277,6 +277,7 @@ PostgreSQL. All languages enabling the same dialect must agree on its location.
 | `sqlite.enable` / `postgres.enable` | No; default `false` | Enables that dialect's DDL migration files and dialect-specific generated implementation artifacts. |
 | `sqlite.migrationLocation` / `postgres.migrationLocation` | Required when enabled; no default | Relative directory string such as `db/migrations/sqlite`. An enabled dialect rejects paths ending in `.sql`. Disabled dialects emit no migration. |
 | `migrationDiff` | Optional, Python only | [Generate forward migrations](sql-plugin.md#forward-migrations) for enabled dialects. Requires `baseline` (project-relative Smithy JSON AST), `version` (integer ≥ 2) and `outputDirectory` (output-relative directory separate from snapshot locations). |
+| `migrationEngine.enabled` | No; default `false` | With the bundled Python SQL deck and at least one enabled dialect, generate [ordered migration runners](sql-plugin.md#ordered-migrations) for each enabled dialect. Works with or without `migrationDiff`. |
 | `rootNamespace` | No; default `generated` for Python and Java | Prefix for Python imports and Java packages. |
 | `packageName` | No | Override the derived package exactly (for example `generated.db`). Defaults use the service namespace for Python and the table namespace for Java. |
 | `templateDirectory` | Required without a bundled SQL deck | Directory containing a complete replacement `outputs.json` deck. See [Custom codegen outputs](#custom-codegen-outputs). |

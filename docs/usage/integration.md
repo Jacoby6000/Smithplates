@@ -85,6 +85,7 @@ See [Configuration](configuration.md) for selectors and package overrides.
 |---------|--------|----------------------------------------------------------|
 | Schema migrations | `python.sql.<dialect>` | Versioned `.sql` files under each `migrationLocation` |
 | Forward migrations | `python.sql.migrationDiff` | `<outputDirectory>/<dialect>/v0000000002_model_diff.sql` for revision 2 |
+| Ordered migrations | `python.sql.migrationEngine.enabled: true` | [Run at startup](sql-plugin.md#ordered-migrations) to check the live schema and file history, then apply pending SQL for the selected dialect. |
 | SQL repositories | `python.sql` | Namespace-aware models, protocol, dialect implementations, migration services, and derived-query tests — see [SQL plugin](sql-plugin.md) |
 | FastAPI server | `python.http.server` | Route groups, protocols, app wiring, optional `websocket_routes.py` |
 | Python HTTP client | `python.http.client` | httpx route-group clients, registry, optional WebSocket client |
@@ -103,6 +104,9 @@ previous release's projected JSON model. Set `python.sql.migrationDiff` to
 Keep each dialect's versioned scripts separate from bootstrap snapshots.
 If generation flags an unsafe change, supply the revision's complete SQL
 or document completed work with [`@sqlManualMigration`](sql-plugin.md#manual-revisions).
+To run the scripts at startup, enable `python.sql.migrationEngine.enabled`.
+Package the **original** baseline and all subsequent upgrade files in one
+flat directory per dialect. Keep rebuilt snapshots outside that directory.
 
 ### Modeling reminders
 

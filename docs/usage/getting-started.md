@@ -419,7 +419,7 @@ After the first successful `smithy build`:
 |---------|------------|
 | Sharing one Smithy structure between HTTP and SQL | Keep `example.api` and `example.db` (or equivalent) namespaces separate; map in app code. |
 | Editing generated sources | Treat them as build output; extend via protocols, adapters, or [custom templates](custom-templates.md). |
-| Expecting incremental migration SQL from model diffs | The generated runner knows only the initial schema. [Manage later migrations separately](limitations.md#migrations). |
+| Expecting the default runner to apply later SQL files | For new databases, enable [ordered migrations](sql-plugin.md#ordered-migrations). |
 | Unknown keys in `settings.json` | Start with the language key and check spelling and casing against [Configuration](configuration.md). |
 | Service filter matches nothing | Check spelling and namespace against the available services in the warning. The CLI fails if the entire run produces no files. |
 | Path collision across `outputs` entries | Shared `once` artifacts with identical content are deduplicated silently; differing content at the same path fails. Use distinct `sourceOutputDir`/`testOutputDir` per entry or non-overlapping `services` filters. |
