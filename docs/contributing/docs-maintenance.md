@@ -2,7 +2,7 @@
 
 Smithplates keeps user docs and contributor docs separate:
 
-- `docs/usage/` is for consumers of the published plugin.
+- `docs/usage/` is for CLI users, library hosts and users of generated code.
 - `docs/contributing/` is for people changing Smithplates itself.
 
 When behavior changes, update the docs that match the affected audience.
@@ -11,7 +11,7 @@ When behavior changes, update the docs that match the affected audience.
 
 Update `docs/usage/` when changing:
 
-- `smithy-build.json` configuration;
+- CLI arguments, library APIs, settings or Smithy host configuration;
 - generated output paths;
 - SQL or HTTP modeling conventions;
 - runtime behavior of generated artifacts;
@@ -22,12 +22,12 @@ Update `docs/usage/` when changing:
 
 Update `docs/contributing/` when changing:
 
-- module boundaries;
+- Rust workspace or module boundaries;
 - renderer or extractor responsibilities;
 - validation style;
 - test commands or CI behavior;
 - release or publish workflows;
-- template precompilation;
+- bundled renderers or external template evaluation;
 - reusable docs components.
 
 ## Reusable components
@@ -35,33 +35,48 @@ Update `docs/contributing/` when changing:
 Shared diagrams live under `docs/reusable-components/`. Edit the source component, then refresh embedded copies:
 
 ```bash
-python scripts/sync_reusable_components.py
+python3 scripts/sync_reusable_components.py
+python3 scripts/sync_reusable_components.py --check
 ```
 
-Pre-commit checks verify reusable component sync when relevant files change.
+Review the Markdown changes. The [pre-commit hook](../../.pre-commit-config.yaml)
+and [Rust generator workflow](../../.github/workflows/rust-generator.yml)
+run the check.
 
 ## Avoid drift
 
+After building the debug command in `rust/`, run these checks from the
+repository root with Java Smithy 1.71.0 on `PATH` and `uv` installed:
+
+```sh
+python3 scripts/check-doc-links.py
+python3 scripts/rust-java/tutorials.py
+```
+
+The first checks relative links and headings. The second extracts the SQL
+and HTTP examples from [Getting started](../usage/getting-started.md),
+generates into empty projects and runs their Python scripts. Set `SMITHY_BIN`
+or `SMITHPLATES_BIN` to select a specific assembler or generator.
+
 - Keep `README.md`, `docs/README.md`, and section indexes short and navigational.
 - Prefer one canonical explanation for a behavior, then link to it.
+- Link previous plugin instructions to the [v0.12.1 documentation](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs).
 - Keep roadmap items out of current-behavior guides unless they are clearly labeled as limitations or future work.
 - Treat `example/python/` as the canonical full-stack consumer reference.
 - Treat `example/typescript/` as the canonical HTTP **client-only** (TypeScript) reference.
 
 ## Change checklist
 
-Before merging behavior changes, ask:
+Check the pages that cover the changed behavior:
 
 | Change | Docs to check |
 |--------|---------------|
-| New or changed plugin setting | `docs/usage/configuration.md` (canonical), `docs/usage/integration.md` walkthrough only, relevant settings specs, `CHANGELOG.md` when user-visible |
-| SQL modeling or generated DB behavior | `docs/usage/sql-plugin.md`, `docs/contributing/sql-architecture.md`, `modules/smithplates-plugin/README.md`, `CHANGELOG.md` when user-visible |
-| HTTP modeling or generated API behavior | `docs/usage/http-plugin.md`, `docs/contributing/http-architecture.md`, OpenAPI docs if transforms are affected, `CHANGELOG.md` when user-visible |
-| New bundled language or client library | `docs/usage/limitations.md`, `docs/usage/configuration.md`, `docs/usage/http-plugin.md`, `templates/README.md`, `example/README.md`, `CHANGELOG.md` |
-| Template layout or bundled artifacts | `docs/usage/custom-templates.md`, `docs/contributing/template-authoring.md`, `templates/README.md` when relevant, `CHANGELOG.md` when paths change |
-| Example workflow or generated config | `docs/usage/examples.md`, `example/README.md`, language example READMEs, rendered `smithy-build.json` files |
-| Test command, CI target, or harness behavior | `CONTRIBUTING.md`, `docs/contributing/testing.md`, harness README files |
-| Public support boundary or future work | `docs/usage/limitations.md`, `docs/contributing/roadmap.md` |
-| Breaking generated API / config / paths | `CHANGELOG.md` migration notes, then the canonical usage page for that feature |
-
-If a behavior is documented in more than one place, choose one page as the canonical explanation and make other pages link to it.
+| Settings or host integration | [Configuration](../usage/configuration.md), [CLI](../usage/rust-run.md), [embedding](../usage/rust-embedding.md) |
+| SQL modeling or generated DB behavior | [SQL guide](../usage/sql-plugin.md), [SQL architecture](sql-architecture.md) |
+| HTTP modeling or generated API behavior | [HTTP guide](../usage/http-plugin.md), [HTTP architecture](http-architecture.md), [OpenAPI](rust-openapi.md) |
+| Template layout or bundled artifacts | [Template authoring](template-authoring.md), [external templates](../usage/rust-custom-templates.md) |
+| Example workflow or generated config | [Examples](../usage/examples.md), example READMEs and configuration files |
+| Test commands, CI or harness behavior | [Contributing](../../CONTRIBUTING.md), [testing](testing.md), harness READMEs |
+| Packaging or release process | [Distribution](rust-distribution.md), [installation](../usage/rust-install.md) |
+| Supported targets or planned work | [Support matrix](../usage/support.md), [limitations](../usage/limitations.md), [roadmap](roadmap.md) |
+| User-visible changes | [Changelog](../../CHANGELOG.md), including migration steps for breaking changes |

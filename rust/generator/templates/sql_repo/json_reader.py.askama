@@ -1,0 +1,18 @@
+{% if !named %}def _json_bind_{{ helper }}(value: {% if document %}object{% else %}{{ helper }}{% endif %}) -> str:
+    return json.dumps({% if document %}value{% else %}_dump_{{ helper }}(value){% endif %})
+
+
+{% endif %}def _read_{{ helper }}{{ suffix }}({{ args }}) -> {% if document %}object{% else %}{{ helper }}{% endif %}:
+{% if document %}{% if postgres %}    value = row[{{ key }}]
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
+{% else %}    return cast(object, json.loads(_read_str{{ suffix }}(row, {{ key }})))
+{% endif %}{% else %}{% if postgres %}    value = row[{{ key }}]
+    if isinstance(value, dict):
+        data = cast(dict[str, object], value)
+    else:
+        data = cast(dict[str, object], json.loads(cast(str, value)))
+{% else %}    data = cast(dict[str, object], json.loads(_read_str{{ suffix }}(row, {{ key }})))
+{% endif %}    return _map_to_{{ helper }}(data)
+{% endif %}

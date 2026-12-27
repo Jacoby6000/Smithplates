@@ -1,5 +1,8 @@
 # HTTP plugin
 
+Start with the [HTTP quickstart](getting-started.md#http-quickstart) or
+pass the [settings below](#configuration) to the [Rust CLI](rust-run.md).
+
 For optional FastAPI, HTTPX/HTTPX2 and WebSocket tracing and metrics, see
 [Python OpenTelemetry](python-opentelemetry.md).
 
@@ -29,7 +32,9 @@ Smithplates HTTP codegen turns Smithy `@httpService` models into:
 | `@signedBy("memberName")` | required `@httpPayload` input member | Verify the original bytes before decoding a Python request |
 | Smithy `@httpLabel` / `@httpQuery` / `@httpHeader` / `@httpPayload` | members | Standard HTTP binding traits |
 
-Full trait tables: [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md).
+Import the [trait models](../../rust/traits/models/) during assembly.
+See [HTTP traits](../../rust/traits/models/smithplates.codegen.http.smithy),
+[client bindings](python-client-bindings.md) and [model policies](python-model-policies.md).
 
 ## Modeling
 
@@ -330,38 +335,28 @@ Group operations around API ownership, not persistence tables. A route group usu
 
 ## Configuration
 
-HTTP settings live under `smithplates.<language>.http`. Configure `server`, `client`, or both. Every target must declare at least one `outputs` entry specifying where generated code is written:
+Configure `server`, `client` or both under `<language>.http` in
+`settings.json`. Give each HTTP block at least one `outputs` entry:
 
 ```json
 {
-  "plugins": {
-    "smithplates": {
-      "python": {
-        "http": {
-          "rootNamespace": "generated",
-          "server": {
-            "webFramework": "fastapi"
-          },
-          "client": {
-            "httpLibrary": "httpx",
-            "mode": "both"
-          },
-          "outputs": [
-            { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-          ]
-        }
-      },
-      "typescript": {
-        "http": {
-          "rootNamespace": "generated",
-          "client": {
-            "httpLibrary": "fetch"
-          },
-          "outputs": [
-            { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-          ]
-        }
-      }
+  "python": {
+    "http": {
+      "rootNamespace": "generated",
+      "server": { "webFramework": "fastapi" },
+      "client": { "httpLibrary": "httpx", "mode": "both" },
+      "outputs": [
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
+      ]
+    }
+  },
+  "typescript": {
+    "http": {
+      "rootNamespace": "generated",
+      "client": { "httpLibrary": "fetch" },
+      "outputs": [
+        { "sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests" }
+      ]
     }
   }
 }
@@ -373,8 +368,9 @@ Bundled targets today:
 |----------|--------|------------------|
 | `python` | FastAPI (`webFramework: "fastapi"`) | `httpx` (default) or `httpx2` |
 | `typescript` | — (client-only) | `fetch` or `axios` |
+| `rust` | — (client-only) | [async `reqwest` JSON client](rust-http-client.md); one service per output |
 
-Non-bundled languages or frameworks require an explicit `templateDirectory` with an `outputs.json` deck.
+For custom output, see [external templates and decks](rust-custom-templates.md).
 
 Python HTTPX and HTTPX2 REST clients support `mode: "async"`, `"sync"`, or `"both"`. HTTPX is the default client library and async is the default mode, preserving the original generated API. WebSocket clients remain asynchronous in every mode.
 
@@ -382,7 +378,8 @@ Optional `rootNamespace` (default `generated` for bundled Python) prefixes Pytho
 
 ### Output entries
 
-The `outputs` array is required. Omit `services` to select all HTTP services, or list specific services:
+The `outputs` array is required. Omit `services` to select all HTTP services,
+or list specific services. For example, under `python`:
 
 ```json
 {
@@ -451,23 +448,26 @@ For a write-only server, use `{ "services": ["Catalog"], "tags": ["write"], "tar
 
 ## Generated server output
 
-Generated paths are relative to `build/smithy/source/smithplates/`. For bundled FastAPI templates, Smithplates emits files such as:
+Paths start at `--output` or the Smithy alias directory (for example
+`build/smithy/source/smithplates/` for `run::smithplates`). FastAPI server
+modules live under each service, while models stay in their namespace:
 
 ```text
-<sourceOutputDir>/<smithy namespace>/app_factory.py
-<sourceOutputDir>/<smithy namespace>/app_services.py
-<sourceOutputDir>/<smithy namespace>/api_response.py
+<sourceOutputDir>/<smithy namespace>/<service>/app_factory.py
+<sourceOutputDir>/<smithy namespace>/<service>/app_services.py
+<sourceOutputDir>/<smithy namespace>/<service>/api_response.py
 <sourceOutputDir>/<smithy namespace>/<service>/operation_bindings.py
-<sourceOutputDir>/<smithy namespace>/apis/<route_group>_api.py
-<sourceOutputDir>/<smithy namespace>/apis/<route_group>_api_base.py
-<sourceOutputDir>/<smithy namespace>/websocket_routes.py
+<sourceOutputDir>/<smithy namespace>/<service>/apis/<route_group>_api.py
+<sourceOutputDir>/<smithy namespace>/<service>/apis/<route_group>_api_base.py
+<sourceOutputDir>/<smithy namespace>/<service>/websocket_routes.py
 <sourceOutputDir>/<smithy namespace>/<model_shape>.py
 <sourceOutputDir>/smithplates/codegen/http/http_problem.py
 <sourceOutputDir>/smithplates/codegen/http/bindings.py
 <sourceOutputDir>/smithplates/codegen/http/server_auth.py
 ```
 
-`websocket_routes.py` is emitted only when the service declares `@websocket` operations. The shared `HttpProblem` base is emitted when `@httpProblem` is used (see [Problem details](#problem-details)).
+Use `websocket_routes.py` for `@websocket` operations. The shared `HttpProblem`
+base supports [problem details](#problem-details).
 
 Generated route modules depend on generated protocol base classes. Application code implements those protocols and passes implementations into the generated app factory or service registry.
 
@@ -490,7 +490,9 @@ Both bundled Python HTTP libraries use one `client/` package per service:
 <sourceOutputDir>/<smithy namespace>/<model_shape>.py
 ```
 
-When upgrading from 0.10.0 or earlier, regenerate into a clean directory and change direct imports such as `from example.store.clients import orders_client` to `from example.store.client import orders_client`. Registry imports stay the same.
+When [migrating](rust-migration.md), regenerate into a clean directory.
+Import both the registry and route clients from the service's `client/`
+package, for example `from generated.petstore.api.petstore.client import orders_client`.
 
 Package `smithplates/codegen/http/bindings.py` with the generated models and include the corresponding `client_auth.py` or `server_auth.py` with each target. Regenerate models and targets together. Equivalent operations share read-only binding values; both Python and Smithy names remain valid lookup keys.
 
@@ -500,7 +502,7 @@ The async files are emitted for `mode: "async"` or `"both"`; the `_sync_` files 
 
 1. Create an `httpx.AsyncClient` or `httpx2.AsyncClient` matching `httpLibrary`.
 2. Call `create_api_clients(client, base_url=...)` from the generated client registry.
-3. Invoke generated route-group client methods such as `clients.warehouse_api.create_shelf_item(...)`.
+3. Invoke generated route-group client methods such as `await clients.health_client.health_check()`.
 
 For authenticated services, also implement the generated `AuthProvider` and
 pass it as `auth_provider=...` to `create_api_clients` or
@@ -513,16 +515,17 @@ For synchronous wiring, create the matching `httpx.Client` or `httpx2.Client`, c
 For bundled TypeScript clients (`httpLibrary: "fetch"` or `"axios"`), Smithplates emits camelCase `.ts` modules such as:
 
 ```text
-<sourceOutputDir>/<smithy namespace>/client/clientRegistry.ts
-<sourceOutputDir>/<smithy namespace>/client/clientResponse.ts
-<sourceOutputDir>/<smithy namespace>/client/operationBindings.ts
-<sourceOutputDir>/<smithy namespace>/clients/<routeGroup>Client.ts
-<sourceOutputDir>/<smithy namespace>/clients/websocketClient.ts
+<sourceOutputDir>/<smithy namespace>/<service>/client/clientRegistry.ts
+<sourceOutputDir>/<smithy namespace>/<service>/client/clientResponse.ts
+<sourceOutputDir>/<smithy namespace>/<service>/client/operationBindings.ts
+<sourceOutputDir>/<smithy namespace>/<service>/clients/<routeGroup>Client.ts
+<sourceOutputDir>/<smithy namespace>/<service>/clients/websocketClient.ts
 <sourceOutputDir>/<smithy namespace>/<modelShape>.ts
 <sourceOutputDir>/smithplates/codegen/http/httpProblem.ts
 ```
 
-`websocketClient.ts` and `httpProblem.ts` appear when the model uses `@websocket` / `@httpProblem` respectively (see [WebSockets](#websockets)).
+Use `websocketClient.ts` for [WebSockets](#websockets) and `httpProblem.ts`
+for [problem details](#problem-details).
 
 **REST client wiring (TypeScript):** construct the generated client registry with your `baseUrl` (and axios instance when using axios), then call the typed route-group client methods. Authenticated fetch services accept a generated `AuthProvider` as the final `createApiClients` argument.
 
@@ -575,28 +578,30 @@ REST route and REST client generation **skip** `@websocket` operations; they are
 
 ### 1. Model the endpoint
 
-Annotate the operation with `@websocket`, an `@http` binding (the `uri` is the WebSocket path), and at least one `@tags` value. The operation **input** is the message shape(s) the server receives from the client; the **output** is what the client receives from the server. Prefer unions (or structures of optional members) when multiple message types flow in each direction.
+Annotate the operation with `@websocket`, an `@http` binding (the `uri` is the WebSocket path), and at least one `@tags` value. The operation **input** describes messages the server receives; the **output** describes messages the client receives. Java Smithy requires structures for operation input and output. Use optional members or a nested union for multiple message types.
 
 Path labels on the input (`@httpLabel`) become path parameters on the WebSocket URI (for example `/streams/{streamId}/events`).
 
 ```smithy
 use smithplates.codegen.http#websocket
 
+@suppress(["HttpMethodSemantics"])
 @tags(["chat"])
 @http(method: "GET", uri: "/chat", code: 200)
+@readonly
 @websocket
 operation ChatStream {
     input: ClientMessage
     output: ServerMessage
 }
 
-union ClientMessage {
+structure ClientMessage {
     join: JoinRoom
     leave: LeaveRoom
     ping: Ping
 }
 
-union ServerMessage {
+structure ServerMessage {
     welcome: Welcome
     roomJoined: RoomJoined
     pong: Pong
@@ -604,7 +609,10 @@ union ServerMessage {
 }
 ```
 
-Configure `smithplates.<language>.http.server` and/or `http.client` as usual ([Configuration](configuration.md)); no separate WebSocket flag is required. Enabling HTTP codegen for a model that declares `@websocket` is enough.
+Configure `python.http.server`, `python.http.client` or `typescript.http.client`
+in [settings](configuration.md). No separate WebSocket flag is required.
+The suppression above covers Smithy's HTTP method check for messages on a
+GET upgrade. See the [Petstore example](../../example/petstore-smithy-spec/petstore/api/api.smithy).
 
 ### Python handshake authentication
 
@@ -636,7 +644,7 @@ On authenticated handlers, the `{auth}` path label becomes `auth_label`
 
 ### 2. Implement the server (Python / FastAPI)
 
-Smithplates emits `<sourceOutputDir>/<smithy namespace>/websocket_routes.py` with:
+Smithplates emits `<sourceOutputDir>/<smithy namespace>/<service>/websocket_routes.py` with:
 
 - a `WebsocketHandlers` protocol — one `async` method per `@websocket` operation;
 - `build_websocket_router(handlers)` — returns a FastAPI `APIRouter` to mount on your app;
@@ -669,7 +677,7 @@ Message payloads use the same generated models as the rest of the HTTP API (Pyda
 ### Limits and OpenAPI
 
 - Bundled WebSocket **server** generation is Python/FastAPI only.
-- `@websocket` is **not** removed by `stripSmithplatesHttpCodegenTraits`. Keep WebSocket operations out of OpenAPI projections, or filter them yourself — see [Integration](integration.md#openapi-projection-transforms) and [OpenAPI](openapi.md).
+- `smithplates --openapi` preserves `@websocket`. Filter those operations before [OpenAPI staging](openapi.md) if needed.
 - Golden coverage: `templates/python/tests/http-*-websocket-*` and `templates/typescript/tests/http-*-websocket-*`.
 
 ## Problem details
@@ -680,8 +688,8 @@ This is the recommended way to model HTTP errors: you declare a Smithy error str
 with trait defaults, and smithplates generates exception classes, Pydantic error
 models, and FastAPI handlers that serialize `application/problem+json`.
 
-Smithplates emits a shared base model **`HttpProblem`** once per codegen run under
-`{rootNamespace}/smithplates/codegen/http/` (Smithy namespace `smithplates.codegen.http`,
+Smithplates emits a shared base model **`HttpProblem`** under
+`<sourceOutputDir>/smithplates/codegen/http/` (Smithy namespace `smithplates.codegen.http`,
 aligned with the `@httpProblem` trait):
 
 - Python: `http_problem.py`
@@ -723,13 +731,9 @@ fields (`type`, `title`, `status`, `detail`, `instance`). Generated application 
 raises the generated exception type; generated FastAPI handlers serialize the problem
 response.
 
-Smithplates also ships projection transforms for tools that expect only standard Smithy traits:
-
-- `applyHttpProblemHttpError`
-- `applyHttpServiceRestJson1`
-- `stripSmithplatesHttpCodegenTraits`
-
-See [OpenAPI](openapi.md) for projection usage.
+For [OpenAPI export](openapi.md), `smithplates --openapi` fills in missing
+`@httpError` and `@restJson1` traits before removing selected codegen traits.
+Run the OpenAPI plugin in a [second build](../contributing/rust-openapi.md).
 
 ## Reference example
 

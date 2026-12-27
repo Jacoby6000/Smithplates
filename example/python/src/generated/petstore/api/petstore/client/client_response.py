@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from generated.petstore.api.category_not_found import CategoryNotFound
 from generated.petstore.api.create_pet_output import CreatePetOutput
@@ -20,6 +22,37 @@ from generated.petstore.api.petstore.model_validation import validate_api_model
 from generated.petstore.api.place_order_output import PlaceOrderOutput
 from generated.petstore.api.update_pet_output import UpdatePetOutput
 from generated.petstore.api.validation_error import ValidationError
+
+body_adapter = TypeAdapter(object)
+
+
+def _prepare_members(value: object) -> None:
+    # A FastAPI adapter can validate a request without building its class serializer.
+    if isinstance(value, BaseModel):
+        if not type(value).__pydantic_complete__:
+            type(value).model_rebuild()
+    elif isinstance(value, (list, dict)):
+        for item in value if isinstance(value, list) else value.values():
+            _prepare_members(item)
+
+
+def dump_members(
+    value: object,
+    *,
+    by_alias: bool,
+    exclude_none: bool = False,
+    exclude_unset: bool = False,
+    exclude: dict[Any, Any] | None = None,
+) -> object:
+    _prepare_members(value)
+    return body_adapter.dump_python(
+        value,
+        mode="json",
+        by_alias=by_alias,
+        exclude_none=exclude_none,
+        exclude_unset=exclude_unset,
+        exclude=exclude,
+    )
 
 
 class ClientResponseError(Exception):

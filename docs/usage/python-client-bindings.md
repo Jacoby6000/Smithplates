@@ -1,7 +1,10 @@
 # Python HTTP client bindings
 
 These bindings apply to sync and async clients with `httpx` or `httpx2`.
-Import the custom traits from `smithplates.codegen.http`.
+Select the library under [`python.http.client`](http-plugin.md#configuration)
+in `settings.json`. [Load the trait models](rust-run.md#run-with-java-smithy)
+during assembly and import the [client traits](../../rust/traits/models/smithplates.codegen.http.client-bindings.smithy)
+from `smithplates.codegen.http`.
 
 ## JSON responses and empty success
 

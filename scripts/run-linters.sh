@@ -1,55 +1,35 @@
 #!/usr/bin/env bash
-# Run Smithplates linters and compilers from the repository root.
-# Invoked directly:
-#   scripts/run-linters.sh [all|scala|templates]
+# Check the Rust workspace and/or checked-in language fixtures.
 set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck source=scripts/lib/validate-target.sh
+source scripts/lib/validate-target.sh
 
-ROOT="$(git rev-parse --show-toplevel)"
-cd "$ROOT"
+lint_generator() (
+  cd rust
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+)
 
-require_sbtn() {
-  if ! command -v sbtn >/dev/null 2>&1; then
-    echo "error: sbtn not on PATH. Install with: coursier install sbtn" >&2
-    exit 1
-  fi
-}
-
-run_scala_linters() {
-  require_sbtn
-  echo "==> Scala (scalafmt, scalafix, compile)"
-  sbtn scalafmtCheckAll
-  sbtn 'scalafixAll --check'
-  sbtn compile
-}
-
-run_template_linters() {
-  local found=0
-  shopt -s nullglob
-  for linter in language-test-harnesses/*/run-linters.sh; do
-    found=1
-    local lang
-    lang="$(basename "$(dirname "${linter}")")"
-    echo "==> ${lang} template linters"
-    "${linter}"
+lint_templates() {
+  local target=$1 language
+  local -a languages
+  case "$target" in
+    all|templates) languages=(python typescript rust) ;;
+    python|python/db|python/db/sqlite|python/db/postgres) languages=(python) ;;
+    typescript|rust) languages=("$target") ;;
+    *) echo "error: invalid template target: $target" >&2; exit 2 ;;
+  esac
+  smithystache_validate_apply_python_target_env "$target"
+  for language in "${languages[@]}"; do
+    echo "==> $language template linters"
+    "./language-test-harnesses/$language/run-linters.sh"
   done
-  if [[ ${found} -eq 0 ]]; then
-    echo "error: no language-test-harnesses/*/run-linters.sh scripts found" >&2
-    exit 1
-  fi
 }
 
-run_all() {
-  run_scala_linters
-  run_template_linters
-}
-
-mode="${1:-all}"
-case "${mode}" in
-  scala) run_scala_linters ;;
-  templates) run_template_linters ;;
-  all) run_all ;;
-  *)
-    echo "usage: $0 [all|scala|templates]" >&2
-    exit 2
-    ;;
+case "${1:-all}" in
+  all) lint_generator; lint_templates all ;;
+  plugin|generator) lint_generator ;;
+  templates) lint_templates "${SMITHYSTACHE_VALIDATE_TARGET:-all}" ;;
+  *) lint_templates "$1" ;;
 esac

@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from generated.petstore.api.order_priority import OrderPriority
 from generated.petstore.api.order_status import OrderStatus
+from generated.smithplates.codegen.http import request_validation as _validation
 
 
 class PlaceOrderInput(BaseModel):
     label: str = Field(...)
     status: OrderStatus = Field(...)
     priority: OrderPriority = Field(...)
+
+
+class _SmithplatesRequest(PlaceOrderInput, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "PlaceOrderInput"
+    priority: Annotated[OrderPriority, _validation.strict_integer] = Field(...)

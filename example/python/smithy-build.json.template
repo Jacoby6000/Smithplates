@@ -3,17 +3,6 @@
   "sources": [
     "../petstore-smithy-spec/petstore"
   ],
-  "maven": {
-    "repositories": [
-      {
-        "url": "${SMITHPLATES_LOCAL_MAVEN_REPOSITORY_URL}",
-        "id": "smithplates-local-maven"
-      }
-    ],
-    "dependencies": [
-      "com.jacoby6000:smithplates-plugin:${SMITHPLATES_VERSION}"
-    ]
-  },
   "plugins": {
     "smithplates": {
       "python": {

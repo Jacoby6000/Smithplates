@@ -2,7 +2,8 @@
 
 Use `@modelPolicy` on a structure to configure its generated Python client
 and server models. Use `@explicitNull` on a member to require a key that
-can hold `null`.
+can hold `null`. [Import the trait models](rust-run.md#run-with-java-smithy)
+during assembly and enable a [Python HTTP target](http-plugin.md#configuration).
 
 ```smithy
 $version: "2"

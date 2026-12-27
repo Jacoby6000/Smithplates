@@ -1,54 +1,46 @@
 # Integration tests
 
-Schema-path integration tests for [`smithplates-plugin`](../../modules/smithplates-plugin/): Smithy models are extracted into SQL IR, dialect DDL is rendered, and the SQL is applied to real databases via [testcontainers-scala](https://github.com/testcontainers/testcontainers-scala/). These modules validate the **SQL IR → dialect-specific DDL → database schema integration tests** stage of the [codegen pipeline](architecture.md).
-
-SQL database service codegen integration tests (derived-query pytest suites) are written under `build/smithy/source/smithplates/<testOutputDir>/` during `smithy build` from derived queries, generated migration-service context, and SSP templates. Golden **render** output is compared in [`smithplates-plugin`](../../modules/smithplates-plugin/) by [`CodegenTemplateTestSuite`](../../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/CodegenTemplateTestSuite.scala) (`sbtn "smithplatesPlugin/testOnly *CodegenTemplateTestSuite*"` or `./scripts/run-template-golden-tests.sh`). Golden **execution** (ruff, mypy, pytest) runs via [`language-test-harnesses/python/run-tests.sh`](../../language-test-harnesses/python/run-tests.sh) against [`templates/python/tests/`](../../templates/python/tests/) `expected/` trees.
-
-## Modules
-
-| Module | Database | Container image |
-|--------|----------|-----------------|
-| [`smithplates-testkit`](../../modules/smithplates-testkit/) | — | Shared Smithy fixtures and dialect-neutral JDBC DDL helpers (`src/main`, consumed by renderer IT modules) |
-| [`smithplates-sql-ddl-renderer-postgres-it`](../../modules/smithplates-sql-ddl-renderer-postgres-it/) | PostgreSQL 16 | `postgres:16-alpine` |
-| [`smithplates-sql-ddl-renderer-sqlite-it`](../../modules/smithplates-sql-ddl-renderer-sqlite-it/) | SQLite 3 | `keinos/sqlite3` (CLI in Docker) |
-
-Dialect-specific test helpers (`PostgresDdlSupport`, `SqliteContainerSupport`) live in the postgres and sqlite renderer IT modules, not in the testkit.
-
-Postgres and SQLite renderer IT modules run integration tests via `test` (not SBT's legacy `it` / `IntegrationTest` scope). `smithplates-testkit` has no integration tests of its own unless added under `src/test`.
-
-**Requires Docker** for the Postgres and SQLite modules.
+Use the [language harnesses](../../language-test-harnesses/) to execute code
+produced by the Rust generator. [Golden comparisons](testing.md#golden-render-tests)
+check the file set and contents separately.
 
 ## Run
 
-From the Smithplates repository root:
+From the repository root:
 
 ```bash
-sbtn smithplatesSqlDdlRendererPostgresIt/test
-sbtn smithplatesSqlDdlRendererSqliteIt/test
+./validate --target python/db/sqlite
+./validate --target python/db/postgres
+./validate --target templates
 ```
 
-Unit tests (no Docker):
-
-```bash
-sbtn smithplatesPlugin/test
-sbtn smithplatesSqlServiceRenderer/test   # renderer unit specs (not golden comparison)
-```
-
-Template golden render comparison (no Docker):
-
-```bash
-./scripts/run-template-golden-tests.sh
-```
-
-Python language harness (requires [uv](https://docs.astral.sh/uv/); postgres variants require Docker):
-
-```bash
-./language-test-harnesses/python/run-tests.sh
-./language-test-harnesses/python/run-tests.sh --implementation sqlite
-```
+The database targets compare all Python SQL fixtures, then run the selected
+dialect against the checked-in `expected/` trees. The full `templates` target
+stages fresh comparison output under `rust/target/rust-parity/` and runs the
+language harnesses there. Check `logs/` in the printed harness directory.
+To reuse a complete report for one language, see
+[running the generated output](rust-parity.md#execute-the-rust-generators-output).
 
 ## Coverage
 
-- **Simple schema** — two tables, one foreign key; valid inserts succeed; orphan FK inserts fail.
-- **Complex schema** — eight tables, ten foreign keys; multi-hop seed data and FK violation checks.
-- **SQLite `@sqlVarchar`** — `CHECK(length(name) <= n)` rejects overlong values.
+- **SQL:** generated pytest suites apply migrations and exercise derived
+  repositories, including commit and rollback. [Lifecycle selection](../../rust/generator/src/sql_support/lifecycle.rs)
+  requires an insert and a select-one operation. A render-only fixture may
+  have no generated tests. SQLite runs in memory. The full Python harness
+  clears `SMITHPLATES_TEST_POSTGRES_DSN` and starts `postgres:16-alpine`
+  with Docker. The [generated root fixture](../../templates/python/src/db/tests/conftest.py)
+  creates and drops a disposable database. Keep application-specific HTTP
+  setup in the example test modules.
+- **Python HTTP:** case-level tests exercise FastAPI routes and clients.
+  The separate telemetry harness generates its own variants for API-only,
+  both signals, HTTPX2, metrics-only and traces-only checks. Verify
+  request isolation, WebSocket cleanup and SQL outcomes against the
+  [instrument catalog](../usage/python-opentelemetry.md).
+- **TypeScript:** the harness type-checks all four clients and runs fetch,
+  Axios and WebSocket tests with controlled transports. Use
+  [example tests](testing.md#example-tests) for Petstore scenarios.
+- **Rust:** the [reqwest harness](rust-http-client.md) tests the generated
+  module against a local Tokio server.
+
+See [v0.12.1 integration tests](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/integration-tests.md)
+for the previous database test suites.

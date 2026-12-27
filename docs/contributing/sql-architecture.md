@@ -1,148 +1,93 @@
 # SQL architecture
 
-The SQL pipeline turns Smithy persistence models into schema DDL, repository protocols, dialect implementations, migration runners, and generated tests.
-
-SQL service codegen uses **two layers**:
-
-1. **Feature IR** — `SqlSchema` / `SqlServiceIr` for DDL, derived queries, and enrichment.
-2. **Neutral model set + planner** — `SqlCoreModelExtractor` → `ModelSet` / `ServiceModel`, then `CodegenPlanner` over `templates/<language>/src/db/outputs.json`, rendering through `SqlNeutralServiceTemplateAttributes` on `TemplateView`.
+Smithplates generates initial migrations for SQLite and PostgreSQL, Python
+repository protocols and implementations, migration runners and tests.
+See the [SQL guide](../usage/sql-plugin.md) for the modeling contract.
 
 ## Pipeline
 
-```text
-Smithy model
-  -> SQL schema IR (SqlSchema)
-  -> SQL service/query IR (SqlServiceIr)
-  -> SqlCoreModelExtractor (neutral ModelSet + SqlServiceMeta)
-  -> SystemValidator
-  -> DDL renderers (schema / migrations; feature IR only)
-  -> query renderers (derived DML; feature IR)
-  -> CodegenPlanner (outputs.json deck + enabled dialect variants)
-  -> Scalate SSP via SqlNeutralServiceTemplateAttributes
-  -> generated Python DB artifacts
-```
-
-SQL string/int enum files are still emitted by a **Scala side path** (`string_enum` / `int_enum` templates in `SqlServiceCodegenRenderer`), not by deck model bindings. HTTP enums are deck-driven. See [Custom templates — SQL enum side path](../usage/custom-templates.md#sql-enum-side-path).
+For each configured SQL language, [the planner](../../rust/generator/src/planner.rs)
+validates services and derived queries with `sql_ir::extract`, then calls
+`ddl::migrations` on the normalized projection. Both steps precede service
+selection. Filtering an output to one repository does not restrict the
+schema to that repository's tables.
 
 ## Schema IR
 
-`smithplates-sql-ir` owns:
-
-- `@sqlTable` extraction;
-- table, column, relationship, index, and type ADTs;
-- Smithy trait IDL and trait service registration for schema traits.
-
-Start here when changing how Smithy structures become database schema.
-
-Typical changes:
-
-- Add or change a SQL modeling trait.
-- Change type mapping from Smithy shapes to SQL column types.
-- Change relationship extraction or table/member ordering.
-- Add schema validation rules.
+[DDL schema extraction](../../rust/generator/src/ddl/schema.rs) resolves
+`@sqlTable` structures, physical column names, types, defaults, indexes,
+primary keys and foreign keys. It validates tables even if no dialect is
+enabled. When changing a column mapping, also check the
+[query catalog](../../rust/generator/src/sql_ir/catalog.rs) and
+[Python repository types](../../rust/generator/src/sql_repo/types.rs).
+Each reads the model for its own purpose.
 
 ## Service and query IR
 
-`smithplates-sql-service-ir` owns:
+[`sql_ir::Schema`](../../rust/generator/src/sql_ir.rs) indexes tables,
+services and queries by absolute Smithy ID. Queries use the operation ID,
+or the input structure ID for `@sqlUpdate`. Write bindings use Smithy
+member names. Resolved select expressions use physical names and table aliases.
 
-- `@sqlService` service extraction;
-- derived query extraction for operations such as insert, update, delete, select, and select-one;
-- binding derived queries to Smithy operation shape ids.
-
-Start here when changing what SQL operations mean before dialect rendering.
-
-Typical changes:
-
-- Add a new derived operation trait.
-- Change how `DerivedStruct` expands into operation input/output models.
-- Change select/join/projection semantics.
-- Change validation that binds operations to queries.
+The [query checks](../../rust/generator/src/sql_ir/) cover insert, update,
+delete, select-one and select, including join relationships and result
+cardinality. A required foreign-key cycle can prevent a derived insert
+even when the dialect can create the tables.
 
 ## Neutral extraction and planning
 
-`smithplates-smithy-neutral` + SQL feature extractors own:
-
-- lowering member types and `SqlTableMeta` for structural `SystemValidator` checks;
-- building parametric `ServiceModel[SqlServiceMeta, SqlOperationMeta]` lists used by the planner.
-
-`smithplates-codegen-core` owns:
-
-- `CodegenPlanner`, `outputs.json` decoding, path templates, overrides, and collision checks;
-- `TemplateView` + `TypeRenderer` / `Conventions` wiring for SSP attributes.
-
-Consumer `additionalTemplatesDirectory` decks are appended here (see [Configuration](../usage/configuration.md#custom-codegen-outputs)). Consumer-deck static copy remains unwired.
+For each output entry, the planner lowers the selected services and
+reachable shapes, then expands the [Python SQL deck](../../templates/python/src/db/outputs.json).
+Shared models, protocols and the root test fixture can be emitted without
+a dialect. `sqlite` and `postgres` variants add driver-specific files.
+For the bundled Python deck, the planner calls `sql_models::enums` separately
+for string and integer enums and checks their paths against planned files.
 
 ## DDL renderers
 
-DDL renderers live in:
+[`ddl::migrations`](../../rust/generator/src/ddl.rs) requires a directory
+in each enabled dialect's `migrationLocation`. With tables present it writes
+`v1_initial_schema.sql` there. It does not diff an existing database.
 
-- `smithplates-sql-ddl-renderer-common`
-- `smithplates-sql-ddl-renderer-sqlite`
-- `smithplates-sql-ddl-renderer-postgres`
-
-They turn SQL schema IR into dialect DDL statements. The build plugin currently writes DDL-only migration files through `DialectRenderers.renderDdlOnly`. Foreign-key columns include reviewer-facing comments in `CREATE TABLE`. Postgres renders foreign-key constraints after all table/index statements as `ALTER TABLE ... ADD CONSTRAINT`; SQLite keeps constraints inline because it cannot add table constraints after creation.
-
-Typical changes:
-
-- Add dialect-specific column syntax (including `@sqlAutoIncrement`).
-- Change index, enum, foreign-key, or default-expression DDL.
-- Add a new schema-level DDL feature.
+- Order tables by dependency level, ignoring self-references. Append the
+  remaining cycle members and dependents in deterministic name order.
+- [SQLite](../../rust/generator/src/ddl/render.rs) keeps foreign keys inline.
+  PostgreSQL creates enum types first, then tables and indexes, then adds
+  foreign keys with `ALTER TABLE`.
+- `@sqlAutoIncrement` uses SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` or
+  PostgreSQL identity syntax. Omit the column from derived inserts and
+  avoid repeating its inline primary key in the table constraint.
 
 ## Query renderers
 
-Query renderers live in:
-
-- `smithplates-sql-service-query-renderer`
-- `smithplates-sql-service-query-renderer-common`
-- `smithplates-sql-service-query-renderer-sqlite`
-- `smithplates-sql-service-query-renderer-postgres`
-
-They turn service/query IR into dialect SQL statements and bind metadata used by generated Python implementations.
-
-Typical changes:
-
-- Change placeholder style or bind ordering.
-- Change INSERT/UPDATE/DELETE/SELECT rendering.
-- Add result-field metadata needed by templates.
+The [Python query planner](../../rust/generator/src/sql_repo/query.rs) reads
+the projected traits to build statements, bind order and row metadata for
+derived insert, select-one, update and delete operations. It requires
+`DerivedStruct` inputs for these operations. The query IR can validate
+`@sqlDeriveSelect`, but the Python implementation rejects it. Test both
+layers when extending derived queries.
 
 ## Service renderer
 
-`smithplates-sql-service-renderer` owns:
-
-- service codegen settings and deck loading (`SqlServiceCodegenDbArtifacts`);
-- planner expansion and Scalate SSP template rendering;
-- `SqlNeutralServiceTemplateAttributes` enrichment from feature IR;
-- SQL enum side-path rendering;
-- bundled DB template precompilation.
-
-Shared model/protocol rendering is dialect-free when no SQL dialect is enabled. Dialect-specific implementations, migration services, generated tests, SQL bindings, and schema DDL contexts are only built when a concrete dialect renderer is configured. Artifact lists come from `outputs.json` (`shared` + enabled `variants`), not from hardcoded Scala path tables.
-
-Typical changes:
-
-- Add or remove generated DB artifacts (edit `outputs.json`, then templates).
-- Change template view attributes / SSP preambles.
-- Change output path placeholders or source/test directory handling.
-- Change generated migration service or integration-test context.
-
-## Plugin orchestration
-
-`smithplates-plugin` wires settings to the SQL pipeline:
-
-- validates `smithplates.<language>.sql` (strict Circe decoding);
-- extracts schema and service IR and runs neutral extraction + `SystemValidator`;
-- writes enabled dialect migration files;
-- renders configured SQL language targets through the planner;
-- writes generated artifacts through Smithy's file manifest.
+`sql_models` generates shared types and repository protocols. `sql_repo`
+implements the methods with `aiosqlite` or `psycopg`. The generated
+[migration service](../../rust/generator/templates/sql_support/migrations.py.askama)
+checks the live schema before applying pending migrations and records the
+version and schema hash in `_smithplates_migrations`.
 
 ## Change map
 
-| Goal | Primary modules | Tests to start with |
-|------|-----------------|---------------------|
-| Add a SQL schema trait | `smithplates-sql-ir`, maybe DDL renderers | `smithplatesSqlIr/test`, affected renderer tests |
-| Add a derived query shape | `smithplates-sql-service-ir`, query renderers, templates | service IR tests, query renderer tests, golden cases |
-| Add a SQL dialect | DDL renderer, query renderer, `outputs.json` variant, plugin wiring | new renderer tests, golden cases, dialect IT |
-| Change generated Python DB output | `templates/python/src/db` (+ `outputs.json`), maybe `smithplates-sql-service-renderer` | renderer unit tests, golden render tests, Python harness |
-| Change plugin SQL config | `smithplates-plugin` settings and validators | plugin settings specs, build-plugin/golden tests |
-| Change planner / deck semantics | `smithplates-codegen-core`, deck JSON | `smithplatesCodegenCore/test`, golden cases |
+| Change | Rust source | Fixture to start with |
+| --- | --- | --- |
+| Schema order and physical types | [ddl](../../rust/generator/src/ddl/) | `sql-self-referential-foreign-key-with-dependent` |
+| Dataclasses, union aliases, enums and protocols | [sql_models](../../rust/generator/src/sql_models.rs) | `sql-enums`, `sql-custom-uuid-alias-imports` |
+| Driver parameters, joined rows and JSON readers | [sql_repo](../../rust/generator/src/sql_repo/) | `sql-derive-select-one-join-json-columns` |
+| Transactions, migrations and generated pytest suites | [sql_support](../../rust/generator/src/sql_support.rs) | `sql-derived-crud-auto-managed-columns` |
 
-Keep extraction contracts and rendering contracts separate. If a change can be expressed in IR first, do that before teaching dialect renderers or templates about it. Prefer editing `outputs.json` over adding Scala artifact tables when introducing new generated files.
+Start with the affected module's Rust tests. Compare the
+[Python SQL fixtures](../../templates/python/tests/) for both dialects and
+run the [database integration tests](integration-tests.md#coverage) for
+changes to SQL, row decoding or migrations.
+
+See the [v0.12.1 SQL architecture](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/sql-architecture.md)
+for the previous plugin.

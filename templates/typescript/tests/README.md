@@ -1,20 +1,18 @@
 # TypeScript template golden tests
 
-Golden cases live under `templates/typescript/tests/<case-name>/`. Each case runs `smithy build` via the same [`SmithyBuildTemplateRunner`](../../../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/SmithyBuildTemplateRunner.scala) / [`CodegenTemplateTestSuite`](../../../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/CodegenTemplateTestSuite.scala) path as Python goldens. Fixture `smithy-build.json` files omit `maven.dependencies`; the runner loads the plugin from the sbt test classpath.
-
-Fixtures with a `tsconfig.json` are type-checked by the TypeScript language harness; root `*.test.ts` files are also executed with `tsx` during normal template validation.
-
-Bundled TypeScript templates are **HTTP client + models only** (axios or fetch). There is no TypeScript SQL or HTTP server golden suite today.
+The Rust CLI generates HTTP clients and models from each projected Smithy
+model and the `plugins.smithplates` settings in `smithy-build.json`.
+The golden comparison checks the emitted TypeScript without reformatting it.
 
 ## Layout
 
 ```
 templates/typescript/tests/<case-name>/
-  smithy/smithy-files.smithy
-  smithy-build.json                # smithplates.typescript.http.client; no maven block
+  smithy/
+  smithy-build.json                # plugins.smithplates.typescript.http.client
   expected/
-    src/generated/<smithy namespace>/client/*.ts
-    src/generated/<smithy namespace>/clients/*.ts
+    src/generated/<smithy namespace>/<service>/client/*.ts
+    src/generated/<smithy namespace>/<service>/clients/*.ts
     src/generated/<smithy namespace>/*.ts
     src/generated/smithplates/codegen/http/httpProblem.ts   # shared HttpProblem base when @httpProblem is used
 ```
@@ -25,30 +23,20 @@ templates/typescript/tests/<case-name>/
 |------|-------------------|
 | `http-fetch-combined-api` | Fetch client + models for a multi-route `@httpService` |
 | `http-axios-combined-api` | Axios client variant of the same shape |
+| `http-fetch-auth-client-api` | Credential order, bearer and API keys, browser cookies, optional and public operations |
 | `http-fetch-websocket-api` | `@websocket` client (`websocketClient.ts`) with fetch REST clients |
 
-## Run golden render comparison
+## Run from the repository root
 
 ```bash
-./scripts/run-template-golden-tests.sh
+./scripts/run-template-golden-tests.sh 'typescript/*'
+./validate --target typescript
 ```
 
-By default this runs the full `CodegenTemplateTestSuite` (Python **and** TypeScript
-cases). The script's `--target` flag is Python harness-oriented for scoped runs;
-for TypeScript-only golden iteration prefer:
+The first command compares all TypeScript fixtures. The second also runs the
+[TypeScript harness](../../../language-test-harnesses/typescript/) on fresh
+output. It runs `tsc --noEmit` for fixtures with a `tsconfig.json` and
+`tsx --test` for `*.test.ts` files at those fixture roots.
 
-```bash
-sbtn "smithplatesPlugin/testOnly *CodegenTemplateTestSuite*"
-```
-
-TypeScript goldens are part of the shared suite (not `./validate --target typescript`). Example typecheck for generated consumer code: `./validate --target examples/typescript`.
-
-## Refresh goldens
-
-```bash
-sbtn 'generateGoldenTemplatesFor typescript <case-name> [<case-name> ...]'
-```
-
-## Execution / typecheck
-
-There is no `language-test-harnesses/typescript` golden harness yet. TypeScript typechecking runs against the petstore client under [`example/typescript/`](../../../example/typescript/) (`./scripts/run-example-linters.sh typescript`).
+See [how to update goldens](../../README.md#compare-and-update-goldens).
+Run `./validate --target examples/typescript` for the [petstore client](../../../example/typescript/).

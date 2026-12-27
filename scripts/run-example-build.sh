@@ -4,78 +4,68 @@
 # Usage:
 #   scripts/run-example-build.sh all
 #   scripts/run-example-build.sh python
+#   scripts/run-example-build.sh python-otel
 #   scripts/run-example-build.sh typescript
 #   scripts/run-example-build.sh openapi-reference-python
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
 OPENAPI_GENERATOR_VERSION="7.12.0"
-
-enter_nix_shell_if_available() {
-  if [[ -n "${IN_NIX_SHELL:-}" ]]; then
-    return 0
-  fi
-  if ! command -v nix >/dev/null 2>&1 || [[ ! -f "${ROOT}/flake.nix" ]]; then
-    return 0
-  fi
-
-  exec nix develop "${ROOT}" --accept-flake-config --command "$0" "$@"
-}
 
 usage() {
   cat <<'EOF' >&2
 usage: scripts/run-example-build.sh all
        scripts/run-example-build.sh python
+       scripts/run-example-build.sh python-otel
        scripts/run-example-build.sh typescript
        scripts/run-example-build.sh openapi-reference-python
 EOF
   exit 2
 }
 
-require_sbtn() {
-  if ! command -v sbtn >/dev/null 2>&1; then
-    echo "error: sbtn not on PATH (run from the Smithplates repo root dev shell)" >&2
+prepare_generator() {
+  if [[ -z "${SMITHPLATES_BIN:-}" ]]; then
+    (cd rust && cargo build --locked --bin smithplates --target-dir target)
+  fi
+  # shellcheck source=lib/resolve-smithy-build-versions.sh
+  source "${ROOT}/scripts/lib/resolve-smithy-build-versions.sh" "${ROOT}"
+  if ! command -v "${SMITHPLATES_BIN}" >/dev/null; then
+    echo "error: missing executable: ${SMITHPLATES_BIN}" >&2
+    exit 1
+  fi
+
+  local classpath smithy_bin="${SMITHY_BIN:-smithy}"
+  if [[ -n "${SMITHY_BIN:-}" ]] || command -v smithy >/dev/null; then
+    if [[ "${smithy_bin}" == */* && "${smithy_bin}" != /* ]]; then
+      smithy_bin="${ROOT}/${smithy_bin}"
+    fi
+    SMITHY=("${smithy_bin}")
+  else
+    classpath="$(coursier fetch --classpath "software.amazon.smithy:smithy-cli:${SMITHY_VERSION}")"
+    SMITHY=(java -cp "${classpath}" software.amazon.smithy.cli.SmithyCli)
+  fi
+  if [[ "$("${SMITHY[@]}" --version)" != "${SMITHY_VERSION}" ]]; then
+    echo "error: expected Java Smithy CLI ${SMITHY_VERSION}" >&2
     exit 1
   fi
 }
 
-require_java() {
-  if ! command -v java >/dev/null 2>&1; then
-    echo "error: java not on PATH (required to run Smithy with the local plugin classpath)" >&2
-    exit 1
-  fi
+run_smithy_build() {
+  local example_dir=$1
+  echo "==> ${example_dir#"${ROOT}/"} smithy build"
+  (
+    cd "${example_dir}"
+    "${SMITHY[@]}" build --projection source --plugin smithplates --output build/smithy
+  )
 }
 
-require_coursier() {
-  if ! command -v coursier >/dev/null 2>&1; then
-    echo "error: coursier not on PATH (required to resolve locally published Smithplates jars)" >&2
-    exit 1
-  fi
-}
-
-local_smithy_extension_classpath() {
-  coursier fetch --classpath \
-    --repository "${SMITHPLATES_LOCAL_MAVEN_REPOSITORY_URL}" \
-    "com.jacoby6000:smithplates-plugin:${SMITHPLATES_VERSION}" \
-    "software.amazon.smithy:smithy-aws-traits:${SMITHY_VERSION}" \
-    "software.amazon.smithy:smithy-openapi:${SMITHY_VERSION}"
-}
-
-run_smithy_build_with_local_plugin() {
-  local extension_classpath
-  local smithy_classpath
-
-  extension_classpath="$(local_smithy_extension_classpath)"
-  smithy_classpath="$(coursier fetch --classpath "software.amazon.smithy:smithy-cli:${SMITHY_VERSION}")"
-
-  SMITHY_DEPENDENCY_MODE=ignore java \
-    -cp "${smithy_classpath}:${extension_classpath}" \
-    software.amazon.smithy.cli.SmithyCli \
-    build \
-    --discover \
-    --discover-classpath "${extension_classpath}"
+generate_example() {
+  local example_dir=$1
+  rm -rf "${example_dir}/build/smithy"
+  "${ROOT}/scripts/render-smithy-build.sh" "${example_dir}"
+  run_smithy_build "${example_dir}"
 }
 
 format_generated_python() {
@@ -114,7 +104,6 @@ validate_smithplates_build_output() {
   for legacy_path in db http; do
     if [[ -d "${generated}/${legacy_path}" ]]; then
       echo "error: Smithy build emitted legacy template-layout output at src/generated/${legacy_path}/" >&2
-      echo "hint: run publishM2 and rebuild; namespace-aware output should live under src/generated/<smithy namespace>/" >&2
       exit 1
     fi
   done
@@ -155,28 +144,14 @@ sync_smithplates_output() {
 
 build_python_example() {
   local example_dir="${ROOT}/example/python"
-  require_java
-
-  echo "==> example/python smithy build"
-  rm -rf "${example_dir}/build"
-  (
-    cd "${example_dir}"
-    run_smithy_build_with_local_plugin
-  )
+  generate_example "${example_dir}"
   sync_smithplates_output "${example_dir}"
   format_generated_python "${example_dir}" src/generated tests
 }
 
 build_typescript_example() {
   local example_dir="${ROOT}/example/typescript"
-  require_java
-
-  echo "==> example/typescript smithy build"
-  rm -rf "${example_dir}/build"
-  (
-    cd "${example_dir}"
-    run_smithy_build_with_local_plugin
-  )
+  generate_example "${example_dir}"
 
   local build_root="${example_dir}/build/smithy/source/smithplates"
   if [[ ! -d "${build_root}/src/generated" ]]; then
@@ -200,46 +175,44 @@ resolve_openapi_generator_jar() {
   mkdir -p "${cache_directory}"
   if [[ ! -f "${jar_path}" ]]; then
     local download_url="https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/${OPENAPI_GENERATOR_VERSION}/openapi-generator-cli-${OPENAPI_GENERATOR_VERSION}.jar"
-    echo "==> downloading OpenAPI Generator ${OPENAPI_GENERATOR_VERSION}"
+    echo "==> downloading OpenAPI Generator ${OPENAPI_GENERATOR_VERSION}" >&2
     curl -fsSL "${download_url}" -o "${jar_path}"
   fi
   printf '%s' "${jar_path}"
 }
 
-find_openapi_spec() {
-  local example_dir=$1
-  local search_root=""
-  local match=""
-
-  for search_root in "${example_dir}/build/smithy" "${example_dir}/out"; do
-    if [[ -d "${search_root}" ]]; then
-      match="$(
-        find "${search_root}" -type f \( -name '*.openapi.json' -o -name 'openapi.json' -o -name 'openapi.yaml' \) \
-          | head -n 1
-      )"
-      if [[ -n "${match}" ]]; then
-        printf '%s' "${match}"
-        return 0
-      fi
-    fi
-  done
-
-  echo "error: no OpenAPI spec found under ${example_dir}/build/smithy or ${example_dir}/out" >&2
-  exit 1
-}
-
 build_openapi_reference_example() {
   local example_dir="${ROOT}/example/openapi-reference-python"
-  require_java
+  local build="${example_dir}/build/smithy"
+  local model="${build}/stage/project/model.json"
+  local open_api_spec="${build}/source/openapi/Petstore.openapi.json"
 
-  echo "==> example/openapi-reference-python smithy build (OpenAPI projection)"
-  (
-    cd "${example_dir}"
-    run_smithy_build_with_local_plugin
-  )
+  echo "==> example/openapi-reference-python stage OpenAPI model"
+  rm -rf "${build}"
+  mkdir -p "${build}"
+  cat > "${build}/stage.json" <<'JSON'
+{
+  "version": "1.0",
+  "projections": {
+    "stage": {
+      "transforms": [{"name": "flattenAndRemoveMixins"}],
+      "plugins": {
+        "run::project": {"command": ["${SMITHPLATES_BIN}", "--openapi"]}
+      }
+    }
+  }
+}
+JSON
+  "${SMITHY[@]}" build -c "${build}/stage.json" --projection stage --output "${build}" \
+    example/petstore-smithy-spec/petstore/api rust/traits/models/smithplates.codegen.http*.smithy
+  test -s "${model}"
 
-  local open_api_spec
-  open_api_spec="$(find_openapi_spec "${example_dir}")"
+  # Only the child process's model contains the OpenAPI transformations.
+  "${ROOT}/scripts/render-smithy-build.sh" "${example_dir}"
+  "${SMITHY[@]}" build -c "${example_dir}/smithy-build.json" \
+    --plugin openapi --output "${build}" "${model}"
+  test -s "${open_api_spec}"
+
   local target_spec="${example_dir}/openapi/openapi.json"
   mkdir -p "$(dirname "${target_spec}")"
   cp "${open_api_spec}" "${target_spec}"
@@ -265,41 +238,30 @@ main() {
     return 0
   fi
 
-  if [[ $# -ne 1 ]]; then
-    usage
-  fi
-
-  enter_nix_shell_if_available "$@"
-
-  require_sbtn
-  require_coursier
-  echo "==> publishM2"
-  sbtn publishM2
-
-  # shellcheck source=lib/resolve-smithy-build-versions.sh
-  source "${ROOT}/scripts/lib/resolve-smithy-build-versions.sh" "${ROOT}"
+  [[ $# -eq 1 ]] || usage
+  case "$1" in
+    all|python|python-otel|typescript|openapi-reference-python) ;;
+    *) usage ;;
+  esac
+  prepare_generator
 
   case "$1" in
     all)
-      "${ROOT}/scripts/render-smithy-build.sh" all
       build_python_example
       build_typescript_example
       build_openapi_reference_example
       ;;
     python)
-      "${ROOT}/scripts/render-smithy-build.sh" example/python
       build_python_example
       ;;
+    python-otel)
+      generate_example "${ROOT}/example/python-otel"
+      ;;
     typescript)
-      "${ROOT}/scripts/render-smithy-build.sh" example/typescript
       build_typescript_example
       ;;
     openapi-reference-python)
-      "${ROOT}/scripts/render-smithy-build.sh" example/openapi-reference-python
       build_openapi_reference_example
-      ;;
-    *)
-      usage
       ;;
   esac
 

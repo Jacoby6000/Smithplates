@@ -1,0 +1,6 @@
+{% include "sql_models/imports.py.askama" %}{% if !aliases.is_empty() %}
+{% for alias in aliases %}{{ alias }} = str
+{% endfor %}{% endif %}{% for choice in unions %}{% for model in choice.variants %}{% include "sql_models/dataclass.py.askama" %}{% endfor %}
+
+{{ choice.name }} = {% for variant in choice.variants %}{{ variant.name }}{% if !loop.last %} | {% endif %}{% endfor %}
+{% endfor %}{% for model in structures %}{% include "sql_models/dataclass.py.askama" %}{% endfor %}

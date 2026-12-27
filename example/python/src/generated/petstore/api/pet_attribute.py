@@ -13,5 +13,6 @@ class PetAttribute(BaseModel):
     value: PetAttributeValue = Field(...)
 
 
-class _SmithplatesRequest(PetAttribute, extra="ignore"):
+class _SmithplatesRequest(PetAttribute, extra="ignore", defer_build=True):
+    __smithplates_response_type__ = "PetAttribute"
     value: _InputPetAttributeValue = Field(...)

@@ -1,0 +1,22 @@
+def _map_to_{{ class }}(data: dict[str, object]) -> {{ class }}:
+{% if union %}    present = [key for key in [{{ keys }}] if key in data]
+    if len(present) != 1:
+        raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
+{% for field in fields %}    if "{{ field.key }}" in data:
+        return {{ field.variant }}(
+            {{ field.key }}={{ field.map }},
+        )
+{% endfor %}    raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
+{% else %}    return {{ class }}(
+{% for field in fields %}        {{ field.key }}={{ field.map }},
+{% endfor %}    )
+{% endif %}
+
+def _dump_{{ class }}(value: {{ class }}) -> dict[str, object]:
+{% if union %}{% for field in fields %}    if isinstance(value, {{ field.variant }}):
+        return {"{{ field.key }}": {{ field.dump }}}
+{% endfor %}    raise TypeError(f"unsupported {{ class }} variant: {type(value)!r}")
+{% else %}    return {
+{% for field in fields %}        "{{ field.key }}": {{ field.dump }},
+{% endfor %}    }
+{% endif %}

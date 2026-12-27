@@ -29,7 +29,7 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         websocket: WebSocket,
         message: PetEventsOutput,
     ) -> None:
-        await websocket.send_text(message.model_dump_json(exclude_none=True))
+        await websocket.send_text(message.model_dump_json(by_alias=True, exclude_none=True))
 
     @websocket_router.websocket("/pets/events")
     async def _pet_events_websocket(
@@ -38,8 +38,14 @@ def build_websocket_router(handlers: WebsocketHandlers) -> APIRouter:
         await websocket.accept()
         try:
             while True:
-                raw = await websocket.receive_text()
-                message = _pet_events_input_adapter.validate_python(json.loads(raw))
+                event = await websocket.receive()
+                if event["type"] == "websocket.disconnect":
+                    return
+                try:
+                    message = _pet_events_input_adapter.validate_python(json.loads(event.get("text") or ""))
+                except (ValueError, RecursionError):
+                    await websocket.close(code=1008)
+                    return
                 await handlers.handle_pet_events(
                     websocket,
                     message=message,

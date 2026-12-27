@@ -1,0 +1,101 @@
+use super::*;
+use crate::{Strategy, model};
+use serde_json::json;
+use std::path::Path;
+
+fn shapes() -> Value {
+    json!({
+        "sample#Api": {
+            "type": "service", "version":"2", "operations": [{"target":"sample#Receive"}],
+            "traits":{"smithplates.codegen.http#httpService":{}, "smithy.api#httpBearerAuth":{}}
+        },
+        "sample#Receive": {
+            "type":"operation","input":{"target":"sample#Input"},"output":{"target":"shared#Reply"},
+            "traits":{"smithy.api#tags":["inbox"],"smithy.api#optionalAuth":{},
+                "smithy.api#http":{"method":"POST","uri":"/inbox/{auth}","code":201}}
+        },
+        "sample#Input": {"type":"structure","members":{
+            "auth":{"target":"smithy.api#String","traits":{"smithy.api#httpLabel":{},"smithy.api#required":{}}},
+            "body":{"target":"smithy.api#Integer","traits":{"smithy.api#required":{},"smithy.api#httpPayload":{}}}
+        }},
+        "shared#Reply":{"type":"structure","members":{}}
+    })
+}
+
+fn generate(shapes: &Value, settings: &Value, template: &str) -> String {
+    let model = model::normalize(&json!({"smithy":"2.0","shapes":shapes})).unwrap();
+    let services = model::services(&model, model::HTTP).unwrap();
+    let models = model::reachable(&model, &services, false).unwrap();
+    render(&View {
+        model: &model,
+        language: "python",
+        settings,
+        output: &Value::Null,
+        service: "sample#Api",
+        operations: &["sample#Receive".into()],
+        models: &models,
+        subject: None,
+        tag: Some("inbox"),
+        role: "server",
+        variant: "fastapi",
+        template,
+        id: "",
+        package: "server.v2",
+        strategy: &Strategy::new("python").unwrap(),
+        root: Path::new("."),
+    })
+    .unwrap()
+}
+
+#[test]
+fn custom_packages_and_per_signal_telemetry() {
+    let mut settings = json!({"openTelemetry":{"enabled":true},"http":{
+        "rootNamespace":"app","modelsPackageName":"domain.types",
+        "server":{"openTelemetry":{"traces":false},"validation":{"strict":false}}
+    }});
+    let output = generate(&shapes(), &settings, "fastapi/route_group_routes.ssp");
+    assert!(output.contains("from app.smithplates.codegen import _otel_server"));
+    assert!(output.contains("from server.v2.api.app_services import"));
+    assert!(output.contains("from domain.types.reply import Reply"));
+    assert!(output.contains("traces=False, metrics=True"));
+    assert!(output.contains("auth_ = await authenticate_optional_request("));
+    assert!(!output.contains("_otel_server.handler("));
+    assert!(!output.contains("strict=True"));
+    settings["http"]["server"]["openTelemetry"]["metrics"] = json!(false);
+    let disabled = generate(&shapes(), &settings, "fastapi/route_group_routes.ssp");
+    assert!(!disabled.contains("_otel_server"));
+}
+
+#[test]
+fn websocket_excludes_rest_and_preserves_auth_label() {
+    let mut model = shapes();
+    let traits = &mut model["sample#Receive"]["traits"];
+    traits["smithplates.codegen.http#websocket"] = json!({});
+    traits["smithy.api#http"]["method"] = json!("GET");
+    let settings = json!({"http":{"server":{"validation":{"extra_fields":"forbid"}}}});
+    let ws = generate(&model, &settings, "fastapi/websocket_routes.ssp");
+    assert!(ws.contains("auth_label=auth,"));
+    assert!(ws.contains("auth: _AuthContext | None,"));
+    assert!(ws.contains("ConfigDict(extra=\"forbid\")"));
+    assert!(ws.contains("body: Required[Annotated[int, Field(strict=True)]]"));
+    let protocol = generate(&model, &settings, "fastapi/route_group_protocol.ssp");
+    assert!(protocol.contains("class InboxApiServiceProtocol(Protocol):\n    ..."));
+    assert!(!protocol.contains("def receive("));
+}
+
+#[test]
+fn signed_decimal_payload_uses_bounded_verification_and_exact_decoding() {
+    let mut model = shapes();
+    let body = &mut model["sample#Input"]["members"]["body"];
+    body["target"] = json!("smithy.api#BigDecimal");
+    body["traits"]["smithplates.codegen.http#signedBy"] = json!("auth");
+    let settings = json!({"openTelemetry":{"enabled":true,"metrics":false}});
+    let route = generate(&model, &settings, "fastapi/route_group_routes.ssp");
+    assert!(route.contains("with _otel_server.authentication(request):"));
+    assert!(route.contains("auth, _raw_body = await read_signed_body("));
+    assert!(route.contains("decode_signed_json(_raw_body, decimal=True)"));
+    assert!(route.contains("with _otel_server.handler(\"Api\", \"Receive\")"));
+    let services = generate(&model, &settings, "app_services.ssp");
+    assert!(services.contains("payload = await read_bounded_body(request)"));
+    assert!(services.contains("parse_float=Decimal"));
+}

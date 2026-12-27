@@ -1,0 +1,406 @@
+use serde_json::{Value, json};
+use smithplates::{Generation, generate};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+fn model() -> Value {
+    json!({"smithy":"2.0","shapes":{
+        "sample#Inventory":{"type":"service","version":"2026-01-01","traits":{"smithplates.codegen.http#httpService":{}},"operations":[{"target":"sample#FindItem"}]},
+        "sample#FindItem":{"type":"operation","traits":{"smithy.api#tags":["items"],"smithy.api#http":{"method":"GET","uri":"/items","code":200}},"output":{"target":"shared#Item"}},
+        "shared#Item":{"type":"structure","members":{"text":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}}
+    }})
+}
+
+fn config() -> Value {
+    json!({"python":{"enableExternalTemplates":true,"http":{
+        "server":{"templateDirectory":"views"},
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}})
+}
+
+#[test]
+fn host_owns_manifest_and_recovers_after_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let invalid = smithplates::Generator::new(&json!({}), root);
+    assert_eq!(invalid.err().unwrap().stage, "settings");
+    let first = smithplates::Generator::new(&config(), root).unwrap();
+    assert_eq!(
+        first.generate(&json!({"smithy":"1.0"})).unwrap_err().stage,
+        "model"
+    );
+    deck(root, json!([template()]));
+    fs::write(root.join("views/api.txt"), "{{ service.name }}").unwrap();
+    let rejected = first.generate_into(&model(), |_| Err::<(), _>("manifest is read-only"));
+    assert_eq!(rejected.unwrap_err().stage, "output");
+    let mut settings = config();
+    settings["python"]["http"]["outputs"][0]["sourceOutputDir"] = "other".into();
+    let second = smithplates::Generator::new(&settings, root).unwrap();
+    let collect = |generation: Generation| {
+        Ok::<_, String>(generation.artifacts.into_keys().collect::<Vec<_>>())
+    };
+    for (generator, base) in [(&first, "src"), (&second, "other"), (&first, "src")] {
+        let manifest = generator.generate_into(&model(), collect).unwrap();
+        assert_eq!(manifest, [Path::new(base).join("inventory/items.txt")]);
+    }
+}
+
+#[test]
+fn customer_language_uses_its_own_strategy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut settings = config();
+    let mut item = template();
+    item["outputPath"] = "{{serviceFileName}}".into();
+    deck(root, json!([item]));
+    fs::write(root.join("views/api.txt"), "{{ package }}").unwrap();
+    let mut base: Value =
+        serde_json::from_str(include_str!("../../../templates/python/base_config.json")).unwrap();
+    base["namingStrategy"]["fileNames"]["suffix"] = ".custom".into();
+    let file = root.join("views/base_config.json");
+    fs::write(&file, base.to_string()).unwrap();
+    settings["custom"] = settings.as_object_mut().unwrap().remove("python").unwrap();
+    let out = generate(&model(), &settings, root).unwrap();
+    assert_eq!(out.artifacts[Path::new("src/inventory.custom")], b"sample");
+    base["typeSyntax"]["primitives"]["typo"] = "string".into();
+    fs::write(file, base.to_string()).unwrap();
+    assert!(generate(&model(), &settings, root).is_err());
+}
+
+fn deck(root: &Path, entries: Value) {
+    fs::create_dir_all(root.join("views")).unwrap();
+    fs::write(
+        root.join("views/outputs.json"),
+        json!({"shared":entries}).to_string(),
+    )
+    .unwrap();
+}
+
+fn template() -> Value {
+    json!({"id":"api","artifactKind":"src","template":"api.txt","outputPath":"{{serviceModuleName}}/{{tagName}}.txt","binding":{"type":"operation","groupBy":"tag"}})
+}
+
+#[test]
+fn source_edits_are_checked_before_returning_artifacts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(
+        root,
+        json!([template(),{"type":"static","id":"bytes","artifactKind":"test","filePath":"data","copyToPath":"data"}]),
+    );
+    fs::write(root.join("views/data"), [255, 0, 127]).unwrap();
+    fs::write(root.join("views/api.txt"),"{{ service.name }}:{% for op in operations %}{{ op.name }}{% endfor %}{% include \"part.txt\" %}").unwrap();
+    let part = root.join("views/part.txt");
+    fs::write(&part, "!").unwrap();
+    let run = || generate(&model(), &config(), root);
+    let result = run().unwrap();
+    let path = Path::new("src/inventory/items.txt");
+    assert_eq!(result.artifacts[path], b"Inventory:FindItem!");
+    assert_eq!(result.artifacts[Path::new("tests/data")], [255, 0, 127]);
+    fs::write(&part, "{% if false %}{{ service.unknown }}{% endif %}").unwrap();
+    let error = run().unwrap_err().to_string();
+    assert!(
+        error.contains("part.txt") && error.contains("unknown"),
+        "{error}"
+    );
+    fs::write(&part, "?").unwrap();
+    assert_eq!(run().unwrap().artifacts[path], b"Inventory:FindItem?");
+    assert!(!root.join("src").exists());
+}
+
+#[test]
+fn reject_unsafe_sources_destinations_and_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(root, json!([template()]));
+    fs::write(root.join("views/api.txt"), "safe").unwrap();
+    let mut disabled = config();
+    disabled["python"]["enableExternalTemplates"] = false.into();
+    assert!(generate(&model(), &disabled, root).is_err());
+    for (field, value) in [
+        ("outputPath", "../escape"),
+        ("outputPath", "/absolute"),
+        ("outputPath", "a\\b"),
+        ("outputPath", "{{modelShapeId}}"),
+        ("template", "../outside"),
+        ("overrides", "api"),
+        ("overrides", "unknown"),
+    ] {
+        let mut item = template();
+        item[field] = value.into();
+        deck(root, json!([item]));
+        assert!(
+            generate(&model(), &config(), root).is_err(),
+            "{field}={value}"
+        );
+    }
+    let mut other = template();
+    other["id"] = "api2".into();
+    deck(root, json!([template(), other]));
+    assert!(
+        generate(&model(), &config(), root)
+            .unwrap_err()
+            .message
+            .contains("Duplicate resolved output path")
+    );
+}
+
+#[test]
+fn collision_across_entries_only_coalesces_equal_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(root, json!([template()]));
+    fs::write(root.join("views/api.txt"), "{{ package }}").unwrap();
+    let mut settings = config();
+    let mut output = settings["python"]["http"]["outputs"][0].clone();
+    output["packageName"] = "a".into();
+    settings["python"]["http"]["outputs"] = json!([output, output]);
+    let result = generate(&model(), &settings, root).unwrap();
+    assert_eq!(result.artifacts.len(), 1);
+    settings["python"]["http"]["outputs"][1]["packageName"] = "b".into();
+    let error = generate(&model(), &settings, root).unwrap_err();
+    assert!(error.message.contains("src/inventory/items.txt"), "{error}");
+}
+
+#[test]
+fn explicit_variant_selection_and_missing_resources() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut settings = config();
+    let generate = || smithplates::generate(&model(), &config(), root);
+    assert!(generate().unwrap_err().message.contains("views"));
+    deck(root, json!([template()]));
+    assert!(generate().unwrap_err().message.contains("api.txt"));
+    fs::write(root.join("views/api.txt"), "{{ variant }}").unwrap();
+    let deck = json!({"defaultVariant":"server","variants":{
+        "server":[template()],"alternate":[template()]
+    }});
+    fs::write(root.join("views/outputs.json"), deck.to_string()).unwrap();
+    let path = Path::new("src/inventory/items.txt");
+    assert_eq!(generate().unwrap().artifacts[path], b"server");
+    settings["python"]["http"]["server"]["webFramework"] = "alternate".into();
+    assert_eq!(
+        smithplates::generate(&model(), &settings, root)
+            .unwrap()
+            .artifacts[path],
+        b"alternate"
+    );
+    settings["python"]["http"]["server"]["webFramework"] = "missing".into();
+    assert!(
+        smithplates::generate(&model(), &settings, root)
+            .unwrap_err()
+            .message
+            .contains("unknown deck variant")
+    );
+}
+
+#[test]
+fn model_paths_cannot_escape_through_an_operation_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(root, json!([template()]));
+    fs::write(root.join("views/api.txt"), "body").unwrap();
+    let mut input = model();
+    input["shapes"]["sample#FindItem"]["traits"]["smithy.api#tags"] = json!(["../../secret"]);
+    let err = generate(&input, &config(), root).unwrap_err();
+    assert!(err.message.contains("unsafe"), "{err}");
+}
+
+#[test]
+fn grouped_binding_namespaces_and_static_resource_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut input = model();
+    input["shapes"]["shared#Item"]["members"]["details"] = json!({"target":"sample#Details"});
+    input["shapes"]["sample#Details"] = json!({"type":"structure"});
+    let mut item = template();
+    item["binding"] = json!({"type":"model","groupBy":"all"});
+    item["outputPath"] = "{{smithyNamespaceDir}}/list.txt".into();
+    deck(root, json!([item]));
+    fs::write(
+        root.join("views/api.txt"),
+        "{% for m in models %}{{ m.id }} {% endfor %}",
+    )
+    .unwrap();
+    let run = || generate(&input, &config(), root);
+    assert!(run().unwrap_err().message.contains("multiple namespaces"));
+    item["outputPath"] = "{{rootNamespaceDir}}/list.txt".into();
+    deck(root, json!([item]));
+    assert_eq!(
+        run().unwrap().artifacts[Path::new("src/generated/list.txt")],
+        b"sample#Details shared#Item "
+    );
+    item["binding"] = json!({"type":"once"});
+    item["outputPath"] = "{{modelNamespace}}/list.txt".into();
+    deck(root, json!([item]));
+    assert!(
+        run()
+            .unwrap()
+            .artifacts
+            .contains_key(Path::new("src/sample/list.txt"))
+    );
+    item["outputPath"] = "{{serviceName}}/list.txt".into();
+    deck(root, json!([item]));
+    assert!(run().unwrap_err().message.contains("unresolved"));
+}
+
+#[test]
+fn split_targets_preserve_model_namespaces() {
+    let settings = json!({"python":{"http":{"server":{"webFramework":"fastapi"},"client":{"httpLibrary":"httpx"},
+    "rootNamespace":"","namespacePackages":true,"outputs":[
+        {"sourceOutputDir":"models","targets":["models"],"namespaces":["shared"]},
+        {"sourceOutputDir":"api","targets":["server"]},
+        {"sourceOutputDir":"runtime","targets":["runtime"]},
+        {"sourceOutputDir":"unused","targets":["client"],"tags":["other"]}
+    ]}}});
+    let out = generate(&model(), &settings, Path::new(".")).unwrap();
+    let paths = out.artifacts.keys().collect::<Vec<_>>();
+    assert!(
+        paths.contains(&&PathBuf::from("models/shared/item.py")),
+        "{paths:?}"
+    );
+    assert!(paths.contains(&&PathBuf::from("api/sample/inventory/app_factory.py")));
+    assert!(paths.contains(&&PathBuf::from(
+        "runtime/smithplates/codegen/http/client_auth.py"
+    )));
+    assert!(
+        !paths
+            .iter()
+            .any(|p| p.starts_with("unused") || p.ends_with("sample/__init__.py"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinks_cannot_expose_files_outside_the_deck() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(root, json!([template()]));
+    fs::write(root.join("private"), "private bytes").unwrap();
+    std::os::unix::fs::symlink("../private", root.join("views/outside")).unwrap();
+    fs::write(root.join("views/api.txt"), "{% include \"outside\" %}").unwrap();
+    assert!(
+        generate(&model(), &config(), root)
+            .unwrap_err()
+            .message
+            .contains("outside")
+    );
+    deck(
+        root,
+        json!([{"type":"static","id":"copy","artifactKind":"src","filePath":"outside","copyToPath":"data"}]),
+    );
+    assert!(
+        generate(&model(), &config(), root)
+            .unwrap_err()
+            .message
+            .contains("outside")
+    );
+}
+
+#[test]
+fn imports_and_output_names_follow_effective_mixins() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut input = model();
+    input["shapes"]["sample#Base"] = input["shapes"]["sample#Inventory"].take();
+    input["shapes"]["sample#Base"]["traits"]["smithy.api#mixin"] = json!({});
+    input["shapes"]["sample#Inventory"] =
+        json!({"type":"service","mixins":[{"target":"sample#Base"}]});
+    input["shapes"]["shared#Fields"] = input["shapes"]["shared#Item"].take();
+    input["shapes"]["shared#Fields"]["traits"] = json!({"smithy.api#mixin":{}});
+    input["shapes"]["shared#Item"] =
+        json!({"type":"structure","mixins":[{"target":"shared#Fields"}]});
+    let mut output = template();
+    output["binding"] = json!({"type":"model","filters":[{"kind":"structure"}]});
+    output["outputPath"] = "{{smithyNamespaceDir}}/{{modelFileName}}".into();
+    deck(root, json!([output]));
+    fs::write(
+        root.join("views/api.txt"),
+        "{{ service.name }}{% for field in model.fields %}:{{ field.ty }}{% endfor %}",
+    )
+    .unwrap();
+    let result = generate(&input, &config(), root).unwrap();
+    assert_eq!(
+        result.artifacts[Path::new("src/shared/item.py")],
+        b"Inventory:str"
+    );
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn tree(root: &Path, path: &Path, out: &mut Generation) {
+    for entry in fs::read_dir(path).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            tree(root, &path, out)
+        } else {
+            out.artifacts.insert(
+                path.strip_prefix(root).unwrap().into(),
+                fs::read(path).unwrap(),
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires projected inputs from scripts/rust-parity/project.sh"]
+fn native_and_stdin_match_for_every_projection() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let mut count = 0;
+    for lang in ["rust", "typescript", "python"] {
+        for fixture in fs::read_dir(root.join("rust/target/fixtures").join(lang)).unwrap() {
+            let dir = fixture.unwrap().path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let input = dir.join("model.json");
+            let settings = dir.join("settings.json");
+            let output = tempfile::tempdir().unwrap();
+            let native = generate(&read(&input), &read(&settings), &root);
+            let cli = Command::new(env!("CARGO_BIN_EXE_smithplates"))
+                .env("SMITHY_ROOT_DIR", &root)
+                .arg("--settings")
+                .arg(settings)
+                .arg("--output")
+                .arg(output.path())
+                .stdin(Stdio::from(fs::File::open(input).unwrap()))
+                .output()
+                .unwrap();
+            let mut published = Generation::default();
+            tree(output.path(), output.path(), &mut published);
+            if dir.ends_with("http-additional-templates-path-collision") {
+                assert!(!cli.status.success() && published.artifacts.is_empty());
+                assert!(
+                    native
+                        .unwrap_err()
+                        .message
+                        .contains("Duplicate resolved output path")
+                );
+            } else {
+                let expected = native.unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+                assert!(
+                    cli.status.success(),
+                    "{}: {}",
+                    dir.display(),
+                    String::from_utf8_lossy(&cli.stderr)
+                );
+                assert!(
+                    expected.artifacts == published.artifacts,
+                    "{}: native and stdin differ",
+                    dir.display()
+                );
+                assert!(!expected.artifacts.is_empty());
+            }
+            count += 1;
+        }
+    }
+    assert!(count >= 55);
+}

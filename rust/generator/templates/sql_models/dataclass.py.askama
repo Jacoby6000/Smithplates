@@ -1,0 +1,7 @@
+
+
+@dataclass
+class {{ model.name }}:
+{% for field in model.fields %}    {{ field.name }}: {{ field.ty }}
+{% else %}    pass
+{% endfor %}

@@ -1,18 +1,23 @@
 # Two services, one trace
 
-Use JDK 17, Smithy CLI 1.71.0, jq, uv, Python 3.12+, Docker and curl.
-Run each command from `example/python-otel/`. Python OpenTelemetry requires
-[Smithplates 0.10.0](../../CHANGELOG.md) or later.
+Use the [installed CLI](../../docs/usage/rust-install.md), JDK 17, Java
+Smithy CLI 1.71.0 or Coursier, uv, Python 3.12+, Docker and curl.
+Start at the repository root:
 
 ```bash
-bash generate.sh 0.12.0
+SMITHPLATES_BIN="$(command -v smithplates)" ./scripts/run-example-build.sh python-otel
+cd example/python-otel
 uv sync --locked
 ```
 
-Generation uses only `com.jacoby6000:smithplates-plugin` and its published
-dependencies. The shared [model](model/) includes other integration cases;
-this demo runs the two HTTP operations and SQLite read. No PostgreSQL server
-or WebSocket endpoint is needed.
+The script renders [`smithy-build.json.template`](smithy-build.json.template)
+and runs the Rust CLI through Java Smithy's `run::smithplates`.
+Omit `SMITHPLATES_BIN` to build the local generator with Cargo.
+Generated files stay in `build/smithy/source/smithplates/`.
+
+Run the remaining commands from `example/python-otel/` in each terminal.
+The shared [model](model/) includes other integration cases; this demo uses
+two HTTP operations and a SQLite read.
 
 Start the collector in one terminal. The detailed exporter prints local test
 data including SDK resource attributes. Use a clean environment without
@@ -48,7 +53,7 @@ curl --json '"example"' -H 'Authorization: Bearer demo' http://127.0.0.1:8000/it
 ```
 
 Allow a batch interval (about five seconds). Match trace and parent span
-IDs in collector output, not print order:
+IDs in collector output:
 
 - The first gateway SERVER span has trace ID `4bf92f3577b34da6a3ce929d0e0e4736`
   and parent `00f067aa0ba902b7`. The second starts a different trace with no parent.
@@ -57,7 +62,7 @@ IDs in collector output, not print order:
 - Expect two `smithplates.db.operations` reads, two
   `smithplates.db.transaction.commits` and six `smithplates.http.requests`
   (four server, two client). Each read contributes one returned row. Compare
-  cumulative values once per series, not once per export.
+  cumulative values once per series.
 - Repeat the first command with flags `00` instead of `01`. With the demo's
   parent-based sampling, expect one more read and three HTTP observations
   without additional sampled spans.

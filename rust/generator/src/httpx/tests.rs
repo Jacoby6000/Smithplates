@@ -1,0 +1,119 @@
+use super::*;
+use crate::{Strategy, model};
+use serde_json::json;
+use std::path::Path;
+
+fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
+    let model = model::normalize(&json!({"smithy":"2.0", "shapes": shapes}))?;
+    render(&View {
+        model: &model,
+        language: "python",
+        settings,
+        output: &Value::Null,
+        service: "example#Api",
+        operations: &["example#Submit".into()],
+        models: &[],
+        subject: None,
+        tag: Some("file-items"),
+        role: "client",
+        variant: "httpx",
+        template,
+        id: "",
+        package: "my.sdk",
+        strategy: &Strategy::new("python")?,
+        root: Path::new("."),
+    })
+}
+
+fn shapes() -> Value {
+    json!({
+        "example#Api": {"type":"service", "traits":{"smithplates.codegen.http#httpService":{}}},
+        "example#Submit": {
+            "type":"operation", "input":{"target":"example#Input"}, "output":{"target":"example#Result"},
+            "traits":{"smithy.api#http":{"uri":"/items/{itemId}","method":"POST","code":201},
+                "smithy.api#tags":["file-items"]}
+        },
+        "example#Input": {"type":"structure", "members":{
+            "itemId":{"target":"smithy.api#String","traits":{"smithy.api#httpLabel":{},"smithy.api#required":{}}},
+            "payload":{"target":"other#Entry","traits":{"smithy.api#httpPayload":{},"smithy.api#required":{}}}
+        }},
+        "other#Entry":{"type":"structure","members":{"next":{"target":"other#Entry"}}},
+        "example#Result":{"type":"structure"}
+    })
+}
+
+#[test]
+fn model_and_runtime_imports_are_independent_of_service_package() {
+    let shapes = shapes();
+    let mut settings = json!({"http":{"rootNamespace":"app.v1","client":{"httpLibrary":"httpx2"}},
+                              "openTelemetry":{"enabled":true}});
+    let route = generate(&shapes, &settings, "httpx/sync_route_group_client.ssp").unwrap();
+    assert!(route.contains("from app.v1.example.result import Result"));
+    assert!(route.contains("from app.v1.other.entry import Entry"));
+    assert!(
+        route.contains("from my.sdk.api.client.operation_bindings import OPERATION_HTTP_BINDINGS")
+    );
+    assert!(route.contains("client: httpx2.Client"));
+    settings["http"]["modelsPackageName"] = json!("shared.types");
+    settings["http"]["client"]["openTelemetry"] = json!({"traces":false});
+    let response = generate(&shapes, &settings, "client_response.ssp").unwrap();
+    assert!(response.contains("from shared.types.result import Result"));
+    assert!(response.contains("from app.v1.smithplates.codegen import _otel_http"));
+    assert!(response.contains("with nullcontext():"));
+    assert!(!response.contains("_otel.inject"));
+    settings["http"]["client"]["openTelemetry"]["metrics"] = json!(false);
+    assert!(
+        !generate(&shapes, &settings, "client_response.ssp")
+            .unwrap()
+            .contains("_otel_http")
+    );
+}
+
+#[test]
+fn recursive_input_preserves_explicit_null_and_response_root_alias() {
+    let mut shapes = shapes();
+    shapes["other#Entry"]["members"]["value"] = json!({
+        "target":"smithy.api#String","traits":{"smithplates.codegen.http#explicitNull":{}}
+    });
+    shapes["example#Submit"]["traits"]["smithplates.codegen.http#omitUnset"] = json!({});
+    shapes["example#Submit"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
+    shapes["example#Result"]["members"] = json!({
+        "items":{"target":"other#Entry","traits":{"smithplates.codegen.http#jsonRoot":{},"smithy.api#jsonName":"item-list"}},
+        "etag":{"target":"smithy.api#String","traits":{"smithy.api#httpHeader":"ETag"}}
+    });
+    let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
+    assert!(route.contains("exclude=_body_exclusions(payload), exclude_unset=True"));
+    assert!(route.contains(") -> Result | None:"));
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains(r#""Result": "item-list""#));
+    shapes["example#Result"]["members"]["extra"] = json!({"target":"smithy.api#Integer"});
+    assert!(
+        generate(&shapes, &json!({}), "client_response.ssp")
+            .unwrap_err()
+            .contains("only response body member")
+    );
+}
+
+#[test]
+fn multipart_filename_uses_renamed_required_route_parameter() {
+    let mut shapes = shapes();
+    shapes["example#Input"]["members"]["payload"] = json!({
+        "target":"smithy.api#Blob","traits":{"smithy.api#httpPayload":{},"smithy.api#required":{},
+            "smithy.api#jsonName":"the-file","smithplates.codegen.http#multipartFile":"itemId"}
+    });
+    let settings = json!({"http":{"client":{"openTelemetry":{"enabled":true,"metrics":false}}}});
+    let route = generate(&shapes, &settings, "httpx/route_group_client.ssp").unwrap();
+    assert!(
+        route.contains(r#"files={"the-file": (item_id, payload, "application/octet-stream")}"#)
+    );
+    assert!(route.contains("_prepare_request(_observation, request, multipart=True)"));
+    let response = generate(&shapes, &settings, "client_response.ssp").unwrap();
+    assert!(response.contains("metrics=False"));
+    assert!(response.contains("_otel.inject(request.headers)"));
+    shapes["example#Input"]["members"]["itemId"]["target"] = json!("smithy.api#Integer");
+    assert!(
+        generate(&shapes, &settings, "httpx/route_group_client.ssp")
+            .unwrap_err()
+            .contains("required string route member")
+    );
+}

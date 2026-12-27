@@ -1,0 +1,14 @@
+{{ bind_signature }}
+    if value is None:
+        return None
+    return {{ dump }}
+
+
+{{ read_signature }}
+    data = {% if postgres %}row[index]{% else %}json.loads(cast(str, row[index])){% endif %}
+    return {{ map }}
+
+
+{{ column_signature }}
+    data = {% if postgres %}row[column]{% else %}json.loads(cast(str, row[column])){% endif %}
+    return {{ map }}

@@ -1,0 +1,119 @@
+use super::*;
+use crate::Strategy;
+use serde_json::{Value, json};
+use std::path::Path;
+
+fn view<'a>(model: &'a Value, strategy: &'a Strategy, ops: &'a [String]) -> View<'a> {
+    View {
+        model,
+        language: "python",
+        settings: &Value::Null,
+        output: &Value::Null,
+        service: "demo.db#Class",
+        operations: ops,
+        models: &[],
+        subject: None,
+        tag: None,
+        role: "sql",
+        variant: "shared",
+        template: "service_protocol.ssp",
+        id: "python.sql.db.service_protocol",
+        package: "custom.repo",
+        strategy,
+        root: Path::new("."),
+    }
+}
+
+#[test]
+fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes": {
+        "smithy.api#Integer": {"type":"integer"},
+        "smithy.api#String": {"type":"string"},
+        "smithy.api#Boolean": {"type":"boolean"},
+        "demo.db#Item": {"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
+            "members":{
+                "id":{"target":"smithy.api#Integer","traits":{
+                    "smithplates.codegen.sql#sqlPrimaryKey":{},
+                    "smithplates.codegen.sql#sqlAutoIncrement":{}
+                }},
+                "label":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlColumnIndex":{"index":2}}},
+                "key":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
+                "count":{"target":"smithy.api#Integer","traits":{"smithy.api#required":{}}},
+                "created":{"target":"smithy.api#Timestamp","traits":{"smithplates.codegen.sql#sqlCreatedTimestamp":{}}}
+            }
+        },
+        "demo.db#Insert":{"type":"operation","input":{"target":shapes::DERIVED},"output":{"target":"smithy.api#Integer"},
+            "traits":{"smithplates.codegen.sql#sqlDeriveInsert":{"targetTable":"demo.db#Item"}}},
+        "demo.db#Edit":{"type":"operation","input":{"target":shapes::DERIVED},"output":{"target":"smithy.api#Boolean"},
+            "traits":{"smithplates.codegen.sql#sqlDeriveUpdate":{"targetTable":"demo.db#Item"}}}
+    }});
+    let v = view(&model, &strategy, &[]);
+    let parameters = |op| {
+        operations::derive(&v, op)
+            .unwrap()
+            .0
+            .parameters
+            .into_iter()
+            .map(|f| format!("{}: {}", f.name, f.ty))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        parameters("demo.db#Insert"),
+        ["key: str", "count: int", "label: str | None"]
+    );
+    assert_eq!(
+        parameters("demo.db#Edit"),
+        ["count: int", "label: str | None", "id: int", "key: str"]
+    );
+}
+
+#[test]
+fn ambiguous_relationships_are_rejected_before_rendering() {
+    let strategy = Strategy::new("python").unwrap();
+    let fk = json!({"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"demo.db#User"}}});
+    let model = json!({"shapes":{
+        "smithy.api#String":{"type":"string"},
+        "demo.db#User":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"users"}},
+            "members":{"key":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}}}},
+        "demo.db#Transfer":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"transfers"}},
+            "members":{"sender":fk,"recipient":fk}},
+        "demo.db#Read":{"type":"operation","input":{"target":shapes::DERIVED},"output":{"target":shapes::DERIVED},
+            "traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{
+                "targetTable":"demo.db#User","joins":[{"table":"demo.db#Transfer"}]
+            }}}
+    }});
+    let ops = ["demo.db#Read".to_owned()];
+    let err = render(&view(&model, &strategy, &ops)).unwrap_err();
+    assert!(err.contains("ambiguous foreign key"), "{err}");
+}
+
+#[test]
+fn nested_enums_use_smithy_paths_and_configured_imports() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes":{
+        "demo.db#Input":{"type":"structure","members":{"states":{"target":"demo.db#States"}}},
+        "demo.db#States":{"type":"list","member":{"target":"demo.db#State"}},
+        "demo.db#State":{"type":"enum","members":{
+            "Z":{"traits":{"smithy.api#enumValue":"a\"b\\c\r\nd"}},"A":{}
+        }},
+        "demo.db#Unused":{"type":"intEnum"},
+        "demo.db#Failure":{"type":"structure","members":{}},
+        "demo.db#Run":{"type":"operation","input":{"target":"demo.db#Input"},"errors":[{"target":"demo.db#Failure"}]}
+    }});
+    let ops = ["demo.db#Run".to_owned()];
+    let v = view(&model, &strategy, &ops);
+    let artifacts = enums(&v).unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].0, "demo/db/state.py");
+    assert!(
+        artifacts[0]
+            .1
+            .ends_with("    A = \"A\"\n    Z = \"a\\\"b\\\\c\\nd\"\n")
+    );
+    let protocol = render(&v).unwrap();
+    assert!(protocol.contains("from custom.repo.state import State"));
+    assert!(protocol.contains("from custom.repo.models.class__models import (\n    Failure,"));
+    assert!(protocol.contains("states: list[State] | None,"));
+    assert!(protocol.contains(") -> Failure: ..."));
+}

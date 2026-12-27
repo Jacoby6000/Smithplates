@@ -1,2 +1,0 @@
-<%@ val serviceName: String %>
-<%= serviceModuleBaseName(serviceName) %>

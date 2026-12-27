@@ -13,7 +13,7 @@ ensure_example_env() {
     echo "error: npm not on PATH" >&2
     exit 1
   fi
-  if [[ ! -d "${EXAMPLE_ROOT}/node_modules" ]]; then
+  if [[ ! -d "${EXAMPLE_ROOT}/node_modules/axios" || ! -x node_modules/.bin/tsx || ! -x node_modules/.bin/tsc ]]; then
     npm install
   fi
 }

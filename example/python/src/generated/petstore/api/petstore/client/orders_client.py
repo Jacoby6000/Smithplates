@@ -56,7 +56,7 @@ class OrdersApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=place_order_input.model_dump(mode="json", exclude_none=True),
+            json=place_order_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

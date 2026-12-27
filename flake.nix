@@ -2,7 +2,7 @@
   description = "Smithplates development and test environment";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
@@ -18,95 +18,60 @@
           config.allowUnfree = false;
         };
 
-        java = pkgs.jdk17_headless;
-        smithyVersionMatch =
-          builtins.match ".*val smithyVersion = \"([^\"]+)\".*" (builtins.readFile ./build.sbt);
-        smithyVersion =
-          if smithyVersionMatch == null
-          then throw "Could not read smithyVersion from build.sbt"
-          else builtins.elemAt smithyVersionMatch 0;
-
-        sbtn = pkgs.writeShellScriptBin "sbtn" ''
-          exec ${pkgs.sbt}/bin/sbt --client "$@"
+        # Match the compatibility projections in scripts/rust-parity.
+        jdk = pkgs.jdk17_headless;
+        cs = pkgs.coursier.override { jre = jdk; };
+        coursier = pkgs.writeShellScriptBin "coursier" ''
+          exec ${cs}/bin/cs "$@"
         '';
 
         smithy = pkgs.writeShellScriptBin "smithy" ''
-          exec ${pkgs.coursier}/bin/cs launch "software.amazon.smithy:smithy-cli:${smithyVersion}" -- "$@"
-        '';
-
-        coursier = pkgs.writeShellScriptBin "coursier" ''
-          exec ${pkgs.coursier}/bin/cs "$@"
-        '';
-
-        runTestsScript = pkgs.writeShellScriptBin "smithystache-run-tests" ''
           set -euo pipefail
-          if [ -f ./scripts/run-tests.sh ]; then
-            :
-          elif command -v git >/dev/null 2>&1 && git rev-parse --show-toplevel >/dev/null 2>&1; then
-            cd "$(git rev-parse --show-toplevel)"
-          else
-            echo "error: run from the Smithplates repository root" >&2
-            exit 1
-          fi
-          exec ./scripts/run-tests.sh "$@"
+          classpath=$(${cs}/bin/cs fetch --classpath software.amazon.smithy:smithy-cli:1.71.0)
+          exec ${jdk}/bin/java -cp "$classpath" software.amazon.smithy.cli.SmithyCli "$@"
         '';
 
-        runLintersScript = pkgs.writeShellScriptBin "smithystache-run-linters" ''
+        runner = name: pkgs.writeShellScriptBin name ''
           set -euo pipefail
-          if [ -f ./scripts/run-linters.sh ]; then
-            :
-          elif command -v git >/dev/null 2>&1 && git rev-parse --show-toplevel >/dev/null 2>&1; then
-            cd "$(git rev-parse --show-toplevel)"
-          else
-            echo "error: run from the Smithplates repository root" >&2
-            exit 1
-          fi
-          exec ./scripts/run-linters.sh "$@"
+          root=$(${pkgs.git}/bin/git rev-parse --show-toplevel)
+          cd "$root"
+          exec nix develop --accept-flake-config -c ./scripts/${name}.sh "$@"
         '';
-
+        runners = pkgs.lib.genAttrs [ "run-linters" "run-tests" ] runner;
       in {
         devShells.default = pkgs.mkShell {
-          packages = with pkgs; [
-            java
-            sbtn
-            sbt
-            smithy
+          packages = [
+            # rustup selects each workspace's rust-toolchain.toml.
+            pkgs.rustup
+            pkgs.cmake
+            jdk
             coursier
-            uv
-            docker
-            git
-            pre-commit
-            python3
-            rustup
+            smithy
+            pkgs.jq
+            pkgs.uv
+            pkgs.python3
+            pkgs.nodejs_22
+            pkgs.docker-client
+            pkgs.git
+            pkgs.pre-commit
           ];
 
-          env = {
-            JAVA_HOME = java;
-          };
+          JAVA_HOME = jdk.home;
 
           shellHook = ''
-            export JAVA_HOME="${java}"
-            echo "Smithplates dev shell (Java 17, sbtn, smithy, uv, docker client)"
-            echo "  ./validate                    # lint + test (Nix or Docker)"
-            echo "  ./scripts/run-linters.sh      # Scala + template linters/compilers"
-            echo "  ./scripts/run-tests.sh        # all Scala + Python template tests"
-            echo "  ./scripts/run-example-build.sh # regenerate example reference projects"
-            echo "  nix run .#run-linters         # linters via flake app"
-            echo "  nix run .#run-tests           # tests via flake app"
+            if [[ $- == *i* ]]; then
+              echo "  ./validate                     # lint and test"
+              echo "  ./validate --target generator  # Rust workspace"
+              echo "  ./validate --target templates  # fixture parity and runtime tests"
+            fi
           '';
         };
 
-        apps.run-linters = {
+        packages = runners;
+        apps = builtins.mapAttrs (name: script: {
           type = "app";
-          program = "${runLintersScript}/bin/smithystache-run-linters";
-        };
-
-        apps.run-tests = {
-          type = "app";
-          program = "${runTestsScript}/bin/smithystache-run-tests";
-        };
-
-        packages.run-linters = runLintersScript;
-        packages.run-tests = runTestsScript;
+          program = "${script}/bin/${name}";
+          meta.description = "Run scripts/${name}.sh in the Smithplates development shell";
+        }) runners;
       });
 }

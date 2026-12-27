@@ -1,0 +1,5 @@
+"""Routes for {{ service.id }}."""
+
+OPERATIONS = {
+{% for op in operations %}    "{{ op.name }}": "{{ function(op.name) }}",
+{% endfor %}}

@@ -1,96 +1,93 @@
-# Codegen Core
+# Codegen core
 
-Read this when working on language-neutral codegen: the planner, output decks,
-`TemplateView`, naming strategies, or validation errors shared by SQL and HTTP
-renderers.
+The shared types and planner live in the `smithplates` crate. See the
+[workspace map](module-layout.md) for renderer ownership and the
+[embedding guide](../docs/usage/rust-embedding.md) for the public API.
 
-## Role
+## From projection to selection
 
-`smithplates-codegen-core` is the language-neutral foundation shipped by the
-closed `#34` epic (`#35`–`#42`). It owns:
+1. [`Generator::new`](../rust/generator/src/lib.rs) normalizes
+   [language settings](plugin-consumer-config.md) and stores the project root.
+   `generate` and `inspect` both normalize the projected Smithy 2.0 JSON AST.
+2. [`model::normalize`](../rust/generator/src/model.rs) expands retained
+   mixins, checks trait values, supplies missing prelude types and fills
+   absent operation input/output slots with `smithy.api#Unit`.
+   `services` follows nested resources, collection and lifecycle operations.
+   HTTP operations require `@http` and a route tag.
+3. [`planner::generate`](../rust/generator/src/planner.rs) loads a `Strategy`
+   per language. Before selecting entries, it runs `sql_ir::extract` and
+   `ddl::migrations` for SQL or `http_validate::validate` for each HTTP service.
+4. For each entry, `model::select` filters services and operations.
+   `model::reachable` follows input, output and error references, including
+   service errors, members and collections. SQL also starts from all tables.
+   The emission list contains structures, unions and both enum kinds,
+   excluding `Unit` and the SQL `DerivedStruct` marker.
+5. `neutral::lower` validates that selection. The planner collects alias IDs
+   from the resulting system and composes [output decks](codegen-output-deck.md)
+   per role. `Plan::run` expands jobs and checks destinations before rendering.
 
-* **Domain ADTs** — `NeutralType`, `Model[A]`, `ModelSet[A]`, `ServiceModel`,
-  `OperationModel`, metadata wrappers (`ModelMeta`, `ServiceMeta`, `OperationMeta`),
-  and domain-neutral applied Smithy traits (`AppliedTrait`, `SmithyNodeValue`)
-* **Type analysis** — `TypeResolver` (alias chasing), `TypeUsageAnalyzer`
-  (deterministic `usedTypes` for imports)
-* **Planning** — `CodegenOutput` decks, `CodegenPlanner`, `PathTemplate`,
-  `SmithyBinding`, `BindingFilter`, `BindingGroup`
-* **Rendering contract** — `TemplateView`, `TemplateRenderer`, `Conventions` /
-  `NamingStrategy`, `TypeRenderer` / `ConfigurableTypeRenderer`
-* **Validation** — `SystemValidator`, `CodegenValidationError` hierarchy
-  (`CodegenValidated` / `ValidatedNel`)
+## Neutral types and metadata
 
-No target-language syntax, no Smithy SDK types, and no dependency on SQL/HTTP
-renderer modules.
+[`System<M, S, O>`](../rust/generator/src/neutral.rs) contains a `ModelSet`
+indexed by absolute `ModelId`, selected IDs and `ServiceModel` values with
+their operations. Keep three lookups distinct:
 
-Effective traits for every represented service, operation, model, field, union
-variant, and enum value are lowered through `SmithyAppliedTraits` into the
-recursive `SmithyNodeValue` ADT. This lets consumer SSP inspect custom traits
-without adding those traits to Smithplates. The surface covers shapes represented
-by the existing HTTP/SQL extraction closures; it is not the complete assembled
-Smithy model.
+- `selected_models()` iterates models chosen for emission.
+- `models` includes resolution-only definitions. `resolve` looks up an ID;
+  `underlying` follows outer aliases until a container or non-alias type.
+- `used_types()` deduplicates direct references in first-use order. It walks
+  contained types, including map keys before values, and stops at named
+  references. Service usage combines operation usage; service-level errors
+  are stored separately.
 
-## Data flow (current cutover state)
+[`NeutralType`](../rust/generator/src/neutral/types.rs) covers scalars,
+timestamps, lists, maps, optionals and model references. `optional()` collapses
+nested wrappers. Member timestamp formats take precedence over target formats.
+Sparse collections wrap elements or map values in `Optional`. Operation `Unit`
+slots lower to `None`.
 
-```
-Smithy model
-  → smithplates-smithy-neutral (NeutralType lowering)
-  → feature IR adapters (#36): HttpCoreModelExtractor / SqlCoreModelExtractor
-  → ModelSet[Meta] + ServiceModel list
-  → plugin loads outputs.json deck (+ optional consumer additional deck)
-  → CodegenPlanner.plan(outputs, models, services, settings, templateRenderer)
-  → List[ResolvedArtifact]
-  → feature renderer writes Smithy build manifest
-```
+[`Metadata<F>`](../rust/generator/src/neutral/traits.rs) holds documentation,
+tags, applied traits and feature data. Services, operations, models, fields,
+union variants and enum values retain trait values as recursive `SmithyNodeValue`
+nodes. Numbers preserve decimal text. An implicit string enum value gets a
+synthetic `smithy.api#enumValue`. Keep consumer-specific interpretation in
+[external templates](../docs/usage/rust-custom-templates.md#helpers).
 
-**Template rendering** is fully on neutral `TemplateView` adapters:
+[`lower_with`](../rust/generator/src/neutral/lower.rs) lets callers enrich
+successfully lowered entities and add errors before [system validation](../rust/generator/src/neutral/validate.rs).
+Diagnostics cover duplicate IDs, unresolved references and alias cycles;
+they are sorted and deduplicated. Named recursive structures can pass this
+check. The [reqwest capability checks](../rust/generator/src/reqwest/capabilities.rs)
+reject recursion for the bundled Rust client.
 
-| Area | Adapter |
-|------|---------|
-| HTTP models | `HttpNeutralModelTemplateAttributes` + `TypeRenderer` |
-| HTTP service utilities | `HttpNeutralServiceTemplateAttributes` |
-| HTTP route groups / clients | `HttpNeutralRouteGroupTemplateAttributes` |
-| SQL db templates | `SqlNeutralServiceTemplateAttributes` (`ServiceModel[SqlServiceMeta, SqlOperationMeta]` + enriched `SqlMeta` on `usedTypes`) |
+## Naming and syntax
 
-Python-only formatting helpers (for example `pythonTupleOfPairs` in the HTTP SSP preamble) live in templates, not in legacy Scala view types. `SqlCodegenUuidTypeNames` is a small context-build helper that populates `SqlServiceMeta.uuidTypeNames` during enrichment — not a parallel template-view bridge.
+[`Strategy`](../rust/generator/src/strategy.rs) reads `base_config.json`.
+It applies naming style and suffix, illegal-character remaps and reserved
+keyword remaps in order. Packages format each namespace component and use
+the configured separator. `render_type` takes a projected shape ID;
+`render_neutral` takes a `System` and a lowered type. Type syntax uses
+`{inner}`, `{element}`, `{key}`, `{value}` and `{name}` in the respective
+optional, list, map and model-reference patterns.
 
-Extraction still uses feature-specific IR alongside core extractors (for example HTTP binding facts via `HttpCoreMetaBuilder`, SQL schema/query IR for DDL and rendered SQL). That is separate from the template `TemplateView` surface documented here.
+## Renderer view
 
-`TemplateView.resolutionModels` carries the complete planner resolution model set,
-separately from import-oriented `usedTypes`, for transitive aliases and response
-models not referenced directly by operations.
+[`View`](../rust/generator/src/lib.rs) borrows the full normalized projection.
+Use `shape(id)` for transitive lookups even when a group narrows `operations`
+or `models`. The view also supplies the service ID, optional `subject` and
+`tag`, language settings, output entry, package, strategy, root and artifact
+identity (`id`, `role`, `variant`, `template`).
 
-## Key packages
+- Bundled renderers build typed Askama contexts from the view. Feature
+  renderers can read binding facts directly from projected shapes.
+- [`external`](../rust/generator/src/external.rs) checks source expressions
+  and includes against its [binding schema](../rust/generator/src/external/schema.rs)
+  before interpretation. [`--inspect`](../docs/usage/rust-inspect.md) returns
+  matching `types` and `values` contexts without evaluating templates. Include
+  the source or test base in the relative path. Copies, DDL and standalone
+  SQL enums have no inspectable job.
 
-| Package | Contents |
-|---------|----------|
-| `codegen.core` | `NeutralType`, models, `TypeResolver`, `TypeUsageAnalyzer`, `SystemValidator` |
-| `codegen.core.planning` | `CodegenPlanner`, `CodegenOutput`, `TemplateView`, `ResolvedArtifact`, `SmithyBinding` |
-| `codegen.core.planning.config` | `CodegenOutputDeck`, `CodegenOutputDeckLoader`, JSON decoders |
-| `codegen.core.strategy` | `NamingStrategy`, `Conventions`, `TypeRenderer`, `ConfigurableTypeRenderer`, `RenderContext` |
-| `codegen.core.strategy.config` | `TypeSyntaxConfig`, `LanguageBaseConfig`, `LanguageBaseConfigLoader` |
-
-## Output decks
-
-Bundled and consumer decks are JSON (`outputs.json`) decoded into
-`CodegenOutputDeck` — not hardcoded Scala artifact lists. See
-[`codegen-output-deck.md`](codegen-output-deck.md) and
-[`plugin-consumer-config.md`](plugin-consumer-config.md).
-
-`CodegenPlanner.internal.mergeOutputs` applies consumer `overrides` by id and
-rejects duplicate resolved paths at plan time (`DuplicateResolvedOutputPath`).
-
-## Validation surface
-
-`SystemValidator` runs after feature extraction. Plugin config validation
-(`ConsumerCodegenOutputValidator`, language-target template validators) runs
-before Smithy build codegen. Path placeholder expansion needs the loaded model,
-so duplicate **resolved** output paths are detected during `CodegenPlanner.plan`,
-not during `smithy-build.json` parsing.
-
-## Related modules
-
-* [`module-layout.md`](module-layout.md) — full `modules/` graph and precompilation
-* [`docs/contributing/architecture.md`](../docs/contributing/architecture.md) —
-  contributor-facing pipeline overview
+Generation returns relative paths mapped to bytes plus warnings. `generate_into`
+calls the host sink once after success. The host owns atomic publication.
+`Diagnostic.stage` distinguishes `settings`, `model`, `generation`, `inspection`
+and `output` failures. See [generator tests](../docs/contributing/testing.md#unit-tests).

@@ -13,6 +13,7 @@ from generated.petstore.api.create_pet_output import CreatePetOutput
 from generated.petstore.api.get_pet_output import GetPetOutput
 from generated.petstore.api.pet_location_redirect import PetLocationRedirect
 from generated.petstore.api.pet_not_found import PetNotFound
+from generated.petstore.api.petstore.client.client_response import dump_members as _body_adapter
 from generated.petstore.api.petstore.client.client_response import parse_client_response
 from generated.petstore.api.petstore.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.petstore.api.update_pet_body import UpdatePetBody
@@ -45,7 +46,7 @@ class PetsApiClient:
             "POST",
             request_url,
             headers=headers,
-            json=create_pet_input.model_dump(mode="json", exclude_none=True),
+            json=create_pet_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,
@@ -115,7 +116,7 @@ class PetsApiClient:
             "PUT",
             request_url,
             headers=headers,
-            json=body.model_dump(mode="json", exclude_none=True),
+            json=_body_adapter(body, by_alias=True, exclude_none=True),
         )
         return parse_client_response(
             response,

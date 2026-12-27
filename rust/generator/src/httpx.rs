@@ -1,0 +1,324 @@
+//! Python HTTP clients. The selected deck determines transport and sync mode.
+use crate::{View, name, namespace};
+use askama::Template;
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+mod bindings;
+mod route;
+#[cfg(test)]
+mod tests;
+mod websocket;
+use bindings::{Operation, fields, json_name, target};
+
+pub fn render(v: &View<'_>) -> Result<String, String> {
+    let common = Common::new(v)?;
+    let mut operations = v
+        .operations
+        .iter()
+        .map(|id| Operation::new(v, id, common.auth))
+        .collect::<Result<Vec<_>, _>>()?;
+    operations.sort_by_key(|op| (op.tag, op.name));
+    let signed = operations.iter().any(|op| !op.ws && op.signature.is_some());
+    let rendered = match v.template {
+        "__init__.ssp" => Init { signed }.render(),
+        "client_registry.ssp" | "httpx/sync_client_registry.ssp" => {
+            Registry::new(v, &common, &operations, signed).render()
+        }
+        "client_response.ssp" => Response::new(v, &common, &operations)?.render(),
+        "websocket_client.ssp" => websocket::client(v, &common, &operations).render(),
+        "httpx/route_group_client.ssp" | "httpx/sync_route_group_client.ssp" => {
+            route::client(v, &common, &mut operations)?.render()
+        }
+        other => return Err(format!("unknown Python HTTP client template: {other}")),
+    }
+    .map_err(|e| format!("{}: {e}", v.template))?;
+    Ok(format!("{}\n", rendered.trim_end()))
+}
+
+struct Common<'a> {
+    package: String,
+    service: &'a str,
+    auth: bool,
+    library: &'a str,
+    sync: bool,
+    telemetry: Telemetry,
+}
+
+impl<'a> Common<'a> {
+    fn new(v: &'a View<'_>) -> Result<Self, String> {
+        let client = &v.settings["http"]["client"];
+        let library = client["httpLibrary"]
+            .as_str()
+            .unwrap_or_else(|| match v.variant {
+                "" => "httpx",
+                variant => variant.trim_end_matches(".sync"),
+            });
+        if !matches!(library, "httpx" | "httpx2") {
+            return Err(format!("unsupported Python HTTP library: {library}"));
+        }
+        let traits = &v.shape(v.service)["traits"];
+        let auth = [
+            "smithy.api#httpBearerAuth",
+            "smithy.api#httpApiKeyAuth",
+            "smithplates.codegen.http#httpCookieAuth",
+        ]
+        .iter()
+        .any(|id| traits.get(*id).is_some());
+        let service = name(v.service);
+        let signal = |key: &str, default| {
+            client["openTelemetry"][key]
+                .as_bool()
+                .or_else(|| v.settings["openTelemetry"][key].as_bool())
+                .unwrap_or(default)
+        };
+        let enabled = signal("enabled", false);
+        let traces = enabled && signal("traces", true);
+        let metrics = enabled && signal("metrics", true);
+        Ok(Self {
+            package: format!("{}.{}", v.package, v.strategy.member(service)),
+            service,
+            auth,
+            library,
+            sync: v.template.starts_with("httpx/sync_"),
+            telemetry: Telemetry {
+                enabled: traces || metrics,
+                traces,
+                metrics,
+                module: format!("{}smithplates.codegen", root_prefix(v)),
+            },
+        })
+    }
+
+    fn service_literal(&self) -> String {
+        literal(self.service)
+    }
+}
+
+struct Telemetry {
+    enabled: bool,
+    traces: bool,
+    metrics: bool,
+    module: String,
+}
+
+impl Telemetry {
+    fn traces_flag(&self) -> &'static str {
+        if self.traces { "True" } else { "False" }
+    }
+
+    fn metrics_flag(&self) -> &'static str {
+        if self.metrics { "True" } else { "False" }
+    }
+}
+
+fn literal(text: &str) -> String {
+    Value::String(text.to_owned()).to_string()
+}
+
+fn root_prefix(v: &View<'_>) -> String {
+    v.settings["http"]["rootNamespace"]
+        .as_str()
+        .unwrap_or("generated")
+        .split(['.', '/'])
+        .filter(|part| !part.is_empty())
+        .map(|part| format!("{part}."))
+        .collect()
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Import {
+    class_name: String,
+    module: String,
+}
+
+impl Import {
+    fn new(v: &View<'_>, id: &str) -> Self {
+        // A service package override does not relocate shared models.
+        let package = v.settings["http"]["modelsPackageName"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{}{}", root_prefix(v), v.strategy.package(namespace(id))));
+        let filename = v.strategy.file(name(id));
+        Self {
+            class_name: v.strategy.class(name(id)),
+            module: format!("{package}.{}", filename.trim_end_matches(".py")),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Framework {
+    reserved: BTreeSet<String>,
+}
+
+impl Framework {
+    fn fresh(&self, base: &str) -> String {
+        let mut value = base.to_owned();
+        while self.reserved.contains(&value) {
+            value.push('_');
+        }
+        value
+    }
+
+    fn local(&self, name: &str) -> String {
+        if self.reserved.contains(name) {
+            self.fresh(&format!("_{name}"))
+        } else {
+            name.to_owned()
+        }
+    }
+
+    fn binding(&self, name: &str) -> String {
+        if self.reserved.contains(name) {
+            format!("{name} as {}", self.local(name))
+        } else {
+            name.to_owned()
+        }
+    }
+}
+
+fn client_class(tag: &str) -> String {
+    let mut result = String::new();
+    for segment in tag.split(['-', '_']) {
+        let mut chars = segment.chars();
+        if let Some(first) = chars.next() {
+            result.extend(first.to_uppercase());
+            result.push_str(chars.as_str());
+        }
+    }
+    result + "ApiClient"
+}
+
+#[derive(Template)]
+#[template(path = "httpx/__init__.txt", escape = "none")]
+struct Init {
+    signed: bool,
+}
+
+struct Group {
+    class_name: String,
+    module: String,
+    attribute: String,
+    signed: bool,
+}
+
+#[derive(Template)]
+#[template(path = "httpx/client_registry.txt", escape = "none")]
+struct Registry<'a> {
+    common: &'a Common<'a>,
+    groups: Vec<Group>,
+    signed: bool,
+    registry: &'static str,
+    factory: &'static str,
+    client_type: &'static str,
+}
+
+impl<'a> Registry<'a> {
+    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>], signed: bool) -> Self {
+        let tags = ops.iter().map(|op| op.tag).collect::<BTreeSet<_>>();
+        let groups = tags
+            .into_iter()
+            .map(|tag| {
+                let stem = v.strategy.member(tag);
+                let attribute = format!("{stem}_client");
+                Group {
+                    class_name: client_class(tag),
+                    module: if common.sync {
+                        format!("{stem}_sync_client")
+                    } else {
+                        attribute.clone()
+                    },
+                    attribute,
+                    signed: ops
+                        .iter()
+                        .any(|op| op.tag == tag && !op.ws && op.signature.is_some()),
+                }
+            })
+            .collect();
+        let (registry, factory, client_type) = if common.sync {
+            ("SyncApiClients", "create_sync_api_clients", "Client")
+        } else {
+            ("ApiClients", "create_api_clients", "AsyncClient")
+        };
+        Self {
+            common,
+            groups,
+            signed,
+            registry,
+            factory,
+            client_type,
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "httpx/client_response.txt", escape = "none")]
+struct Response<'a> {
+    common: &'a Common<'a>,
+    fw: Framework,
+    models: BTreeSet<Import>,
+    roots: BTreeSet<(String, String)>,
+    signed_json: bool,
+    binary: bool,
+    uploads: bool,
+    masked: bool,
+    multipart: bool,
+    member_json: bool,
+}
+
+impl<'a> Response<'a> {
+    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>]) -> Result<Self, String> {
+        let mut models = BTreeSet::new();
+        let mut roots = BTreeSet::new();
+        for op in ops {
+            for id in op.response_models() {
+                let model = Import::new(v, id);
+                if !op.ws {
+                    let body = fields(v.shape(id))
+                        .filter(|(_, f)| f["traits"]["smithy.api#httpHeader"].is_null())
+                        .collect::<Vec<_>>();
+                    for &(key, field) in &body {
+                        let traits = &field["traits"];
+                        if !traits["smithplates.codegen.http#jsonRoot"].is_null()
+                            || !traits["smithy.api#httpPayload"].is_null()
+                        {
+                            if body.len() != 1 {
+                                return Err(format!(
+                                    "{}: a JSON root must be the only response body member",
+                                    op.name
+                                ));
+                            }
+                            roots.insert((
+                                literal(&model.class_name),
+                                literal(json_name(key, field)),
+                            ));
+                        }
+                    }
+                }
+                models.insert(model);
+            }
+        }
+        let fw = Framework {
+            reserved: models
+                .iter()
+                .map(|model| model.class_name.clone())
+                .collect(),
+        };
+        let rest = ops.iter().filter(|op| !op.ws);
+        Ok(Self {
+            common,
+            fw,
+            models,
+            roots,
+            signed_json: rest.clone().any(Operation::signed_json),
+            binary: rest
+                .clone()
+                .any(|op| op.response.is_some_and(|b| !b.streaming)),
+            uploads: rest.clone().any(Operation::upload),
+            masked: rest.clone().any(|op| op.masked),
+            multipart: rest.clone().any(|op| op.multipart.is_some()),
+            member_json: rest.clone().any(Operation::member_json),
+        })
+    }
+}

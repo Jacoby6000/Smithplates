@@ -6,9 +6,9 @@ a request through handwritten code, async HTTPX and SQLite.
 
 ## Enable or migrate
 
-Use Smithplates 0.10.0 or later. Merge this fragment into
-`plugins.smithplates.python` in [configuration](configuration.md), keeping
-your existing targets and output paths:
+Merge this fragment into `python` in [settings.json](configuration.md),
+keeping your existing targets and output paths. [Rerun the generator](rust-run.md)
+to update the helpers and call sites together.
 
 ```json
 {

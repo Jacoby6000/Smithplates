@@ -42,7 +42,7 @@ def _to_http_response(
         return Response(status_code=variant.status_code)
 
     exclude_fields = {field_name for field_name, _ in variant.header_bindings}
-    body_content = response.model_dump(mode="json", exclude_none=True, exclude=exclude_fields)
+    body_content = response.model_dump(mode="json", by_alias=True, exclude_none=True, exclude=exclude_fields)
 
     if headers:
         return JSONResponse(

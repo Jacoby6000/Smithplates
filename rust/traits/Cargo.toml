@@ -1,0 +1,17 @@
+[package]
+name = "smithplates-traits"
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+description = "Smithplates Smithy trait definitions and supplemental validation"
+repository = "https://github.com/Jacoby6000/Smithplates"
+include = ["src/", "models/"]
+
+[dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"

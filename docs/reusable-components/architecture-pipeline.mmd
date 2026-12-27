@@ -1,18 +1,22 @@
 %%{init: {"flowchart": {"curve": "basis"}}}%%
 flowchart LR
     Smithy["Smithy model<br/>you author"]
-    Plugin["smithplates plugin"]
+    Plugin["Rust library or stdin CLI"]
     IR["Intermediate representation<br/>SQL IR · HTTP IR · shared types"]
 
     subgraph python["Python"]
         PyMigrations["Schema migrations<br/>Postgres · SQLite"]
         PySql["SQL repositories"]
         PyServer["HTTP server<br/>FastAPI"]
-        PyClient["HTTP client<br/>httpx"]
+        PyClient["HTTP client<br/>HTTPX · HTTPX2"]
     end
 
     subgraph typescript["TypeScript"]
         TsClient["HTTP client<br/>fetch · axios"]
+    end
+
+    subgraph rust["Rust"]
+        RsClient["Async JSON client<br/>reqwest"]
     end
 
     Smithy --> Plugin --> IR
@@ -21,3 +25,4 @@ flowchart LR
     IR --> PyServer
     IR --> PyClient
     IR --> TsClient
+    IR --> RsClient

@@ -1,34 +1,38 @@
 # Language test harnesses
 
-Executable linters and test runners for generated artifacts under [`templates/`](../templates/).
-
-Golden **render** comparisons stay in Scala (`./scripts/run-template-golden-tests.sh` / `sbtn smithplatesPlugin/testOnly *CodegenTemplateTestSuite*`). Harnesses here **lint** and **execute** generated code from `templates/<language>/tests/<case>/expected/`, including generated HTTP authentication fixtures.
-
-## Python
+Run from the repository root. See [tools by target](../CONTRIBUTING.md#tools-by-target)
+for prerequisites.
 
 ```bash
-./language-test-harnesses/python/run-linters.sh   # ruff + mypy
-./language-test-harnesses/python/run-tests.sh     # pytest
+./validate --target templates
 ```
 
-Or from the repository root:
+This builds the Rust CLI, [compares golden fixtures](../templates/README.md#compare-and-update-goldens)
+and runs the harnesses on fresh output. To focus on one language:
 
-```bash
-./scripts/run-linters.sh templates
-./scripts/run-tests.sh templates
-```
+| `./validate --target` | Checks |
+| --- | --- |
+| `python` | [Ruff, mypy and pytest](python/) for SQL and HTTP, plus [OpenTelemetry](python-otel/) tests with default, HTTPX2, metrics-only and traces-only settings |
+| `typescript` | [TypeScript](typescript/) type checks and `tsx` tests for fetch, Axios and WebSocket clients |
+| `rust` | [Generated reqwest client](rust/): rustfmt, Clippy, locked builds and loopback HTTP tests |
 
-Requires [uv](https://docs.astral.sh/uv/) on `PATH`; postgres pytest variants require **Docker**.
+`python/db`, `python/db/sqlite` and `python/db/postgres` compare all SQL
+fixtures, then run the selected database checks against the checked-in
+`expected/` trees. SQLite works without Docker. PostgreSQL and OpenTelemetry
+tests require Docker.
 
-## TypeScript
+## Inspect a run
 
-There is no `language-test-harnesses/typescript` directory today. TypeScript golden
-**render** comparison still runs via `CodegenTemplateTestSuite` against
-[`templates/typescript/tests/`](../templates/typescript/tests/). Typechecking of a
-full consumer project uses the petstore client:
+`Report:` points to comparison results. The [harness runner](../scripts/rust-parity/run-harnesses.sh)
+copies each selected language's generated files and tracked tests into an
+isolated directory under `rust/target/rust-parity/`. Look under `logs/` in
+the printed `Harness:` directory. The [telemetry build](../scripts/rust-parity/build-telemetry.sh)
+generates its variants separately from the [demo model](../example/python-otel/model/).
 
-```bash
-./validate --target examples/typescript
-# or
-./scripts/run-example-linters.sh typescript
-```
+To repeat a harness, pass the `Report:` path and language to
+`./scripts/rust-parity/run-harnesses.sh`. For example, use
+`./scripts/rust-parity/run-harnesses.sh "$report" typescript` after setting
+`report` to the directory from a full TypeScript comparison. The runner
+requires every successful fixture for that language.
+
+For complete petstore projects, run `./validate --target examples`.

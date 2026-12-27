@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Package the native CLI and its standalone Rust workspace (Python 3.11.4+)."""
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+from pathlib import Path
+
+
+SCRIPTS = Path(__file__).resolve().parent
+RUST = SCRIPTS.parents[1] / "rust"
+DIST = RUST / "target/dist"
+RESOURCES = {".json", ".py", ".pyi", ".rs", ".ts"}
+TEMPLATES = RESOURCES | {".askama", ".txt", ".j2"}
+
+
+def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
+    files = {"LICENSE": traits["LICENSE"]}
+    for name in (
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "traits/Cargo.toml",
+        "generator/Cargo.toml",
+        "generator/build.rs",
+        "generator/examples/embed.rs",
+    ):
+        files[name] = (RUST / name).read_bytes()
+    for name, data in traits.items():
+        if name.startswith("models/"):
+            files[f"traits/{name}"] = data
+    for folder in ("traits/src", "generator/src", "generator/templates"):
+        for path in (RUST / folder).rglob("*"):
+            if path.is_file() and path.suffix in TEMPLATES:
+                files[path.relative_to(RUST).as_posix()] = path.read_bytes()
+
+    templates = RUST.parent / "templates"
+    for language in ("python", "rust", "typescript"):
+        root = templates / language
+        assets = [root / "base_config.json"]
+        assets.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
+        for path in assets:
+            files[f"generator/resources/{path.relative_to(templates)}"] = path.read_bytes()
+        check_resources(files, language)
+    return files
+
+
+def check_resources(files: dict[str, bytes], language: str) -> None:
+    # A missing helper can otherwise go unnoticed when testing a different target.
+    root = Path("generator/resources") / language / "src"
+    decks = ["http/client", "http/models"]
+    if language == "python":
+        decks.extend(["http/server", "db", "telemetry"])
+    for directory in decks:
+        path = root / directory / "outputs.json"
+        if str(path) not in files:
+            raise ValueError(f"missing output deck: {path}")
+        deck = json.loads(files[str(path)])
+        for group in [deck.get("shared", []), *deck.get("variants", {}).values()]:
+            for item in group:
+                name = item.get("filePath") or item["template"]
+                if name.endswith(".ssp"):
+                    continue
+                base = path.parent
+                if base.name == "models" and name.startswith("models/"):
+                    base = base.parent
+                if str(base / name) not in files:
+                    raise ValueError(f"{path}: missing resource {name}")
+
+
+def archive(directory: Path, name: str, files: dict[str, bytes]) -> Path:
+    """Normalize order, owner, timestamps and permissions, including the gzip header."""
+    dest = directory / f"{name}.tar.gz"
+    with dest.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w") as tar:
+            for path, data in sorted(files.items()):
+                entry = tarfile.TarInfo(f"{name}/{path}")
+                entry.size = len(data)
+                entry.mode = 0o755 if path == "bin/smithplates" else 0o644
+                tar.addfile(entry, io.BytesIO(data))
+    return dest
+
+
+def unpack(artifact: Path, directory: Path, expected: dict[str, bytes]) -> Path:
+    root = directory / artifact.name.removesuffix(".tar.gz")
+    with tarfile.open(artifact) as tar:
+        if tar.getnames() != [f"{root.name}/{path}" for path in sorted(expected)]:
+            raise ValueError(f"unexpected or missing files in {artifact.name}")
+        if any(not member.isfile() for member in tar):
+            raise ValueError(f"expected only regular files in {artifact.name}")
+        tar.extractall(directory, filter="data")
+    for path, data in expected.items():
+        if (root / path).read_bytes() != data:
+            raise ValueError(f"{artifact.name}: contents differ for {path}")
+    return root
+
+
+def release_version(files: dict[str, bytes]) -> str:
+    generator = tomllib.loads(files["generator/Cargo.toml"].decode())
+    traits = tomllib.loads(files["traits/Cargo.toml"].decode())
+    version = generator["package"]["version"]
+    if traits["package"]["version"] != version:
+        raise ValueError("smithplates and smithplates-traits versions must match")
+    return version
+
+
+def rustc(option: str) -> str:
+    return subprocess.check_output(["rustc", "--print", option], cwd=RUST, text=True).strip()
+
+
+def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
+    # Use a fresh target for each build, even if a shared target is configured.
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    env = dict(
+        os.environ,
+        CARGO_TARGET_DIR=str(workspace / "target"),
+        TMPDIR=str(workspace),
+        CARGO_PROFILE_RELEASE_STRIP="symbols",
+        CARGO_INCREMENTAL="0",
+    )
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+        [
+            f"--remap-path-prefix={workspace}=/smithplates",
+            f"--remap-path-prefix={cargo_home}=/cargo",
+        ]
+    )
+    locked = ["--frozen" if offline else "--locked", "--manifest-path", workspace / "Cargo.toml"]
+    subprocess.run(["cargo", "build", "--release", *locked], cwd=RUST, env=env, check=True)
+    if offline:
+        outputs = subprocess.check_output(
+            ["cargo", "run", "--release", *locked, "-p", "smithplates", "--example", "embed"],
+            cwd=RUST,
+            env=env,
+        )
+        if not outputs.strip():
+            raise ValueError("the embedding example generated no artifacts")
+    cli = workspace / "target/release/smithplates"
+    rust_docs = Path(rustc("sysroot")) / "share/doc/rust"
+    files = {
+        "bin/smithplates": cli.read_bytes(),
+        "licenses/rust/COPYRIGHT-library.html": (rust_docs / "COPYRIGHT-library.html").read_bytes(),
+        "licenses/rust/MIT.txt": (rust_docs / "licenses/MIT.txt").read_bytes(),
+    }
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", host, *locked],
+        cwd=RUST,
+        env=env,
+    )
+    for package in json.loads(metadata)["packages"]:
+        if package["source"] is None:
+            continue
+        root = Path(package["manifest_path"]).parent
+        dependency = f"{package['name']}-{package['version']}"
+        notices = [p for p in root.iterdir() if p.name.startswith(("LICENSE", "COPY", "NOTICE"))]
+        if not notices:
+            raise ValueError(f"missing license for {dependency}")
+        for path in notices:
+            files[f"licenses/{dependency}/{path.name}"] = path.read_bytes()
+    return files
+
+
+def build_consumer(workspace: Path, version: str) -> Path:
+    # A sibling application with its own workspace, dependency resolution and target.
+    app = workspace.parent / "consumer"
+    (app / "src").mkdir(parents=True)
+    shutil.copyfile(SCRIPTS / "consumer.rs", app / "src/main.rs")
+    shutil.copyfile(workspace / "Cargo.lock", app / "Cargo.lock")
+    manifest = app / "Cargo.toml"
+    manifest.write_text(
+        f"""[workspace]
+
+[package]
+name = "dist-consumer"
+version = "{version}"
+edition = "2024"
+
+[dependencies]
+smithplates = {{ path = "../{workspace.name}/generator", version = "={version}" }}
+smithplates-traits = {{ path = "../{workspace.name}/traits", version = "={version}" }}
+serde_json = {{ version = "1", features = ["preserve_order", "arbitrary_precision"] }}
+""",
+        encoding="utf-8",
+    )
+    # Cargo adds the consumer itself to the copied lockfile without fetching crates.
+    subprocess.run(
+        [
+            "cargo",
+            "build",
+            "--offline",
+            "--manifest-path",
+            manifest,
+            "--target-dir",
+            app / "target",
+        ],
+        cwd=RUST,
+        env=dict(os.environ, TMPDIR=str(app), CARGO_PROFILE_DEV_DEBUG="0"),
+        check=True,
+    )
+    return app / "target/debug/dist-consumer"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="rebuild offline, compare archives and check the CLI against a separate Rust host",
+    )
+    args = parser.parse_args()
+    host = rustc("host-tuple")
+    if not host.endswith("-linux-gnu"):
+        parser.error(f"expected a native Linux GNU build, got {host}")
+    traits = runpy.run_path(str(RUST / "traits/package.py"))["assets"]()
+    files = sources(traits)
+    version = release_version(files)
+    base = f"smithplates-{version}"
+    DIST.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DIST) as tmp:
+        stage = Path(tmp)
+        source = archive(stage, f"{base}-src", files)
+        workspace = unpack(source, stage / "build", files)
+        distribution = traits | build(workspace, host, False)
+        binary = archive(stage, f"{base}-{host}", distribution)
+        if args.verify:
+            check = stage / "check"
+            check.mkdir()
+            # Rebuild the same snapshot, even if a contributor edits the checkout.
+            other = archive(check, f"{base}-src", dict(reversed(files.items())))
+            standalone = unpack(other, check, files)
+            rebuilt = build(standalone, host, True)
+            second = archive(check, f"{base}-{host}", traits | rebuilt)
+            for artifact in (source, binary):
+                if artifact.read_bytes() != (check / artifact.name).read_bytes():
+                    raise ValueError(f"non-reproducible archive: {artifact.name}")
+            print("Source and binary archives match across clean builds.", flush=True)
+            install = unpack(second, stage / "clean install", distribution)
+            consumer = build_consumer(standalone, version)
+            subprocess.run(
+                [SCRIPTS / "test-offline.sh", install, consumer, version], cwd=stage, check=True
+            )
+
+        for artifact in (source, binary):
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            checksum = stage / f"{artifact.name}.sha256"
+            checksum.write_text(f"{digest}  {artifact.name}\n", encoding="ascii")
+            published = artifact.replace(DIST / artifact.name)
+            checksum.replace(DIST / checksum.name)
+            print(f"{published.name}: {published.stat().st_size:,} bytes, {digest}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Could not package Smithplates: {error}") from error

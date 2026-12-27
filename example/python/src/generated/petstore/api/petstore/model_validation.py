@@ -21,10 +21,11 @@ def dump_api_model(
 ) -> dict[str, object]:
     """Serialize generated API models for HTTP request/response bodies."""
     if isinstance(value, BaseModel):
-        return value.model_dump(mode="json", exclude_none=True, exclude=exclude)
+        return value.model_dump(mode="json", by_alias=True, exclude_none=True, exclude=exclude)
     dumped = TypeAdapter(type(value)).dump_python(
         value,
         mode="json",
+        by_alias=True,
         exclude_none=True,
         exclude=exclude,
     )

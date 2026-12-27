@@ -1,194 +1,119 @@
-# Codegen output deck (`outputs.json`) contract
+# `outputs.json` contract
 
-The set of artifacts a language emits for a feature (`@httpService` server/client/models,
-`@sqlService` DB output) is defined primarily by an **`outputs.json` deck** resource that
-lives next to that language's templates. Deck composers
-(`HttpServiceCodegenApiArtifacts`, `HttpClientCodegenApiArtifacts`,
-`SqlServiceCodegenDbArtifacts`) load and compose decks rather than hardcoding
-per-language artifact tables.
+[`deck.rs`](../rust/generator/src/deck.rs) decodes and composes decks.
+[`planner.rs`](../rust/generator/src/planner.rs) expands bindings, resolves
+paths and dispatches renders. For working examples, see the [Python DB deck](../templates/python/src/db/outputs.json),
+[TypeScript client](../templates/typescript/src/http/client/outputs.json),
+[grouped Rust models](../templates/rust/src/http/models/outputs.json) and
+[external structure override](../rust/generator/templates/external/http-additional-templates-override/outputs.json).
 
-**Exception — Python SQL enums:** string/int enum artifacts are still rendered by a
-Scala side path in `SqlServiceCodegenRenderer.renderEnumArtifacts` (`string_enum` /
-`int_enum` templates). They are **not** declared in `templates/python/src/db/outputs.json`.
-HTTP enums *are* deck-driven. See also [`AGENTS.md`](../AGENTS.md) decisions log and
-[`docs/usage/custom-templates.md`](../docs/usage/custom-templates.md#sql-enum-side-path).
+## Loading and composition
 
-## Source of truth
+Each [configured target](plugin-consumer-config.md) loads `outputs.json` from
+its template directory. Bundled defaults are `classpath:<language>/src/db`
+and `classpath:<language>/src/http/{server,client}`. A filesystem replacement
+supplies its own deck. Unknown fields on decks, outputs and bindings fail
+decoding.
 
-This document describes the contract; the executable definition is:
+| Top-level key | Meaning |
+| --- | --- |
+| `shared` | Output array, default `[]`. Expanded before variants. |
+| `variants` | Map from key to output array, default `{}`. |
+| `defaultVariant` | Optional key that must exist in `variants`. |
 
-- Deck shape + strict loader: [`CodegenOutputDeck`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/config/CodegenOutputDeck.scala)
-- Field decoders (strict key checking): [`CodegenOutputDecoders`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/config/CodegenOutputDecoders.scala)
-- Classpath resolution + cache: [`CodegenOutputDeckLoader`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/config/CodegenOutputDeckLoader.scala)
-- Domain types: [`CodegenOutput`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/CodegenOutput.scala), [`Binding`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/Binding.scala)
-- Output-path placeholders: [`PathTemplate`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/PathTemplate.scala)
-- Planner (how outputs expand to files): [`CodegenPlanner`](../modules/smithplates-codegen-core/src/main/scala/com/jacoby6000/smithplates/codegen/core/planning/CodegenPlanner.scala)
+- SQL selects enabled dialects in `sqlite`, `postgres` order. HTTP uses
+  `webFramework` or `httpLibrary` after settings normalization, then the
+  deck default or a sole variant. Multiple unresolved choices fail.
+  Client `mode` selects `<key>` for async, `<key>.sync` for sync, or both
+  in that order.
+- Per HTTP output entry, the first bundled side (server before client)
+  also loads `http/models`. A filesystem side does not consume this slot.
+  Next comes `additionalTemplatesDirectory`, then the [Python telemetry
+  deck](../templates/python/src/telemetry/outputs.json) when active.
+  Model and additional decks use the main deck's keys and skip missing
+  variants. A main deck with variants must define each requested key.
+- SQL migration DDL and the default Python DB deck's standalone string and
+  integer enum files are generated separately. See [SQL planning](../docs/contributing/sql-architecture.md#neutral-extraction-and-planning).
 
-Bundled reference decks (Python):
-`templates/python/src/http/{server,client,models}/outputs.json`,
-`templates/python/src/db/outputs.json`, and
-`templates/typescript/src/http/{client,models}/outputs.json`.
+## Output fields and sources
 
-## Location & loading
+Every output requires a nonblank `id` and `artifactKind` (`src` for
+`sourceOutputDir`, `test` for `testOutputDir`). `overrides` is optional.
+Choose exactly one set of fields:
 
-- A deck is read from `<templateDirectory>/outputs.json`, where `templateDirectory` is the
-  (language-encoding) resolved template dir — e.g. `classpath:python/src/http/server`
-  → resource `python/src/http/server/outputs.json`. The `classpath:` prefix is stripped;
-  the `outputs.json` filename is fixed (`CodegenOutputDeckLoader.OutputsFileName`).
-- The default template dir is derived from `languageId`, so a language never appears as a
-  literal in Scala. A custom `templateDirectory` **must ship its own `outputs.json`**.
-- Missing deck resource → validation error `missing codegen output deck: <path>`.
-  A present deck whose referenced `.ssp` templates are absent → a separate
-  `missing required templates: …` error from the language-target validator.
-- Decoding is **strict**: unknown keys anywhere are rejected with
-  `unexpected keys: … (allowed: …)`. Invalid enum values are rejected with the allowed set.
+| `type` | Required fields | Behavior |
+| --- | --- | --- |
+| `template` (default) | `template`, `outputPath`, `binding` | The source directory and extension determine rendering or copying. |
+| `static` | `filePath`, `copyToPath` | Copy bytes, including binary files, with an implicit `service` binding. Omit `binding`. |
 
-## Top-level schema
+Source paths are relative to the deck directory. For a bundled HTTP models
+deck, `models/` in the resource name refers to the existing models directory.
 
-```jsonc
-{
-  "shared":   [ /* CodegenOutput, always emitted */ ],
-  "defaultVariant": "httpx",         // optional
-  "variants": {                      // optional; default {}
-    "<key>": [ /* CodegenOutput, emitted only when <key> is enabled */ ]
-  }
-}
-```
-
-- `shared` (optional, default `[]`): outputs emitted for every enabled configuration.
-- `defaultVariant` (optional): variant selected when a consumer omits an explicit framework or library. The value must be a key in `variants`.
-- `variants` (optional, default `{}`): keyed groups. A caller enables keys
-  (framework/library/dialect, e.g. `"fastapi"`, `"httpx"`, `"httpx2"`, `"sqlite"`, `"postgres"`);
-  composition = `shared ++ (enabled variants, in the order requested)`.
-- Enabling a key with no matching variant → `unknown deck variant '<key>' (available: …)`.
-
-## `CodegenOutput` object
-
-Common keys (both output types):
-
-| key            | required | notes |
-|----------------|----------|-------|
-| `id`           | yes      | Stable, globally-unique output id (e.g. `python.http.server.app_factory`). |
-| `artifactKind` | yes      | `"src"` or `"test"`. Chooses source vs test output base dir. |
-| `type`         | no       | `"template"` (default) or `"static"`. |
-| `overrides`    | no       | `id` of another output this one replaces (see below). |
-
-### `type: "template"` (rendered via a template, the common case)
-
-| key          | required | notes |
-|--------------|----------|-------|
-| `template`   | yes      | Template path relative to the template dir. `*.ssp` is rendered through Scalate; **any other extension is copied verbatim** (runtime support files). `.ssp` is language-neutral (the Scalate extension), see `SqlServiceCodegenDbArtifacts.isRenderedTemplate`. |
-| `outputPath` | yes      | Output path pattern with `{{placeholder}}` tokens (see below). |
-| `binding`    | yes      | What Smithy shapes drive this output (see Bindings). |
-
-### `type: "static"` (copy a classpath resource, no rendering)
-
-| key          | required | notes |
-|--------------|----------|-------|
-| `filePath`   | yes      | Classpath resource to copy. |
-| `copyToPath` | yes      | Output path pattern (same placeholder rules). |
+- Bundled `.ssp` names select Rust renderers. Other bundled sources copy
+  verbatim. See [resource packaging](module-layout.md#template-sources-and-packaging).
+- Filesystem `.askama`, `.j2` and `.txt` templates use the [checked Askama
+  subset](../docs/usage/rust-custom-templates.md). External `.ssp` templates
+  fail. Other extensions copy verbatim. Use `static` to copy a `.txt` file
+  unchanged, or a `template` with a verbatim extension for a custom binding.
 
 ## Bindings
 
-`binding` selects the shapes an output is expanded over. `type` is required:
+`binding.type` is required. Expansion runs per output entry and role with
+selected services. Only `operation` and `model` support grouping and filters.
 
-```jsonc
-{ "type": "service" }                       // once per service (deduped by namespace unless path is service-scoped)
-{ "type": "once" }                          // exactly one output for the whole run
-{ "type": "operation", "filters": [...], "groupBy": "all" | "none" | "tag" }
-{ "type": "model",     "filters": [...], "groupBy": "all" | "none" | "tag" }
-```
+| Type | Expansion |
+| --- | --- |
+| `once` | One job for this plan. The service context uses the smallest simple service name. |
+| `service` | One job per service namespace unless the path contains `{{service`, which selects every service. Use `{{serviceModuleName}}` to separate services. |
+| `operation` | Expand each selected service's operations independently. |
+| `model` | Expand the entry's reachable models once across services. An explicit alias filter switches the input to aliases from the neutral system. |
 
-- `filters` (optional, default `[]` ≡ `["all"]`) — every atom must match:
-  - `"all"`, `"tagged"`, `"untagged"`
-  - `{ "kind": "structure" | "union" | "enum" | "alias" }` (model bindings only; a
-    `kind` filter on an operation binding is rejected at validation time)
-- `groupBy` (optional, default `"none"`):
-  - `"none"` — one output per matching shape
-  - `"all"` — a single output covering all matching shapes
-  - `"tag"` — one output per distinct tag
+`filters` defaults to `[]`. Every filter must match: `"all"`, `"tagged"`,
+`"untagged"` or, for models, `{"kind":"structure"}` with kind `structure`,
+`union`, `enum` (includes `intEnum`) or `alias`.
 
-## `outputPath` / `copyToPath` placeholders
+`groupBy` defaults to `none` (one subject per match). `all` collects matches
+in a single nonempty group. `tag` creates a group per distinct tag, skipping
+untagged shapes. [`model::tags`](../rust/generator/src/model.rs) uses only the
+first operation tag and all model tags. Groups narrow the corresponding
+list in the [renderer view](codegen-core.md#renderer-view).
 
-Patterns use `{{token}}`. Available tokens depend on the binding (an unresolved token
-left in the final path fails planning). Values are produced by the language `Conventions`.
+## Destination placeholders
 
-Always available:
+`outputPath` and `copyToPath` use literal `{{token}}` substitutions.
+These differ from expressions inside Askama sources.
 
-| token              | meaning |
-|--------------------|---------|
-| `{{rootNamespaceDir}}` | configured root namespace directory |
+| Available for | Tokens |
+| --- | --- |
+| All bindings | `rootNamespaceDir` |
+| One namespace | `smithyNamespaceDir`, `packageName`; also `modelNamespace` for `model` and `once` |
+| `service` and `operation`, including operation groups | `serviceName`, `serviceClassName`, `serviceFileName`, `serviceModuleName`, `serviceNamespace`, `serviceShapeId`, `serviceVersion` |
+| Single model | `modelName`, `modelClassName`, `modelFileName`, `modelShapeId` |
+| Single operation | `operationName`, `operationClassName`, `operationFileName`, `operationNamespace`, `operationShapeId` |
+| `groupBy: "tag"` | `tagName` |
 
-Namespace-scoped (service/model bindings, or grouped outputs with a single namespace):
+Namespace tokens use the service namespace for operation and service jobs.
+Model groups must agree on the model namespace, and `once` must agree across
+selected services, to use namespace tokens. Directory tokens replace dots
+with `/`; an empty root removes `{{rootNamespaceDir}}/`. `serviceModuleName`
+and `tagName` use member naming. File names include configured suffixes,
+such as `.py` in [Python](../templates/python/base_config.json).
 
-| token                 | meaning |
-|-----------------------|---------|
-| `{{smithyNamespaceDir}}` | Smithy namespace as a dir path (`a.b` → `a/b`) |
-| `{{packageName}}`        | language package name for the namespace |
-| `{{modelNamespace}}`     | raw namespace (grouped model outputs) |
+Unresolved delimiters fail. Use relative `/`-separated paths without empty,
+`.` or `..` components, backslashes, colons or NULs. The output base itself
+may be `.`.
 
-Service bindings (`serviceBindings`):
+## Overrides, selection and collisions
 
-`{{serviceName}}`, `{{serviceClassName}}`, `{{serviceFileName}}`, `{{serviceModuleName}}`,
-`{{serviceNamespace}}`, `{{serviceShapeId}}`, `{{serviceVersion}}`.
-
-Model bindings (`modelBindings`):
-
-`{{modelName}}`, `{{modelClassName}}`, `{{modelFileName}}`, `{{modelNamespace}}`,
-`{{modelShapeId}}`.
-
-Operation bindings (`operationBindings`):
-
-`{{operationName}}`, `{{operationClassName}}`, `{{operationFileName}}`,
-`{{operationNamespace}}`, `{{operationShapeId}}`.
-
-Tag-grouped bindings (`groupBy: "tag"`): `{{tagName}}`.
-
-> Note: for a `service` binding, if `outputPath` contains no service-scoped placeholder the
-> planner deduplicates to one service per namespace; include a service-scoped token to emit
-> per service.
-
-## `overrides`
-
-`overrides` lets one output replace another (e.g. a variant output replacing a `shared`
-default) by id: set `overrides` to the overridden output's `id`, and the planner drops the
-overridden output, keeping the overriding one. Use it to swap a shared default for a
-framework-specific implementation without duplicating the rest of the deck. Planner rules:
-
-- duplicate `id`s across the composed set → `DuplicateOutputId`
-- an output that overrides itself → `SelfOutputOverride`
-- `overrides` referencing an id not in the composed set → `UnknownOutputOverride`
-
-## Example
-
-```jsonc
-{
-  "shared": [
-    {
-      "id": "python.http.server.app_factory",
-      "artifactKind": "src",
-      "template": "app_factory.ssp",
-      "outputPath": "{{smithyNamespaceDir}}/app.py",
-      "binding": { "type": "once" }
-    },
-    {
-      "id": "python.http.models.enum",
-      "artifactKind": "src",
-      "template": "models/enum.ssp",
-      "outputPath": "{{smithyNamespaceDir}}/{{modelFileName}}.py",
-      "binding": { "type": "model", "filters": [ { "kind": "enum" } ], "groupBy": "none" }
-    }
-  ],
-  "variants": {
-    "fastapi": [
-      {
-        "id": "python.http.server.fastapi.route_group_routes",
-        "artifactKind": "src",
-        "template": "fastapi/routes.ssp",
-        "outputPath": "{{smithyNamespaceDir}}/apis/{{tagName}}_api.py",
-        "binding": { "type": "operation", "filters": [ "tagged" ], "groupBy": "tag" }
-      }
-    ]
-  }
-}
-```
+1. Give replacements a new ID and set `overrides` to the existing ID.
+   Within the composed set, duplicate IDs, multiple replacements for one
+   ID, unknown targets and cycles (including self-overrides) fail.
+2. The surviving replacement inherits the original output's HTTP target
+   for selection. `once` belongs to `runtime`; model bindings and other
+   `models/` sources belong to `models`; remaining outputs use their role.
+   Python `namespacePackages` suppresses `python.http.models.init` through
+   override chains.
+3. Duplicate destinations within a plan fail before rendering, even for
+   identical bytes. Across plans, `Generation::insert` accepts identical bytes
+   once and rejects differing content or file/directory conflicts. See
+   [split-output tests](../rust/generator/tests/split.rs).

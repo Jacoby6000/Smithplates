@@ -41,152 +41,6 @@ export function typeNameForStatus(
 }
 
 export const OPERATION_HTTP_BINDINGS: Record<string, ClientOperationHttpBinding> = {
-  "getCategory": {
-    variantsByTypeName: {
-      "GetCategoryOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "CategoryNotFound": {
-        statusCode: 404,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      200: "GetCategoryOutput",
-      404: "CategoryNotFound",
-    },
-  },
-  "GetCategory": {
-    variantsByTypeName: {
-      "GetCategoryOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "CategoryNotFound": {
-        statusCode: 404,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      200: "GetCategoryOutput",
-      404: "CategoryNotFound",
-    },
-  },
-  "healthCheck": {
-    variantsByTypeName: {
-      "HealthCheckOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [["Cache-Control", "no-store"]],
-      },
-    },
-    variantsByStatus: {
-      200: "HealthCheckOutput",
-    },
-  },
-  "HealthCheck": {
-    variantsByTypeName: {
-      "HealthCheckOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [["Cache-Control", "no-store"]],
-      },
-    },
-    variantsByStatus: {
-      200: "HealthCheckOutput",
-    },
-  },
-  "getOrder": {
-    variantsByTypeName: {
-      "GetOrderOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "OrderNotFound": {
-        statusCode: 404,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      200: "GetOrderOutput",
-      404: "OrderNotFound",
-    },
-  },
-  "GetOrder": {
-    variantsByTypeName: {
-      "GetOrderOutput": {
-        statusCode: 200,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "OrderNotFound": {
-        statusCode: 404,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      200: "GetOrderOutput",
-      404: "OrderNotFound",
-    },
-  },
-  "placeOrder": {
-    variantsByTypeName: {
-      "PlaceOrderOutput": {
-        statusCode: 201,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "ValidationError": {
-        statusCode: 400,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      201: "PlaceOrderOutput",
-      400: "ValidationError",
-    },
-  },
-  "PlaceOrder": {
-    variantsByTypeName: {
-      "PlaceOrderOutput": {
-        statusCode: 201,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-      "ValidationError": {
-        statusCode: 400,
-        mediaType: "application/json",
-        headerBindings: [],
-        staticHeaders: [],
-      },
-    },
-    variantsByStatus: {
-      201: "PlaceOrderOutput",
-      400: "ValidationError",
-    },
-  },
   "createPet": {
     variantsByTypeName: {
       "CreatePetOutput": {
@@ -267,6 +121,86 @@ export const OPERATION_HTTP_BINDINGS: Record<string, ClientOperationHttpBinding>
       404: "PetNotFound",
     },
   },
+  "getCategory": {
+    variantsByTypeName: {
+      "GetCategoryOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "CategoryNotFound": {
+        statusCode: 404,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      200: "GetCategoryOutput",
+      404: "CategoryNotFound",
+    },
+  },
+  "GetCategory": {
+    variantsByTypeName: {
+      "GetCategoryOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "CategoryNotFound": {
+        statusCode: 404,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      200: "GetCategoryOutput",
+      404: "CategoryNotFound",
+    },
+  },
+  "getOrder": {
+    variantsByTypeName: {
+      "GetOrderOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "OrderNotFound": {
+        statusCode: 404,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      200: "GetOrderOutput",
+      404: "OrderNotFound",
+    },
+  },
+  "GetOrder": {
+    variantsByTypeName: {
+      "GetOrderOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "OrderNotFound": {
+        statusCode: 404,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      200: "GetOrderOutput",
+      404: "OrderNotFound",
+    },
+  },
   "getPet": {
     variantsByTypeName: {
       "GetPetOutput": {
@@ -307,6 +241,32 @@ export const OPERATION_HTTP_BINDINGS: Record<string, ClientOperationHttpBinding>
       404: "PetNotFound",
     },
   },
+  "healthCheck": {
+    variantsByTypeName: {
+      "HealthCheckOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [["Cache-Control", "no-store"]],
+      },
+    },
+    variantsByStatus: {
+      200: "HealthCheckOutput",
+    },
+  },
+  "HealthCheck": {
+    variantsByTypeName: {
+      "HealthCheckOutput": {
+        statusCode: 200,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [["Cache-Control", "no-store"]],
+      },
+    },
+    variantsByStatus: {
+      200: "HealthCheckOutput",
+    },
+  },
   "petEvents": {
     variantsByTypeName: {
       "PetEventsOutput": {
@@ -331,6 +291,46 @@ export const OPERATION_HTTP_BINDINGS: Record<string, ClientOperationHttpBinding>
     },
     variantsByStatus: {
       200: "PetEventsOutput",
+    },
+  },
+  "placeOrder": {
+    variantsByTypeName: {
+      "PlaceOrderOutput": {
+        statusCode: 201,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "ValidationError": {
+        statusCode: 400,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      201: "PlaceOrderOutput",
+      400: "ValidationError",
+    },
+  },
+  "PlaceOrder": {
+    variantsByTypeName: {
+      "PlaceOrderOutput": {
+        statusCode: 201,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+      "ValidationError": {
+        statusCode: 400,
+        mediaType: "application/json",
+        headerBindings: [],
+        staticHeaders: [],
+      },
+    },
+    variantsByStatus: {
+      201: "PlaceOrderOutput",
+      400: "ValidationError",
     },
   },
   "resolvePetLocation": {

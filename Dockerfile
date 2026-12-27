@@ -9,11 +9,18 @@ RUN mkdir -p /etc/nix && \
 
 WORKDIR /smithystache
 
-# Warm the Nix store with dev-shell tooling only; sources are bind-mounted at run time.
-# build.sbt is needed because flake.nix derives the Smithy CLI version from it.
-COPY flake.nix flake.lock build.sbt ./
+# Warm the shell and generator toolchain. The checkout is mounted at runtime.
+COPY flake.nix flake.lock ./
+COPY rust/rust-toolchain.toml rust/
 
-RUN nix develop --accept-flake-config -c true
+# Python wheels such as Ruff expect the system ELF loader on amd64 and arm64.
+RUN nix develop --accept-flake-config -c bash -euc '\
+    loader=$(cat "$NIX_CC/nix-support/dynamic-linker"); \
+    mkdir -p /lib /lib64; \
+    ln -s "$loader" /lib/; \
+    ln -s "$loader" /lib64/; \
+    cd rust; \
+    rustup toolchain install --no-self-update'
 
 ENTRYPOINT ["nix", "develop", "--accept-flake-config", "-c"]
-CMD ["./scripts/run-tests.sh", "all"]
+CMD ["./validate"]

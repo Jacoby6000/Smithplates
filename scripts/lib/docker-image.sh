@@ -12,7 +12,7 @@ smithystache_docker_image_input_hash() {
   # cache protocol scripts and platform so old producers cannot bless new inputs.
   {
     printf '%s\n' 'smithystache-docker-cache-v2' "${SMITHYSTACHE_DOCKER_PLATFORM}"
-    sha256sum Dockerfile .dockerignore flake.nix flake.lock build.sbt \
+    sha256sum Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml \
       scripts/lib/docker-image.sh scripts/ci-docker-export-image.sh scripts/ci-docker-load-image.sh
   } | sha256sum | awk '{print $1}'
 }
@@ -70,13 +70,11 @@ smithystache_docker_append_ci_cache_mounts() {
   local cache_root="${ROOT}/.ci-cache"
   mkdir -p \
     "${cache_root}/coursier" \
-    "${cache_root}/sbt" \
-    "${cache_root}/ivy2/cache" \
+    "${cache_root}/cargo/registry" \
     "${cache_root}/uv"
   out_args+=(
     -v "${cache_root}/coursier:/root/.cache/coursier"
-    -v "${cache_root}/sbt:/root/.sbt"
-    -v "${cache_root}/ivy2:/root/.ivy2"
+    -v "${cache_root}/cargo/registry:/root/.cargo/registry"
     -v "${cache_root}/uv:/root/.cache/uv"
   )
 }

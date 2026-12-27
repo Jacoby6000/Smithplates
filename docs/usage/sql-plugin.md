@@ -1,5 +1,9 @@
 # SQL plugin
 
+Generate SQLite and PostgreSQL schema migrations and Python repositories
+with the [Rust CLI](rust-run.md). Start with the [SQL quickstart](getting-started.md#sql-quickstart)
+or go straight to [settings](#configuration).
+
 For optional repository and transaction tracing, timings and row counts, see
 [Python OpenTelemetry](python-opentelemetry.md).
 
@@ -25,20 +29,19 @@ the fixture starts a disposable PostgreSQL Testcontainers server instead. This
 lets CI service containers run tests without requiring access to Docker's
 published host ports. Use a dedicated test server, not a production DSN.
 
-Maven coordinate: `com.jacoby6000:smithplates-plugin:<version>` (from `sbtn print smithplatesPlugin/version` after `publishM2`, or a published release/snapshot coordinate)
-
-Smithy build plugin (`smithplates`) and trait namespace for relational schema and repository codegen from Smithy models.
-
 ## Codegen pipeline
 
-The plugin extracts **SQL IR** (tables, relationships, derived DML) from the Smithy model. SQL IR feeds **schema and migrations** directly. **SQL database service codegen** lowers shared shapes into the language-neutral model set, expands the language's `outputs.json` deck with [`CodegenPlanner`](../contributing/architecture.md#language-neutral-codegen-planner-and-strategies), and renders Scalate SSP templates through `SqlNeutralServiceTemplateAttributes`.
+Smithplates reads tables, relationships and derived operations from the
+projected model. It creates schema DDL for enabled dialects, then expands
+the output deck for selected services. Service filters limit repository
+generation; they do not limit the tables in the migration.
 
-| Path | `smithy-build.json` config | Generated artifacts |
+| Path | `settings.json` config | Generated artifacts |
 |------|---------------------------|---------------------|
-| **Schema and migrations** | `smithplates.<language>.sql.<dialect>` with `enable: true` | Versioned migration `.sql` files under `migrationLocation` (initial `v1_initial_schema.sql` is full schema DDL) and generated per-dialect migration services (Python today) |
-| **SQL database service codegen** | `smithplates.<language>.sql` | Target-language query models, repository interfaces, dialect-specific implementations, and derived-query integration tests |
+| **Schema and migrations** | `python.sql.<dialect>` with `enable: true` | `v1_initial_schema.sql` under `migrationLocation` and a migration service for the dialect |
+| **SQL database service codegen** | `python.sql` | Query models, repository interfaces, dialect-specific implementations and derived-query integration tests |
 
-See [Architecture](../contributing/architecture.md) for the full pipeline diagram and implementation mapping. Settings live in [Configuration](configuration.md); this page focuses on modeling and generated SQL behavior.
+See [generator architecture](../contributing/rust-generator.md) and [configuration](configuration.md).
 
 ## Trait cheat sheet
 
@@ -56,16 +59,17 @@ See [Architecture](../contributing/architecture.md) for the full pipeline diagra
 | `@sqlDeriveInsert` / `Update` / `Delete` / `SelectOne` / `Select` | operation | Generate DML from the target table |
 | `@sqlService` | service | Repository service with a flat `operations` list |
 
-Full trait tables and SPI details: [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md).
+Import the archive's `models/` directory when assembling your model.
+See the [schema traits](../../rust/traits/models/smithplates.codegen.sql.smithy)
+and [query and service traits](../../rust/traits/models/smithplates.codegen.sql.service.smithy)
+for selectors and arguments.
 
 ## `smithplates` SQL outputs
 
 | Config | Output |
 |--------|--------|
 | Enabled dialects (`sqlite`, `postgres`) | Versioned migration `.sql` files under `migrationLocation` (SQL IR → dialect DDL); initial `v1_initial_schema.sql` contains full schema DDL (`CREATE TABLE`, indexes, enums, foreign-key constraints) |
-| Language `sql` targets | Scalate SSP-rendered query models, `Protocol` interfaces, dialect-specific implementations, and derived-query test suites per `@sqlService` (service IR + SQL IR + planner decks + templates) |
-
-Trait definitions ship inside the plugin JAR: schema traits at `META-INF/smithy/smithplates.codegen.sql.smithy` (`smithplates-sql-ir`) and query/service traits at `META-INF/smithy/smithplates.codegen.sql.service.smithy` (`smithplates-sql-service-ir`). Typed Java trait classes register via `TraitService` SPI: schema traits under `com.jacoby6000.smithplates.sql.traits` (`smithplates-sql-ir`) and query/service traits under `com.jacoby6000.smithplates.sql.service.traits` (`smithplates-sql-service-ir`).
+| Python `sql` target | Query models and `Protocol` interfaces per `@sqlService`; enabled dialects add implementations and tests for eligible derived queries |
 
 ## Modeling conventions
 
@@ -81,13 +85,26 @@ Trait definitions ship inside the plugin JAR: schema traits at `META-INF/smithy/
 ### Quick example
 
 ```smithy
+$version: "2.0"
+namespace example
+
 use smithplates.codegen.sql#DerivedStruct
+use smithplates.codegen.sql#sqlDeriveInsert
 use smithplates.codegen.sql#sqlForeignKey
 use smithplates.codegen.sql#sqlPrimaryKey
+use smithplates.codegen.sql#sqlService
 use smithplates.codegen.sql#sqlTable
+
+@sqlTable(name: "bars")
+structure Bar {
+    @required
+    @sqlPrimaryKey
+    id: String
+}
 
 @sqlTable(name: "foos")
 structure Foo {
+    @required
     @sqlPrimaryKey
     id: String
     @sqlForeignKey(references: "example#Bar")
@@ -115,41 +132,29 @@ service FooRepository {
 
 ## SQL database service codegen
 
-**SQL database service codegen** combines service IR, SQL IR-derived queries, and Scalate SSP templates into target-language artifacts. Bundled Python templates live under [`templates/python/src/db/`](../../templates/python/src/db/) with artifact selection from [`templates/python/src/db/outputs.json`](../../templates/python/src/db/outputs.json). Generated **SQL models use dataclasses** with explicit JSON mapping helpers (HTTP models use Pydantic — see [HTTP plugin](http-plugin.md)). Configure `smithplates.<language>.sql` in `smithy-build.json` (see [Configuration](configuration.md)); bundled artifacts are selected from enabled dialects via the deck's `variants` keys (`sqlite`, `postgres`).
+The [Python SQL deck](../../templates/python/src/db/outputs.json) combines
+shared entries with the `sqlite` and `postgres` variants enabled in
+`python.sql`. Generated SQL models use dataclasses with explicit JSON mapping
+helpers. [Python HTTP models](http-plugin.md) use Pydantic.
 
 Paths are **namespace-aware**: artifacts land under `<sourceOutputDir>/<smithy namespace path>/…` (and the matching test root). Placeholders such as `{{smithyNamespaceDir}}` and `{{serviceModuleName}}` come from the language naming strategy. See [Configuration — Namespace-aware layout](configuration.md#namespace-aware-layout).
 
 | Artifact (relative to `sourceOutputDir` / `testOutputDir`) | Pipeline stage | Deck id / notes |
 |------------------------------------------------------------|----------------|-----------------|
 | `{{smithyNamespaceDir}}/models/{{serviceModuleName}}_models.py` | Target language query models | `python.sql.db.models` |
-| `{{smithyNamespaceDir}}/{{enumFileName}}.py` | Python `StrEnum` / `IntEnum` for referenced Smithy `enum` / `intEnum` shapes | **Scala side path** (`string_enum` / `int_enum` templates — not listed in `outputs.json`) |
+| `{{smithyNamespaceDir}}/<enum_file_name>.py` | Python `StrEnum` / `IntEnum` for referenced Smithy `enum` / `intEnum` shapes | [Bundled enum generation](custom-templates.md#sql-enum-side-path) runs separately from the deck |
 | `{{smithyNamespaceDir}}/{{serviceModuleName}}_protocol.py` | Target language interfaces | `python.sql.db.service_protocol` |
 | `{{smithyNamespaceDir}}/<dialect>/{{serviceModuleName}}_<driver>.py` | Dialect-specific implementations | `python.sql.db.sqlite.service` / `python.sql.db.postgres.service` |
-| `{{smithyNamespaceDir}}/<dialect>/<dialect or driver>_migrations.py` | Dialect migration service: reads ordered `v<number>*.sql` files, creates `_smithplates_migrations`, validates schema hash, applies pending migrations | `python.sql.db.sqlite.migrations_service` / `python.sql.db.postgres.migrations_service` |
-| `{{smithyNamespaceDir}}/<dialect>/*_transaction_run.py` | Shared transaction helpers (copied verbatim, non-`.ssp`) | `python.sql.db.sqlite.transaction_run` / `python.sql.db.postgres.transaction_run` |
+| `{{smithyNamespaceDir}}/<dialect>/<dialect or driver>_migrations.py` | Creates `_smithplates_migrations`, validates the schema hash and applies the [initial migration](limitations.md#migrations) | `python.sql.db.sqlite.migrations_service` / `python.sql.db.postgres.migrations_service` |
+| `{{smithyNamespaceDir}}/<dialect>/*_transaction_run.py` | Shared transaction helpers | `python.sql.db.sqlite.transaction_run` / `python.sql.db.postgres.transaction_run` |
 | `{{smithyNamespaceDir}}/<dialect>/test_{{serviceModuleName}}_derived_sql.py` | Derived-query integration tests | `python.sql.db.*.integration_tests` under `testOutputDir` |
 | `conftest.py` | Shared pytest bootstrap under `testOutputDir` | `python.sql.db.tests.conftest` |
 | `{{smithyNamespaceDir}}/postgres/stubs/testcontainers/postgres.pyi` | Bundled mypy stubs for `testcontainers.postgres.PostgresContainer` | `python.sql.db.postgres.testcontainers_stub` (add that stubs dir to `mypy_path`) |
 
-Layout for the bundled `db` template root:
-
-```
-db/
-  outputs.json                    → deck: shared + sqlite/postgres variants
-  models/models.ssp               → {{smithyNamespaceDir}}/models/{{serviceModuleName}}_models.py
-  service_protocol.ssp            → {{smithyNamespaceDir}}/{{serviceModuleName}}_protocol.py
-  string_enum.ssp / int_enum.ssp  → {{smithyNamespaceDir}}/{{enumFileName}}.py  (Scala side path)
-  tests/conftest.py               → <testOutputDir>/conftest.py
-  sqlite/service_aiosqlite.ssp
-  sqlite/migrations_service.ssp
-  sqlite/sqlite_transaction_run.py
-  sqlite/tests/…
-  postgres/service_psycopg.ssp
-  postgres/migrations_service.ssp
-  postgres/psycopg_transaction_run.py
-  postgres/tests/…
-  postgres/stubs/testcontainers/postgres.pyi
-```
+Bundled Askama sources: [models and protocols](../../rust/generator/templates/sql_models/),
+[repositories](../../rust/generator/templates/sql_repo/) and
+[migrations, transactions and tests](../../rust/generator/templates/sql_support/).
+Keep the root `tests/conftest.py` when syncing generated tests.
 
 `dialect` selects SQLite (`?` placeholders in generated Python) or Postgres (`%s` placeholders in generated Python service implementations). Build-time migration files contain dialect DDL. Generated column definitions include an `FK -> table (column)` comment for foreign-key columns. Postgres migrations emit foreign-key constraints as trailing `ALTER TABLE ... ADD CONSTRAINT` statements after table and index creation; SQLite migrations keep foreign keys inline in `CREATE TABLE` because SQLite cannot add table constraints after creation.
 
@@ -168,7 +173,7 @@ Every generated service method ends with a keyword-only `transaction` parameter 
 | Dialect | `T` (transaction handle) | Pass when joining an outer transaction | Auto transaction when `None` |
 |---------|--------------------------|----------------------------------------|------------------------------|
 | Postgres (`*_psycopg.py`) | `psycopg.AsyncTransaction` | `psycopg.AsyncTransaction` from `async with connection.transaction() as tx:` (SQL still runs on `self._connection`; the handle signals an open transaction on that connection) | `psycopg_transaction_run.run` wraps the method `execute` lambda in `self._connection.transaction()` when `transaction` is `None` |
-| SQLite (`*_aiosqlite.py`) | `aiosqlite.Connection` | `aiosqlite.Connection` after the caller has issued `BEGIN` (or `async with conn.transaction():`); SQL runs on that connection | `sqlite_transaction_run.run` issues `BEGIN` → `execute(conn)` → `commit` (or `rollback` on error) when `transaction` is `None` |
+| SQLite (`*_aiosqlite.py`) | `aiosqlite.Connection` | Pass the connection after `await connection.execute("BEGIN")`; the caller commits or rolls back | `sqlite_transaction_run.run` issues `BEGIN` → `execute(conn)` → `commit` (or `rollback` on error) when `transaction` is `None` |
 
 Pass the same transaction handle into multiple service calls to run them atomically. When `transaction` is omitted, each method still wraps its SQL in a single-operation transaction.
 
@@ -176,29 +181,22 @@ Generated `test_*_derived_sql.py` integration tests exercise this: `test_derived
 
 ## Full reference
 
-Trait tables, Smithy examples, template context fields, SPI entries, and Python validation test setup:
-
-→ [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md)
+See the [trait models](../../rust/traits/models/), [Petstore database model](../../example/petstore-smithy-spec/petstore/db/),
+[SQL template context](rust-custom-templates.md#variables-and-fields) and
+[Python test commands](examples.md#typical-workflow).
 
 ## Configuration
 
-SQL settings live under `smithplates.<language>.sql`. Enable dialects and declare `outputs` entries:
+Save this as `settings.json` and [run the generator](rust-run.md):
 
 ```json
 {
-  "plugins": {
-    "smithplates": {
-      "python": {
-        "sql": {
-          "sqlite": {
-            "enable": true,
-            "migrationLocation": "db/migrations/sqlite"
-          },
-          "outputs": [
-            { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-          ]
-        }
-      }
+  "python": {
+    "sql": {
+      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
+      "outputs": [
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
+      ]
     }
   }
 }
@@ -207,23 +205,27 @@ SQL settings live under `smithplates.<language>.sql`. Enable dialects and declar
 Each `outputs` entry supports the same fields as HTTP: `sourceOutputDir` (required), `testOutputDir` (required), `services` (optional — accepts full shape IDs `com.example#ServerDb` or just shape names `ServerDb`; omit or set an empty list to generate all `@sqlService` shapes), and `packageName` (optional). When the model has multiple `@sqlService` shapes for different deployables, use multiple entries:
 
 ```json
-"outputs": [
-  {
-    "services": ["ServerDb"],
-    "sourceOutputDir": "src/generated/server",
-    "testOutputDir": "server/tests"
-  },
-  {
-    "services": ["RunnerDb"],
-    "sourceOutputDir": "src/generated/runner",
-    "testOutputDir": "runner/tests"
-  }
-]
+{
+  "outputs": [
+    {
+      "services": ["ServerDb"],
+      "sourceOutputDir": "src/generated/server",
+      "testOutputDir": "server/tests"
+    },
+    {
+      "services": ["RunnerDb"],
+      "sourceOutputDir": "src/generated/runner",
+      "testOutputDir": "runner/tests"
+    }
+  ]
+}
 ```
 
-`migrationLocation` stays per-dialect and is separate from codegen output directories — it controls where the runtime migration service writes versioned `.sql` files, not where generated code lands.
+`migrationLocation` is relative to the generation root, independent of `sourceOutputDir`.
+The generator writes the initial schema there. Pass the deployed directory
+to the runtime migration service so it can read and apply the files.
 
-See [Configuration](configuration.md) for the settings matrix and [Integration](integration.md) for a combined SQL + HTTP walkthrough. Trait and template details: [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md).
+See [Configuration](configuration.md) for the settings matrix and [Integration](integration.md) for a combined SQL + HTTP walkthrough.
 
 ## Python JSON value mapping
 

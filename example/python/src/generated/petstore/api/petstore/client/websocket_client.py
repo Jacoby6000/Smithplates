@@ -27,7 +27,7 @@ class PetEventsConnection:
         self._output_adapter: TypeAdapter[PetEventsOutput] = TypeAdapter(PetEventsOutput)
 
     async def send(self, message: PetEventsInput) -> None:
-        await self._websocket.send(message.model_dump_json(exclude_none=True))
+        await self._websocket.send(message.model_dump_json(by_alias=True, exclude_none=True))
 
     async def receive(self) -> PetEventsOutput:
         raw = await self._websocket.recv()

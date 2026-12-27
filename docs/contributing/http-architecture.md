@@ -1,210 +1,113 @@
 # HTTP architecture
 
-The HTTP pipeline turns Smithy `@httpService` models into generated server and client artifacts via the language-neutral planner (`outputs.json` + `CodegenPlanner`) and Scalate SSP templates.
+The Rust generator turns `@httpService` projections into Python FastAPI
+servers, Python HTTPX or HTTPX2 clients, TypeScript fetch or axios clients,
+and [Rust async reqwest clients](rust-http-client.md). See the
+[HTTP guide](../usage/http-plugin.md) for the modeling rules.
 
 ## Pipeline
 
-```text
-Smithy model
-  -> HTTP problem transform
-  -> HTTP service IR + HttpCoreModelExtractor (neutral ModelSet)
-  -> CodegenPlanner (bundled + optional consumer decks)
-  -> Scalate SSP templates (TemplateView + HttpNeutral* attributes)
-  -> generated FastAPI / httpx / TypeScript / WebSocket artifacts
-```
-
-The plugin extracts `HttpServiceIr` once. After target prevalidation, the renderer lazily converts and validates that IR through `HttpCoreModelExtractor`, sharing the result across output entries.
-
-## Python operation bindings
-
-Group operations by ordered authentication alternatives and anonymous access, and separately by complete response variants. Include service errors in client variants. Emit each group once per service and target, with both Python and Smithy lookup keys. Keep shared values immutable: route code can replace one table entry without changing another.
-
-The models deck emits the response helpers. Client and server decks emit separate authentication helpers so client imports do not require FastAPI.
-
-`HttpServiceOutputEntry.select` routes existing bindings before planning. `once` belongs to `runtime`; model bindings and deck-relative `models/` templates belong to `models`; other outputs follow the client or server pass. Route each override chain by its root and leave resolution to the planner. Keep qualified paths for rendering. Tag filters narrow operations before service and route-group expansion. Follow their model references before restricting emitted namespaces. Resolve types and compute request validation against the complete model so shared definitions stay identical across roots.
-
-Python WebSocket handshakes use the operation auth tables, including inherited
-and optional bearer auth. `HTTPConnection` lets the verifier share credential
-extraction across requests and WebSockets. Keep verification before `accept()`
-and outside the message loop, including in the telemetry branch. Resolve client
-credentials and check redirect safety before opening either transport.
-Gate unsupported targets, scheme combinations and ambiguous Python binding
-keys in `validateHttpCapabilities`; never drop alternatives.
-The path-label golden covers plain sockets. The Python OpenTelemetry loopback
-harness exercises required, optional and public operations together.
+1. [Model discovery](../../rust/generator/src/model.rs) finds services and
+   operations, including operations on nested resources.
+2. [HTTP validation](../../rust/generator/src/http_validate.rs) checks the
+   whole service. Target checks also consider which operations share an
+   output. A tag filter cannot hide an invalid operation contract.
+3. [The planner](../../rust/generator/src/planner.rs) selects services and
+   tags per entry, follows model references and lowers the selection.
+   Namespace filters restrict model emission. Keep the full projection
+   available for type resolution across namespaces.
+4. [Deck composition](../../rust/generator/src/deck.rs) adds the bundled
+   models deck once across the server and client passes for an entry.
+   `once` outputs belong to `runtime`; model bindings and `models/` paths
+   belong to `models`. Other outputs follow their role. An override chain
+   inherits its original output's target for filtering.
 
 ## HTTP IR
 
-`smithplates-http-ir` owns:
+Start with the [trait definitions](../../rust/traits/models/) and
+[contract checks](../../rust/generator/src/http_validate/) when changing
+bindings. `bindings` checks labels, headers, queries, payloads and signatures;
+`auth` resolves schemes and operation alternatives; `capabilities` rejects
+combinations the selected target cannot implement. Renderers also read
+projected shape traits directly. Cover both validation and generated behavior.
 
-- Smithplates HTTP trait IDL (`@httpService`, `@httpProblem`, `@httpStaticHeader`, `@websocket`, `@signedBy`);
-- HTTP service extraction and body-binding resolution (including `@nestedProperties` → `NestedDocument`);
-- route grouping from Smithy `@tags`;
-- model transforms for OpenAPI compatibility;
-- `HttpCoreModelExtractor` / `HttpCoreMetaBuilder` for neutral core metadata.
+For `@httpPayload` with `@nestedProperties`, send the payload target on
+the wire. Reconstruct the outer input for service dispatch. Keep request
+and response bindings distinct when an operation reuses a shape.
 
-Start here when changing how Smithy HTTP models are interpreted.
+## Python operation bindings
 
-`HttpPayloadExtractor` resolves explicit payloads, media types and streaming
-traits independently of the rendered type name. It validates `@signedBy`
-against sibling bindings before lowering. Keep signatures out of automatic
-body parsing: authenticate, read bounded bytes, verify, then validate with the
-same request types used by ordinary routes. For omitted signed JSON, validate
-the default from `wireBindings` only after verifying zero bytes. `memberDefault`
-rejects unsupported non-null signed defaults after resolving aliases. Reject
-a decoded `None` before dispatch without reparsing the JSON. Decode
-`text/plain` strings literally, even when empty. Signed OpenAPI request schemas
-keep their recursive definitions under the operation's JSON body schema.
-Exclude null only at the root for `Document` and its aliases.
-An operation-specific JSON Schema `$id` scopes `$defs` references independently
-of router prefixes.
-The decimal decoder accepts escaped unpaired surrogates. Check every decoded
-string and key for valid UTF-8 as object pairs are decoded, before duplicate
-keys overwrite earlier values. Check root strings and arrays after decoding.
-Check nested numbers and UTF-8 strings (including keys and extras) before
-`signed_json_bytes` serializes the body. Serialization can replace lone
-surrogates in keys and turn non-finite floats into JSON null. The client signs that one
-serialization and sends it as content. Pass signed
-requests' query values as raw pairs so client defaults cannot replace them.
-For signed and binary operations, check modeled request headers and effective
-auth bindings before generating clients that replace trace context headers.
-Reject dot segments in the shared path label encoder. Scope flattened parameter
-aliases to each operation across the client, protocol and route.
-Use `FrameworkNames` for injected FastAPI arguments and all references,
-including authentication and tracing on routes without a request body.
-Never access buffered content for an unread stream,
-including in telemetry. Exercise both transports with the Python payload
-golden and `language-test-harnesses/python-otel/run-tests.sh`.
+[`py_bindings`](../../rust/generator/src/py_bindings.rs) groups operations by
+ordered authentication alternatives and anonymous access, and separately by
+response variants. Preserve both Python and Smithy lookup keys. Include
+service errors in client dispatch. Keep client imports independent of FastAPI.
 
-Python templates read effective service and field traits for
-[route registration](../usage/python-fastapi-routing.md) and
-[model validation](../usage/python-model-policies.md). `PythonClientBindings`
-resolves [wire options](../usage/python-client-bindings.md) shared by both
-client modes. Register new trait resources in the HTTP IR manifest and
-`HttpTestModelLoader`. Strip codegen-only traits in the HTTP transformer.
+- **WebSockets:** authenticate the handshake before `accept()`, outside the
+  message loop. Check required, optional and public operations with telemetry
+  enabled. Keep socket operations out of REST route groups.
+- **Signed payloads:** authenticate, read bounded bytes, verify, then decode
+  and validate. Verify an omitted body as zero bytes before applying defaults.
+  Preserve empty `text/plain` values. Check nested numbers, strings and keys
+  before serialization. Sign and send the same bytes. Never inspect buffered
+  content on an unread stream, including in telemetry code.
+- **Request validation:** keep defaults on shared models and constraints on
+  request types and route bindings. Preserve member overrides, JSON aliases,
+  explicit nulls and omitted fields. Validate mixed body members together
+  before dispatch. Keep `request_validation.py` usable without FastAPI.
+- **Naming:** reserve route parameters before choosing framework imports and
+  helper names. Use the same Python attribute for declaration, header lookup
+  and body exclusion. Serialize by wire alias. Test both directions when a
+  Smithy member name differs from its JSON key.
 
-`HttpRequestValidation` walks FastAPI inputs in the Smithy model before rendering.
-It retains traits on inline collections and gives member traits precedence over target traits.
-The Python templates generate request subclasses for document bodies and nested
-objects. Mixed bindings validate multiple body members in one payload-only model
-before passing individual arguments to the service. Reuse the payload field map
-for declarations and dispatch; `Field` aliases carry the original JSON keys.
-Use `structureAttribute` with all structure member names for model declarations
-and server response headers. Lookup and JSON exclusion need the same attribute;
-client bindings need the Smithy member name for validation.
-Reserve route parameter names before choosing local helpers. Use `FrameworkNames`
-for Python imports, primitive annotations and validators. Use its `request` map
-for both imports and references, including union target aliases. Pass `by_alias=True`
-at wire serialization sites for Pydantic 2.10 compatibility. Both HTTP clients share
-the member body adapter in `client_response.py`. WebSocket labels decode for
-validation but handlers receive the original text. Keep defaults on shared models
-and constraints on request types and route bindings. Use `validationArgs` for
-payloads: adding `strict=True` to string bodies blocks decoding `text/plain` bytes.
-The server deck emits
-`request_validation.py` once for list uniqueness, strict integer enums and nested
-request schemas. Keep this module Pydantic-only: combined clients import it
-through shared models. Defer request subclass schemas so client imports
-never compile server patterns. Resolve `@modelPolicy.unknownFields` before
-the server default at each depth. Signed request subclasses with allowed extras
-use the `Document` validator on each extra value. When an extra matches a
-Python field name, check the original mapping for the wire alias before
-counting the field as set. Check extras separately from collection defaults.
-Build deferred serializers when forwarding request models through signed
-clients or ordinary member-bound JSON bodies. A FastAPI adapter can construct
-a subclass without initializing its own Pydantic serializer. In-place edits to default
-lists and maps leave `model_fields_set` unchanged. During finite-number checks,
-copy only changed paths to mark populated defaults as set. Serialize once with
-`exclude_unset` to retain explicit nulls and extras without adding absent fields.
-FastAPI routes import the JSON null guard from
-`body_validation.py`. Raise `RequestValidationError` for explicit null so
-fallback handlers and telemetry recognize validation failures. Keep invariant list and dict annotations
-identical to the shared model via `requestOverride`, including flattened parameters
-and WebSocket message members. Use `requestExport` for declarations, imports
-and recursive references, including collections. Response lookup checks the
-registered name before the generated subclass's `__smithplates_response_type__`.
-Put FastAPI bindings
-and validators in `Annotated` so the framework retains both.
-Use `wireBindings` for REST and WebSocket client presence: only defaults rendered by `memberDefault`
-permit omission of required members, excluding path labels. Use `wireType`
-for text bindings across routes, protocols and clients. Serialize member bodies with the same
-JSON adapter for scalar, structure and collection values.
-Use `websocketMemberType` for both member-message dictionaries. It combines JSON aliases and server defaults in one `Field` without changing the constrained type.
-Resolve JSON keys with `jsonMemberName` for shared models, mixed bodies, nested payload wrappers, and client response header values. Server header extraction uses Python attributes. Repeat aliases on request overrides because a new field declaration replaces the inherited metadata.
-Use `annotatedMemberType` for union aliases and WebSocket members. Assigning `Field` to a union tag like `str` shadows its type during annotation evaluation.
-Use `targetView` for structure imports, annotations and enum defaults so field assignments cannot shadow imported types.
-Test both directions with `http-fastapi-httpx-combined-api` and `http-fastapi-websocket-api`.
+See [FastAPI routing](../usage/python-fastapi-routing.md),
+[model policies](../usage/python-model-policies.md) and
+[client bindings](../usage/python-client-bindings.md) for the public options.
 
-Typical changes:
+### Signed JSON regression cases
 
-- Add or change an HTTP codegen trait.
-- Change route-group extraction from Smithy `@tags`.
-- Change request/response binding interpretation (payload, nested properties, headers).
-- Change warning or validation behavior around problem details or WebSockets.
+- In [the FastAPI decoder](../../rust/generator/templates/fastapi/app_services.py),
+  check UTF-8 in decimal-mode object pairs before a duplicate key overwrites
+  an earlier value. Include root strings, arrays and escaped lone surrogates.
+- In [the client serializer](../../rust/generator/templates/httpx/client_response.txt),
+  reject non-finite numbers and invalid keys before JSON encoding can change
+  them. Check extra fields separately from declared fields. A list or map
+  edited in place can remain absent from Pydantic's `model_fields_set`.
+  Preserve populated defaults when serializing with `exclude_unset=True`.
+- Forward a request model through a client before its deferred serializer
+  has been built. Check the exact signed bytes for omitted values, aliases,
+  explicit nulls and extras.
 
 ## HTTP transforms
 
-Smithplates ships transforms for compatibility with standard Smithy tools:
-
-- `applyHttpProblemHttpError`
-- `applyHttpServiceRestJson1`
-- `stripSmithplatesHttpCodegenTraits`
-
-The build plugin applies the HTTP problem transform before extraction. Consumer OpenAPI projections can use the same transform names in `smithy-build.json`.
-
-Transform changes should be tested both as direct model transforms and through OpenAPI-oriented fixtures when they affect exported Smithy models.
+[`openapi::transform`](../../rust/generator/src/openapi.rs) fills missing
+HTTP errors and REST JSON protocol traits, then strips selected codegen
+traits from a copy. `smithplates --openapi` writes that copy as `model.json`.
+Run the OpenAPI plugin in a second build: sibling plugins in the original
+build still receive the original projection. See [OpenAPI staging](rust-openapi.md).
 
 ## HTTP renderer
 
-`smithplates-http-service-renderer` owns:
+The Rust modules below build views for [bundled templates](../../rust/generator/templates/).
+The [language decks](../../templates/) select files, variants and output paths.
 
-- HTTP codegen settings and deck composition;
-- FastAPI server artifact selection;
-- Python httpx and TypeScript axios/fetch client artifact selection;
-- neutral template attribute builders (`HttpNeutralModelTemplateAttributes`, `HttpNeutralServiceTemplateAttributes`, `HttpNeutralRouteGroupTemplateAttributes`);
-- bundled HTTP server and client template precompilation.
+### Change map
 
-Bundled templates currently target:
-
-- Python/FastAPI servers (REST + `@websocket`);
-- Python/HTTPX and HTTPX2 clients;
-- TypeScript clients (`fetch` or `axios`).
-
-Typical changes:
-
-- Add generated route, protocol, response, model, client, or exception attributes.
-- Change FastAPI app wiring or WebSocket router emission.
-- Change problem+json exception output.
-- Add golden coverage for another framework or language variant.
-
-## Plugin orchestration
-
-`smithplates-plugin` wires `smithplates.<language>.http` settings to the HTTP pipeline:
-
-- validates HTTP language targets;
-- extracts HTTP IR;
-- logs extraction warnings;
-- plans and renders configured language targets from `outputs.json` decks;
-- writes generated artifacts through Smithy's file manifest.
+| Change | Rust source | Fixture to start with |
+| --- | --- | --- |
+| FastAPI route registration or dispatch | [fastapi](../../rust/generator/src/fastapi/) | `python/http-fastapi-routing-api` |
+| Shared models and request validation | [py_models](../../rust/generator/src/py_models.rs) | `python/http-fastapi-httpx-combined-api` |
+| Auth and response tables | [py_bindings](../../rust/generator/src/py_bindings/) | `python/http-fastapi-auth-api` |
+| Python payloads and transport | [httpx](../../rust/generator/src/httpx/) | `python/http-fastapi-httpx-payloads-api` |
+| WebSocket labels and handlers | `fastapi/websocket.rs`, `httpx/websocket.rs` | `python/http-fastapi-websocket-path-params-api` |
+| TypeScript clients and models | [ts_client](../../rust/generator/src/ts_client/), [ts_models](../../rust/generator/src/ts_models.rs) | `typescript/http-fetch-auth-client-api`, `typescript/http-axios-combined-api` |
+| Rust JSON client | [reqwest](../../rust/generator/src/reqwest/) | `rust/http-json-client-api` |
 
 ## Test coverage
 
-HTTP golden cases live under:
+Add rejection cases to [HTTP validation tests](../../rust/generator/src/http_validate/tests.rs).
+Compare [golden output](testing.md#golden-render-tests) and run the affected
+[language harness](integration-tests.md). For OpenAPI changes, compare a fresh
+Petstore export with the reference document.
 
-- `templates/python/tests/http-fastapi-*`, `http-httpx-*`, websocket and nested-properties cases;
-- `templates/typescript/tests/http-axios-*`, `http-fetch-*` (including websocket).
-
-They are exercised by `CodegenTemplateTestSuite`. Example-level HTTP behavior is covered by the Python petstore, TypeScript petstore client, and shared example tests under `example/tests/`.
-
-## Change map
-
-| Goal | Primary modules | Tests to start with |
-|------|-----------------|---------------------|
-| Add or change an HTTP trait | `smithplates-http-ir` | HTTP IR tests, HTTP golden case |
-| Change OpenAPI compatibility transforms | `smithplates-http-ir` transforms | transform tests, OpenAPI projection example |
-| Change generated FastAPI output | `smithplates-http-service-renderer`, `templates/python/src/http/server` | HTTP golden case, example HTTP tests |
-| Change generated Python HTTP client output | `smithplates-http-service-renderer`, `templates/python/src/http/client` | HTTP client golden case |
-| Change generated TypeScript client output | `smithplates-http-service-renderer`, `templates/typescript/src/http` | TypeScript golden cases, example/typescript |
-| Change HTTP plugin settings | `smithplates-plugin` HTTP settings | plugin settings specs, HTTP golden case |
-| Add another HTTP framework | HTTP renderer deck composition, templates, validators | new golden variant and example coverage |
-
-HTTP codegen should keep generated route modules thin. Business behavior belongs behind generated protocol boundaries in hand-written application code.
+See the [v0.12.1 HTTP architecture](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/http-architecture.md)
+for the previous plugin.

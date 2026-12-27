@@ -6,23 +6,21 @@ There are no bundled Rust SQL, server, sync, or WebSocket templates.
 
 ## Configuration
 
+Save this as `settings.json` and [run the generator](rust-run.md) on a
+projection containing `example#Catalog` marked with `@httpService`.
+The `rust` key selects the output language.
+
 ```json
 {
-  "version": "1.0",
-  "sources": ["smithy"],
-  "plugins": {
-    "smithplates": {
-      "rust": {
-        "http": {
-          "rootNamespace": "catalog",
-          "client": { "httpLibrary": "reqwest", "mode": "async" },
-          "outputs": [{
-            "sourceOutputDir": "src/generated",
-            "testOutputDir": "test",
-            "services": ["example#Catalog"]
-          }]
-        }
-      }
+  "rust": {
+    "http": {
+      "rootNamespace": "catalog",
+      "client": { "httpLibrary": "reqwest", "mode": "async" },
+      "outputs": [{
+        "sourceOutputDir": "src/generated",
+        "testOutputDir": "test",
+        "services": ["example#Catalog"]
+      }]
     }
   }
 }
@@ -36,7 +34,8 @@ colliding names are rejected. No Cargo manifest or application scaffolding is
 generated, and `packageName` is not a Rust crate name.
 At least one represented input, output, or error model is required in an entry.
 
-Include the generated module in your existing crate:
+Copy the generated `src/generated/catalog/` into your crate at the same
+relative path. In `src/lib.rs` or `src/main.rs`, include the module:
 
 ```rust
 #[path = "generated/catalog/mod.rs"]

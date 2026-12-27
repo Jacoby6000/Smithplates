@@ -1,15 +1,37 @@
 # Python template golden tests
 
-Golden cases live under `templates/python/tests/<case-name>/`. Each case runs `smithy build` via [`SmithyBuildTemplateRunner`](../../../modules/smithplates-plugin/src/test/scala/com/jacoby6000/smithplates/plugin/codegentest/SmithyBuildTemplateRunner.scala) as its own munit test (`build - <case-name>`), then compares rendered output to files under `expected/` per dialect variant. Fixture `smithy-build.json` files intentionally omit `maven.dependencies`; the runner loads the plugin from the sbt test classpath. The [Python petstore reference](../../../example/python/) shows the consumer Maven layout. Build progress is logged via log4j to stdout as `[template-build] build - <case-name>: … (<elapsed>ms)` (see `modules/smithplates-plugin/src/test/resources/log4j2.xml`; plugin tests set `Test / logBuffered := false` so lines stream during long builds).
+The Rust CLI generates Python from each projected Smithy model and the
+`plugins.smithplates` settings in `smithy-build.json`. The golden comparison
+runs Ruff fixes and formatting before checking file contents against `expected/`.
+See the [Python petstore](../../../example/python/) for a complete project.
 
-Executable HTTP fixtures place `test_*.py` and `mypy-files.txt` at the case root. The Python language harness lints the complete generated tree, type-checks the listed auth-sensitive files, and runs those tests alongside the derived-SQL suites.
+## Run from the repository root
 
-## Layout
+```bash
+./scripts/run-template-golden-tests.sh 'python/http-*'
+./scripts/run-template-golden-tests.sh 'python/sql-enums'
+./validate --target python
+./validate --target python/db/sqlite
+```
+
+The first two commands compare output only. `python` also runs Ruff, mypy,
+pytest and OpenTelemetry tests on fresh output. Database targets compare
+all SQL cases, then run the selected dialect's harness on checked-in files.
+PostgreSQL and telemetry tests require Docker. See [how to update goldens](../../README.md#compare-and-update-goldens)
+and the [language harnesses](../../../language-test-harnesses/).
+
+For `*-additional-templates-*` cases, [projection](../../../scripts/rust-parity/project.sh)
+points `additionalTemplatesDirectory` at the matching
+[external template fixture](../../../rust/generator/templates/external/).
+`http-additional-templates-path-collision` must fail with
+`Duplicate resolved output path` and write no files.
+
+## SQL layout
 
 ```
 templates/python/tests/<case-name>/
   smithy/smithy-files.smithy       # Smithy model for the case
-  smithy-build.json                # plugin config (language sql/http blocks); no maven block
+  smithy-build.json                # plugins.smithplates.python.sql
   expected/
     db/migrations/postgres/        # golden versioned migration SQL (when dialect enabled)
     db/migrations/sqlite/
@@ -17,20 +39,25 @@ templates/python/tests/<case-name>/
     src/generated/<smithy namespace>/*_protocol.py            # shared Protocol interface
     src/generated/<smithy namespace>/sqlite/*_aiosqlite.py    # per-dialect implementation
     src/generated/<smithy namespace>/postgres/*_psycopg.py
+    test/conftest.py
     test/<smithy namespace>/sqlite/test_*_derived_sql.py
     test/<smithy namespace>/postgres/test_*_derived_sql.py
 ```
 
-Golden fixtures use `namespace example` and `sourceOutputDir: "src/generated"`, so paths look like `src/generated/example/...`.
-
-Optional variant skip marker: `expected/src/generated/<smithy namespace>/<implementation>/unsupported.md`.
+The Python harness discovers dialects by `test_*_derived_sql.py` and runs
+matching integration tests from the case root too. See [`conftest.py`](conftest.py)
+for the shared PostgreSQL fixture.
 
 ## HTTP cases
 
-HTTP golden cases use `@httpService` services and `smithplates.python.http.{server,client}` config (no SQL dialect keys). Variants include `python/api/fastapi` and client-focused cases.
+HTTP cases use `@httpService` and `plugins.smithplates.python.http.server`
+or `.client`, or both. For executable cases, put `test_*.py` and
+`mypy-files.txt` at the case root. The harness runs Ruff on the generated
+source and tests, mypy on the listed files and pytest on the tests.
 
 | Case | What it validates |
 |------|-------------------|
+| `http-fastapi-auth-api` | Required, optional and public operations, credential priority and verifier failures |
 | `http-fastapi-service-errors-api` | Service-level `@httpError`, `@httpProblem` RFC 9457 exceptions, `Unit` input |
 | `http-fastapi-parameter-order-api` | Canonical route param order (header → path → query), `@timestampFormat` |
 | `http-fastapi-resource-nested-api` | Resources, nested routes, document/member request bodies |
@@ -45,6 +72,7 @@ HTTP golden cases use `@httpService` services and `smithplates.python.http.{serv
 | `http-fastapi-httpx-payloads-api` | Signed JSON with header/query/label signatures, raw bytes and streaming uploads/downloads |
 | `http-fastapi-routing-api` | Independent REST groups and native model, file range and stream responses |
 | `http-httpx-mixed-input-bindings-api` | Sync httpx client with mixed input bindings |
+| `http-httpx2-auth-client-api` | Sync and async credentials, anonymous access and failures before transport |
 | `http-httpx2-client-api` | Async and sync HTTPX2 clients |
 | `http-fastapi-websocket-api` | `@websocket` server routes, numeric label decoding, message defaults and client |
 | `http-fastapi-websocket-path-params-api` | WebSocket URI path labels and inherited bearer auth |
@@ -55,26 +83,10 @@ HTTP golden cases use `@httpService` services and `smithplates.python.http.{serv
 | `http-additional-templates-external` | `enableExternalTemplates` filesystem templates |
 | `http-additional-templates-path-collision` | Duplicate resolved output paths fail |
 
-```
-templates/python/tests/<case-name>/
-  smithy/smithy-files.smithy
-  smithy-build.json                # http.python.server / client config; no maven block in golden fixtures
-  expected/
-    src/generated/<smithy namespace>/app_factory.py
-    src/generated/<smithy namespace>/app_services.py
-    src/generated/<smithy namespace>/api_response.py
-    src/generated/<smithy namespace>/operation_bindings.py
-    src/generated/<smithy namespace>/api_exceptions.py
-    src/generated/<smithy namespace>/api_exception_handler.py
-    src/generated/smithplates/codegen/http/http_problem.py   # shared HttpProblem base
-    src/generated/<smithy namespace>/<output_shape>.py
-    src/generated/<smithy namespace>/apis/<route_group>_api.py
-    src/generated/<smithy namespace>/apis/<route_group>_api_base.py
-    src/generated/<smithy namespace>/websocket_routes.py      # when @websocket ops exist
-    src/generated/<smithy namespace>/<service>/client/websocket_client.py
-```
-
-Shared pytest fixtures for postgres integration tests live in [`conftest.py`](conftest.py) (session-scoped `PostgresContainer`).
+For example, [the combined fixture](http-fastapi-httpx-combined-api/expected/src/generated/)
+places shared models in `example/`, server wiring and routes in
+`example/warehouse_api/`, clients in `example/warehouse_api/client/` and
+shared HTTP helpers in `smithplates/codegen/http/`.
 
 ## SQL cases (selection)
 
@@ -87,50 +99,12 @@ Shared pytest fixtures for postgres integration tests live in [`conftest.py`](co
 | `sql-additional-templates-*` | Consumer SQL decks (append / override / external) |
 | `sql-derive-*` | Per-derive-trait and join cardinality coverage |
 
-## Run golden render comparison
-
-```bash
-./scripts/run-template-golden-tests.sh
-# or
-sbtn "smithplatesPlugin/testOnly *CodegenTemplateTestSuite*"
-```
-
-Without a Python-scoped `SMITHYSTACHE_VALIDATE_TARGET`, `./scripts/run-template-golden-tests.sh` runs the **full** `CodegenTemplateTestSuite` (Python and TypeScript cases). The env/target scoping is Python harness-oriented; TypeScript-only iteration should use the `sbtn` form above.
-
-Scoped by dialect or HTTP framework:
-
-```bash
-./scripts/run-template-golden-tests.sh   # with SMITHYSTACHE_VALIDATE_TARGET=python/db/sqlite
-./scripts/run-template-golden-tests.sh   # with SMITHYSTACHE_VALIDATE_TARGET=python/api/fastapi
-```
-
-## Refresh goldens
-
-After intentional template output changes:
-
-```bash
-sbtn 'generateGoldenTemplatesFor python <case-name> [<case-name> ...]'
-```
-
-Writes into `expected/` for each case (runs ruff format on generated Python).
-
-## Execute generated tests
-
-Lint and run pytest against golden `expected/` trees:
-
-```bash
-./language-test-harnesses/python/run-linters.sh
-./language-test-harnesses/python/run-tests.sh
-```
-
-Postgres variants require Docker. See [`language-test-harnesses/python/README.md`](../../../language-test-harnesses/python/README.md).
-
-## SQL JSON scalar collections
+### SQL JSON collections
 
 `sql-json-model-collections` covers collection-only structure and union helpers,
 map-only value model imports, nested map/list protocol annotations, and both
-dialects' CRUD and transaction boundaries. Raw renderer assertions separately
-check helper imports before golden formatting can remove or hide unused imports.
+dialects' CRUD and transaction boundaries. Its [runtime tests](sql-json-model-collections/test_runtime_imports.py)
+resolve type hints and round-trip nested values.
 
 `sql-json-scalar-collections` covers timestamp, decimal, and blob list/map values,
 nested collections, nullable columns, and SQLite/PostgreSQL CRUD. Its additional

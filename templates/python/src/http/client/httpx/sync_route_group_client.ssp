@@ -1,3 +1,0 @@
-<%@ val ctx: com.jacoby6000.smithplates.http.service.renderer.HttpNeutralRouteGroupTemplateAttributes.RouteGroupView %>
-<%@ val httpLibrary: String %>
-<% render("httpx/route_group_client", Map("ctx" -> ctx, "httpLibrary" -> httpLibrary, "asynchronous" -> java.lang.Boolean.FALSE)) %>

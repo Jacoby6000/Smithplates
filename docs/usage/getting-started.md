@@ -1,37 +1,44 @@
 # Getting started
 
-This guide is for a consumer project that wants to run the `smithplates` Smithy build plugin and inspect generated output.
+Generate a SQLite repository, a FastAPI server or both from Smithy models.
+Java Smithy assembles the models and passes a Smithy 2.0 JSON projection to
+the Rust CLI. If you already have `model.json`, [run the CLI directly](rust-run.md#run-directly).
 
-## Find a plugin version
+<a id="find-a-plugin-version"></a>
 
-| Situation | How to pick `<version>` |
-|-----------|-------------------------|
-| **Published release** | Use the latest stable tag on [Maven Central — `smithplates-plugin`](https://central.sonatype.com/artifact/com.jacoby6000/smithplates-plugin) (for example `0.3.0`). Release notes: [`CHANGELOG.md`](../../CHANGELOG.md). |
-| **Main-branch snapshot** | After a push to `main`, CI publishes a unique `-SNAPSHOT` (see [Release](../contributing/release.md)). Add the Central Portal snapshots resolver and pin the exact version string from the publish log. |
-| **Local development of this repo** | From the Smithplates root: `sbtn publishM2`, then `sbtn print smithplatesPlugin/version`. Put that version in the consumer `smithy-build.json`. |
+## Choose a build
 
-Consumers reference only `com.jacoby6000:smithplates-plugin`; its published transitive dependencies carry the trait IDL, renderers, and precompiled bundled templates.
+The Rust generator in this checkout is unreleased. [Build it from source](rust-run.md#prepare-the-command-and-settings)
+or [verify and unpack a trusted Linux archive](rust-install.md).
+For the Scala plugin, see the [v0.12.1 guide](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/getting-started.md)
+or [migrate an existing build](rust-migration.md).
 
-Published Javadoc JARs include the API text and links. Styling, icons and interactive search load assets from jsDelivr. For offline browsing, run `sbtn doc` from the matching Smithplates checkout and open `modules/smithplates-plugin/target/api/index.html`.
+<a id="1-add-the-plugin-dependency"></a>
 
-## 1. Add the plugin dependency
+## 1. Connect Java Smithy to the CLI
 
-Add the published plugin coordinate to the consumer project's `smithy-build.json`:
+Use Java Smithy CLI 1.71.0 for this walkthrough. In your project, put the
+executable at `tools/smithplates`, copy the matching `models/` directory
+to `traits/`, and create a `model/` directory. Save this as `smithy-build.json`:
 
 ```json
 {
   "version": "1.0",
-  "maven": {
-    "dependencies": [
-      "com.jacoby6000:smithplates-plugin:<version>"
-    ]
+  "sources": ["model"],
+  "imports": ["traits"],
+  "plugins": {
+    "run::smithplates": {
+      "command": ["./tools/smithplates", "--settings", "settings.json"]
+    }
   }
 }
 ```
 
 ## 2. Choose a path
 
-Configure Smithplates under `plugins.smithplates.<language>`. At least one language must contain `sql` or `http`.
+Save a configuration below as `settings.json` beside `smithy-build.json`.
+The top-level keys are output languages. To try both Python examples,
+put `sql` and `http` under the same `python` key.
 
 - Use [SQL quickstart](#sql-quickstart) when you want database schema, repositories, migration services, and generated DB tests.
 - Use [HTTP quickstart](#http-quickstart) when you want FastAPI route wiring, service protocols, response helpers, and API models (add a `typescript` language entry for a fetch/axios client).
@@ -45,26 +52,12 @@ Enable one or more dialects for migration DDL and set output directories for gen
 
 ```json
 {
-  "version": "1.0",
-  "sources": ["model"],
-  "maven": {
-    "dependencies": [
-      "com.jacoby6000:smithplates-plugin:<version>"
-    ]
-  },
-  "plugins": {
-    "smithplates": {
-      "python": {
-        "sql": {
-          "sqlite": {
-            "enable": true,
-            "migrationLocation": "db/migrations/sqlite"
-          },
-          "outputs": [
-            { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-          ]
-        }
-      }
+  "python": {
+    "sql": {
+      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
+      "outputs": [
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
+      ]
     }
   }
 }
@@ -72,7 +65,7 @@ Enable one or more dialects for migration DDL and set output directories for gen
 
 ### Author a SQL model
 
-SQL models use persistence traits such as `@sqlTable`, `@sqlService`, and `@sqlDeriveInsert`.
+Save this as `model/db.smithy`:
 
 ```smithy
 $version: "2.0"
@@ -80,14 +73,17 @@ $version: "2.0"
 namespace example.db
 
 use smithplates.codegen.sql#DerivedStruct
+use smithplates.codegen.sql#sqlDeriveDelete
 use smithplates.codegen.sql#sqlDeriveInsert
 use smithplates.codegen.sql#sqlDeriveSelectOne
+use smithplates.codegen.sql#sqlDeriveUpdate
 use smithplates.codegen.sql#sqlPrimaryKey
 use smithplates.codegen.sql#sqlService
 use smithplates.codegen.sql#sqlTable
 
 @sqlTable(name: "widgets")
 structure Widget {
+    @required
     @sqlPrimaryKey
     id: String
 
@@ -111,16 +107,38 @@ operation GetWidget {
     output: Widget
 }
 
+@sqlDeriveUpdate(targetTable: "example.db#Widget")
+operation UpdateWidget {
+    input: DerivedStruct
+    output: UpdateWidgetOutput
+}
+
+structure UpdateWidgetOutput {
+    @required
+    updated: Boolean
+}
+
+@sqlDeriveDelete(targetTable: "example.db#Widget")
+operation DeleteWidget {
+    input: DerivedStruct
+    output: DeleteWidgetOutput
+}
+
+structure DeleteWidgetOutput {
+    @required
+    deleted: Boolean
+}
+
 @sqlService
 service WidgetRepository {
     version: "1"
-    operations: [CreateWidget, GetWidget]
+    operations: [CreateWidget, GetWidget, UpdateWidget, DeleteWidget]
 }
 ```
 
 ### SQL output
 
-With the SQL configuration above, this model generates:
+[Run the build](#run-smithy-build). Under `build/smithy/source/smithplates/` look for:
 
 - a `v1_initial_schema.sql` migration file under `db/migrations/sqlite`;
 - shared Python model and repository protocol files under `src/generated/example/db/`;
@@ -128,18 +146,45 @@ With the SQL configuration above, this model generates:
 
 ### Minimal SQL wiring (Python)
 
-After syncing generated files into your tree (and putting the package root on `PYTHONPATH` — see [Day-1 checklist](#day-1-checklist)):
+Save this as `check_sql.py` in your project root. It applies the migration
+to an in-memory SQLite database, then creates, reads, updates and deletes a
+widget. Use Python 3.12+ with `aiosqlite` installed.
 
 ```python
-import aiosqlite
-from generated.example.db.sqlite.sqlite_migrations import apply_migrations
-from generated.example.db.sqlite.widget_repository_aiosqlite import WidgetRepository
+import asyncio
+from pathlib import Path
 
-async with aiosqlite.connect(":memory:") as connection:
-    await apply_migrations(connection, "db/migrations/sqlite")
-    repo = WidgetRepository(connection)
-    widget_id = await repo.create_widget(name="demo")
-    row = await repo.get_widget(id=widget_id)
+import aiosqlite
+from generated.example.db.sqlite.sqlite_migrations import SqliteMigrationService
+from generated.example.db.sqlite.widget_repository_aiosqlite import WidgetRepositoryAiosqliteService
+
+
+async def main():
+    migrations = Path("build/smithy/source/smithplates/db/migrations/sqlite")
+    async with aiosqlite.connect(":memory:") as connection:
+        await SqliteMigrationService(connection, migrations).migrate_all()
+        repo = WidgetRepositoryAiosqliteService(connection)
+        created = await repo.create_widget(id="w1", name="demo")
+        row = await repo.get_widget(id=created.id)
+        assert row is not None and row.name == "demo"
+
+        result = await repo.update_widget(id=created.id, name="renamed")
+        assert result.updated
+        row = await repo.get_widget(id=created.id)
+        assert row is not None and row.name == "renamed"
+
+        removed = await repo.delete_widget(id=created.id)
+        assert removed.deleted
+        assert await repo.get_widget(id=created.id) is None
+
+
+asyncio.run(main())
+```
+
+Run from the project root so the relative migration path resolves:
+
+```sh
+PYTHONPATH=build/smithy/source/smithplates/src python check_sql.py
 ```
 
 Implement only what you need beyond derived methods: the generated `*_protocol.py` is the stable boundary for hand-written alternatives.
@@ -152,28 +197,13 @@ Configure HTTP generation under the language entry. Omit `packageName` unless yo
 
 ```json
 {
-  "version": "1.0",
-  "sources": ["model"],
-  "maven": {
-    "dependencies": [
-      "com.jacoby6000:smithplates-plugin:<version>"
-    ]
-  },
-  "plugins": {
-    "smithplates": {
-      "python": {
-        "http": {
-          "server": {
-            "webFramework": "fastapi"
-          },
-          "client": {
-            "httpLibrary": "httpx"
-          },
-          "outputs": [
-            { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-          ]
-        }
-      }
+  "python": {
+    "http": {
+      "server": { "webFramework": "fastapi" },
+      "client": { "httpLibrary": "httpx" },
+      "outputs": [
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
+      ]
     }
   }
 }
@@ -181,7 +211,7 @@ Configure HTTP generation under the language entry. Omit `packageName` unless yo
 
 ### Author an HTTP model
 
-HTTP models use `@httpService`, standard Smithy `@http`, `@tags`, and optional Smithplates HTTP traits such as `@httpProblem`.
+Save this as `model/api.smithy`:
 
 ```smithy
 $version: "2.0"
@@ -213,38 +243,62 @@ structure HealthCheckOutput {
 
 ### HTTP output
 
-With the HTTP configuration above, this model generates FastAPI app wiring, route modules, service protocol base classes, response helpers, and shared Pydantic models under `src/generated/example/api/` (for a service in namespace `example.api`). Enabling `http.client` puts the registry, route-group clients, and WebSocket client in the service's `client/` package.
+[Run the build](#run-smithy-build). Under `src/generated/example/api/` you'll
+find the shared Pydantic models. The `widget_api/` subdirectory contains
+FastAPI wiring, route modules, service protocols, response helpers and the
+HTTPX `client/` package.
 
 ### Minimal HTTP wiring (Python)
 
+Save this as `check_http.py` in your project root. Use Python 3.12+,
+FastAPI and HTTPX. The [tested environment](../../language-test-harnesses/python/uv.lock)
+also installs HTTPX2 for `TestClient`. The request runs in process, so
+you can check the response without starting a server.
+
 ```python
-from generated.example.api.app_factory import create_app
-from generated.example.api.apis.system_api_base import SystemApiServiceProtocol
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from generated.example.api.health_check_output import HealthCheckOutput
+from generated.example.api.widget_api.apis.system_api_base import SystemApiServiceProtocol
+from generated.example.api.widget_api.app_factory import configure_services
+from generated.example.api.widget_api.app_services import ApiServices
+
 
 class SystemApi(SystemApiServiceProtocol):
     async def health_check(self) -> HealthCheckOutput:
         return HealthCheckOutput(status="ok")
 
-app = create_app(system_api=SystemApi())
+
+app = FastAPI()
+configure_services(app, ApiServices(system_api=SystemApi()))
+
+with TestClient(app) as client:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+```
+
+```sh
+PYTHONPATH=build/smithy/source/smithplates/src python check_http.py
 ```
 
 Exact factory / registry names follow your tags and deck; the [Python petstore](../../example/python/src/server/) shows a multi-route-group layout including WebSockets.
 
 ### TypeScript client quickstart
 
-Add a sibling language entry for a bundled fetch or axios client (no server templates for TypeScript today):
+Use this `settings.json` for a Fetch client, or add `typescript` alongside
+`python`. Set `httpLibrary` to `axios` to use axios.
 
 ```json
-"typescript": {
-  "http": {
-    "rootNamespace": "generated",
-    "client": {
-      "httpLibrary": "fetch"
-    },
-    "outputs": [
-      { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-    ]
+{
+  "typescript": {
+    "http": {
+      "rootNamespace": "generated",
+      "client": { "httpLibrary": "fetch" },
+      "outputs": [
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
+      ]
+    }
   }
 }
 ```
@@ -264,22 +318,17 @@ See [Configuration](configuration.md) for the full settings model and [Examples]
 
 ## Run `smithy build`
 
-Run `smithy build` from the consumer project. Smithy writes plugin artifacts under:
+From the directory containing `smithy-build.json` and `settings.json`:
 
-```text
-build/smithy/source/smithplates/
+```sh
+smithy build --projection source --plugin smithplates
+find build/smithy/source/smithplates -type f
 ```
 
-Copy, sync, or otherwise project those files into your application layout. The [Python petstore example](../../example/python/) demonstrates this with [`scripts/run-example-build.sh`](../../scripts/run-example-build.sh).
-
-For a first inspection, run:
-
-```bash
-smithy build
-tree build/smithy/source/smithplates
-```
-
-Then decide whether your project commits generated files, syncs them as part of a build step, or treats them as build artifacts. The petstore example commits generated reference output so changes are reviewable.
+`smithplates` is the alias in `run::smithplates`. Use a clean output
+directory for each build. The command can leave stale files in an existing
+directory. Sync files only after a successful exit. The [Python petstore](../../example/python/)
+commits generated reference output so changes are reviewable.
 
 ## Day-1 checklist
 
@@ -298,11 +347,11 @@ After the first successful `smithy build`:
 |---------|------------|
 | Sharing one Smithy structure between HTTP and SQL | Keep `example.api` and `example.db` (or equivalent) namespaces separate; map in app code. |
 | Editing generated sources | Treat them as build output; extend via protocols, adapters, or [custom templates](custom-templates.md). |
-| Expecting incremental migration SQL from model diffs | Only initial schema DDL is generated today — append later `vN_*.sql` files yourself. |
-| Unknown keys in `smithy-build.json` plugin config | Decoding is strict; fix spelling/casing to match [Configuration](configuration.md). |
-| Service filter matches nothing | If `outputs[].services` lists a shape name or ID not in the model, a warning is logged with the available services. Check spelling and namespace. |
+| Expecting incremental migration SQL from model diffs | The generated runner knows only the initial schema. [Manage later migrations separately](limitations.md#migrations). |
+| Unknown keys in `settings.json` | Start with the language key and check spelling and casing against [Configuration](configuration.md). |
+| Service filter matches nothing | Check spelling and namespace against the available services in the warning. The CLI fails if the entire run produces no files. |
 | Path collision across `outputs` entries | Shared `once` artifacts with identical content are deduplicated silently; differing content at the same path fails. Use distinct `sourceOutputDir`/`testOutputDir` per entry or non-overlapping `services` filters. |
-| OpenAPI export of `@websocket` operations | `stripSmithplatesHttpCodegenTraits` does **not** remove `@websocket`; filter those ops or keep them out of the OpenAPI projection. |
+| OpenAPI export of `@websocket` operations | [OpenAPI staging](openapi.md) preserves `@websocket`; filter those operations if needed. |
 | Forgetting to enable a dialect | Shared SQL models/protocols can emit without dialects; driver implementations and migration DDL need `sqlite.enable` / `postgres.enable`. |
 | Custom `templateDirectory` without `outputs.json` | Every template root must ship a deck — see [Custom templates](custom-templates.md). |
 
@@ -312,4 +361,5 @@ After the first successful `smithy build`:
 - [SQL plugin](sql-plugin.md) for SQL traits, generated repositories, migrations, and transactions.
 - [HTTP plugin](http-plugin.md) for FastAPI/WebSocket output, Python and TypeScript clients, route groups, and problem details.
 - [Examples](examples.md) for the Python and TypeScript reference projects.
-- [Custom templates](custom-templates.md) to append or replace bundled artifacts.
+- [Custom templates](rust-custom-templates.md) to append or replace bundled artifacts.
+- [Rust HTTP clients](rust-http-client.md) for the async reqwest target.

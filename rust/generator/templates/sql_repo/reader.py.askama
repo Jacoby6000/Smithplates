@@ -1,0 +1,32 @@
+def _read_{{ reader }}{% if named %}_col{% endif %}({{ args }}) -> {{ result }}:
+{% if reader == "bool" && !(postgres && named) %}    value = row[{{ key }}]
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        return bool(normalized)
+    return bool(value)
+{% else if reader == "datetime" && !postgres %}    value = cast(str, row[{{ key }}])
+    if value.endswith("Z"):
+        normalized = value[:-1] + "+00:00"
+    elif " " in value and "T" not in value:
+        normalized = value.replace(" ", "T", 1) + "+00:00"
+    else:
+        normalized = value
+    parsed = datetime.fromisoformat(normalized)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+{% else if reader == "epoch_seconds" %}    return datetime.fromtimestamp({% if postgres || named %}float(cast(Decimal, row[{{ key }}])){% else %}cast(float, row[{{ key }}]){% endif %}, tz=timezone.utc)
+{% else if reader == "str" && postgres %}    value = row[{{ key }}]
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return cast(str, value)
+{% else %}    return cast({{ result }}, row[{{ key }}])
+{% endif %}

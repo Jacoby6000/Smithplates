@@ -1,48 +1,33 @@
 # Usage
 
-Guides for **consuming** Smithplates plugins in your Smithy project.
+This checkout uses the **unreleased Rust generator**. For the released
+Scala plugin, use the [v0.12.1 guides](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
+or [migrate an existing project](rust-migration.md).
 
 ## Which guide do I open?
 
 | I want to… | Open |
 |------------|------|
-| Add the plugin and generate something on day one | [Getting started](getting-started.md) |
-| Look up a `smithy-build.json` setting | [Configuration](configuration.md) |
-| Model SQL tables / repositories / migrations | [SQL plugin](sql-plugin.md) |
-| Trace Python requests and measure service and repository activity | [Python OpenTelemetry](python-opentelemetry.md) |
-| Model HTTP APIs, clients, or WebSockets | [HTTP plugin](http-plugin.md) ([WebSockets](http-plugin.md#websockets)) |
-| Flatten a request body with `@nestedProperties` | [HTTP plugin — Nested payload bodies](http-plugin.md#nested-payload-bodies) |
-| Extend or replace generated files | [Custom templates](custom-templates.md) |
-| Export OpenAPI alongside Smithplates | [OpenAPI](openapi.md) |
-| Copy a working full-stack layout | [Examples](examples.md) |
-| Know what is *not* supported yet | [Limitations](limitations.md) / [Common pitfalls](getting-started.md#common-pitfalls) |
-| Upgrade from an older plugin version | [Changelog](../../CHANGELOG.md) |
-
-## Start here
-
-| Document | Topic |
-|----------|-------|
-| [Getting started](getting-started.md) | Minimal consumer path from Maven coordinate to generated output |
-| [Configuration](configuration.md) | Canonical `smithplates` settings for SQL, HTTP, output roots, dialects, language targets, and templates |
-| [Examples](examples.md) | Python full-stack petstore and TypeScript HTTP client reference |
-| [Changelog](../../CHANGELOG.md) | Release history and migration notes since v0.2.5 |
+| Choose a language, library or dialect | [Support matrix](support.md) · [Limitations](limitations.md) |
+| Generate something on day one | [Getting started](getting-started.md) · [CLI installation](rust-install.md) |
+| Pass a projected model over stdin or use Java Smithy `run::` | [Run the generator](rust-run.md) |
+| Generate in memory from a Rust application | [Embed the generator](rust-embedding.md) |
+| Look up a `settings.json` field or find generated files | [Configuration](configuration.md) |
+| Copy a working full-stack layout | [Examples](examples.md) · [SQL and HTTP together](integration.md) |
+| Extend or replace generated files | [Custom templates](rust-custom-templates.md) · [Inspect a template context](rust-inspect.md) |
+| Stage a model for OpenAPI export | [OpenAPI](openapi.md) · [Two-build example](../contributing/rust-openapi.md) |
+| Check changes before upgrading | [Changelog](../../CHANGELOG.md) · [Migration and rollback](rust-migration.md) |
 
 ## Feature guides
 
 | Document | Topic |
 |----------|-------|
-| [SQL plugin](sql-plugin.md) | SQL traits, generated repositories, migration services, transactions, and Python DB behavior |
-| [HTTP plugin](http-plugin.md) | `@httpService`, FastAPI output, [WebSockets](http-plugin.md#websockets) (`@websocket`), Python and TypeScript clients, route groups, and problem details |
-| [OpenAPI](openapi.md) | Smithplates HTTP projection transforms and OpenAPI Generator coordination |
-| [Custom templates](custom-templates.md) | Bundled templates, custom `templateDirectory`, the `outputs.json` output deck, and template validation |
-| [Limitations](limitations.md) | Current support boundaries and roadmap distinctions |
+| [SQL](sql-plugin.md) | Tables, derived queries, repository protocols, migrations and transactions |
+| [HTTP](http-plugin.md) | Route groups, [nested payloads](http-plugin.md#nested-payload-bodies), authentication, errors and [WebSockets](http-plugin.md#websockets) |
+| [Python model policies](python-model-policies.md) | Validation and required nullable keys |
+| [FastAPI routing](python-fastapi-routing.md) | Mount selected routes and return native responses |
+| [Python client bindings](python-client-bindings.md) | Root JSON, multipart files, omitted fields and alternate HTTP 204 responses |
+| [Python OpenTelemetry](python-opentelemetry.md) | Trace requests and measure service and repository activity |
+| [Generated Rust clients](rust-http-client.md) | Include the generated module, supply credentials and handle typed errors |
 
-## Deep reference
-
-| Document | Topic |
-|----------|-------|
-| [Integration](integration.md) | Combined SQL + HTTP walkthrough, OpenAPI coordination, and HTTP/SQL namespace separation (settings matrix lives in [Configuration](configuration.md)) |
-
-Trait tables, Scalate SSP template context, and SPI details:
-
-→ [`modules/smithplates-plugin/README.md`](../../modules/smithplates-plugin/README.md)
+Trait definitions: [Smithy IDL](../../rust/traits/models/).
