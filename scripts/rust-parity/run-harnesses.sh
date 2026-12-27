@@ -40,6 +40,7 @@ git ls-files -z language-test-harnesses example/typescript/package.json \
   example-harnesses/typescript/lib/common.sh \
   'templates/python/tests/conftest.py' 'templates/python/tests/*/mypy-files.txt' \
   'templates/python/tests/*/test_*.py' 'templates/python/tests/*/stubs/*' \
+  'templates/python/tests/*/fresh/test_*.py' \
   'templates/typescript/tests/*/tsconfig.json' 'templates/typescript/tests/*/*.test.ts' \
   ':!templates/*/tests/*/expected/**' |
   tar -cf - --null -T - | tar -xf - -C "$work"
@@ -62,6 +63,10 @@ stage() {
     fi
     mkdir -p "$destination"
     cp -R "$run/output/." "$destination/"
+    # Tests for APIs added after the Scala pin require fresh output.
+    if [[ $language == python && -d $work/$case_dir/fresh ]]; then
+      mv "$work/$case_dir"/fresh/test_*.py "$work/$case_dir/"
+    fi
     # Missing generated tests otherwise silently disappear from harness discovery.
     while IFS= read -r path; do
       if [[ ! -f "$work/$path" ]]; then

@@ -71,6 +71,7 @@ struct Models<'a> {
     aliases: BTreeSet<String>,
     unions: Vec<&'a Union>,
     structures: Vec<&'a Model>,
+    validators: Vec<String>,
 }
 
 #[derive(Template)]
@@ -95,7 +96,7 @@ struct LocalImport {
     models: BTreeSet<String>,
 }
 
-crate::expose!(Models<'_> { imports, aliases, unions, structures });
+crate::expose!(Models<'_> { imports, aliases, unions, structures, validators });
 crate::expose!(Protocol<'_> { imports, service, results, operations });
 crate::expose!(Imports {
     dataclass,
@@ -226,6 +227,7 @@ impl<'a> Cache<'a> {
                 );
                 let page = Models {
                     imports,
+                    validators: crate::sql_repo::union_validators(v, &shapes.models, programs)?,
                     aliases: shapes.aliases,
                     unions,
                     structures,

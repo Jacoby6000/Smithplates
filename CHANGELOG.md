@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The Linux command works offline with no Rust installation.
 - Edit the [Python template sources](docs/usage/rust-custom-templates.md#edit-the-python-template-sources)
   with `templateSourcesDirectory`. The generator checks them at runtime.
+- Python SQL model modules expose [`validate_<union>`](docs/usage/sql-plugin.md#decoded-union-columns)
+  for decoded JSON from custom queries.
 
 ### Changed
 

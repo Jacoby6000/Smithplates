@@ -7,10 +7,30 @@ use crate::{View, external::Programs, name};
 use askama::Template;
 use std::collections::BTreeSet;
 
-fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
+#[derive(Clone, Copy, PartialEq)]
+enum Conversion {
+    Dump,
+    Read,
+    Validate,
+}
+
+impl Conversion {
+    fn mapper(self, v: &View<'_>, id: &str) -> String {
+        let class = name(id);
+        if self == Self::Validate && v.shape(id)["type"] == "union" {
+            let suffix = v.strategy.member(class);
+            format!("validate_{}", suffix.strip_suffix('_').unwrap_or(&suffix))
+        } else {
+            format!("_map_to_{class}")
+        }
+    }
+}
+
+fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
+    let dump = conversion == Conversion::Dump;
     match ty {
         Type::List(inner) => {
-            let item = expression(v, inner, "item", dump);
+            let item = expression(v, inner, "item", conversion);
             if dump {
                 format!("[{item} for item in {value}]")
             } else {
@@ -18,7 +38,7 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
             }
         }
         Type::Map(inner) => {
-            let item = expression(v, inner, "mapped_value", dump);
+            let item = expression(v, inner, "mapped_value", conversion);
             if dump {
                 format!("{{key: {item} for key, mapped_value in {value}.items()}}")
             } else {
@@ -32,7 +52,8 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
             match (v.shape(id)["type"].as_str(), dump) {
                 (Some("structure" | "union"), true) => format!("_dump_{class}({value})"),
                 (Some("structure" | "union"), false) => {
-                    format!("_map_to_{class}(cast(dict[str, object], {value}))")
+                    let mapper = conversion.mapper(v, id);
+                    format!("{mapper}(cast(dict[str, object], {value}))")
                 }
                 (Some("enum" | "intEnum"), true) => format!("{value}.value"),
                 (Some("enum" | "intEnum"), false) => format!("{class}({value})"),
@@ -90,25 +111,32 @@ struct Member<'a> {
 #[template(path = "sql_repo/json_model.py.askama", escape = "none")]
 struct Model<'a> {
     class: &'a str,
+    mapper: String,
+    validate: bool,
     union: bool,
     keys: String,
     fields: Vec<Member<'a>>,
 }
 
-crate::expose!(Model<'_> { class, union, keys, fields });
+crate::expose!(Model<'_> { class, mapper, validate, union, keys, fields });
 crate::expose!(Member<'_> { key, variant, map, dump });
 
-fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, String> {
+fn mapper(
+    v: &View<'_>,
+    id: &str,
+    read: Conversion,
+    programs: &mut Programs,
+) -> Result<String, String> {
     let shape = v.shape(id);
     let class = name(id);
     let union = shape["type"] == "union";
     let mut fields = Vec::new();
     for (key, member) in members(shape) {
         let ty = Type::member(v, member)?;
-        let convert = |value: String, dump| {
-            let expr = expression(v, &ty, &value, dump);
+        let convert = |value: String, conversion| {
+            let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
-            let prefix = key.len() + if dump { 5 } else { 2 };
+            let prefix = key.len() + if conversion == Conversion::Dump { 5 } else { 2 };
             if union || required(member) {
                 return comprehension(&expr, indent, prefix);
             }
@@ -127,8 +155,8 @@ fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, Str
         fields.push(Member {
             key,
             variant: variant(class, key),
-            map: convert(format!("data[\"{key}\"]"), false),
-            dump: convert(format!("value.{key}"), true),
+            map: convert(format!("data[\"{key}\"]"), read),
+            dump: convert(format!("value.{key}"), Conversion::Dump),
         });
     }
     let keys = fields
@@ -138,6 +166,8 @@ fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, Str
         .join(", ");
     let page = Model {
         class,
+        mapper: read.mapper(v, id),
+        validate: read == Conversion::Validate,
         union,
         keys,
         fields,
@@ -174,10 +204,32 @@ fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
     format!("def {function}(\n    {args}{comma}\n) -> {result}:")
 }
 
-pub(super) fn mappings(
+/// Model modules need only the read side of the union's transitive JSON codecs.
+pub(crate) fn union_validators(
+    v: &View<'_>,
+    models: &[&str],
+    programs: &mut Programs,
+) -> Result<Vec<String>, String> {
+    let mut usage = Usage::default();
+    let mut validators = BTreeSet::new();
+    for &id in models {
+        if v.shape(id)["type"] == "union" {
+            let validator = Conversion::Validate.mapper(v, id);
+            if !validators.insert(validator.clone()) {
+                return Err(format!("duplicate SQL union validator {validator}"));
+            }
+            usage.reference(v, &Type::Model(id.to_owned()), true)?;
+        }
+    }
+    let mut helpers = Vec::new();
+    model_mappings(v, &usage, Conversion::Validate, &mut helpers, programs)?;
+    Ok(helpers)
+}
+
+fn model_mappings(
     v: &View<'_>,
     usage: &Usage,
-    postgres: bool,
+    read: Conversion,
     helpers: &mut Vec<String>,
     programs: &mut Programs,
 ) -> Result<(), String> {
@@ -187,12 +239,30 @@ pub(super) fn mappings(
             "sql_repo/json_timestamp.py",
             include_str!("../../templates/sql_repo/json_timestamp.py"),
         )?);
+        if read == Conversion::Read {
+            helpers.push(programs.verbatim(
+                v,
+                "sql_repo/dump_json_timestamp.py",
+                include_str!("../../templates/sql_repo/dump_json_timestamp.py"),
+            )?);
+        }
     }
     let mut ids = usage.closure.iter().collect::<Vec<_>>();
     ids.sort_by_key(|id| (v.shape(id)["type"] == "union", name(id)));
     for id in ids {
-        helpers.push(mapper(v, id, programs)?);
+        helpers.push(mapper(v, id, read, programs)?);
     }
+    Ok(())
+}
+
+pub(super) fn mappings(
+    v: &View<'_>,
+    usage: &Usage,
+    postgres: bool,
+    helpers: &mut Vec<String>,
+    programs: &mut Programs,
+) -> Result<(), String> {
+    model_mappings(v, usage, Conversion::Read, helpers, programs)?;
     for ty in usage
         .json
         .values()
@@ -205,7 +275,7 @@ pub(super) fn mappings(
         } else {
             ("json.dumps", "str | None")
         };
-        let dumped = expression(v, ty, "value", true);
+        let dumped = expression(v, ty, "value", Conversion::Dump);
         let mut dump = format!("{encoder}({dumped})");
         if dump.len() + 11 > 120 {
             dump = format!(
@@ -234,7 +304,7 @@ pub(super) fn mappings(
             ),
             postgres,
             dump,
-            map: comprehension(&expression(v, ty, "data", false), 4, 7),
+            map: comprehension(&expression(v, ty, "data", Conversion::Read), 4, 7),
         };
         helpers.push(programs.page(v, "sql_repo/json_collection.py.askama", &page)?);
     }

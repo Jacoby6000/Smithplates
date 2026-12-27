@@ -75,6 +75,12 @@ implements the methods with `aiosqlite` or `psycopg`. The generated
 checks the live schema before applying pending migrations and records the
 version and schema hash in `_smithplates_migrations`.
 
+For decoded JSON, [the shared mapper](../../rust/generator/src/sql_repo/json.rs)
+renders `validate_<union>` in each service models module. Collect nested
+helpers from the unions themselves so validation works without a configured
+dialect or a derived select. Both drivers use the same discriminator template
+and conversion expressions. Keep binding and dump helpers in the repositories.
+
 ## Change map
 
 | Change | Rust source | Fixture to start with |

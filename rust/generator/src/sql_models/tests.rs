@@ -25,6 +25,36 @@ fn view<'a>(model: &'a Value, strategy: &'a Strategy, ops: &'a [String]) -> View
 }
 
 #[test]
+fn decoded_union_validators_follow_the_table_without_a_dialect() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "smithy.api#String":{"type":"string"},
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#JobAction","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#JobAction":{"type":"union","members":{"copy":{"target":"demo.db#CopyAction"},"remove":{"target":"smithy.api#String"}}},
+        "demo.db#CopyAction":{"type":"structure","members":{"source":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}}
+    }});
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &[])
+        };
+        Cache::new(model).render(&v, &mut Programs::default())
+    };
+    let page = render(&model).unwrap();
+    assert!(page.contains("def validate_job_action(data: _Mapping[str, object]) -> JobAction:"));
+    assert!(page.contains("def _map_to_CopyAction("));
+    assert!(page.contains("copy=_map_to_CopyAction("));
+    assert!(!page.contains("_dump_"));
+    model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
+    model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":"demo.db#Job_Action"});
+    assert_eq!(
+        render(&model).unwrap_err(),
+        "duplicate SQL union validator validate_job_action"
+    );
+}
+
+#[test]
 fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
     let strategy = Strategy::new("python").unwrap();
     let model = json!({"shapes": {

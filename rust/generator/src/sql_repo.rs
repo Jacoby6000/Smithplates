@@ -10,6 +10,7 @@ mod tests;
 mod types;
 
 use crate::{View, external::Programs, name};
+pub(crate) use json::union_validators;
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;

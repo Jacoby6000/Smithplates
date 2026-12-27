@@ -240,3 +240,27 @@ transitive dump/read helpers; nullable members and nullable columns retain `None
 Timestamps use ISO-8601 strings, decimals use exact decimal strings, and blobs use
 hexadecimal strings inside JSON, reconstructed as `datetime`, `Decimal`, and
 `bytes` on reads. Empty collections remain distinct from SQL NULL.
+
+### Decoded union columns
+
+For custom queries, call `validate_<union>` in the generated service models
+module before constructing a row. For example, `JobRepository` with an
+`@sqlJson` column `action: Action` generates `validate_action`:
+
+```python
+import json
+
+from generated.example.models import job_repository_models as models
+from pydantic import TypeAdapter
+
+decoded = json.loads('{"copy": {"source": "input.txt"}}')
+job = models.Job(id="job-1", action=models.validate_action(decoded))
+assert TypeAdapter(models.Job).dump_python(job, mode="json")["action"] == decoded
+```
+
+Pass an already decoded mapping directly. The helper constructs the variant
+and nested dataclasses using the same JSON conversions as SQLite and
+PostgreSQL. It raises `ValueError` unless exactly one known member is present.
+Additional unknown keys are ignored. As in repository reads, supply all
+structure fields, using `None` for nulls. Scalar constraints are unchecked.
+The helper itself needs neither Pydantic nor a database driver.
