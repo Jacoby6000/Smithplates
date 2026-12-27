@@ -17,7 +17,9 @@ non-ignored additions within the pinned inputs and outputs.
 
 * Scala: all 55 original `smithy/`, `smithy-build.json` and `expected/`
   sets, including the collision case with no output, plus the five trait
-  IDLs relocated to `rust/traits/models/`. New fixtures have separate names
+  IDLs relocated to `rust/traits/models/`. The audit checks the appended
+  `sqlManualMigration` definitions separately by SHA-256 and compares the
+  original 4,267 bytes of the SQL IDL against the pin. New fixtures have separate names
   and can be compared without changing the pin.
 * Petstore: all five Smithy sources, `openapi/openapi.json`, all 145 files
   under `src/generated/client/` including generator metadata, and the ten

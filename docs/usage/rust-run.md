@@ -106,7 +106,9 @@ and adds new subtrees by atomic rename, preserving unrelated and stale
 files. Replacing existing files requires hard link support for rollback.
 Avoid concurrent writers and read the result only after a successful exit.
 
-Malformed input, missing or invalid settings, a selection that generates no
+An enabled [migration diff](sql-plugin.md#forward-migrations) may succeed
+with no files, for example after a documented drop of the last table.
+Otherwise malformed input, missing or invalid settings, a selection that generates no
 files, and write failures return a nonzero status. Check stderr and stop the
 build before using any existing output.
 

@@ -105,8 +105,15 @@ fn run() -> Result<(), String> {
         let bytes = serde_json::to_vec(&staged).map_err(|e| format!("model.json: {e}"))?;
         BTreeMap::from([(PathBuf::from("model.json"), bytes)])
     } else {
-        let generation =
-            smithplates::generate(&model, &settings, &root).map_err(|e| e.to_string())?;
+        let generator = smithplates::Generator::new(&settings, &root).map_err(|e| e.to_string())?;
+        let generation = generator.generate(&model).map_err(|e| e.to_string())?;
+        // A documented drop of the last table can leave no snapshot or forward SQL.
+        if generation.artifacts.is_empty()
+            && generation.warnings.is_empty()
+            && generator.migration_diff_enabled()
+        {
+            return Ok(());
+        }
         for warning in generation.warnings {
             eprintln!("smithplates: warning: {warning}");
         }

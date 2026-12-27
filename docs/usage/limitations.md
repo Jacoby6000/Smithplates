@@ -13,8 +13,9 @@ The SQLite and PostgreSQL [migration runners](../../rust/generator/templates/sql
 register only `v1_initial_schema.sql` in `MIGRATION_SPECS`. They record
 the applied version and schema hash in `_smithplates_migrations`.
 `migrate_all()` skips unregistered files; `list_migration_files()` rejects
-unexpected `.sql` files. Manage later migrations separately. Smithplates
-does not compute schema diffs.
+unexpected `.sql` files. Manage later migrations separately. Optional
+[forward migration generation](sql-plugin.md#forward-migrations) compares
+projected models. It does not inspect a live database or run upgrade SQL.
 
 ## SQL service generation
 

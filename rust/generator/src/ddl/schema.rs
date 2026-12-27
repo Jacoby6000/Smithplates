@@ -39,6 +39,7 @@ pub(super) struct Index<'a> {
     pub unique: bool,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
@@ -49,9 +50,10 @@ pub(super) struct ForeignKey<'a> {
 pub(super) enum Generation {
     Uuid,
     Increment,
-    Timestamp,
+    Timestamp { created: bool, updated: bool },
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) enum ColumnType<'a> {
     Text,
     Integer,
@@ -303,7 +305,10 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         } else if traits.get(AUTO_INCREMENT).is_some() {
             Some(Generation::Increment)
         } else if traits.get(CREATED).is_some() || traits.get(UPDATED).is_some() {
-            Some(Generation::Timestamp)
+            Some(Generation::Timestamp {
+                created: traits.get(CREATED).is_some(),
+                updated: traits.get(UPDATED).is_some(),
+            })
         } else {
             None
         };
