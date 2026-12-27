@@ -31,8 +31,10 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
         "smithy.api#String":{"type":"string"},
         "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
             "members":{"action":{"target":"demo.db#JobAction","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
-        "demo.db#JobAction":{"type":"union","members":{"copy":{"target":"demo.db#CopyAction"},"remove":{"target":"smithy.api#String"}}},
-        "demo.db#CopyAction":{"type":"structure","members":{"source":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}}
+        "smithy.api#Unit":{"type":"structure"},
+        "demo.db#JobId":{"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+        "demo.db#JobAction":{"type":"union","members":{"copy":{"target":"demo.db#CopyAction"},"cancel":{"target":"smithy.api#Unit"}}},
+        "demo.db#CopyAction":{"type":"structure","members":{"source":{"target":"demo.db#JobId","traits":{"smithy.api#required":{}}}}}
     }});
     let render = |model: &Value| {
         let v = View {
@@ -45,13 +47,20 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
     assert!(page.contains("def validate_job_action(data: _Mapping[str, object]) -> JobAction:"));
     assert!(page.contains("def _map_to_CopyAction("));
     assert!(page.contains("copy=_map_to_CopyAction("));
+    assert!(page.contains("JobId = str"));
+    assert!(page.contains("source=cast(JobId,"));
+    assert!(page.contains("cancel=None,"));
+    assert!(!page.contains("_map_to_Unit"));
     assert!(!page.contains("_dump_"));
+    model["shapes"]["demo.db#validate_job_action"] = json!({"type":"structure"});
     model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
-    model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":"demo.db#Job_Action"});
-    assert_eq!(
-        render(&model).unwrap_err(),
-        "duplicate SQL union validator validate_job_action"
-    );
+    for id in ["demo.db#validate_job_action", "demo.db#Job_Action"] {
+        model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":id});
+        assert_eq!(
+            render(&model).unwrap_err(),
+            "duplicate SQL union validator validate_job_action"
+        );
+    }
 }
 
 #[test]

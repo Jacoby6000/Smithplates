@@ -225,9 +225,27 @@ impl<'a> Cache<'a> {
                     !structures.is_empty() || !unions.is_empty(),
                     false,
                 );
+                let validators = if unions.is_empty() {
+                    Vec::new()
+                } else {
+                    let exports = shapes
+                        .models
+                        .iter()
+                        .chain(&shapes.enums)
+                        .map(|id| name(id).to_owned())
+                        .chain(shapes.aliases.iter().cloned())
+                        .chain(
+                            unions
+                                .iter()
+                                .flat_map(|u| &u.variants)
+                                .map(|m| m.name.clone()),
+                        )
+                        .collect();
+                    crate::sql_repo::union_validators(v, &shapes.models, exports, programs)?
+                };
                 let page = Models {
                     imports,
-                    validators: crate::sql_repo::union_validators(v, &shapes.models, programs)?,
+                    validators,
                     aliases: shapes.aliases,
                     unions,
                     structures,

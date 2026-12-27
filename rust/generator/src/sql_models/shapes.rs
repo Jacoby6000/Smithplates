@@ -87,12 +87,6 @@ impl<'a> Closure<'a> {
         for (id, shape) in shapes.as_object().into_iter().flatten() {
             if shape["type"] == "structure" && has(shape, TABLE) {
                 pending.push(id.as_str());
-                for (_, member) in members(shape) {
-                    let ty = target(member)?;
-                    if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
-                        tables.aliases.insert(name(ty).to_owned());
-                    }
-                }
             }
         }
         tables.walk(shapes, pending)?;
@@ -106,17 +100,25 @@ impl<'a> Closure<'a> {
                 continue;
             }
             let shape = &shapes[id];
+            let mut visit = |member: &'a Value| -> Result<(), String> {
+                let ty = target(member)?;
+                if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
+                    self.aliases.insert(name(ty).to_owned());
+                }
+                pending.push(ty);
+                Ok(())
+            };
             match shape["type"].as_str() {
                 Some("structure" | "union") => {
                     if !self.models.insert(id) {
                         continue;
                     }
                     for (_, member) in members(shape) {
-                        pending.push(target(member)?);
+                        visit(member)?;
                     }
                 }
-                Some("list" | "set") => pending.push(target(&shape["member"])?),
-                Some("map") => pending.push(target(&shape["value"])?),
+                Some("list" | "set") => visit(&shape["member"])?,
+                Some("map") => visit(&shape["value"])?,
                 Some("enum" | "intEnum") => {
                     self.enums.insert(id);
                 }

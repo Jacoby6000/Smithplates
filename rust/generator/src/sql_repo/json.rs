@@ -62,6 +62,8 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
             }
         }
         Type::Scalar(s) => match (*s, dump) {
+            ("Unit", true) => "{}".into(),
+            ("Unit", false) => "None".into(),
             ("Timestamp", true) => format!("_dump_json_timestamp({value})"),
             ("Timestamp", false) => format!("_map_json_timestamp({value})"),
             ("Blob", true) => format!("{value}.hex()"),
@@ -208,14 +210,14 @@ fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
 pub(crate) fn union_validators(
     v: &View<'_>,
     models: &[&str],
+    mut exports: BTreeSet<String>,
     programs: &mut Programs,
 ) -> Result<Vec<String>, String> {
     let mut usage = Usage::default();
-    let mut validators = BTreeSet::new();
     for &id in models {
         if v.shape(id)["type"] == "union" {
             let validator = Conversion::Validate.mapper(v, id);
-            if !validators.insert(validator.clone()) {
+            if !exports.insert(validator.clone()) {
                 return Err(format!("duplicate SQL union validator {validator}"));
             }
             usage.reference(v, &Type::Model(id.to_owned()), true)?;

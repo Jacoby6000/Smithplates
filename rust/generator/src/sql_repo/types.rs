@@ -47,6 +47,9 @@ crate::expose!(self::Type {} computed { python: Text });
 impl Type {
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
+        if id == "smithy.api#Unit" {
+            return Ok(Self::Scalar("Unit"));
+        }
         if id != "smithy.api#String" && (has(member, UUID) || has(member, AUTO_UUID)) {
             return Ok(Self::Model(id.to_owned()));
         }
@@ -112,6 +115,7 @@ impl Type {
                 "Boolean" => "bool",
                 "Timestamp" => "datetime",
                 "Document" => "object",
+                "Unit" => "None",
                 other => other,
             }
             .into(),

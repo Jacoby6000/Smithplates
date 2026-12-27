@@ -263,4 +263,6 @@ and nested dataclasses using the same JSON conversions as SQLite and
 PostgreSQL. It raises `ValueError` unless exactly one known member is present.
 Additional unknown keys are ignored. As in repository reads, supply all
 structure fields, using `None` for nulls. Scalar constraints are unchecked.
+For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
+Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
 The helper itself needs neither Pydantic nor a database driver.
