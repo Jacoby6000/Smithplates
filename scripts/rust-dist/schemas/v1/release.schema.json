@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Publisher manifest: rusty-smithy.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "authors", "description", "version"],
+  "anyOf": [
+    {"required": ["models"], "properties": {"models": {"minItems": 1}}},
+    {"required": ["plugins"], "properties": {"plugins": {"minItems": 1}}}
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "name": {"$ref": "common.schema.json#/$defs/text"},
+    "authors": {"$ref": "common.schema.json#/$defs/authors"},
+    "description": {"$ref": "common.schema.json#/$defs/text"},
+    "version": {"$ref": "common.schema.json#/$defs/version"},
+    "license": {"$ref": "common.schema.json#/$defs/text"},
+    "documentation": {"type": "string", "pattern": "^https://[^\\s/]+(/\\S*)?$"},
+    "keywords": {"$ref": "common.schema.json#/$defs/strings"},
+    "languages": {"$ref": "common.schema.json#/$defs/strings"},
+    "minimumCliVersion": {"$ref": "common.schema.json#/$defs/version"},
+    "dependencies": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["repository", "tag"],
+        "properties": {
+          "repository": {"$ref": "common.schema.json#/$defs/repository"},
+          "tag": {"$ref": "common.schema.json#/$defs/tag"}
+        }
+      }
+    },
+    "models": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/asset",
+        "properties": {"asset": {"pattern": "\\.(smithy|json|jar)$"}}
+      }
+    },
+    "plugins": {"type": "array", "items": {"$ref": "#/$defs/plugin"}}
+  },
+  "$defs": {
+    "asset": {
+      "type": "object", "additionalProperties": false,
+      "required": ["asset", "sha256"],
+      "properties": {
+        "asset": {"$ref": "common.schema.json#/$defs/filename"},
+        "sha256": {"$ref": "common.schema.json#/$defs/sha256"}
+      }
+    },
+    "plugin": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "protocol", "args", "targets"],
+      "properties": {
+        "name": {"$ref": "common.schema.json#/$defs/pluginId"},
+        "protocol": {"const": "smithy-run-v1"},
+        "args": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {"enum": ["{settings}", "{output}"]},
+              {"type": "string", "pattern": "^[^{}\\u0000]*$"}
+            ]
+          }
+        },
+        "targets": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "common.schema.json#/$defs/target"},
+          "additionalProperties": {"$ref": "#/$defs/asset"}
+        },
+        "before": {"$ref": "#/$defs/order"},
+        "after": {"$ref": "#/$defs/order"}
+      }
+    },
+    "order": {
+      "type": "array", "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(::[A-Za-z0-9][A-Za-z0-9_.-]*)?$"}
+    }
+  }
+}

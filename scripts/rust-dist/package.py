@@ -246,8 +246,17 @@ def main() -> None:
         action="store_true",
         help="rebuild offline, compare archives and assets, and check CLI output against a Rust host",
     )
+    parser.add_argument(
+        "--manifest", action="store_true",
+        help="also stage and exercise the x86-64 Linux executable manifest (requires --verify)",
+    )
     args = parser.parse_args()
     host = rustc("host-tuple")
+    if args.manifest:
+        import manifest
+
+        if not args.verify or host != manifest.TARGET:
+            parser.error(f"--manifest requires --verify on {manifest.TARGET}")
     if not host.endswith("-linux-gnu"):
         parser.error(f"expected a native Linux GNU build, got {host}")
     traits = runpy.run_path(str(RUST / "traits/package.py"))["assets"]()
@@ -262,6 +271,11 @@ def main() -> None:
         distribution = traits | build(workspace, host, False)
         binary = archive(stage, f"{base}-{host}", distribution)
         assets.stage(stage, version, host, distribution)
+        manifest_args = []
+        if args.manifest:
+            manifest.stage(stage, version, host)
+            manifest.verify(stage, version, host)
+            manifest_args.append(stage / assets.MANIFEST)
         if args.verify:
             check = stage / "check"
             check.mkdir()
@@ -277,6 +291,10 @@ def main() -> None:
             print("Source and binary archives match across clean builds.", flush=True)
             install = unpack(second, stage / "clean install", distribution)
             check_assets(stage, check, install, version, host)
+            if args.manifest:
+                manifest.stage(check, version, host)
+                if (stage / assets.MANIFEST).read_bytes() != (check / assets.MANIFEST).read_bytes():
+                    raise ValueError("non-reproducible executable manifest")
             consumer = build_consumer(standalone, version)
             subprocess.run(
                 [
@@ -286,6 +304,7 @@ def main() -> None:
                     version,
                     standalone / "generator/templates",
                     stage / f"smithplates-{host}",
+                    *manifest_args,
                 ],
                 cwd=stage,
                 check=True,
@@ -298,8 +317,7 @@ def main() -> None:
             published = artifact.replace(DIST / artifact.name)
             checksum.replace(DIST / checksum.name)
             print(f"{published.name}: {published.stat().st_size:,} bytes, {digest}")
-        for name in (*assets.members(host), assets.INVENTORY):
-            (stage / name).replace(DIST / name)
+        assets.publish(stage, DIST, host, include_manifest=args.manifest)
         print(f"Standalone assets: {DIST / assets.INVENTORY}")
 
 

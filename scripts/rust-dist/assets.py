@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 INVENTORY = "smithplates-assets.json"
+MANIFEST = "rusty-smithy.json"
 MODELS = (
     "smithplates.codegen.http.client-bindings.smithy",
     "smithplates.codegen.http.model-policies.smithy",
@@ -47,13 +48,32 @@ def stage(directory: Path, version: str, target: str, distribution: dict[str, by
     )
 
 
-def verify(directory: Path, version: str, target: str) -> None:
-    path = directory / INVENTORY
+def publish(stage: Path, directory: Path, target: str, *, include_manifest: bool) -> None:
+    # Retire the previous manifest before replacing any file it describes.
+    (directory / MANIFEST).unlink(missing_ok=True)
+    for name in (*members(target), INVENTORY):
+        (stage / name).replace(directory / name)
+    if include_manifest:
+        (stage / MANIFEST).replace(directory / MANIFEST)
+
+
+def read_json(path: Path) -> dict:
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError(f"{path.name}: duplicate JSON key")
+        return obj
+
     if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected a regular file: {INVENTORY}")
-    inventory = json.loads(path.read_bytes())
-    if not isinstance(inventory, dict):
-        raise ValueError(f"{INVENTORY}: expected a JSON object")
+        raise ValueError(f"expected a regular file: {path.name}")
+    document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    if not isinstance(document, dict):
+        raise ValueError(f"{path.name}: expected a JSON object")
+    return document
+
+
+def verify(directory: Path, version: str, target: str) -> dict:
+    inventory = read_json(directory / INVENTORY)
     if inventory.get("version") != version or inventory.get("target") != target:
         raise ValueError(f"{INVENTORY}: expected Smithplates {version} for {target}")
     expected = members(target)
@@ -64,8 +84,11 @@ def verify(directory: Path, version: str, target: str) -> None:
         path = directory / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"expected a regular file: {name}")
-        if integrity(path.read_bytes()) != assets[name]:
+        entry = assets[name]
+        if (not isinstance(entry, dict) or type(entry.get("size")) is not int
+                or integrity(path.read_bytes()) != entry):
             raise ValueError(f"wrong SHA-256 or byte size: {name}")
+    return inventory
 
 
 if __name__ == "__main__":

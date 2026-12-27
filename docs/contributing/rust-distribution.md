@@ -2,8 +2,8 @@
 
 The [Rust distribution workflow](../../.github/workflows/rust-distribution.yml)
 uploads one GitHub Actions artifact containing the Linux x86-64 glibc CLI
-and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs
-and `smithplates-assets.json`.
+and Rust source archives, their SHA-256 files, the raw CLI, five trait IDLs,
+`smithplates-assets.json` and the dry-run executable manifest `rusty-smithy.json`.
 It has read-only repository access and publishes no release or crates.
 
 ## Start a build
@@ -29,11 +29,17 @@ The job installs the toolchain from `rust/rust-toolchain.toml` on Ubuntu
 loads an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary
 runner and repeats the probe. A failed probe stops the build.
 
-To reproduce the packaging step from the repository root:
+To reproduce the full dry run from the repository root, install the
+[build requirements](../usage/rust-install.md#build-and-verify-distributions)
+plus `uv`, JDK 17, Coursier (`coursier` or set `COURSIER=cs`) and `jq`.
+The first run can download Python dependencies and Smithy CLI 1.71.0.
 
 ```sh
-python3 scripts/rust-dist/package.py --verify
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
 python3 scripts/rust-dist/assets.py rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
+  rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
 ```
 
 Use the version in `rust/generator/Cargo.toml` and the native target.
@@ -42,6 +48,29 @@ binary archive. It compares two clean builds, checks the six files against
 the unpacked archive and tests missing files and same-length edits. The
 standalone process runs without the archive mounted. Local and manual
 branch dry runs leave tags and published assets untouched.
+
+### Executable manifest
+
+`--manifest` requires `--verify` on `x86_64-unknown-linux-gnu`. Omit it
+for the existing archive and standalone checks without Java or JSON Schema
+dependencies. Replacing the standalone files without `--manifest` removes
+any previous `rusty-smithy.json` from `rust/target/dist/`.
+The [manifest verifier](../../scripts/rust-dist/manifest.py)
+uses the [draft v1 schemas](../../scripts/rust-dist/schemas/v1/) pinned at
+`af5abb5b8b98462e424e75a1e272607395e78afe`. The snapshots omit the upstream
+`$id` lines. The verifier assigns local file URIs and resolves references
+offline. Update both schemas and the revision together.
+
+Both clean builds must produce identical manifests. The verifier checks
+the exact command, version, target and asset declarations, rehashes each
+file and checks its byte size against the inventory. It never runs the CLI.
+The separate installation test imports all five declared IDLs with Java
+Smithy and checks a shape from each in the projected JSON. It invokes the
+declared arguments in an empty output directory under Bubblewrap and
+compares the results with the archive install, including a Python template
+source edit and a TypeScript include edit.
+
+### Extended checks
 
 See [build requirements and offline checks](../usage/rust-install.md#build-and-verify-distributions).
 After [projecting the fixtures](rust-parity.md), run
@@ -73,8 +102,10 @@ complete line, including the filename, with its `.sha256` file.
    The checksum files alone cannot establish who built the archives.
    See [CLI installation](../usage/rust-install.md#verify-and-unpack).
 4. [Verify the standalone files](../usage/rust-install.md#verify-standalone-files)
-   against the inventory digest in the same run. The flat files and JSON
-   inventory are for dry runs only.
+   and compare `sha256sum rusty-smithy.json` with **Verify the executable
+   manifest and record its digest** in the same run. Run the `manifest.py`
+   command above with the extracted directory in place of `rust/target/dist`.
+   The flat files, inventory and manifest are for dry runs only.
 
 ## Publish manually
 
