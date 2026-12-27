@@ -70,6 +70,45 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
 }
 
 #[test]
+fn union_payloads_keep_sparse_values_and_check_enum_availability() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#Action":{"type":"union","members":{"copy":{"target":"demo.db#item"}}},
+        "demo.db#item":{"type":"structure","members":{
+            "times":{"target":"demo.db#Times","traits":{"smithy.api#required":{}}},
+            "states":{"target":"demo.db#States","traits":{"smithy.api#required":{}}}
+        }},
+        "demo.db#Times":{"type":"list","traits":{"smithy.api#sparse":{}},"member":{"target":"smithy.api#Timestamp"}},
+        "demo.db#States":{"type":"map","traits":{"smithy.api#sparse":{}},"value":{"target":"demo.db#key"}},
+        "demo.db#key":{"type":"enum","members":{"PENDING":{}}},
+        "shared#Status":{"type":"enum","members":{"NEW":{}}},
+        "demo.db#Copy":{"type":"operation","input":{"target":"demo.db#item"}}
+    }});
+    let ops = ["demo.db#Copy".to_owned()];
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &ops)
+        };
+        Cache::new(model).render(&v, &mut Programs::default())
+    };
+    let page = render(&model).unwrap();
+    assert!(page.contains("times: list[datetime | None]"));
+    assert!(page.contains("_map_json_timestamp(item) if item is not None else None"));
+    assert!(page.contains("states: dict[str, key | None]"));
+    assert!(page.contains("key(mapped_value) if mapped_value is not None else None"));
+    assert!(page.contains("for key_, mapped_value in"));
+    model["shapes"]["demo.db#States"]["value"]["target"] = json!("shared#Status");
+    assert!(
+        render(&model)
+            .unwrap_err()
+            .contains("enum shared#Status outside the service namespace")
+    );
+}
+
+#[test]
 fn union_payload_uses_its_service_timestamp_annotation() {
     let strategy = Strategy::new("python").unwrap();
     let model = json!({"shapes":{

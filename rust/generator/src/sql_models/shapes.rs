@@ -259,7 +259,7 @@ pub(crate) fn json_epoch_seconds(v: &View<'_>, owner: &str, member: &Value) -> b
             .any(|op| operation_references(v.shape(op)).any(|slot| slot["target"] == owner))
 }
 
-// Direct service models use Smithy timestamp and sparse collection metadata.
+// Direct service models use Smithy timestamp metadata.
 // Query parameters and synthesized rows use SQL types and datetime timestamps.
 fn python_type<'a>(
     v: &'a View<'_>,
@@ -285,11 +285,9 @@ fn python_type<'a>(
         let inner = &shape[if map { "value" } else { "member" }];
         let mut ty = python_type(v, target(inner)?, &Value::Null, direct, stack)?;
         stack.pop();
-        if direct
-            && !map
-            && [shape, member, inner]
-                .iter()
-                .any(|s| s["traits"].get("smithy.api#sparse").is_some())
+        if [shape, member, inner]
+            .iter()
+            .any(|s| s["traits"].get("smithy.api#sparse").is_some())
         {
             ty.push_str(" | None");
         }

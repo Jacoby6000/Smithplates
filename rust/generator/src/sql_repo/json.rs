@@ -28,22 +28,36 @@ impl Conversion {
 
 fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
     let dump = conversion == Conversion::Dump;
+    let local = |variable: &str| {
+        if matches!(ty.leaf(), Type::Model(id) if name(id) == variable) {
+            format!("{variable}_")
+        } else {
+            variable.to_owned()
+        }
+    };
     match ty {
+        Type::Optional(inner) => {
+            let item = expression(v, inner, value, conversion);
+            format!("({item} if {value} is not None else None)")
+        }
         Type::List(inner) => {
-            let item = expression(v, inner, "item", conversion);
+            let var = local("item");
+            let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("[{item} for item in {value}]")
+                format!("[{item} for {var} in {value}]")
             } else {
-                format!("[{item} for item in cast(list[object], {value})]")
+                format!("[{item} for {var} in cast(list[object], {value})]")
             }
         }
         Type::Map(inner) => {
-            let item = expression(v, inner, "mapped_value", conversion);
+            let key = local("key");
+            let var = local("mapped_value");
+            let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("{{key: {item} for key, mapped_value in {value}.items()}}")
+                format!("{{{key}: {item} for {key}, {var} in {value}.items()}}")
             } else {
                 format!(
-                    "{{str(key): {item} for key, mapped_value in cast(dict[str, object], {value}).items()}}"
+                    "{{str({key}): {item} for {key}, {var} in cast(dict[str, object], {value}).items()}}"
                 )
             }
         }
@@ -139,6 +153,18 @@ fn mapper(
     let mut fields = Vec::new();
     for (key, member) in members(shape) {
         let ty = Type::json_member(v, id, member)?;
+        if union
+            && let Type::Model(target) = ty.leaf()
+            && name(target) == "present"
+            && !matches!(
+                v.shape(target)["type"].as_str(),
+                Some("structure" | "union")
+            )
+        {
+            return Err(format!(
+                "SQL union {id} discriminator shadows payload type {target}"
+            ));
+        }
         let convert = |value: String, conversion| {
             let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
@@ -264,10 +290,8 @@ pub(crate) fn union_validators(
             ));
         }
     }
-    for local in ["data", "present", "item", "mapped_value", "key"] {
-        if usage.models.contains(local) || usage.enums.contains(local) {
-            return Err(format!("SQL union validator local shadows model {local}"));
-        }
+    if usage.models.contains("data") || usage.enums.contains("data") {
+        return Err("SQL union validator parameter shadows model data".into());
     }
     let mut helpers = Vec::new();
     model_mappings(v, &usage, Conversion::Validate, &mut helpers, programs)?;

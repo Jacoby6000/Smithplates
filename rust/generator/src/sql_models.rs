@@ -189,8 +189,8 @@ impl<'a> Cache<'a> {
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
         let body = match v.template {
             "models/models.ssp" => {
-                // Direct service shapes use declaration order and Smithy timestamp
-                // and collection semantics. Other services can use the same ID as a SQL row.
+                // Direct service shapes use declaration order and Smithy timestamps.
+                // Other services can use the same ID as a SQL row.
                 let keys = shapes
                     .models
                     .iter()
