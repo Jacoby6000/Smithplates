@@ -17,6 +17,9 @@ STRUCTURE = "py_models/structure.py"
 ENUM = "py_models/enum.py"
 UNION = "py_models/union.py"
 SQL = "sql_models/protocol.py.askama"
+METHOD = "sql_repo/method.py.askama"
+SQLITE = "sql_support/sqlite_transaction.py.askama"
+POSTGRES = "sql_support/postgres_transaction.py.askama"
 
 
 class ScaleTest(unittest.TestCase):
@@ -37,6 +40,9 @@ class ScaleTest(unittest.TestCase):
             ENUM: b"class Color: pass\n",
             UNION: b"class Choice: pass\n",
             SQL: b"class Repository: pass\n",
+            METHOD: b"def find(): pass\n",
+            SQLITE: b"def sqlite_transaction(): pass\n",
+            POSTGRES: b"def postgres_transaction(): pass\n",
         }
         self.rendered = (SERVER, CLIENT, BINDINGS, STRUCTURE, SQL)
         for name, data in self.pages.items():
@@ -176,6 +182,23 @@ class ScaleTest(unittest.TestCase):
         del self.python["http"]
         self.rendered = (SQL,)
         self.benchmark(*self.runtime, durations=[1] * 7)
+
+    def test_enabled_dialects_require_method_and_transaction_markers(self):
+        del self.python["http"]
+        for sqlite, postgres, helpers in [
+            (True, False, (SQLITE,)),
+            (False, True, (POSTGRES,)),
+            (True, True, (SQLITE, POSTGRES)),
+        ]:
+            with self.subTest(helpers=helpers):
+                self.python["sql"].update(
+                    sqlite={"enable": sqlite}, postgres={"enable": postgres}
+                )
+                self.rendered = (SQL, METHOD, *helpers)
+                self.benchmark(*self.runtime, durations=[1] * 7)
+                for name in (METHOD, *helpers):
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.benchmark(*self.runtime, durations=[1], ignore=name)
 
     def test_static_only_workload_fails_before_timing(self):
         del self.python["sql"]

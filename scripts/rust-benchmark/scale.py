@@ -133,6 +133,15 @@ def probe_pages(python):
         yield ("py_models/structure.py", "py_models/enum.py", "py_models/union.py")
     if "sql" in features:
         yield ("sql_models/protocol.py.askama",)
+        dialects = [
+            name
+            for name in ("sqlite", "postgres")
+            if (features["sql"].get(name) or {}).get("enable") is True
+        ]
+        if dialects:
+            yield ("sql_repo/method.py.askama",)
+        for dialect in dialects:
+            yield (f"sql_support/{dialect}_transaction.py.askama",)
 
 
 def check_sources(binary, model, settings, sources):

@@ -184,10 +184,11 @@ done
 
 Before timing, the script edits disposable copies and requires markers
 from each selected renderer: FastAPI, HTTPX, operation bindings, models
-and SQL protocols. Use workloads that emit those pages. Static-only outputs
-and protected HTTP services cannot run the edit probe. The timed runs use
-the unmodified files. The source manifest covers all seven Python template
-directories, including unused pages.
+and SQL protocols. With SQL dialects enabled, it also checks a repository
+method and each dialect's transaction helper. Use workloads that emit
+those pages. Static-only outputs and protected HTTP services cannot run
+the edit probe. The timed runs use the unmodified files. The source manifest
+covers all seven Python template directories, including unused pages.
 
 Both modes use the same typed Rust views, output plan, static deck assets,
 DDL and repository assembly. Runtime mode loads, checks and interprets each
@@ -211,6 +212,13 @@ The fixed parsing cost matters most for small projects. Timings vary
 with machine load: a separate 16-pair run during other builds measured
 1.61×, 1.37×, 1.52×, 1.04× and 1.06× respectively. All paths, bytes and
 diagnostics matched in both runs.
+
+To check the overall speedup at 1,000 operations, a separate run compared
+the original Rust CLI (`689ccbb8`) with both modes of `b57f0857`. After
+one warmup, the six rounds used all six possible execution orders. Median
+times were 28,722 ms for the original, 470 ms bundled and 499 ms with
+runtime sources. Median within-round speedups were 62.23× and 57.53×.
+All 2,057 files and both diagnostic streams matched.
 
 On the 300-operation runtime case, Callgrind attributed 19.94 million
 instructions to loading and checking pages (`external::compile`) and 29.65
