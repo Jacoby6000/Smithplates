@@ -112,8 +112,12 @@ def runtime_settings(settings, root):
 
 
 def probe_pages(python):
-    http = python.get("http", {})
-    defaults = {"models"} | (http.keys() & {"server", "client"})
+    # Only feature keys are case insensitive. Null HTTP sides are absent.
+    features = {key.lower(): value for key, value in python.items()}
+    http = features.get("http", {})
+    defaults = {"models"} | {
+        side for side in ("server", "client") if isinstance(http.get(side), dict)
+    }
     targets = {
         target
         for output in http.get("outputs", [])
@@ -127,7 +131,7 @@ def probe_pages(python):
         yield ("py_bindings/operation_bindings.py",)
     if "models" in targets:
         yield ("py_models/structure.py", "py_models/enum.py", "py_models/union.py")
-    if "sql" in python:
+    if "sql" in features:
         yield ("sql_models/protocol.py.askama",)
 
 

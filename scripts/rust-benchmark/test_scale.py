@@ -156,6 +156,22 @@ class ScaleTest(unittest.TestCase):
         self.rendered = (CLIENT, BINDINGS, STRUCTURE)
         self.benchmark(*self.runtime, durations=[1] * 7)
 
+    def test_mixed_case_features_require_both_sets_of_markers(self):
+        self.python = {"HTTP": self.python["http"], "SqL": self.python["sql"]}
+        for name in (SERVER, SQL):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                self.benchmark(*self.runtime, durations=[1], ignore=name)
+
+    def test_null_sides_are_absent_and_empty_objects_are_enabled(self):
+        for side, page in (("client", CLIENT), ("server", SERVER)):
+            with self.subTest(side=side):
+                self.python["http"].update(server=None, client=None)
+                self.python["http"][side] = {}
+                self.rendered = (page, BINDINGS, STRUCTURE, SQL)
+                self.benchmark(*self.runtime, durations=[1] * 7)
+                with self.assertRaisesRegex(ValueError, page):
+                    self.benchmark(*self.runtime, durations=[1], ignore=page)
+
     def test_sql_only_probes_protocol(self):
         del self.python["http"]
         self.rendered = (SQL,)
