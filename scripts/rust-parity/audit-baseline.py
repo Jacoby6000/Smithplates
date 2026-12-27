@@ -12,6 +12,16 @@ from zipfile import ZipFile
 
 PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
 MANIFEST = Path("scripts/rust-parity/v0.12.1.sha256")
+SCALA = "scripts/rust-parity/v0.12.1"
+FETCH_CLIENTS = {
+    f"templates/typescript/tests/{fixture}/expected/src/generated/example/{client}"
+    for fixture, client in (
+        ("http-fetch-auth-client-api", "authApi/clients/authClient.ts"),
+        ("http-fetch-auth-client-api", "queryAuthApi/clients/queryAuthClient.ts"),
+        ("http-fetch-combined-api", "warehouseApi/clients/warehouseClient.ts"),
+        ("http-fetch-websocket-api", "chatApi/clients/roomsClient.ts"),
+    )
+}
 ROUTING = (
     "templates/python/tests/http-fastapi-routing-api/expected/src/generated/"
     "smithplates/codegen/http/request_validation.py"
@@ -28,6 +38,8 @@ TREES = (
 
 
 def group(path):
+    if path.startswith(SCALA + "/"):
+        return SCALA
     if path.startswith("templates/"):
         parts = path.split("/")
         if len(parts) >= 5 and parts[2] == "tests":
@@ -47,16 +59,32 @@ def pinned_files():
                 yield path, archive.read(RESOURCE if path == ROUTING else path)
 
 
-def working_files(expected):
+def tracked_files(roots):
     for mode in ("--cached", "--others"):
-        command = ["git", "ls-files", "-z", mode, "--exclude-standard", "--", *expected]
+        command = ["git", "ls-files", "-z", mode, "--exclude-standard", "--", *roots]
         for path in os.fsdecode(subprocess.check_output(command)).split("\0"):
-            if group(path) not in expected:
+            if group(path) not in roots:
                 continue
             file = Path(path)
             if mode == "--others" or not file.is_file() or file.is_symlink():
                 sys.exit(f"Expected a tracked regular file: {path}")
             yield path, file.read_bytes()
+
+
+def working_files(expected):
+    originals = {path.removeprefix(SCALA + "/"): data for path, data in tracked_files([SCALA])}
+    if originals.keys() != FETCH_CLIENTS:
+        sys.exit(f"Unexpected or missing Scala references: {originals.keys() ^ FETCH_CLIENTS}")
+
+    for path, data in tracked_files(expected):
+        if path in FETCH_CLIENTS:
+            original = originals[path]
+            before = b"    this.fetchFn = fetchFn;\n"
+            after = b"    this.fetchFn = fetchFn.bind(globalThis);\n"
+            if original.count(before) != 1 or data != original.replace(before, after):
+                sys.exit(f"Expected only the fetch receiver correction: {path}")
+            data = original
+        yield path, data
 
 
 def hashes(files):

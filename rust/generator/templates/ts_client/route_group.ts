@@ -34,7 +34,7 @@ export class {{ class }} {
 
   constructor(baseUrl: string, fetchFn: typeof fetch = fetch{% if auth %}, authProvider?: AuthProvider{% endif %}) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.fetchFn = fetchFn;
+    this.fetchFn = fetchFn.bind(globalThis);
 {%- if auth %}
     this.authProvider = authProvider;
 {%- endif %}
