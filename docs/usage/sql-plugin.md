@@ -243,10 +243,19 @@ keys from inserts. Repository methods reject strings for UUID arguments
 with `TypeError`; use `None` for a nullable column. At an HTTP boundary,
 convert the returned UUID to text with `str(value)`.
 
-PostgreSQL uses Psycopg's native UUID adapter. SQLite stores canonical
-hyphenated text. Reads parse that text, so check existing data for invalid
-UUIDs before upgrading. UUID values inside typed JSON fields and collections
-also round-trip as strings in storage. The SQL schema stays unchanged.
+PostgreSQL uses Psycopg's native UUID adapter. SQLite binds lowercase,
+hyphenated text. SQLite compares TEXT keys literally, so even valid uppercase
+or unhyphenated UUIDs can miss lookups. **Before upgrading**, check existing
+UUID columns for invalid values and for distinct keys that normalize to the
+same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
+and all dependent references together in one migration.
+
+Typed JSON fields store UUIDs as strings. Sparse lists and maps preserve
+`None` elements and values. When an insert result also serves as a JSON
+structure, declare its UUID fields with `@sqlUuid` or use separate shapes.
+Generation rejects conflicting inferred and declared types. Generated
+lifecycle tests require a single primary key; composite keys remain available
+in repository methods.
 
 ## Python JSON value mapping
 

@@ -1,4 +1,4 @@
-use crate::{View, external::Programs};
+use crate::{View, external::Programs, sql_models::uuid_module};
 use askama::Template;
 
 pub(super) fn row_args(postgres: bool, named: bool) -> &'static str {
@@ -36,7 +36,7 @@ pub(super) fn render(
         result: match reader {
             "epoch_seconds" => "datetime",
             "decimal" => "Decimal",
-            "uuid" => "uuid.UUID",
+            "uuid" => &format!("{}.UUID", uuid_module(v)),
             _ => reader,
         },
         postgres,
@@ -45,6 +45,24 @@ pub(super) fn render(
         key: if named { "column" } else { "index" },
     };
     programs.page(v, "sql_repo/reader.py.askama", &page)
+}
+
+#[derive(Template)]
+#[template(path = "sql_repo/require_uuid.py.askama", escape = "none")]
+struct RequireUuid {
+    module: String,
+}
+
+crate::expose!(RequireUuid { module });
+
+pub(super) fn require_uuid(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
+    programs.page(
+        v,
+        "sql_repo/require_uuid.py.askama",
+        &RequireUuid {
+            module: uuid_module(v),
+        },
+    )
 }
 
 #[derive(Template)]

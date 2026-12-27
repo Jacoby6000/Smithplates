@@ -11,8 +11,28 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
-pub(crate) use shapes::uuid_type;
 use shapes::{Closure, Shapes, members};
+pub(crate) use shapes::{annotation, uuid_module, uuid_type};
+
+pub(crate) fn validate_json_outputs(v: &View<'_>, json: &BTreeSet<String>) -> Result<(), String> {
+    let shapes = &v.model["shapes"];
+    let returning = shapes::insert_tables(shapes, &operations::ordered(v))?;
+    for output in json {
+        let Some(&table) = returning.get(output.as_str()) else {
+            continue;
+        };
+        for (key, member) in members(&shapes[output]) {
+            if crate::ddl::uuid_member(shapes, &shapes[table]["members"][key])
+                && !crate::ddl::uuid_member(shapes, member)
+            {
+                return Err(format!(
+                    "{output}${key}: conflicting UUID mapping for insert output and @sqlJson; declare @sqlUuid or use separate shapes"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Shared by services in one Python output plan. Package imports and operation
 /// bindings still come from the individual service view.
@@ -83,24 +103,26 @@ struct Protocol<'a> {
     operations: Vec<Operation>,
 }
 
-struct Imports {
-    uuid: bool,
+pub(crate) struct Imports {
+    pub uuid: bool,
+    pub uuid_module: String,
     dataclass: bool,
-    datetime: bool,
-    decimal: bool,
+    pub datetime: bool,
+    pub decimal: bool,
     protocol: bool,
-    local: BTreeMap<String, LocalImport>,
+    pub local: BTreeMap<String, LocalImport>,
 }
 
-struct LocalImport {
-    class: Option<String>,
-    models: BTreeSet<String>,
+pub(crate) struct LocalImport {
+    pub class: Option<String>,
+    pub models: BTreeSet<String>,
 }
 
 crate::expose!(Models<'_> { imports, aliases, unions, structures });
 crate::expose!(Protocol<'_> { imports, service, results, operations });
 crate::expose!(Imports {
     uuid,
+    uuid_module,
     dataclass,
     datetime,
     decimal,
@@ -118,6 +140,19 @@ crate::expose!(Operation {
 });
 
 impl Imports {
+    pub(crate) fn protocol<'a>(
+        v: &View<'_>,
+        types: impl Iterator<Item = &'a str>,
+    ) -> Result<Self, String> {
+        let shapes = Shapes::collect(
+            &v.model["shapes"],
+            &mut None,
+            v.service,
+            &operations::ordered(v),
+        )?;
+        Ok(Self::new(v, &shapes, types, false, true))
+    }
+
     fn new<'a>(
         v: &View<'_>,
         shapes: &Shapes<'_>,
@@ -163,7 +198,9 @@ impl Imports {
             }
         }
         Self {
-            uuid: used.contains("uuid.UUID") || (!protocol && !shapes.aliases.is_empty()),
+            uuid: used.iter().any(|ty| ty.ends_with(".UUID"))
+                || (!protocol && !shapes.aliases.is_empty()),
+            uuid_module: uuid_module(v),
             dataclass,
             datetime: used.contains("datetime"),
             decimal: used.contains("Decimal"),

@@ -125,6 +125,8 @@ pub(super) fn sample(
         let path = format!("{fetched}.{key}");
         let expr = if param.optional() {
             "None".into()
+        } else if crate::ddl::uuid_member(&v.model["shapes"], param.member) {
+            sampler.literal(param.member, param.column())?
         } else {
             sampler.literal(param.member, key)?
         };

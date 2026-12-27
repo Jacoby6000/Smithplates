@@ -25,8 +25,8 @@ def _read_{{ reader }}{% if named %}_col{% endif %}({{ args }}) -> {{ result }}:
     return parsed.astimezone(timezone.utc)
 {% else if reader == "epoch_seconds" %}    return datetime.fromtimestamp({% if postgres || named %}float(cast(Decimal, row[{{ key }}])){% else %}cast(float, row[{{ key }}]){% endif %}, tz=timezone.utc)
 {% else if reader == "uuid" %}    value = row[{{ key }}]
-    if isinstance(value, uuid.UUID):
+    if isinstance(value, {{ result }}):
         return value
-    return uuid.UUID(cast(str, value))
+    return {{ result }}(cast(str, value))
 {% else %}    return cast({{ result }}, row[{{ key }}])
 {% endif %}

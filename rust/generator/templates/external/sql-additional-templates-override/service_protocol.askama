@@ -3,7 +3,7 @@ from __future__ import annotations
 
 # custom protocol override
 {% let protocol = sql_protocol -%}
-{% if protocol.uuid %}import uuid
+{% if protocol.uuid %}import uuid{% if protocol.uuid_module != "uuid" %} as {{ protocol.uuid_module }}{% endif %}
 {% endif %}{% if !protocol.results.is_empty() %}from dataclasses import dataclass
 {% endif %}{% if protocol.datetime %}from datetime import datetime
 {% endif %}{% if protocol.decimal %}from decimal import Decimal

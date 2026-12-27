@@ -220,6 +220,42 @@ fn escapes_enum_labels_and_orders_by_member_name() {
 }
 
 #[test]
+fn uuid_keys_follow_renamed_foreign_key_chains_and_stop_at_cycles() {
+    let mut middle = fk("app#Root");
+    middle["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+    middle["traits"]["smithplates.codegen.sql#sqlColumn"] = json!({"name":"middle_pk"});
+    let mut parent = fk("app#Middle");
+    parent["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "middle_pk".into();
+    let mut cyclic = fk("app#Cycle");
+    cyclic["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+    let model = model(json!({
+        "app#Root":table("roots", json!({"id":{"target":"smithy.api#String","traits":{
+            "smithplates.codegen.sql#sqlAutoUuid":{}, "smithplates.codegen.sql#sqlPrimaryKey":{}
+        }}})),
+        "app#Middle":table("middles", json!({"id":middle})),
+        "app#Child":table("children", json!({"id":id(), "parent":parent})),
+        "app#Cycle":table("cycles", json!({"id":cyclic}))
+    }));
+    let files = migrations(&model, &settings()).unwrap();
+    assert!(
+        files[1]
+            .1
+            .contains("parent UUID /* FK -> middles (middle_pk) */")
+    );
+    assert!(files[1].1.contains("middle_pk UUID NOT NULL"));
+    assert_eq!(files[1].1.matches("gen_random_uuid()").count(), 1);
+    let shapes = &model["shapes"];
+    assert!(super::uuid_member(
+        shapes,
+        &shapes["app#Child"]["members"]["parent"]
+    ));
+    assert!(!super::uuid_member(
+        shapes,
+        &shapes["app#Cycle"]["members"]["id"]
+    ));
+}
+
+#[test]
 fn reject_conflicting_uuid_storage_and_foreign_key_types() {
     let uuid = json!({"target":"smithy.api#String","traits":{
         "smithplates.codegen.sql#sqlUuid":{},

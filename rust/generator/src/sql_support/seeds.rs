@@ -38,6 +38,7 @@ fn reference<'a>(
 fn collect<'a>(
     v: &'a View<'_>,
     table: &'a str,
+    incoming: Option<(&'a str, &'a str)>,
     path: &mut Vec<&'a str>,
     seeds: &mut Vec<Seed<'a>>,
 ) -> Result<(), String> {
@@ -49,13 +50,16 @@ fn collect<'a>(
         if path.contains(&target) {
             continue;
         }
-        collect(v, target, path, seeds)?;
+        let input = incoming
+            .filter(|(column, _)| *column == field.column())
+            .map_or(field.column(), |(_, seed)| seed);
+        collect(v, target, Some((key.column(), input)), path, seeds)?;
         if let Some(seed) = seeds.iter_mut().find(|s| s.table == target) {
-            seed.values.insert(key.column(), field.column());
+            seed.values.insert(key.column(), input);
         } else {
             seeds.push(Seed {
                 table: target,
-                values: BTreeMap::from([(key.column(), field.column())]),
+                values: BTreeMap::from([(key.column(), input)]),
             });
         }
     }
@@ -74,11 +78,7 @@ fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<
     let suffix = suffix(seed, updated);
     let value = match shape["type"].as_str().unwrap_or_default() {
         _ if !traits["smithplates.codegen.sql#sqlJson"].is_null() => "'{}'".into(),
-        "string"
-            if !traits["smithplates.codegen.sql#sqlAutoUuid"].is_null()
-                || !traits["smithplates.codegen.sql#sqlUuid"].is_null()
-                || !shape["traits"]["smithplates.codegen.sql#sqlUuid"].is_null() =>
-        {
+        "string" if crate::ddl::uuid_member(&v.model["shapes"], field.member) => {
             quote(&uuid::sample(&suffix))
         }
         "string" => quote(&format!("integration-{suffix}")),
@@ -114,7 +114,7 @@ fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<
 
 pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, String> {
     let mut seeds = Vec::new();
-    collect(v, table, &mut Vec::new(), &mut seeds)?;
+    collect(v, table, None, &mut Vec::new(), &mut seeds)?;
     let mut statements = Vec::new();
     for updated in [false, true] {
         for seed in &seeds {

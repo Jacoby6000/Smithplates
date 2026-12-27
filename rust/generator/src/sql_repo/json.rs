@@ -10,7 +10,14 @@ use std::collections::BTreeSet;
 fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
     match ty {
         Type::Uuid(_) if dump => format!("str(_require_uuid({value}))"),
-        Type::Uuid(_) => format!("uuid.UUID(cast(str, {value}))"),
+        Type::Uuid(_) => format!(
+            "{}.UUID(cast(str, {value}))",
+            crate::sql_models::uuid_module(v)
+        ),
+        Type::Nullable(inner) => {
+            let item = expression(v, inner, value, dump);
+            format!("({item} if {value} is not None else None)")
+        }
         Type::List(inner) => {
             let item = expression(v, inner, "item", dump);
             if dump {

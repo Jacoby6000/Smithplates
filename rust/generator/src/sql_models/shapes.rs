@@ -181,12 +181,22 @@ impl<'a> Shapes<'a> {
     }
 }
 
-pub(crate) fn uuid_type<'a>(v: &View<'_>, id: &'a str, member: &Value) -> Option<&'a str> {
+pub(crate) fn uuid_module(v: &View<'_>) -> String {
+    let mut binding = String::from("uuid");
+    if let Some(shapes) = v.model["shapes"].as_object() {
+        while shapes.keys().any(|id| name(id) == binding) {
+            binding.push('_');
+        }
+    }
+    binding
+}
+
+pub(crate) fn uuid_type(v: &View<'_>, id: &str, member: &Value) -> Option<String> {
     (has(v.shape(id), UUID) || uuid_member(&v.model["shapes"], member)).then(|| {
         if namespace(id) == "smithy.api" {
-            "uuid.UUID"
+            format!("{}.UUID", uuid_module(v))
         } else {
-            name(id)
+            name(id).into()
         }
     })
 }
@@ -248,14 +258,10 @@ pub(super) fn model(
                 let uuid = uuid_member(&v.model["shapes"], column);
                 let declared = uuid_member(&v.model["shapes"], member);
                 if uuid && !declared && v.shape(target(member)?)["type"] == "string" {
+                    let suffix = if optional { " | None" } else { "" };
                     return Ok(Field {
                         name: key.into(),
-                        ty: if optional {
-                            "uuid.UUID | None"
-                        } else {
-                            "uuid.UUID"
-                        }
-                        .into(),
+                        ty: format!("{}.UUID{suffix}", uuid_module(v)),
                     });
                 }
                 if uuid != declared {
@@ -298,11 +304,20 @@ fn field(
     })
 }
 
-pub(super) fn output_type(v: &View<'_>, id: &str) -> Result<String, String> {
-    python_type(v, id, &Value::Null, false, &mut Vec::new())
+pub(crate) fn annotation(
+    v: &View<'_>,
+    id: &str,
+    member: &Value,
+    optional: bool,
+) -> Result<String, String> {
+    let mut ty = python_type(v, id, member, false, &mut Vec::new())?;
+    if optional {
+        ty.push_str(" | None");
+    }
+    Ok(ty)
 }
 
-// Direct service models use Smithy timestamp and sparse collection metadata.
+// Direct service models use Smithy timestamp metadata.
 // Query parameters and synthesized rows use SQL types and datetime timestamps.
 fn python_type<'a>(
     v: &'a View<'_>,
@@ -319,7 +334,7 @@ fn python_type<'a>(
         if shape["type"] != "string" {
             return Err(format!("@sqlUuid requires a string target, got {id}"));
         }
-        return Ok(ty.to_owned());
+        return Ok(ty);
     }
     let kind = shape["type"].as_str().unwrap_or("");
     if matches!(kind, "list" | "set" | "map") {
@@ -331,12 +346,7 @@ fn python_type<'a>(
         let inner = &shape[if map { "value" } else { "member" }];
         let mut ty = python_type(v, target(inner)?, inner, direct, stack)?;
         stack.pop();
-        if direct
-            && !map
-            && [shape, member, inner]
-                .iter()
-                .any(|s| s["traits"].get("smithy.api#sparse").is_some())
-        {
+        if has(shape, "smithy.api#sparse") {
             ty.push_str(" | None");
         }
         return Ok(if map {

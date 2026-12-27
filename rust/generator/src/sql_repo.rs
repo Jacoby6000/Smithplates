@@ -9,7 +9,7 @@ mod readers;
 mod tests;
 mod types;
 
-use crate::{View, external::Programs, name};
+use crate::{View, external::Programs, name, sql_models::uuid_module};
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -66,9 +66,9 @@ impl Usage {
     fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
         match ty.leaf() {
             Type::Uuid(ty) => {
-                self.uuid |= ty == "uuid.UUID" || json;
+                self.uuid |= ty.ends_with(".UUID") || json;
                 self.uuid_bind |= json;
-                if ty != "uuid.UUID" {
+                if !ty.ends_with(".UUID") {
                     self.models.insert(ty.clone());
                 }
             }
@@ -150,6 +150,9 @@ impl Usage {
                 }
             }
         }
+        if !usage.closure.is_empty() {
+            crate::sql_models::validate_json_outputs(v, &usage.closure)?;
+        }
         Ok(usage)
     }
 
@@ -171,7 +174,12 @@ impl Usage {
             text.push_str("import sqlite3\n");
         }
         if self.uuid || self.uuid_bind || readers("uuid") {
-            text.push_str("import uuid\n");
+            let module = uuid_module(v);
+            text.push_str("import uuid");
+            if module != "uuid" {
+                write!(text, " as {module}").unwrap();
+            }
+            text.push('\n');
         }
         if self.datetime {
             text.push_str("from datetime import datetime");
@@ -303,11 +311,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         }
     }
     if usage.uuid_bind {
-        helpers.push(programs.verbatim(
-            v,
-            "sql_repo/require_uuid.py",
-            include_str!("../templates/sql_repo/require_uuid.py"),
-        )?);
+        helpers.push(readers::require_uuid(v, programs)?);
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {

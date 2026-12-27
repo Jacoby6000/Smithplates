@@ -110,6 +110,7 @@ fn describe<'a>(v: &'a View<'a>, ty: Type, value: Data<'a>) -> Result<Value> {
             "datetime",
             "decimal",
             "uuid",
+            "uuid_module",
         ],
         Method => &["name", "response", "parameters"],
         Parameter => &["name", "ty"],

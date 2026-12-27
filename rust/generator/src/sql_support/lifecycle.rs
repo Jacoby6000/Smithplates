@@ -123,11 +123,7 @@ impl<'a> Operation<'a> {
 }
 
 pub(super) fn eligible(v: &View<'_>) -> bool {
-    [Kind::Insert, Kind::Select].into_iter().all(|kind| {
-        v.operations
-            .iter()
-            .any(|id| Operation::parse(id, v.shape(id)).is_some_and(|op| op.kind == kind))
-    })
+    !lifecycle(v).is_empty()
 }
 
 // Keep declaration order when several operations serve the same role.
@@ -153,10 +149,10 @@ fn operations<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
         .collect()
 }
 
-fn lifecycle<'a>(operations: &[Operation<'a>]) -> Vec<Operation<'a>> {
+fn lifecycle<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
     let mut tables: Vec<Vec<Operation<'a>>> = Vec::new();
     let mut indices = HashMap::new();
-    for &op in operations {
+    for op in operations(v) {
         let index = indices.entry(op.table).or_insert_with(|| {
             tables.push(Vec::new());
             tables.len() - 1
@@ -169,9 +165,14 @@ fn lifecycle<'a>(operations: &[Operation<'a>]) -> Vec<Operation<'a>> {
         .filter(|group| {
             group.iter().any(|op| op.kind == Kind::Insert)
                 && group.iter().any(|op| op.kind == Kind::Select)
+                && samples::fields(v.shape(group[0].table))
+                    .iter()
+                    .filter(|f| f.primary())
+                    .count()
+                    == 1
         })
         .max_by_key(Vec::len)
-        .unwrap_or_else(|| operations.to_vec())
+        .unwrap_or_default()
 }
 
 fn directory(v: &View<'_>) -> String {
@@ -237,7 +238,7 @@ impl Imports {
 }
 
 pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, String> {
-    let ops = lifecycle(&operations(v));
+    let ops = lifecycle(v);
     let find = |kind| ops.iter().copied().find(|op| op.kind == kind);
     let (Some(insert), Some(select)) = (find(Kind::Insert), find(Kind::Select)) else {
         return Ok(None);

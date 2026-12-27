@@ -40,6 +40,7 @@ pub(super) enum Type {
     Model(String),
     List(Box<Type>),
     Map(Box<Type>),
+    Nullable(Box<Type>),
 }
 
 crate::expose!(self::Type {} computed { python: Text });
@@ -57,7 +58,7 @@ impl Type {
         let id = target(member)?;
         let shape = v.shape(id);
         if let Some(ty) = crate::sql_models::uuid_type(v, id, member) {
-            return Ok(Self::Uuid(ty.into()));
+            return Ok(Self::Uuid(ty));
         }
         let ty = shape["type"].as_str().unwrap_or_else(|| name(id));
         let primitive = match ty {
@@ -78,7 +79,10 @@ impl Type {
                 }
                 path.push(id);
                 let child = if ty == "list" { "member" } else { "value" };
-                let inner = Box::new(Self::resolve(v, &shape[child], path)?);
+                let mut inner = Box::new(Self::resolve(v, &shape[child], path)?);
+                if has(shape, "smithy.api#sparse") {
+                    inner = Box::new(Self::Nullable(inner));
+                }
                 path.pop();
                 return Ok(if ty == "list" {
                     Self::List(inner)
@@ -94,7 +98,7 @@ impl Type {
 
     pub fn leaf(&self) -> &Self {
         match self {
-            Self::List(inner) | Self::Map(inner) => inner.leaf(),
+            Self::List(inner) | Self::Map(inner) | Self::Nullable(inner) => inner.leaf(),
             _ => self,
         }
     }
@@ -104,6 +108,7 @@ impl Type {
             Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("list[{}]", inner.python()),
             Self::Map(inner) => format!("dict[str, {}]", inner.python()),
+            Self::Nullable(inner) => format!("{} | None", inner.python()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => match *ty {
                 "String" => "str",
@@ -126,6 +131,7 @@ impl Type {
             Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
             Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
+            Self::Nullable(inner) => format!("Nullable[{}]", inner.sql_name()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => (*ty).into(),
         }

@@ -66,6 +66,37 @@ fn schema() -> Value {
 }
 
 #[test]
+fn json_insert_wrapper_requires_matching_uuid_fields() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["smithy.api#String"] = json!({"type":"string"});
+    shapes["sample#Event"]["members"]["id"] = json!({"target":"smithy.api#String",
+        "traits":{"smithplates.codegen.sql#sqlAutoUuid":{}}});
+    shapes["sample#Event"]["members"]["data"] = json!({"target":"sample#Created",
+        "traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["sample#Created"] = json!({"type":"structure","members":{
+        "id":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["sample#Create"] = json!({"type":"operation",
+        "traits":{"smithplates.codegen.sql#sqlDeriveInsert":{"targetTable":"sample#Event"}},
+        "input":{"target":"smithplates.codegen.sql#DerivedStruct"},"output":{"target":"sample#Created"}});
+    for pg in [false, true] {
+        let error = generate(&model, &Value::Null, pg).unwrap_err();
+        assert!(
+            error.contains("sample#Created$id: conflicting UUID mapping"),
+            "{error}"
+        );
+    }
+    model["shapes"]["sample#Created"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
+        json!({});
+    for pg in [false, true] {
+        let text = generate(&model, &Value::Null, pg).unwrap();
+        assert!(text.contains("str(_require_uuid(value.id))"));
+        assert!(text.contains("uuid.UUID(cast(str, data[\"id\"]))"));
+    }
+}
+
+#[test]
 fn canonical_operation_ids_follow_service_declaration_order() {
     let mut model = schema();
     let shapes = &mut model["shapes"];

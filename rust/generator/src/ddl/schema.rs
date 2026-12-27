@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const TABLE: &str = "smithplates.codegen.sql#sqlTable";
 const COLUMN: &str = "smithplates.codegen.sql#sqlColumn";
@@ -233,7 +233,7 @@ fn column_type<'a>(
     }
 }
 
-fn foreign_key<'a>(
+fn reference<'a>(
     shapes: &'a Value,
     source: &str,
     name: &str,
@@ -270,6 +270,27 @@ fn declared_uuid(shapes: &Value, member: &Value) -> bool {
         || member["target"]
             .as_str()
             .is_some_and(|id| shapes[id]["traits"].get(UUID).is_some())
+}
+
+// Keep the immediate constraint, but inherit storage through the key chain.
+fn foreign_key<'a>(
+    shapes: &'a Value,
+    source: &str,
+    name: &str,
+    foreign: &'a Value,
+) -> Result<(ForeignKey<'a>, Option<&'a Value>), String> {
+    let (key, mut member) = reference(shapes, source, name, foreign)?;
+    let mut seen = HashSet::new();
+    while let Some(fk) = member.and_then(|m| m["traits"].get(FOREIGN)) {
+        let Ok((target, Some(next))) = reference(shapes, "", "", fk) else {
+            break;
+        };
+        if !seen.insert((target.id, target.column)) {
+            break;
+        }
+        member = Some(next);
+    }
+    Ok((key, member))
 }
 
 /// Follow the same physical column as DDL, including renamed and self-referencing keys.

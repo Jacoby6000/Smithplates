@@ -1,6 +1,6 @@
 use super::shapes::{
-    DERIVED, PRIMARY, TABLE, UNIT, columns, generated, has, managed_timestamp, members, model,
-    output_type, parameter, required, target,
+    DERIVED, PRIMARY, TABLE, UNIT, annotation, columns, generated, has, managed_timestamp, members,
+    model, parameter, required, target,
 };
 use super::{Field, Model};
 use crate::{View, name};
@@ -117,7 +117,7 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
     } else if let Some(key) = insert_key {
         responses.push(key);
     } else if output != UNIT {
-        responses.push(output_type(v, output)?);
+        responses.push(annotation(v, output, &Value::Null, false)?);
     }
     if matches!(query, Some((Query::SelectOne, _))) {
         responses.push("None".to_owned());

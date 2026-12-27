@@ -218,6 +218,57 @@ fn seeds_foreign_keys_in_dependency_order_and_omits_optional_references() {
 }
 
 #[test]
+fn samples_and_seeds_share_renamed_uuid_references_through_updates() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Root"] = shapes["sample.db#Record"].clone();
+    shapes["sample.db#Root"]["traits"][TABLE]["name"] = "roots".into();
+    shapes["sample.db#Middle"] = json!({"type":"structure","traits":{(TABLE):{"name":"middles"}},
+    "members":{"id":{"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlPrimaryKey":{},
+        "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Root"}
+    }}}});
+    shapes["sample.db#Record"]["members"]["parent"] = json!({"target":"smithy.api#String","traits":{
+        "smithy.api#required":{}, "smithplates.codegen.sql#sqlColumn":{"name":"parent_fk"},
+        "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Middle"}
+    }});
+    shapes["sample.db#Update"] = json!({"type":"operation",
+        "traits":{"smithplates.codegen.sql#sqlDeriveUpdate":{"targetTable":"sample.db#Record"}},
+        "input":{"target":"smithplates.codegen.sql#DerivedStruct"},"output":{"target":"smithy.api#Boolean"}});
+    for template in [SQLITE, POSTGRES] {
+        let text = generate(&model, &Value::Null, template);
+        for (method, value) in [
+            ("save_record", "f5385556-205b-3c6f-9923-991ad8ff031a"),
+            ("update", "6aa3a15f-efec-33d3-9c0f-f20c17932596"),
+        ] {
+            for table in ["roots", "middles"] {
+                assert!(text.contains(&format!("INSERT INTO {table} (id) VALUES ('{value}')")));
+            }
+            assert!(text.contains(&format!("{method}(parent=uuid.UUID(\"{value}\")")));
+        }
+    }
+}
+
+#[test]
+fn skip_composite_lifecycle_and_its_stub() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Record"]["members"]["token"] = json!({"target":"smithy.api#String",
+        "traits":{"smithplates.codegen.sql#sqlUuid":{}, "smithplates.codegen.sql#sqlPrimaryKey":{}}});
+    shapes["sample.db#Created"] = json!({"type":"structure","members":{
+        "id":{"target":"smithy.api#String"}, "token":{"target":"smithy.api#String"}
+    }});
+    shapes["sample.db#SaveRecord"]["output"]["target"] = "sample.db#Created".into();
+    for template in [
+        SQLITE,
+        POSTGRES,
+        "postgres/stubs/testcontainers/postgres.pyi",
+    ] {
+        assert!(generate(&model, &Value::Null, template).is_empty());
+    }
+}
+
+#[test]
 fn generated_only_insert_has_no_leading_comma_in_transactions() {
     let model = schema();
     assert!(
