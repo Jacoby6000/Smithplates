@@ -103,6 +103,13 @@ fn union_validator_locals_allow_lowercase_model_names() {
     assert!(page.contains("def validate_data(data: _Mapping[str, object]) -> data:"));
     assert!(page.contains("if len(present_) != 1:"));
     assert!(page.contains("state=present(data[\"state\"])"));
+    model["shapes"]["demo.db#id"] = model["shapes"]["demo.db#present"].clone();
+    model["shapes"]["demo.db#data"]["members"]["state"]["target"] = json!("demo.db#id");
+    let page = render(&model);
+    assert!(page.contains("from custom.repo.id import id"));
+    assert!(page.contains("state: id\n"));
+    assert!(page.contains("state=id(data[\"state\"])"));
+    model["shapes"]["demo.db#data"]["members"]["state"]["target"] = json!("demo.db#present");
     model["shapes"]["demo.db#bytes"] = model["shapes"]["demo.db#data"].clone();
     model["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#bytes");
     assert!(render(&model).contains("def validate_bytes("));

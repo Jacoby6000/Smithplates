@@ -66,6 +66,33 @@ fn schema() -> Value {
 }
 
 #[test]
+fn epoch_json_dump_uses_local_timezone_with_an_enum_of_the_same_name() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample#Event"]["members"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == "tenant");
+    shapes["sample#Event"]["members"]["action"] = json!({
+        "target":"sample#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}
+    });
+    shapes["sample#Action"] = json!({"type":"union","members":{"delay":{"target":"sample#Delay"}}});
+    shapes["sample#Delay"] = json!({"type":"structure","members":{
+        "region":{"target":"sample#timezone"},
+        "until":{"target":"sample#Time","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["sample#timezone"] = json!({"type":"enum","members":{"EAST":{}}});
+    shapes["sample#Schedule"] = json!({"type":"operation","input":{"target":"sample#Delay"}});
+    for postgres in [false, true] {
+        let repo = generate(&model, &Value::Null, postgres).unwrap();
+        assert!(repo.contains("from custom.store.timezone import timezone"));
+        assert!(repo.contains("def _dump_json_epoch_seconds(value: float) -> str:\n    from datetime import datetime, timezone"));
+        assert!(repo.contains("_dump_json_epoch_seconds(value.until)"));
+        assert!(!repo.contains("\nfrom datetime import datetime, timezone"));
+    }
+}
+
+#[test]
 fn canonical_operation_ids_follow_service_declaration_order() {
     let mut model = schema();
     let shapes = &mut model["shapes"];

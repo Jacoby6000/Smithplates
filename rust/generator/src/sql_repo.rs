@@ -176,7 +176,13 @@ impl Usage {
         Ok(usage)
     }
 
-    fn imports(&self, v: &View<'_>, postgres: bool, otel: &Telemetry, has_sql: bool) -> String {
+    fn imports(
+        &self,
+        v: &View<'_>,
+        postgres: bool,
+        otel: &Telemetry,
+        has_sql: bool,
+    ) -> Result<String, String> {
         let mut text = String::new();
         let mut local = BTreeMap::new();
         let readers = |r| self.readers.contains(r) || self.columns.contains(r);
@@ -199,10 +205,12 @@ impl Usage {
         if self.datetime {
             text.push_str("from datetime import datetime");
             if (!postgres && readers("datetime"))
-                || self.json_epoch
                 || readers("epoch_seconds")
                 || !self.binds.is_empty()
             {
+                if self.enums.contains("timezone") || self.models.contains("timezone") {
+                    return Err("SQL repository model shadows datetime.timezone".into());
+                }
                 text.push_str(", timezone");
             }
             text.push('\n');
@@ -291,7 +299,7 @@ impl Usage {
         for (module, names) in local {
             writeln!(text, "from {module} import {names}").unwrap();
         }
-        text
+        Ok(text)
     }
 }
 
@@ -315,7 +323,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let otel = Telemetry::new(v);
     let queries = query::plan(v, postgres)?;
     let usage = Usage::collect(v, &queries, postgres)?;
-    let imports = usage.imports(v, postgres, &otel, !queries.is_empty());
+    let imports = usage.imports(v, postgres, &otel, !queries.is_empty())?;
     let mut body = format!(
         "{} Generated from {} by sql-service-codegen. Do not edit by hand.\nfrom __future__ import annotations\n\n{imports}\n\nclass {service}{implementation}Service({service}ServiceProtocol[{transaction}]):\n    def __init__(self, connection: {connection}) -> None:\n        super().__init__()\n        self._connection = connection",
         v.strategy.comment_prefix, v.service

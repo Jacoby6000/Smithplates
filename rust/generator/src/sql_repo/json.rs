@@ -78,9 +78,7 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
         Type::Scalar(s) => match (*s, dump) {
             ("Unit", true) => "{}".into(),
             ("Unit", false) => "None".into(),
-            ("EpochSeconds", true) => {
-                format!("datetime.fromtimestamp({value}, timezone.utc).isoformat()")
-            }
+            ("EpochSeconds", true) => format!("_dump_json_epoch_seconds({value})"),
             ("EpochSeconds", false) => format!("_map_json_epoch_seconds({value})"),
             ("Timestamp", true) => format!("_dump_json_timestamp({value})"),
             ("Timestamp", false) => format!("_map_json_timestamp({value})"),
@@ -310,6 +308,18 @@ fn model_mappings(
             "sql_repo/json_epoch_seconds.py",
             include_str!("../../templates/sql_repo/json_epoch_seconds.py"),
         )?);
+        if read == Conversion::Read {
+            if usage.models.contains("_dump_json_epoch_seconds")
+                || usage.enums.contains("_dump_json_epoch_seconds")
+            {
+                return Err("SQL repository model shadows _dump_json_epoch_seconds".into());
+            }
+            helpers.push(programs.verbatim(
+                v,
+                "sql_repo/dump_json_epoch_seconds.py",
+                include_str!("../../templates/sql_repo/dump_json_epoch_seconds.py"),
+            )?);
+        }
     }
     if usage.json_timestamp {
         helpers.push(programs.verbatim(

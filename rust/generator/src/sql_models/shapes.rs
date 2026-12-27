@@ -292,6 +292,11 @@ fn python_type<'a>(
         return Ok(name(id).to_owned());
     }
     let kind = shape["type"].as_str().unwrap_or("");
+    // SQL declarations and repository imports use the shape name verbatim.
+    // Applying the general Python naming strategy here would turn id into id_.
+    if matches!(kind, "structure" | "union" | "enum" | "intEnum") {
+        return Ok(name(id).to_owned());
+    }
     if matches!(kind, "list" | "set" | "map") {
         if stack.contains(&id) {
             return Err(format!("recursive SQL collection {id}"));
