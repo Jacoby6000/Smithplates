@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import httpx
 from pydantic import Field  # noqa: F401
 
@@ -26,7 +28,10 @@ class HealthApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["health_check"],
+        return cast(
+            HealthCheckOutput,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["health_check"],
+            ),
         )

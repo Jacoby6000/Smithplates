@@ -96,6 +96,25 @@ fn recursive_input_preserves_explicit_null_and_response_root_alias() {
 }
 
 #[test]
+fn blob_request_query_uses_timestamp_element_format_for_type_and_values() {
+    let mut shapes = shapes();
+    shapes["example#Input"]["members"]["payload"]["target"] = json!("smithy.api#Blob");
+    shapes["example#Input"]["members"]["times"] = json!({
+        "target":"example#Times","traits":{"smithy.api#httpQuery":"at"}
+    });
+    shapes["example#Time"] =
+        json!({"type":"timestamp","traits":{"smithy.api#timestampFormat":"http-date"}});
+    shapes["example#Times"] = json!({"type":"list","member":{
+        "target":"example#Time","traits":{"smithy.api#timestampFormat":"epoch-seconds"}
+    }});
+    let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
+    assert!(route.contains("times: list[float] | None"));
+    assert!(route.contains(
+        r#"_serialize_query_value(epoch_value, timestamp_format="epoch-seconds") for epoch_value in times"#
+    ));
+}
+
+#[test]
 fn multipart_filename_uses_renamed_required_route_parameter() {
     let mut shapes = shapes();
     shapes["example#Input"]["members"]["payload"] = json!({

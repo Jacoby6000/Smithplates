@@ -393,6 +393,61 @@ structure Inventory { @required count: Integer }
 }
 
 #[test]
+#[ignore = "requires Java Smithy CLI 1.71.0 and uv"]
+fn java_query_timestamps_reach_httpx() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let generator = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let smithy = std::env::var_os("SMITHY_BIN").unwrap_or_else(|| "smithy".into());
+    let model = Command::new(smithy)
+        .current_dir(root)
+        .args(["ast", "--no-config"])
+        .arg(generator.join("../traits/models"))
+        .arg(generator.join("tests/query_timestamps.smithy"))
+        .output()
+        .unwrap();
+    assert!(model.status.success(), "{model:?}");
+    for library in ["httpx", "httpx2"] {
+        let settings = json!({"python":{"http":{
+            "client":{"mode":"both","httpLibrary":library},
+            "outputs":[{"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+        }}});
+        fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+        success(pipe(
+            command(root).args(["--settings", "settings.json", "--output", library]),
+            std::str::from_utf8(&model.stdout).unwrap(),
+        ));
+        let src = root.join(library).join("src");
+        let harness = generator.join("../../language-test-harnesses/python");
+        let uv = || {
+            let mut cmd = Command::new("uv");
+            cmd.current_dir(&src)
+                .args(["run", "--locked", "--project"])
+                .arg(&harness)
+                .env("UV_PROJECT_ENVIRONMENT", root.join("venv"))
+                .env_remove("MYPYPATH")
+                .env("PYTHONPATH", &src)
+                .env("PYTHONOPTIMIZE", "0");
+            cmd
+        };
+        success(
+            uv().args(["mypy", "--explicit-package-bases", "--config-file"])
+                .arg(harness.join("pyproject.toml"))
+                .arg("generated")
+                .output()
+                .unwrap(),
+        );
+        success(
+            uv().arg("python")
+                .arg(generator.join("tests/query_timestamps.py"))
+                .arg(library)
+                .output()
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires Java Smithy CLI 1.71.0 (set SMITHY_BIN or put smithy on PATH)"]
 fn java_and_native_recheck_external_overrides() {
     let tmp = tempdir().unwrap();

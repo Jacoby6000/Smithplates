@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
+  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest).
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
   and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
   projected-model API. The generator embeds bundled resources and checks
@@ -26,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standalone trait definitions and switch to `run::`.
 - Parenthesized SQLite epoch timestamp defaults so generated DDL executes
   on SQLite.
+
+### Fixed
+
+- Python HTTPX and HTTPX2 clients honor `@timestampFormat` on the list
+  member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
+- Standalone HTTPX and HTTPX2 clients pass strict mypy for empty and
+  modeled responses in sync and async methods.
 
 ## [0.12.1] - 2026-12-24
 
