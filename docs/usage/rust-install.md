@@ -1,9 +1,25 @@
 # Install the Smithplates CLI
 
-The preview targets Linux with glibc. The CLI reads a projected
+The preview targets x86-64 Linux with glibc. The CLI reads a projected
 Smithy 2.0 JSON model from standard input and writes generated files under
 `--output`. Generation works offline, including on the first run and after
 edits to external templates. It needs no Rust installation, JVM or checkout.
+
+## Platform support
+
+| Host | Rust target | Packaged CLI |
+| --- | --- | --- |
+| Linux x86-64, glibc | `x86_64-unknown-linux-gnu` | Preview |
+| Linux ARM64, glibc | `aarch64-unknown-linux-gnu` | Dry run only |
+| macOS Intel | `x86_64-apple-darwin` | Dry run only |
+| macOS Apple silicon | `aarch64-apple-darwin` | Dry run only |
+| Windows x64, MSVC | `x86_64-pc-windows-msvc` | Dry run only |
+
+Match the OS, CPU and ABI exactly. If your target is absent from
+`plugins[0].targets`, stop with `unsupported manifest target: <target>`.
+For example, Linux musl cannot use the glibc entry. The
+[native dry runs](../contributing/rust-distribution.md#native-package-dry-runs)
+do not provide downloads.
 
 ## Verify and unpack
 
@@ -198,7 +214,7 @@ and publication callbacks.
 ## Build and verify distributions
 
 From a checkout, use the pinned Rust toolchain,
-Python 3.11.4 or newer, and a native Linux GNU build environment:
+Python 3.11.4 or newer, and a native x86-64 Linux GNU build environment:
 
 ```sh
 python3 scripts/rust-dist/package.py --verify

@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Distribution packaging retains files only on x86-64 Linux with glibc.
+  Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
+  to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.
 - Replaced the Scala build, Scalate runtime and Maven publishing workflows.
   Use the [migration guide](docs/usage/rust-migration.md) to import the
   standalone trait definitions and switch to `run::`.

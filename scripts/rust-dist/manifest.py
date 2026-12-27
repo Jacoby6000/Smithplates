@@ -12,7 +12,7 @@ import assets
 from assets import MANIFEST
 
 
-TARGET = "x86_64-unknown-linux-gnu"
+TARGET = assets.BASELINE
 SCHEMAS = Path(__file__).resolve().parent / "schemas/v1"
 
 
