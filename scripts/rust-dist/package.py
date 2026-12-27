@@ -175,7 +175,7 @@ def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
             continue
         root = Path(package["manifest_path"]).parent
         dependency = f"{package['name']}-{package['version']}"
-        notices = [p for p in root.iterdir() if p.name.startswith(("LICENSE", "COPY", "NOTICE"))]
+        notices = [p for p in root.iterdir() if p.name.upper().startswith(("LICENSE", "COPY", "NOTICE"))]
         if not notices:
             raise ValueError(f"missing license for {dependency}")
         for path in notices:
