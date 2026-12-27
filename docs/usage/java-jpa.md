@@ -85,6 +85,9 @@ SQL output settings still require `testOutputDir`.
   read-only `<field>Reference` exposes the association on load. The target
   must be a single primary or unique column. References to one component
   of a composite primary key are unsupported, even with a unique index.
+  PostgreSQL joins require matching storage types. Use the exact column
+  spelling for type inheritance and declare the same SQL type on intermediate
+  keys in a chain (for example, `@sqlUuid`).
   No inverse collections or cascades are generated.
 - UUIDs use `java.util.UUID`. `@PrePersist` fills non-ID auto UUIDs and
   managed timestamps. Creation timestamps and non-ID auto UUIDs are

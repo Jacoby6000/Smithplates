@@ -15,6 +15,23 @@ enum Dialect {
     Postgres,
 }
 
+impl schema::Column<'_> {
+    pub(crate) fn validate_postgres_reference(
+        &self,
+        table: &str,
+        parent: &str,
+        target: &Self,
+    ) -> Result<(), String> {
+        if Dialect::Postgres.storage(&self.kind) != Dialect::Postgres.storage(&target.kind) {
+            return Err(format!(
+                "{table}${}: PostgreSQL foreign key type differs from {parent}${}; explicitly match the referenced SQL type along the foreign key chain",
+                self.member, target.member
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DialectSettings {

@@ -232,6 +232,44 @@ fn joins_use_declared_sql_spelling_and_reject_partial_composite_targets() {
 }
 
 #[test]
+fn postgres_joins_check_resolved_storage_at_each_reference() {
+    let mut config = settings();
+    config["java"]["sql"]["postgres"] = json!({"enable":true,"migrationLocation":"db"});
+    let mut model = model();
+    model["shapes"]["example#Parent"] = json!({
+        "type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"parents"}},
+        "members":{"parentId":{"target":"smithy.api#String","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{},"smithplates.codegen.sql#sqlAutoUuid":{}
+        }}}
+    });
+    model["shapes"]["example#Item"]["members"]["id"] = json!({
+        "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{},
+            "smithplates.codegen.sql#sqlForeignKey":{"references":"example#Parent","column":"parentid"}}
+    });
+    reject(
+        &model,
+        &config,
+        "example#Item$id: PostgreSQL foreign key type differs from example#Parent$parentId",
+    );
+    model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
+        ["column"] = "parentId".into();
+    generate(&model, &config, Path::new(".")).unwrap();
+    model["shapes"]["example#Note"] = json!({
+        "type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"notes"}},
+        "members":{"id":{"target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
+            "item":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"example#Item"}}}}
+    });
+    reject(
+        &model,
+        &config,
+        "example#Note$item: PostgreSQL foreign key type differs from example#Item$id",
+    );
+    model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
+        json!({});
+    generate(&model, &config, Path::new(".")).unwrap();
+}
+
+#[test]
 fn jpql_reserved_names_and_string_enum_ids_keep_their_sql_mapping() {
     let mut model = model();
     let shapes = model["shapes"].as_object_mut().unwrap();

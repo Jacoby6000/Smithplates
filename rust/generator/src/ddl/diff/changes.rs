@@ -369,13 +369,8 @@ fn validate_references(
                 table.id, column.member, fk.table, fk.column
             ));
         };
-        if postgres
-            && Dialect::Postgres.storage(&column.kind) != Dialect::Postgres.storage(&target.kind)
-        {
-            return Err(format!(
-                "{}${}: PostgreSQL foreign key type differs from {}${}; explicitly match the referenced SQL type along the foreign key chain",
-                table.id, column.member, parent.id, target.member
-            ));
+        if postgres {
+            column.validate_postgres_reference(table.id, parent.id, target)?;
         }
     }
     Ok(())

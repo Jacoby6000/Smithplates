@@ -222,6 +222,9 @@ pub(crate) fn entities<'a>(
                         fk.id
                     ));
                 }
+                if postgres {
+                    column.validate_postgres_reference(id, target.id, referenced)?;
+                }
                 let ty = strategy.class(name(fk.id));
                 let target_package = package(namespace(fk.id));
                 if target_package != entity.package {
