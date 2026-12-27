@@ -1,12 +1,20 @@
-"""Check the generated method signatures and the requests received by HTTPX."""
+"""Check the standalone HTTPX and HTTPX2 packages after strict mypy."""
 
 import asyncio
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from typing import get_type_hints
 
-import httpx
+import pytest
 from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
+from generated.events.calendar.model_validation import validate_api_model
+from generated.events.summary_output import SummaryOutput
+
+if sys.argv[1] == "httpx2":
+    import httpx2 as httpx
+else:
+    import httpx
 
 
 async def check() -> None:
@@ -15,15 +23,30 @@ async def check() -> None:
     requests: list[httpx.QueryParams] = []
 
     def capture(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/summary":
+            return httpx.Response(200, json={"count": 2})
+        assert request.url.path == "/events"
+        if not request.url.params:
+            return httpx.Response(500)
         requests.append(request.url.params)
         return httpx.Response(204)
 
+    expected = SummaryOutput(count=2)
+    assert validate_api_model(SummaryOutput | int, {"count": 2}) == expected
     with httpx.Client(transport=httpx.MockTransport(capture)) as client:
         sync = SyncEvents(client, "https://example.com")
-        sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0])
+        assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
+        assert sync.summary() == expected
+        with pytest.raises(httpx.HTTPStatusError):
+            sync.search()
     async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as async_client:
         events = AsyncEvents(async_client, "https://example.com")
-        await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0])
+        assert (
+            await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
+        )
+        assert await events.summary() == expected
+        with pytest.raises(httpx.HTTPStatusError):
+            await events.search()
 
     assert len(requests) == 2
     for query in requests:
@@ -33,8 +56,10 @@ async def check() -> None:
         assert query.get_list("time") == [date.isoformat() for date in dates], query
         assert query.get_list("since") == http_dates[:1], query
 
-    for method in (SyncEvents.search, AsyncEvents.search):
-        hints = get_type_hints(method)
+    for client_type in (SyncEvents, AsyncEvents):
+        hints = get_type_hints(client_type.search)
+        assert hints["return"] is type(None)
+        assert get_type_hints(client_type.summary)["return"] is SummaryOutput
         assert hints["dates"] == hints["deadlines"] == hints["times"] == list[datetime] | None
         assert hints["seconds"] == list[float] | None
         assert hints["since"] == datetime | None

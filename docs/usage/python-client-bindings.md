@@ -6,6 +6,15 @@ in `settings.json`. [Load the trait models](rust-run.md#run-with-java-smithy)
 during assembly and import the [client traits](../../rust/traits/models/smithplates.codegen.http.client-bindings.smithy)
 from `smithplates.codegen.http`.
 
+## Standalone type checking
+
+For a package emitted under `src/generated`, run
+`mypy --strict --explicit-package-bases generated` from `src` with the
+client dependencies installed. The namespace packages need no extra
+`__init__.py` files. Methods with only an empty success return `None`.
+Modeled responses retain their declared types, including any modeled errors.
+The client still parses the response and checks its status in both cases.
+
 ## JSON responses and empty success
 
 Use `@httpPayload` for a structure returned directly as JSON. The client
