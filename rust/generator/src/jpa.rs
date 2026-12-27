@@ -73,6 +73,14 @@ fn literal(value: &str) -> String {
     Value::String(value.into()).to_string()
 }
 
+fn sql_name(value: &str) -> String {
+    if value.starts_with(['"', '`', '[']) {
+        value.into()
+    } else {
+        value.to_ascii_lowercase()
+    }
+}
+
 /// A Java type cannot also be a package prefix in the same source tree.
 #[derive(Default)]
 pub(crate) struct Names {
@@ -162,7 +170,7 @@ pub(crate) fn entities<'a>(
         let composite = table.columns.iter().filter(|c| c.primary).count() > 1;
         for column in &table.columns {
             let member = column.member;
-            if !columns.insert(column.name) {
+            if !columns.insert(sql_name(column.name)) {
                 return Err(format!("{id}${member}: duplicate column '{}'", column.name));
             }
             if let Some(index) = &column.index {
@@ -175,15 +183,20 @@ pub(crate) fn entities<'a>(
             let field_name = strategy.member(member);
             let join = if let Some(fk) = &column.foreign {
                 let target = catalog[fk.id];
-                if !target.columns.iter().any(|c| {
-                    c.name == fk.column
-                        && (c.index.as_ref().is_some_and(|i| i.unique)
-                            || (c.primary
-                                && target.columns.iter().filter(|c| c.primary).count() == 1))
-                }) {
+                let key = sql_name(fk.column);
+                let Some(referenced) = target.columns.iter().find(|c| {
+                    sql_name(c.name) == key
+                        && (c.primary || c.index.as_ref().is_some_and(|i| i.unique))
+                }) else {
                     return Err(format!(
                         "{id}${member}: {}.{} must reference a single primary or unique column",
                         fk.id, fk.column
+                    ));
+                };
+                if referenced.primary && target.columns.iter().filter(|c| c.primary).count() > 1 {
+                    return Err(format!(
+                        "{id}${member}: JPA cannot reference one component of the composite key on {}",
+                        fk.id
                     ));
                 }
                 let ty = strategy.class(name(fk.id));
@@ -195,7 +208,7 @@ pub(crate) fn entities<'a>(
                     ty,
                     Join {
                         unique: column.index.as_ref().is_some_and(|i| i.unique),
-                        referenced: literal(fk.column),
+                        referenced: literal(referenced.name),
                         read_only: column.primary,
                     },
                 ))

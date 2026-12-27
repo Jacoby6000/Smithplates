@@ -191,6 +191,30 @@ fn self_references_use_simple_names_and_cross_namespace_joins_use_imports() {
 }
 
 #[test]
+fn joins_use_declared_sql_spelling_and_reject_partial_composite_targets() {
+    let mut model = model();
+    model["shapes"]["example#Parent"] = json!({
+        "type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"parents"}},
+        "members":{"parentId":{"target":"smithy.api#Long","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{},"smithplates.codegen.sql#sqlUniqueIndex":{}
+        }}}
+    });
+    model["shapes"]["example#Item"]["members"]["parent"] = json!({
+        "target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlForeignKey":{
+            "references":"example#Parent","column":"parentid"
+        }}
+    });
+    let result = generate(&model, &settings(), Path::new(".")).unwrap();
+    let src = std::str::from_utf8(&result.artifacts[Path::new("src/generated/example/Item.java")])
+        .unwrap();
+    assert!(src.contains(r#"referencedColumnName = "parentId""#));
+    model["shapes"]["example#Parent"]["members"]["second"] = json!({
+        "target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}
+    });
+    reject(&model, &settings(), "one component of the composite key");
+}
+
+#[test]
 fn reject_class_names_that_are_also_package_prefixes() {
     let mut model = model();
     model["shapes"]["example.Item.nested#Part"] = model["shapes"]["example#Item"].clone();
@@ -206,7 +230,12 @@ fn reject_class_names_that_are_also_package_prefixes() {
 #[test]
 fn reject_ambiguous_fields_invalid_joins_and_nonportable_generated_keys() {
     for (key, traits, error) in [
-        ("ID", json!({}), "duplicate Java field"),
+        ("ID", json!({}), "duplicate column"),
+        (
+            "ID",
+            json!({"smithplates.codegen.sql#sqlColumn":{"name":"second_id"}}),
+            "duplicate Java field",
+        ),
         (
             "other",
             json!({"smithplates.codegen.sql#sqlColumn":{"name":"data"}}),

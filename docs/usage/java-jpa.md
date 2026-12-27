@@ -79,8 +79,9 @@ SQL output settings still require `testOutputDir`.
   with `@sqlUniqueIndex`. Set the referenced entity on the field. For a
   foreign key that is also a primary key, set the scalar ID instead; a
   read-only `<field>Reference` exposes the association on load. The target
-  must be a single primary or unique column. No inverse collections or
-  cascades are generated.
+  must be a single primary or unique column. References to one component
+  of a composite primary key are unsupported, even with a unique index.
+  No inverse collections or cascades are generated.
 - UUIDs use `java.util.UUID`. `@PrePersist` fills non-ID auto UUIDs and
   managed timestamps. Creation timestamps and non-ID auto UUIDs are
   insert-only. `@PreUpdate` refreshes `@sqlUpdatedTimestamp`. These
