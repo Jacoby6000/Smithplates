@@ -248,6 +248,14 @@ impl Plan<'_> {
                     if paths.contains_key(&path) {
                         return Err(format!("Duplicate resolved output path '{path}'"));
                     }
+                    if let Some(module) = path.strip_suffix(".py") {
+                        let prefix = format!("{module}/");
+                        if paths.keys().any(|other| other.starts_with(&prefix)) {
+                            return Err(format!(
+                                "SQL enum module '{path}' shadows package '{module}'"
+                            ));
+                        }
+                    }
                     result.insert(&path, text.into_bytes())?;
                 }
             }

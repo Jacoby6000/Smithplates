@@ -228,11 +228,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 v.strategy.member(name(v.service))
             )
         } else {
-            format!(
-                "{}.{}",
-                v.package,
-                v.strategy.file(class).trim_end_matches(".py")
-            )
+            format!("{}.{}", v.package, crate::sql_models::enum_module(v, class))
         };
         imports
             .entry(module.clone())

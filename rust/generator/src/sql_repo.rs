@@ -270,11 +270,8 @@ impl Usage {
             );
         }
         for class in &self.enums {
-            let module = v.strategy.file(class);
-            local.insert(
-                format!("{package}.{}", module.trim_end_matches(".py")),
-                class.clone(),
-            );
+            let module = crate::sql_models::enum_module(v, class);
+            local.insert(format!("{package}.{module}"), class.clone());
         }
         if has_sql {
             if otel.enabled() {

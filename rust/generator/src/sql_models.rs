@@ -14,6 +14,18 @@ use operations::Operation;
 pub(crate) use shapes::json_epoch_seconds;
 use shapes::{Closure, Shapes, members};
 
+/// A sibling module takes precedence over a Python namespace package.
+pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
+    // Resolve Python keywords before adding the extension. Keep id.py:
+    // id is a builtin, so it is legal in an import path.
+    let module = v.strategy.member(class);
+    match module.as_str() {
+        "id_" if class.eq_ignore_ascii_case("id") => "id".into(),
+        "models" | "sqlite" | "postgres" => format!("{module}_enum"),
+        _ => module,
+    }
+}
+
 /// Shared by services in one Python output plan. Package imports and operation
 /// bindings still come from the individual service view.
 pub(crate) struct Cache<'a> {
@@ -131,9 +143,9 @@ impl Imports {
         for &id in &shapes.enums {
             let class = name(id);
             if used.contains(class) {
-                let module = v.strategy.file(class);
+                let module = enum_module(v, class);
                 local.insert(
-                    format!("{}.{}", v.package, module.trim_end_matches(".py")),
+                    format!("{}.{module}", v.package),
                     LocalImport {
                         class: Some(class.to_owned()),
                         models: BTreeSet::new(),
@@ -352,6 +364,9 @@ fn enum_artifacts(
     ids.into_iter()
         .map(|id| {
             let shape = v.shape(id);
+            if name(id) != "id" && v.strategy.class(name(id)) != name(id) {
+                return Err(format!("SQL enum {id} uses a reserved Python class name"));
+            }
             let integer = shape["type"] == "intEnum";
             let mut values = BTreeMap::new();
             for (key, member) in members(shape) {
@@ -374,7 +389,7 @@ fn enum_artifacts(
                 values,
             };
             let content = programs.page(v, "sql_models/enum.py.askama", &page)?;
-            let path = format!("{ns}/{}", v.strategy.file(name(id)));
+            let path = format!("{ns}/{}.py", enum_module(v, name(id)));
             Ok((path, format!("{}\n", content.trim_end())))
         })
         .collect()

@@ -452,8 +452,11 @@ If a payload also serves as an operation input or output, its scalar
 and ISO timestamps; repository writes use UTC ISO timestamps.
 Generation rejects model names that shadow validators or their dependencies.
 Each service package includes the enums needed by its union validators,
-including those declared in other namespaces. Payloads and generated
-variants must have distinct Python names. Sparse lists and maps preserve
+including those declared in other namespaces. Enum modules named `models`,
+`sqlite` or `postgres` receive an `_enum` suffix to keep the corresponding
+packages importable. Python keywords in module paths receive a trailing
+underscore. Payloads and generated variants must have distinct Python names.
+Sparse lists and maps preserve
 `None` elements and values. When removing `@sparse` from a stored union
 payload, [review the migration](#manual-revisions) and handle existing
 JSON nulls before switching readers.

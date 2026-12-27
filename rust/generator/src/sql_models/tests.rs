@@ -175,6 +175,25 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
         cache.enums(&remote, &mut programs).unwrap()[0].0,
         "other/status.py"
     );
+    for (class, module) in [
+        ("Models", "models_enum"),
+        ("Sqlite", "sqlite_enum"),
+        ("Postgres", "postgres_enum"),
+        ("Class", "class_"),
+        ("id", "id"),
+    ] {
+        let id = format!("shared#{class}");
+        model["shapes"][&id] = model["shapes"]["shared#Status"].clone();
+        model["shapes"]["demo.db#States"]["value"]["target"] = json!(id);
+        assert!(
+            render(&model)
+                .unwrap()
+                .contains(&format!("from custom.repo.{module} import {class}"))
+        );
+        let v = view(&model, &strategy, &ops);
+        let files = Cache::new(&model).enums(&v, &mut programs).unwrap();
+        assert_eq!(files[0].0, format!("demo/db/{module}.py"));
+    }
 }
 
 #[test]
