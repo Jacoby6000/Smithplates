@@ -92,11 +92,22 @@ def prepare(name, source, case, smithy, traits):
     return variant
 
 
-def require(path, *fragments):
-    text = " ".join(path.read_text().split())
+def require(path, *fragments, connection=None):
+    text = path.read_text()
+    label = path.name
+    if connection:
+        # Both clients emit top-level classes with indented bodies.
+        label = f"{label}: {connection}"
+        match = re.search(
+            rf"^(?:export )?class {connection}\b.*?(?=^\S|\Z)", text, re.M | re.S
+        )
+        if not match:
+            raise ValueError(f"{label}: missing connection class")
+        text = match.group()
+    text = " ".join(text.split())
     for fragment in fragments:
         if fragment not in text:
-            raise ValueError(f"{path.name}: missing {fragment!r}")
+            raise ValueError(f"{label}: missing {fragment!r}")
 
 
 def wrapper(shapes, name, member, target):
@@ -106,19 +117,41 @@ def wrapper(shapes, name, member, target):
         raise ValueError(f"expected {name} with required {member}: {target}")
 
 
-def methods(path):
+def classes(path):
     module = ast.parse(path.read_text(), filename=str(path))
+    return {cls.name: cls for cls in module.body if isinstance(cls, ast.ClassDef)}
+
+
+def methods(path):
     return {
         method.name: method
-        for cls in module.body
-        if isinstance(cls, ast.ClassDef)
+        for cls in classes(path).values()
         for method in cls.body
         if isinstance(method, ast.AsyncFunctionDef)
     }
 
 
+def snake_case(operation):
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", operation).lower()
+
+
+def write_value(function, field, sqlite):
+    if field == "id":
+        row = "named_row" if sqlite else "row"
+        return f"_read_str_col({row}, 'id')"
+    cursor = "cursor" if sqlite else "cur"
+    if any(
+        isinstance(node, ast.Assign)
+        and ast.unparse(node) == f"row = await {cursor}.fetchone()"
+        for node in ast.walk(function)
+    ):
+        return "row is not None"
+    return f"{cursor}.rowcount > 0"
+
+
 def sql(shapes, root):
     (models,) = (root / "models").glob("*_models.py")
+    results = classes(models)
     (protocol,) = root.glob("*_protocol.py")
     (sqlite,) = (root / "sqlite").glob("*_aiosqlite.py")
     (postgres,) = (root / "postgres").glob("*_psycopg.py")
@@ -130,35 +163,41 @@ def sql(shapes, root):
         traits = shape.get("traits", {})
         if "smithplates.codegen.sql#sqlDeriveInsert" in traits:
             field, scalar, annotation = "id", "String", "str"
-            values = {"_read_str_col(named_row, 'id')", "_read_str_col(row, 'id')"}
         elif (
             "smithplates.codegen.sql#sqlDeriveUpdate" in traits
             or "smithplates.codegen.sql#sqlDeriveDelete" in traits
         ):
             field, scalar, annotation = "changed", "Boolean", "bool"
-            # Writes with RETURNING test the fetched row instead of the count.
-            values = {"row is not None", "cursor.rowcount > 0", "cur.rowcount > 0"}
         else:
             continue
         operation = key.split("#")[1]
         output = operation + "Output"
-        method = re.sub(r"(?<!^)(?=[A-Z])", "_", operation).lower()
+        method = snake_case(operation)
         if shape["output"]["target"] != f"example#{output}":
             raise ValueError(f"{key}: expected {output}")
         wrapper(shapes, output, field, f"smithy.api#{scalar}")
-        require(models, f"class {output}: {field}: {annotation}")
-        expected = {f"{output}({field}={value})" for value in values}
+        result = results[output]
+        decorators = [ast.unparse(node) for node in result.decorator_list]
+        fields = [ast.unparse(node) for node in result.body]
+        if "dataclass" not in decorators or fields != [f"{field}: {annotation}"]:
+            raise ValueError(
+                f"{models.name}: expected dataclass {output}({field}: {annotation})"
+            )
         for path, service in services.items():
             function = service[method]
             if not function.returns or ast.unparse(function.returns) != output:
                 raise ValueError(f"{path.name}: expected {method} to return {output}")
-            if path != protocol and not any(
+            if path == protocol:
+                continue
+            value = write_value(function, field, sqlite=path == sqlite)
+            expected = f"{output}({field}={value})"
+            if not any(
                 isinstance(node, ast.Return)
                 and node.value
-                and ast.unparse(node.value) in expected
+                and ast.unparse(node.value) == expected
                 for node in ast.walk(function)
             ):
-                raise ValueError(f"{path.name}: missing {output} with derived {field}")
+                raise ValueError(f"{path.name}: expected {method} to return {expected}")
         changes.append(f"{scalar} -> {output}.{field}")
     if not changes:
         raise ValueError("no derived writes found")
@@ -169,7 +208,8 @@ def frames(language, shapes, root):
     wrapper(shapes, "ChatStreamInput", "message", "example#ClientMessage")
     wrapper(shapes, "ServerFrame", "message", "example#ServerMessage")
     watch = "WatchChannel" if language == "python" else "WatchRoom"
-    for op in (*FRAME_INPUTS, watch):
+    operations = (*FRAME_INPUTS, watch)
+    for op in operations:
         operation = shapes[f"example#{op}"]
         traits = operation["traits"]
         if (
@@ -184,34 +224,59 @@ def frames(language, shapes, root):
     if language == "python":
         require(root / "chat_stream_input.py", "message: ClientMessage = Field(...)")
         require(root / "server_frame.py", "message: ServerMessage = Field(...)")
+        routes = root / "chat_api/websocket_routes.py"
+        client = root / "chat_api/client/websocket_client.py"
         require(
-            root / "chat_api/websocket_routes.py",
+            routes,
             '@websocket_router.websocket("/chat")',
             '@websocket_router.websocket("/rooms/{room_id}/send")',
             '@websocket_router.websocket("/channels/{channel}")',
             "message: ChatStreamInput,",
-            "message: ServerFrame,",
         )
         require(
-            root / "chat_api/client/websocket_client.py",
+            client,
             "send(self, message: ChatStreamInput)",
-            "receive(self) -> ServerFrame:",
+            connection="ChatStreamConnection",
         )
+        for op in operations:
+            require(
+                routes,
+                f"async def send_{snake_case(op)}_message( websocket: WebSocket, "
+                "message: ServerFrame, ) -> None: await websocket.send_text(message.model_dump_json(",
+            )
+            require(
+                client,
+                "self._output_adapter: _TypeAdapter[ServerFrame] = _TypeAdapter(ServerFrame)",
+                "receive(self) -> ServerFrame:",
+                "return self._output_adapter.validate_python(json.loads(raw))",
+                "__anext__(self) -> ServerFrame:",
+                connection=f"{op}Connection",
+            )
         rest = root / "chat_api/apis/rooms_api.py"
         require(rest, '@router.get( "/rooms",')
     else:
         require(root / "chatStreamInput.ts", "message: ClientMessage;")
         require(root / "serverFrame.ts", "message: ServerMessage;")
+        client = root / "chatApi/clients/websocketClient.ts"
         require(
-            root / "chatApi/clients/websocketClient.ts",
+            client,
             "new WebSocket(`${this.baseUrl}/chat`)",
             "/rooms/${encodeRfc3986(String(roomId))}/send",
             "/rooms/${encodeRfc3986(String(roomId))}/watch",
+        )
+        require(
+            client,
             "send(message: ChatStreamInput)",
             "serializeChatStreamInput(message)",
-            "onMessage(handler: (message: ServerFrame)",
-            "parseServerFrame(JSON.parse(data))",
+            connection="ChatStreamConnection",
         )
+        for op in operations:
+            require(
+                client,
+                "onMessage(handler: (message: ServerFrame)",
+                "handler(parseServerFrame(JSON.parse(data)))",
+                connection=f"{op}Connection",
+            )
         rest = root / "chatApi/clients/roomsClient.ts"
         require(rest, "`${this.baseUrl}/rooms`", 'method: "GET"')
     if re.search(r"/(chat|send|watch)\b|/channels/", rest.read_text()):
@@ -245,6 +310,15 @@ def verify(language, name, model, generated):
         ):
             raise ValueError("expected nonempty Packages without uniqueness")
         require(root / "package_details.py", "weightKg: float")
+        request = classes(root / "choose_item_input.py")["_SmithplatesRequest"]
+        (field,) = (
+            ast.unparse(node.annotation)
+            for node in request.body
+            if isinstance(node, ast.AnnAssign)
+            and ast.unparse(node.target) == "packages"
+        )
+        if "Field(min_length=1)" not in field or "_validation.unique_items" in field:
+            raise ValueError("expected nonempty request packages without uniqueness")
         require(
             root / "item_details.py",
             "Field(min_length=1, max_length=3), _validation.unique_items",
