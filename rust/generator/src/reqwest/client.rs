@@ -14,6 +14,12 @@ pub(super) struct Client<'a> {
     operations: Vec<Operation<'a>>,
 }
 
+impl Client<'_> {
+    pub(super) fn uses_auth(&self) -> bool {
+        self.operations.iter().any(|op| !op.auth.is_empty())
+    }
+}
+
 struct Operation<'a> {
     id: &'a str,
     method: String,

@@ -201,6 +201,29 @@ fn sql_and_http_model() -> Value {
     input
 }
 
+fn rust_sql_models_config() -> Value {
+    json!({"rust":{
+        "enableExternalTemplates":true, "templateSourcesDirectory":"pages",
+        "sql":{
+            "templateDirectory":"classpath:rust/src/http/models",
+            "outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]
+        }
+    }})
+}
+
+fn reject_edited_rust_models(generator: &smithplates::Generator, input: &Value) {
+    let error = generator
+        .generate_into(input, |_| -> Result<(), String> {
+            panic!("published modified models")
+        })
+        .unwrap_err()
+        .message;
+    assert!(
+        error.contains("reqwest/models.rs.askama") && error.contains("unmodified bundled HTTP"),
+        "{error}"
+    );
+}
+
 #[test]
 fn authenticated_http_protects_rust_models_rendered_by_sql() {
     let tmp = tempfile::tempdir().unwrap();
@@ -211,17 +234,11 @@ fn authenticated_http_protects_rust_models_rendered_by_sql() {
         .as_object_mut()
         .unwrap()
         .remove("smithy.api#httpBearerAuth");
-    let mut settings = json!({"rust":{
-        "enableExternalTemplates":true, "templateSourcesDirectory":"pages",
-        "sql":{
-            "templateDirectory":"classpath:rust/src/http/models",
-            "outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]
-        },
-        "http":{
-            "client":{"httpLibrary":"reqwest"},
-            "outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]
-        }
-    }});
+    let mut settings = rust_sql_models_config();
+    settings["rust"]["http"] = json!({
+        "client":{"httpLibrary":"reqwest"},
+        "outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]
+    });
     let page = sources.join("reqwest/models.rs.askama");
     let original = fs::read_to_string(&page).unwrap();
     for root in ["http", "sql"] {
@@ -241,19 +258,53 @@ fn authenticated_http_protects_rust_models_rendered_by_sql() {
         let client = &output.artifacts[&Path::new(root).join("generated/client.rs")];
         assert!(String::from_utf8_lossy(client).contains("super::models::Item"));
         fs::write(&page, format!("// edited\n{original}")).unwrap();
-        let error = generator
-            .generate_into(&input, |_| -> Result<(), String> {
-                panic!("published modified models for {root}/generated/client.rs")
-            })
-            .unwrap_err()
-            .message;
-        assert!(
-            error.contains("reqwest/models.rs.askama") && error.contains("unmodified bundled HTTP"),
-            "{error}"
-        );
+        reject_edited_rust_models(&generator, &input);
         assert!(generator.generate(&public).unwrap().artifacts[models].starts_with(b"// edited"));
         fs::write(&page, &original).unwrap();
     }
+}
+
+#[test]
+fn sql_only_rust_models_use_resolved_operation_auth() {
+    let tmp = tempfile::tempdir().unwrap();
+    let page = copy_pages(tmp.path(), &["reqwest"]).join("reqwest/models.rs.askama");
+    let mut input = sql_and_http_model();
+    let generator = smithplates::Generator::new(&rust_sql_models_config(), tmp.path()).unwrap();
+    let models = Path::new("sql/generated/models.rs");
+    let output = generator.generate(&input).unwrap();
+    assert!(output.artifacts.contains_key(models));
+    fs::write(page, "// edited").unwrap();
+    reject_edited_rust_models(&generator, &input);
+    let mut optional = input.clone();
+    optional["shapes"]["sample#FindItem"]["traits"]["smithy.api#optionalAuth"] = json!({});
+    reject_edited_rust_models(&generator, &optional);
+
+    input["shapes"]["sample#FindItem"]["traits"]["smithy.api#auth"] = json!([]);
+    let output = generator.generate(&input).unwrap();
+    assert_eq!(output.artifacts[models], b"// edited");
+}
+
+#[test]
+fn sql_models_cached_for_a_public_service_cannot_bypass_auth() {
+    let tmp = tempfile::tempdir().unwrap();
+    let page = copy_pages(tmp.path(), &["reqwest"]).join("reqwest/models.rs.askama");
+    let mut input = sql_and_http_model();
+    input["shapes"]["sample#Public"] = input["shapes"]["sample#Inventory"].clone();
+    input["shapes"]["sample#Public"]["traits"]["smithy.api#auth"] = json!([]);
+    let public = json!({"services":["Public"],"sourceOutputDir":"public","testOutputDir":"tests"});
+    let mut settings = rust_sql_models_config();
+    settings["rust"]["sql"]["outputs"] = json!([public]);
+    settings["rust"]["http"] = json!({"client":{"httpLibrary":"reqwest"},"outputs":[public]});
+    fs::write(page, "// edited").unwrap();
+    let output = generate(&input, &settings, tmp.path()).unwrap();
+    let models = Path::new("public/generated/models.rs");
+    assert_eq!(output.artifacts[models], b"// edited");
+
+    settings["rust"]["sql"]["outputs"] = json!([
+        public, {"services":["Inventory"],"sourceOutputDir":"sql","testOutputDir":"tests"}
+    ]);
+    let generator = smithplates::Generator::new(&settings, tmp.path()).unwrap();
+    reject_edited_rust_models(&generator, &input);
 }
 
 #[test]

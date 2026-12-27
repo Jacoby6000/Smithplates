@@ -21,6 +21,10 @@ fn render_checked(v: &View<'_>, programs: &mut Programs) -> Result<String, Strin
     // Both decks must reject an unsupported service, regardless of planning order.
     capabilities::validate(v)?;
     let client = client::build(v)?;
+    // SQL can request these pages without a corresponding HTTP output.
+    if client.uses_auth() {
+        programs.protect_http();
+    }
     match v.template {
         "client.ssp" => programs.page(v, "reqwest/client.rs.askama", &client),
         "models/models.ssp" => programs.page(v, "reqwest/models.rs.askama", &models(v)?),

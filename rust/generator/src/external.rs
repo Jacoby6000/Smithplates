@@ -70,6 +70,14 @@ impl Programs {
         }
     }
 
+    pub(crate) fn protect_http(&mut self) {
+        if !self.protected_http {
+            // A public service may have cached pages and includes without byte checks.
+            self.pages.clear();
+            self.protected_http = true;
+        }
+    }
+
     /// `root` is the canonical directory authorized by the planner.
     pub fn render(&mut self, v: &View<'_>, root: &Path) -> Result<String> {
         if v.settings["enableExternalTemplates"] != true {

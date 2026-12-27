@@ -151,8 +151,8 @@ files before compiling the client.
   reloads the sources, including when reusing a `Generator`.
 - If any selected operation uses authentication or `@signedBy`, the HTTP
   pages, includes and helpers used by that generation must match the
-  bundled sources byte-for-byte. This includes HTTP models supplied by a
-  SQL deck when the HTTP output selects only `client` and `runtime`.
+  bundled sources byte-for-byte. This includes Rust HTTP models supplied by a
+  SQL deck, even when no HTTP output selects the service or its models.
   You can still edit SQL sources in the same project.
 - Page variables come from the renderer for that file. Start with the fields
   and methods in the matching version of the page. These can change between

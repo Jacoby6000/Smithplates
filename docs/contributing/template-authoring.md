@@ -39,7 +39,9 @@ field types from Rust, including empty lists and absent options. Use
 `rust/generator/templates` and apply formatting after both render paths.
 Register new HTTP source directories in [build.rs](../../rust/generator/build.rs).
 The generator uses this list to check authenticated and signed HTTP sources
-even when a SQL deck requests them.
+even when a SQL deck requests them. Reqwest also checks the selected
+operations' resolved authentication schemes before reusing cached pages
+because a SQL output can select a service absent from all HTTP outputs.
 
 After `scripts/rust-parity/project.sh`, run `cargo test --locked --test
 embedding -- --ignored` from `rust/`. This compares bundled and interpreted
