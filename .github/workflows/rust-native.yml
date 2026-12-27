@@ -1,0 +1,49 @@
+name: Native package dry run
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/rust-native.yml
+      - .github/workflows/rust-distribution.yml
+      - scripts/rust-dist/**
+      - rust/**
+      - templates/*/base_config.json
+      - templates/*/src/**
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the workspace toolchain
+        working-directory: rust
+        run: rustup toolchain install --no-self-update
+      - name: Test packaged executables and discard the build
+        run: >-
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          scripts/rust-dist/package.py --smoke ${{ matrix.target }}

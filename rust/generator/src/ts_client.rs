@@ -1,5 +1,5 @@
 //! TypeScript HTTP client deck. Both transports use the same request and response bindings.
-use crate::{View, name, namespace};
+use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -64,6 +64,8 @@ struct Import {
     module: String,
 }
 
+crate::expose!(Import { class, module });
+
 impl Import {
     fn new(v: &View<'_>, id: &str, class: String) -> Self {
         let stem = v.strategy.member(name(id));
@@ -117,6 +119,8 @@ struct Group {
     class: String,
 }
 
+crate::expose!(Group { field, class });
+
 fn groups(v: &View<'_>) -> Vec<Group> {
     v.operations
         .iter()
@@ -163,6 +167,23 @@ struct Bindings {
     operations: Vec<Binding>,
 }
 
+crate::expose!(Index { pkg, groups });
+crate::expose!(Registry {
+    pkg,
+    groups,
+    axios,
+    auth
+});
+crate::expose!(Binding {
+    keys,
+    auth,
+    variants
+});
+crate::expose!(Bindings {
+    schemes,
+    operations
+});
+
 impl Bindings {
     fn new(v: &View<'_>) -> Result<Self, String> {
         let schemes = auth::schemes(v)?;
@@ -196,6 +217,8 @@ struct ClientResponse {
     imports: Vec<Import>,
 }
 
+crate::expose!(ClientResponse { pkg, imports });
+
 impl ClientResponse {
     fn new(v: &View<'_>) -> Result<Self, String> {
         let mut imports = Vec::new();
@@ -223,6 +246,7 @@ struct Method {
     method: String,
     verb: String,
     request: Request,
+    data: Option<String>,
     result: String,
     uses_auth: bool,
     cookie: bool,
@@ -240,6 +264,26 @@ struct RouteGroup {
     encode: bool,
     methods: Vec<Method>,
 }
+
+crate::expose!(Method {
+    method,
+    verb,
+    request,
+    data,
+    result,
+    uses_auth,
+    cookie
+});
+crate::expose!(RouteGroup {
+    pkg,
+    class,
+    imports,
+    axios,
+    auth,
+    uses_auth,
+    encode,
+    methods
+});
 
 impl RouteGroup {
     fn new(v: &View<'_>, axios: bool) -> Result<Self, String> {
@@ -279,6 +323,7 @@ impl RouteGroup {
             methods.push(Method {
                 method: v.strategy.function(name(id)),
                 verb,
+                data: request.body_expression(),
                 request,
                 result: types.join(" | "),
                 uses_auth: !axios && auth.uses_auth,
@@ -322,6 +367,25 @@ struct Websocket {
     encode: bool,
     sockets: Vec<Socket>,
 }
+
+crate::expose!(Socket {
+    method,
+    connection,
+    params,
+    path,
+    message,
+    fields,
+    serialize,
+    output
+});
+crate::expose!(Websocket {
+    service,
+    inputs,
+    outputs,
+    members,
+    encode,
+    sockets
+});
 
 impl Websocket {
     fn new(v: &View<'_>) -> Result<Self, String> {
@@ -385,29 +449,41 @@ impl Websocket {
     }
 }
 
-pub fn render(v: &View<'_>) -> Result<String, String> {
+pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let axios = v.template.starts_with("axios/");
     let rendered = match v.template {
         "model_validation.ssp" => {
-            return Ok(include_str!("../templates/ts_client/model_validation.ts").into());
+            return programs.verbatim(
+                v,
+                "ts_client/model_validation.ts",
+                include_str!("../templates/ts_client/model_validation.ts"),
+            );
         }
-        "clients/index.ssp" => Index {
-            pkg: service_dir(v),
-            groups: groups(v),
+        "clients/index.ssp" => {
+            let page = Index {
+                pkg: service_dir(v),
+                groups: groups(v),
+            };
+            programs.page(v, "ts_client/index.ts", &page)
         }
-        .render(),
-        "fetch/client_registry.ssp" | "axios/client_registry.ssp" => Registry {
-            pkg: service_dir(v),
-            groups: groups(v),
-            axios,
-            auth: !axios && !auth::schemes(v)?.is_empty(),
+        "fetch/client_registry.ssp" | "axios/client_registry.ssp" => {
+            let page = Registry {
+                pkg: service_dir(v),
+                groups: groups(v),
+                axios,
+                auth: !axios && !auth::schemes(v)?.is_empty(),
+            };
+            programs.page(v, "ts_client/registry.ts", &page)
         }
-        .render(),
-        "operation_bindings.ssp" => Bindings::new(v)?.render(),
-        "client_response.ssp" => ClientResponse::new(v)?.render(),
-        "websocket_client.ssp" => Websocket::new(v)?.render(),
+        "operation_bindings.ssp" => {
+            programs.page(v, "ts_client/operation_bindings.ts", &Bindings::new(v)?)
+        }
+        "client_response.ssp" => {
+            programs.page(v, "ts_client/client_response.ts", &ClientResponse::new(v)?)
+        }
+        "websocket_client.ssp" => programs.page(v, "ts_client/websocket.ts", &Websocket::new(v)?),
         "fetch/route_group_client.ssp" | "axios/route_group_client.ssp" => {
-            RouteGroup::new(v, axios)?.render()
+            programs.page(v, "ts_client/route_group.ts", &RouteGroup::new(v, axios)?)
         }
         other => return Err(format!("Unsupported TypeScript client template: {other}")),
     };

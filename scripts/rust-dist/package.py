@@ -13,7 +13,10 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+import assets
+import smoke
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -49,14 +52,14 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
         assets = [root / "base_config.json"]
         assets.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
         for path in assets:
-            files[f"generator/resources/{path.relative_to(templates)}"] = path.read_bytes()
+            files[f"generator/resources/{path.relative_to(templates).as_posix()}"] = path.read_bytes()
         check_resources(files, language)
     return files
 
 
 def check_resources(files: dict[str, bytes], language: str) -> None:
     # A missing helper can otherwise go unnoticed when testing a different target.
-    root = Path("generator/resources") / language / "src"
+    root = PurePosixPath("generator/resources") / language / "src"
     decks = ["http/client", "http/models"]
     if language == "python":
         decks.extend(["http/server", "db", "telemetry"])
@@ -85,7 +88,7 @@ def archive(directory: Path, name: str, files: dict[str, bytes]) -> Path:
             for path, data in sorted(files.items()):
                 entry = tarfile.TarInfo(f"{name}/{path}")
                 entry.size = len(data)
-                entry.mode = 0o755 if path == "bin/smithplates" else 0o644
+                entry.mode = 0o755 if path.startswith("bin/") else 0o644
                 tar.addfile(entry, io.BytesIO(data))
     return dest
 
@@ -117,6 +120,18 @@ def rustc(option: str) -> str:
     return subprocess.check_output(["rustc", "--print", option], cwd=RUST, text=True).strip()
 
 
+def check_target(host: str, smoke_target: str | None, runner_arch: str | None) -> None:
+    if host not in assets.NATIVE_TARGETS:
+        raise ValueError(f"unsupported native target: {host}")
+    if smoke_target is None and host != assets.BASELINE:
+        raise ValueError(f"{host} is a dry-run target only; use --smoke {host}")
+    if smoke_target is not None and smoke_target != host:
+        raise ValueError(f"expected native target {smoke_target}, got {host}")
+    arch = "ARM64" if host.startswith("aarch64-") else "X64"
+    if runner_arch and runner_arch != arch:
+        raise ValueError(f"expected a native {arch} runner, got {runner_arch}")
+
+
 def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
     # Use a fresh target for each build, even if a shared target is configured.
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
@@ -143,10 +158,10 @@ def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
         )
         if not outputs.strip():
             raise ValueError("the embedding example generated no artifacts")
-    cli = workspace / "target/release/smithplates"
+    cli = workspace / "target/release" / assets.executable(host)
     rust_docs = Path(rustc("sysroot")) / "share/doc/rust"
     files = {
-        "bin/smithplates": cli.read_bytes(),
+        f"bin/{cli.name}": cli.read_bytes(),
         "licenses/rust/COPYRIGHT-library.html": (rust_docs / "COPYRIGHT-library.html").read_bytes(),
         "licenses/rust/MIT.txt": (rust_docs / "licenses/MIT.txt").read_bytes(),
     }
@@ -160,7 +175,7 @@ def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
             continue
         root = Path(package["manifest_path"]).parent
         dependency = f"{package['name']}-{package['version']}"
-        notices = [p for p in root.iterdir() if p.name.startswith(("LICENSE", "COPY", "NOTICE"))]
+        notices = [p for p in root.iterdir() if p.name.upper().startswith(("LICENSE", "COPY", "NOTICE"))]
         if not notices:
             raise ValueError(f"missing license for {dependency}")
         for path in notices:
@@ -208,41 +223,98 @@ serde_json = {{ version = "1", features = ["preserve_order", "arbitrary_precisio
     return app / "target/debug/dist-consumer"
 
 
+def check_assets(stage: Path, check: Path, install: Path, version: str, host: str) -> None:
+    assets.verify(check, version, host)
+    if (stage / assets.INVENTORY).read_bytes() != (check / assets.INVENTORY).read_bytes():
+        raise ValueError("non-reproducible standalone inventory")
+    for name, member in assets.members(host).items():
+        expected = (install / member).read_bytes()
+        if (check / name).read_bytes() != expected:
+            raise ValueError(f"{name} differs from archived {member}")
+
+        # Exercise the download verifier with a missing file and a same-size edit.
+        path = check / name
+        original = path.rename(check / "original")
+        for fault in ("missing", "modified"):
+            if fault == "modified":
+                path.write_bytes(bytes([expected[0] ^ 1]) + expected[1:])
+            try:
+                assets.verify(check, version, host)
+            except ValueError as error:
+                if name not in str(error):
+                    raise
+            else:
+                raise ValueError(f"accepted {fault} asset: {name}")
+        original.replace(path)
+    print("Standalone inventories match. All six files match the archive.", flush=True)
+    print("Rejected missing and modified copies of each standalone asset.", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--smoke", metavar="TARGET",
+        help="build once on this native target, test the package and discard it",
+    )
+    mode.add_argument(
         "--verify",
         action="store_true",
-        help="rebuild offline, compare archives and check the CLI against a separate Rust host",
+        help="rebuild offline, compare archives and assets, and check CLI output against a Rust host",
+    )
+    parser.add_argument(
+        "--manifest", action="store_true",
+        help="also stage and exercise the x86-64 Linux executable manifest (requires --verify)",
     )
     args = parser.parse_args()
+    if args.manifest and not args.verify:
+        parser.error(f"--manifest requires --verify on {assets.BASELINE}")
     host = rustc("host-tuple")
-    if not host.endswith("-linux-gnu"):
-        parser.error(f"expected a native Linux GNU build, got {host}")
+    check_target(host, args.smoke, os.environ.get("RUNNER_ARCH"))
+    if args.manifest:
+        import manifest
+
     traits = runpy.run_path(str(RUST / "traits/package.py"))["assets"]()
     files = sources(traits)
     version = release_version(files)
     base = f"smithplates-{version}"
-    DIST.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=DIST) as tmp:
+    output = RUST / "target" if args.smoke else DIST
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output, prefix="native package ") as tmp:
         stage = Path(tmp)
         source = archive(stage, f"{base}-src", files)
         workspace = unpack(source, stage / "build", files)
         distribution = traits | build(workspace, host, False)
         binary = archive(stage, f"{base}-{host}", distribution)
+        assets.stage(stage, version, host, distribution)
+        if args.smoke or args.verify:
+            install = unpack(binary, stage / "clean install", distribution)
+            smoke.run(stage, install, version, host)
+            if args.smoke:
+                return
+        manifest_args = []
+        if args.manifest:
+            manifest.stage(stage, version, host)
+            manifest.verify(stage, version, host)
+            manifest_args.append(stage / assets.MANIFEST)
         if args.verify:
             check = stage / "check"
             check.mkdir()
             # Rebuild the same snapshot, even if a contributor edits the checkout.
             other = archive(check, f"{base}-src", dict(reversed(files.items())))
             standalone = unpack(other, check, files)
-            rebuilt = build(standalone, host, True)
-            second = archive(check, f"{base}-{host}", traits | rebuilt)
+            rebuilt = traits | build(standalone, host, True)
+            archive(check, f"{base}-{host}", rebuilt)
+            assets.stage(check, version, host, rebuilt)
             for artifact in (source, binary):
                 if artifact.read_bytes() != (check / artifact.name).read_bytes():
                     raise ValueError(f"non-reproducible archive: {artifact.name}")
             print("Source and binary archives match across clean builds.", flush=True)
-            install = unpack(second, stage / "clean install", distribution)
+            check_assets(stage, check, install, version, host)
+            if args.manifest:
+                manifest.stage(check, version, host)
+                if (stage / assets.MANIFEST).read_bytes() != (check / assets.MANIFEST).read_bytes():
+                    raise ValueError("non-reproducible executable manifest")
             consumer = build_consumer(standalone, version)
             subprocess.run(
                 [
@@ -251,6 +323,8 @@ def main() -> None:
                     consumer,
                     version,
                     standalone / "generator/templates",
+                    stage / assets.standalone(host),
+                    *manifest_args,
                 ],
                 cwd=stage,
                 check=True,
@@ -263,6 +337,8 @@ def main() -> None:
             published = artifact.replace(DIST / artifact.name)
             checksum.replace(DIST / checksum.name)
             print(f"{published.name}: {published.stat().st_size:,} bytes, {digest}")
+        assets.publish(stage, DIST, host, include_manifest=args.manifest)
+        print(f"Standalone assets: {DIST / assets.INVENTORY}")
 
 
 if __name__ == "__main__":

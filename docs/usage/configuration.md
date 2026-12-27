@@ -131,7 +131,7 @@ together before loading templates.
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `enableExternalTemplates` | No; default `false` | Allow filesystem decks and template sources. Use trusted [custom outputs](#custom-codegen-outputs). |
-| `templateSourcesDirectory` | Python only; optional | Load the [Python renderer sources](rust-custom-templates.md#edit-the-python-template-sources) from this directory. Requires `enableExternalTemplates: true`. |
+| `templateSourcesDirectory` | Optional for Python, TypeScript and Rust | Load [renderer sources](rust-custom-templates.md#edit-renderer-sources) from this directory. Requires `enableExternalTemplates: true`. |
 | `openTelemetry` | No; disabled by default | [Python instrumentation defaults](#python-opentelemetry) for SQL, HTTP server and HTTP client targets. |
 
 Do not set `sourceOutputDir` or `testOutputDir` at the language level, under a dialect, or under `http.server`/`http.client`; configure them inside each target's `outputs` array.
@@ -275,6 +275,7 @@ PostgreSQL. All languages enabling the same dialect must agree on its location.
 |-------|----------|---------|
 | `sqlite.enable` / `postgres.enable` | No; default `false` | Enables that dialect's DDL migration files and dialect-specific generated implementation artifacts. |
 | `sqlite.migrationLocation` / `postgres.migrationLocation` | Required when enabled; no default | Relative directory string such as `db/migrations/sqlite`. An enabled dialect rejects paths ending in `.sql`. Disabled dialects emit no migration. |
+| `migrationDiff` | Optional, Python only | [Generate forward migrations](sql-plugin.md#forward-migrations) for enabled dialects. Requires `baseline` (project-relative Smithy JSON AST), `version` (integer ≥ 2) and `outputDirectory` (output-relative directory separate from snapshot locations). |
 | `rootNamespace` | No; default `generated` for bundled Python | Prefix for Python import packages (for example `generated.example` for a service in namespace `example`). |
 | `packageName` | No | Override the derived SQL import package exactly (for example `generated.db`). When omitted, packages include the Smithy service namespace. |
 | `templateDirectory` | Required without a bundled SQL deck | Directory containing a complete replacement `outputs.json` deck. See [Custom codegen outputs](#custom-codegen-outputs). |

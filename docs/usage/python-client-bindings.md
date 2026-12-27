@@ -6,6 +6,15 @@ in `settings.json`. [Load the trait models](rust-run.md#run-with-java-smithy)
 during assembly and import the [client traits](../../rust/traits/models/smithplates.codegen.http.client-bindings.smithy)
 from `smithplates.codegen.http`.
 
+## Standalone type checking
+
+For a package emitted under `src/generated`, run
+`mypy --strict --explicit-package-bases generated` from `src` with the
+client dependencies installed. The namespace packages need no extra
+`__init__.py` files. Methods with only an empty success return `None`.
+Modeled responses retain their declared types, including any modeled errors.
+The client still parses the response and checks its status in both cases.
+
 ## JSON responses and empty success
 
 Use `@httpPayload` for a structure returned directly as JSON. The client
@@ -41,6 +50,29 @@ for binary downloads.
 Trailing optional query arguments default to `None`, which omits the
 parameter. A query argument before a required argument still needs an
 explicit value or `None` to preserve positional calls.
+
+## Repeated timestamp queries
+
+Put `@httpQuery` on the input field. Put `@timestampFormat` on the list's
+`member` or its timestamp target. Smithy rejects `@timestampFormat` on a
+field targeting a list.
+
+```smithy
+structure SearchInput {
+    @httpQuery("at")
+    dates: HttpDates
+}
+
+list HttpDates {
+    @timestampFormat("http-date")
+    member: Timestamp
+}
+```
+
+Pass a list of Python `datetime` values. The client sends one `at` parameter
+per value, in order, as an HTTP date in GMT. The list member's format
+overrides the timestamp target's format. With neither trait, the client
+uses `date-time` (ISO 8601). For `epoch-seconds`, pass a list of floats.
 
 ## Multipart file upload
 

@@ -50,7 +50,7 @@ export const OPERATION_AUTH_BINDINGS: Record<string, OperationAuthBinding> = {
 {%- endfor %}
 };
 
-{% include "encode.ts" %}
+{% include "ts_client/encode.ts" %}
 
 function setHeader(headers: Record<string, string>, name: string, value: string): void {
   const existingKey = Object.keys(headers).find((key) => key.toLowerCase() === name.toLowerCase());

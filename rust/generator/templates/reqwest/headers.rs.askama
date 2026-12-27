@@ -1,0 +1,1 @@
+&[{% for (key, value) in headers %}({{ rust.quote(key) }}, {{ rust.quote(value) }}){% if !loop.last %}, {% endif %}{% endfor %}]

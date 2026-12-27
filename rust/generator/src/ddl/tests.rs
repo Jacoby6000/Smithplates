@@ -1,6 +1,8 @@
 use super::migrations;
 use serde_json::{Value, json};
 
+mod diff;
+
 fn settings() -> Value {
     json!({
         "sqlite": {"enable": true, "migrationLocation": "db/local/"},

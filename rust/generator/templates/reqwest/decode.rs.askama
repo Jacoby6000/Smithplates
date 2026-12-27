@@ -1,0 +1,1 @@
+runtime::decode(&response, &[{% for header in response.headers %}({{ rust.quote(header.key) }}, {{ rust.quote(header.name) }}, {{ rust.quote(header.kind) }}){% if !loop.last %}, {% endif %}{% endfor %}], {% let headers = &response.static_headers %}{% include "reqwest/headers.rs.askama" %}, {{ response.allow_empty }})

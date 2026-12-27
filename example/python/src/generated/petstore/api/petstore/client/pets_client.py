@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone  # noqa: F401
+from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -48,9 +49,12 @@ class PetsApiClient:
             headers=headers,
             json=create_pet_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["create_pet"],
+        return cast(
+            CreatePetOutput | ValidationError,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["create_pet"],
+            ),
         )
 
     async def delete_pet(
@@ -65,9 +69,12 @@ class PetsApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["delete_pet"],
+        return cast(
+            PetNotFound | None,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["delete_pet"],
+            ),
         )
 
     async def get_pet(
@@ -82,9 +89,12 @@ class PetsApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["get_pet"],
+        return cast(
+            GetPetOutput | PetNotFound,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["get_pet"],
+            ),
         )
 
     async def resolve_pet_location(
@@ -99,9 +109,12 @@ class PetsApiClient:
             request_url,
             headers=headers,
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["resolve_pet_location"],
+        return cast(
+            PetLocationRedirect | PetNotFound,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["resolve_pet_location"],
+            ),
         )
 
     async def update_pet(
@@ -118,7 +131,10 @@ class PetsApiClient:
             headers=headers,
             json=_body_adapter(body, by_alias=True, exclude_none=True),
         )
-        return parse_client_response(
-            response,
-            OPERATION_HTTP_BINDINGS["update_pet"],
+        return cast(
+            UpdatePetOutput | PetNotFound | ValidationError,
+            parse_client_response(
+                response,
+                OPERATION_HTTP_BINDINGS["update_pet"],
+            ),
         )

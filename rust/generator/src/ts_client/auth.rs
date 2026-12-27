@@ -13,6 +13,13 @@ pub(super) struct Scheme {
     pub prefix: String,
 }
 
+crate::expose!(Scheme {
+    id,
+    location,
+    name,
+    prefix
+});
+
 fn selection(traits: &Value) -> Result<Option<Vec<&str>>, String> {
     let Some(auth) = traits.get("smithy.api#auth") else {
         return Ok(None);
@@ -103,6 +110,11 @@ pub(super) struct Auth {
     pub uses_auth: bool,
     pub cookie: bool,
 }
+
+crate::expose!(Auth {
+    alternatives,
+    anonymous
+});
 
 impl Auth {
     pub fn new(v: &View<'_>, operation: &str, schemes: &[Scheme]) -> Result<Self, String> {

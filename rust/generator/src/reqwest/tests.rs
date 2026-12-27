@@ -23,7 +23,7 @@ fn generate(shapes: &Value, output: Value, template: &str) -> Result<String, Str
     let services = model::services(&model, model::HTTP)?;
     let selected = model::select(&model, &services, &output);
     let service = &selected[0];
-    render(&View {
+    let view = View {
         model: &model,
         language: "rust",
         settings: &json!({"http":{"client":{}}}),
@@ -43,8 +43,9 @@ fn generate(shapes: &Value, output: Value, template: &str) -> Result<String, Str
         id: "",
         package: "",
         strategy: &Strategy::new("rust")?,
-        root: Path::new("."),
-    })
+        root: Path::new(env!("CARGO_MANIFEST_DIR")),
+    };
+    crate::external::compare_pages(view, render)
 }
 
 fn reject(shapes: &Value, diagnostic: &str) {
@@ -267,11 +268,11 @@ fn serde_literals_enum_order_and_keyword_remaps() {
     let mut shapes = sample();
     shapes["demo#Output"]["members"] = json!({"type":{"target":"demo#Kind"}});
     shapes["demo#Kind"] = json!({"type":"enum","members":{
-        "ZED":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"\"\\\t\r\n\u{7}"}},
+        "ZED":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"\"\\\t\r\n\u{7}\0é"}},
         "ABC":{"target":"smithy.api#Unit"}
     }});
     let text = generate(&shapes, json!({}), "models/models.ssp").unwrap();
     assert!(text.contains("pub type_: Option<Kind>"));
-    assert!(text.contains(r#"rename = "\"\\\t\r\n\u{7}""#));
+    assert!(text.contains(r#"rename = "\"\\\t\r\n\u{7}\u{0}é""#));
     assert!(text.find("Abc,").unwrap() < text.find("Zed,").unwrap());
 }
