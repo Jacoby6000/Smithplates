@@ -68,13 +68,17 @@ SQL output settings still require `testOutputDir`.
 - Entities use field access, a public no-argument constructor and accessors.
   Column names, nullability, `@sqlVarchar` lengths and named or unique
   indexes follow the [SQL traits](sql-plugin.md). Simple Java entity names
-  must be unique across packages. Keep package names lowercase to avoid
+  must be unique across packages. JPQL queries use the class name with
+  `_` appended for reserved words, for example `SELECT o FROM Order_ o`
+  for class `Order`. Keep package names lowercase to avoid
   clashes with entity types. Smithplates checks for class/package conflicts
   across entries sharing a source directory.
 - Primary keys use `@Id`. Composite keys use a nested `<Entity>Id` record
   and `@IdClass`. Assign all composite key fields before persisting.
   Generated IDs require one key: `IDENTITY` for `@sqlAutoIncrement`,
-  `UUID` for `@sqlAutoUuid`. Blob and JSON keys are unsupported.
+  `UUID` for `@sqlAutoUuid`. Blob, JSON and `Instant` keys are unsupported.
+  `epoch-seconds` can be a simple key only: Java record equality distinguishes
+  decimal scales that SQL treats as equal.
 - Foreign keys become lazy owning-side `@ManyToOne` fields, or `@OneToOne`
   with `@sqlUniqueIndex`. Set the referenced entity on the field. For a
   foreign key that is also a primary key, set the scalar ID instead; a
@@ -91,6 +95,6 @@ SQL output settings still require `testOutputDir`.
   Java `null` represents SQL NULL. Enabling PostgreSQL selects `jsonb`
   and native enum definitions, otherwise JSON uses `text`.
 - Nested Java enums use `@EnumeratedValue` for Smithy strings and an
-  `AttributeConverter` for 32-bit integers. Integer enum primary keys use
-  `Integer` directly because JPA excludes IDs from conversion. Record ID
+  `AttributeConverter` for 32-bit integers. For enum primary keys, set
+  the stored `String` or `Integer` value directly. Record ID
   classes and `@EnumeratedValue` require Persistence 3.2 support.

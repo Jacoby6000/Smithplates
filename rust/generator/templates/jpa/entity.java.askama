@@ -2,7 +2,7 @@ package {{ package }};
 {% if !imports.is_empty() %}
 {% for import in imports %}import {{ import }};
 {% endfor %}{% endif %}
-@jakarta.persistence.Entity
+@jakarta.persistence.Entity{% if class != query_name %}(name = "{{ query_name }}"){% endif %}
 @jakarta.persistence.Table(name = {{ table }}{% if !indexes.is_empty() %}, indexes = {
 {% for index in indexes %}    @jakarta.persistence.Index(name = {{ index.name }}, columnList = {{ index.column }}, unique = {{ index.unique }}){% if !loop.last %},{% endif %}
 {% endfor %}}{% endif %})

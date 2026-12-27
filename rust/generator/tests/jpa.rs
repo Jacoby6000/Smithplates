@@ -232,6 +232,46 @@ fn joins_use_declared_sql_spelling_and_reject_partial_composite_targets() {
 }
 
 #[test]
+fn jpql_reserved_names_and_string_enum_ids_keep_their_sql_mapping() {
+    let mut model = model();
+    let shapes = model["shapes"].as_object_mut().unwrap();
+    let mut order = shapes.remove("example#Item").unwrap();
+    order["members"]["id"]["target"] = "example#Code".into();
+    shapes.insert("example#Order".into(), order);
+    shapes.insert(
+        "example#Code".into(),
+        json!({
+            "type":"enum","members":{"NEW":{"target":"smithy.api#Unit",
+                "traits":{"smithy.api#enumValue":"new-order"}}}
+        }),
+    );
+    let mut config = settings();
+    config["java"]["sql"]["postgres"] = json!({"enable":true,"migrationLocation":"db"});
+    let out = generate(&model, &config, Path::new(".")).unwrap();
+    let src =
+        std::str::from_utf8(&out.artifacts[Path::new("src/generated/example/Order.java")]).unwrap();
+    assert!(src.contains(r#"@jakarta.persistence.Entity(name = "Order_")"#));
+    assert!(src.contains(r#"@jakarta.persistence.Table(name = "items")"#));
+    assert!(src.contains(r#"columnDefinition = "example_code""#));
+    assert!(src.contains("private java.lang.String id;"));
+    assert!(!src.contains("Enumerated"));
+}
+
+#[test]
+fn timestamp_keys_require_a_portable_type_and_consistent_equality() {
+    let mut model = model();
+    model["shapes"]["example#Item"]["members"]["id"]["target"] = "smithy.api#Timestamp".into();
+    reject(&model, &settings(), "unsupported JPA key");
+    model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithy.api#timestampFormat"] =
+        "epoch-seconds".into();
+    generate(&model, &settings(), Path::new(".")).unwrap();
+    model["shapes"]["example#Item"]["members"]["other"] = json!({
+        "target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}
+    });
+    reject(&model, &settings(), "unsupported JPA key");
+}
+
+#[test]
 fn reject_class_names_that_are_also_package_prefixes() {
     let mut model = model();
     model["shapes"]["example.Item.nested#Part"] = model["shapes"]["example#Item"].clone();

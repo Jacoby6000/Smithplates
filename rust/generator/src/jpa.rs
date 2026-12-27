@@ -15,6 +15,7 @@ pub(crate) struct Entity<'a> {
     pub package: String,
     imports: BTreeSet<String>,
     class: String,
+    query_name: String,
     table: String,
     indexes: Vec<Index>,
     fields: Vec<Field>,
@@ -81,6 +82,26 @@ fn sql_name(value: &str) -> String {
     }
 }
 
+fn query_name(class: &str) -> String {
+    // Jakarta Persistence 3.2 §4.4.1. Keep Java class and SQL table names intact.
+    const RESERVED: &str = "ABS ALL AND ANY AS ASC AVG BETWEEN BIT_LENGTH BOTH BY CASE CEILING
+        CHAR_LENGTH CHARACTER_LENGTH CLASS COALESCE CONCAT COUNT CURRENT_DATE CURRENT_TIME
+        CURRENT_TIMESTAMP DELETE DESC DISTINCT ELSE EMPTY END ENTRY ESCAPE EXISTS EXP EXTRACT
+        FALSE FETCH FIRST FLOOR FROM FUNCTION GROUP HAVING IN INDEX INNER IS JOIN KEY LEADING
+        LAST LEFT LENGTH LIKE LOCAL LN LOCATE LOWER MAX MEMBER MIN MOD NEW NOT NULL NULLS
+        NULLIF OBJECT OF ON OR ORDER OUTER POSITION POWER REPLACE RIGHT ROUND SELECT SET SIGN
+        SIZE SOME SQRT SUBSTRING SUM THEN TRAILING TREAT TRIM TRUE TYPE UNKNOWN UPDATE UPPER
+        VALUE WHEN WHERE";
+    if RESERVED
+        .split_ascii_whitespace()
+        .any(|word| word.eq_ignore_ascii_case(class))
+    {
+        format!("{class}_")
+    } else {
+        class.into()
+    }
+}
+
 /// A Java type cannot also be a package prefix in the same source tree.
 #[derive(Default)]
 pub(crate) struct Names {
@@ -136,7 +157,7 @@ pub(crate) fn entities<'a>(
     postgres: bool,
 ) -> Result<Vec<Entity<'a>>, String> {
     let catalog: BTreeMap<_, _> = tables.iter().map(|t| (t.id, t)).collect();
-    let mut classes = BTreeSet::new();
+    let mut query_names = BTreeSet::new();
     let mut result = vec![];
     for table in tables {
         let id = table.id;
@@ -148,9 +169,10 @@ pub(crate) fn entities<'a>(
         {
             return Err(format!("{id}: invalid Java package '{package_name}'"));
         }
-        if !identifier(&class) || !classes.insert(class.clone()) {
+        let query_name = query_name(&class);
+        if !identifier(&class) || !query_names.insert(query_name.clone()) {
             return Err(format!(
-                "{id}: invalid or duplicate JPA entity name '{class}'"
+                "{id}: invalid or duplicate JPA entity name '{query_name}'"
             ));
         }
         let mut entity = Entity {
@@ -158,6 +180,7 @@ pub(crate) fn entities<'a>(
             package: package_name,
             imports: BTreeSet::new(),
             class,
+            query_name,
             table: literal(table.name),
             indexes: vec![],
             fields: vec![],
@@ -226,7 +249,9 @@ pub(crate) fn entities<'a>(
                     ));
                 }
                 if column.primary {
-                    if matches!(column.kind, ColumnType::Blob | ColumnType::Json)
+                    if matches!(column.kind, ColumnType::Blob | ColumnType::Json | ColumnType::DateTime)
+                        // BigDecimal record components compare scale as well as value.
+                        || (composite && matches!(column.kind, ColumnType::EpochSeconds))
                         || (composite
                             && matches!(
                                 field.name.as_str(),
@@ -405,6 +430,10 @@ impl Field {
             Blob => "byte[]",
             // JPA does not apply AttributeConverters to primary keys.
             IntEnum(_) if self.primary => "java.lang.Integer",
+            StringEnum { name, .. } if self.primary => {
+                self.definition = postgres.then(|| literal(name));
+                "java.lang.String"
+            }
             Json => {
                 self.definition = Some(literal(if postgres { "jsonb" } else { "text" }));
                 "java.lang.String"
