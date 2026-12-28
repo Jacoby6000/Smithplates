@@ -1,5 +1,5 @@
 use super::shapes::{
-    DERIVED, ModelUse, PRIMARY, TABLE, UNIT, annotation, columns, generated, has,
+    DERIVED, ModelUse, PRIMARY, TABLE, UNIT, annotation, columns, generated, has, input_type,
     managed_timestamp, members, model, parameter, target,
 };
 use super::{Field, Model, SqlView};
@@ -111,7 +111,15 @@ pub(super) fn derive(
     } else if input == DERIVED || v.shape(input)["type"] != "structure" {
         return Err(format!("{id}: expected structure input, got {input}"));
     } else {
-        model(v, input, ModelUse::Row, projections.get(input))?.fields
+        columns(v.shape(input))
+            .into_iter()
+            .map(|(key, member)| {
+                Ok(Field {
+                    name: key.to_owned(),
+                    ty: input_type(v, v.shape(input), key, member, projections.get(input))?,
+                })
+            })
+            .collect::<Result<_, String>>()?
     };
 
     let mut responses = Vec::new();
@@ -120,7 +128,7 @@ pub(super) fn derive(
     } else if let Some(key) = insert_key {
         responses.push(key);
     } else if output != UNIT {
-        responses.push(annotation(v, output, &Value::Null, false)?);
+        responses.push(annotation(v, output, &Value::Null, false, &|_| false)?);
     }
     if matches!(query, Some((Query::SelectOne, _))) {
         responses.push("None".to_owned());

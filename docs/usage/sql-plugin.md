@@ -188,6 +188,11 @@ keep enum labels and names within 63 bytes, including generated names for primar
 foreign keys and identity sequences. Chained foreign keys inherit UUID
 storage. For other types, match SQL types at each link. Spell an explicit
 foreign key `column` exactly as declared to inherit its SQL type.
+
+In older baselines, `@sqlVarchar` took precedence over `@sqlUuid`, and a
+UUID-marked foreign key to a text key used text storage. Remove conflicting
+traits from the current model. Converting these columns to UUID requires
+`@sqlManualMigration` for each enabled dialect.
 A case-only match keeps the source
 member's type for snapshot compatibility. Review locking and deployment
 order before applying SQL.

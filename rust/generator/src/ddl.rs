@@ -73,8 +73,12 @@ pub(crate) struct Schema<'a> {
 
 impl<'a> Schema<'a> {
     pub fn extract(model: &'a Value) -> Result<Self, String> {
+        Self::extract_for(model, schema::Revision::Current)
+    }
+
+    fn extract_for(model: &'a Value, revision: schema::Revision) -> Result<Self, String> {
         let mut sources = UuidSources::default();
-        let tables = schema::extract(model, &mut sources)
+        let tables = schema::extract(model, &mut sources, revision)
             .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))?;
         Ok(Self {
             tables,

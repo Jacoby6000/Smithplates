@@ -54,38 +54,46 @@ fn reference<'a>(
 
 fn collect<'a>(
     v: &'a View<'_>,
-    seed: &Seed<'a>,
+    seed: &mut Seed<'a>,
     path: &mut Vec<&'a str>,
     seeds: &mut Vec<Seed<'a>>,
 ) -> Result<(), String> {
     path.push(seed.table);
-    for field in fields(v.shape(seed.table))
-        .into_iter()
-        .filter(|f| !f.optional() || seed.values.contains_key(f.column()))
-    {
+    for field in fields(v.shape(seed.table)) {
+        let pinned = seed.values.contains_key(field.column());
+        if field.optional() && !pinned {
+            continue;
+        }
         let Some((target, key)) = reference(v, field)? else {
             continue;
         };
         if path.contains(&target) {
             continue;
         }
+        // Uniqueness is per column. Independent FKs can share a parent key
+        // at the same row position. Preserve root samples and forwarded keys.
         let input = seed.input(field);
-        // Different references to one target key need separate parent rows.
-        if let Some(seed) = seeds.iter_mut().find(|s| {
+        let reusable = !pinned && input.unique_row.is_some();
+        if let Some(parent) = seeds.iter_mut().find(|s| {
             s.table == target
                 && s.values.get(key.column()).map_or(
                     key.member["traits"]["smithplates.codegen.sql#sqlForeignKey"].is_null(),
-                    |&existing| existing == input,
+                    |&existing| {
+                        existing == input || (reusable && existing.unique_row == input.unique_row)
+                    },
                 )
         }) {
-            seed.values.insert(key.column(), input);
+            let value = *parent.values.entry(key.column()).or_insert(input);
+            if value != input {
+                seed.values.insert(field.column(), value);
+            }
         } else {
-            let parent = Seed {
+            let mut parent = Seed {
                 table: target,
                 values: BTreeMap::from([(key.column(), input)]),
                 row: seeds.iter().filter(|s| s.table == target).count(),
             };
-            collect(v, &parent, path, seeds)?;
+            collect(v, &mut parent, path, seeds)?;
             seeds.push(parent);
         }
     }
@@ -167,12 +175,12 @@ pub(super) fn statements(
             .ok_or_else(|| format!("missing SQL table name: {id}"))
     };
     let mut seeds = Vec::new();
-    let root = Seed {
+    let mut root = Seed {
         table,
         values: BTreeMap::new(),
         row: 0,
     };
-    collect(v, &root, &mut Vec::new(), &mut seeds)?;
+    collect(v, &mut root, &mut Vec::new(), &mut seeds)?;
     let mut statements = Vec::new();
     // PostgreSQL scenarios share a disposable database. Reset only the
     // deterministic caller key or unique UUID; its parent rows can be reused.

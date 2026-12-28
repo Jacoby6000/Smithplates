@@ -48,7 +48,7 @@ pub(crate) struct SqlContext<'a> {
 }
 
 impl<'a> SqlContext<'a> {
-    fn collect(shapes: &Value) -> BTreeSet<String> {
+    fn collect(&self, shapes: &Value) -> BTreeSet<String> {
         let mut reserved = BTreeSet::new();
         for (id, shape) in shapes.as_object().into_iter().flatten() {
             let class = name(id);
@@ -56,14 +56,29 @@ impl<'a> SqlContext<'a> {
             {
                 reserved.insert(class.to_owned());
             }
-            // Repository methods capture their parameters in execute().
-            if shapes::has(shape, shapes::TABLE) {
+            // Dataclasses emit member names verbatim. Repository methods also
+            // capture table parameters in execute().
+            if matches!(shape["type"].as_str(), Some("structure" | "union")) {
+                let table = shapes::has(shape, shapes::TABLE);
                 reserved.extend(
                     members(shape)
                         .map(|(key, _)| key)
-                        .filter(|key| key.starts_with('_'))
+                        .filter(|key| key.starts_with("uuid") || (table && key.starts_with('_')))
                         .map(str::to_owned),
                 );
+            }
+        }
+        if let Some(schema) = self.schema {
+            for query in schema.queries.values() {
+                if let crate::sql_ir::Query::Select(select) = query {
+                    reserved.extend(
+                        select
+                            .projections
+                            .iter()
+                            .filter(|p| p.alias.starts_with("uuid"))
+                            .map(|p| p.alias.clone()),
+                    );
+                }
             }
         }
         reserved
@@ -72,7 +87,7 @@ impl<'a> SqlContext<'a> {
     pub(crate) fn view(&self, view: &View<'a>) -> SqlView<'a> {
         let reserved = self
             .names
-            .get_or_init(|| Self::collect(&view.model["shapes"]));
+            .get_or_init(|| self.collect(&view.model["shapes"]));
         // A method can shadow the module in later annotations in the class.
         let methods = view
             .operations

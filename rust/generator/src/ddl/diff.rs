@@ -90,7 +90,8 @@ impl Schema<'_> {
             )
         };
         let baseline = config.load(root).map_err(baseline_error)?;
-        let old = Schema::extract(&baseline).map_err(baseline_error)?;
+        let old = Schema::extract_for(&baseline, super::schema::Revision::Baseline)
+            .map_err(baseline_error)?;
         let changes = Changes::compare(
             &old.tables,
             &self.tables,

@@ -558,11 +558,12 @@ pub(super) fn model(
                 name: key.to_owned(),
                 ty: projected_type(
                     v,
-                    key,
+                    target(member)?,
                     member,
                     member_optional(shape, member),
                     usage,
-                    projection,
+                    projection.is_some_and(|p| p.contains(key)),
+                    &|alias| shape["members"].get(alias).is_some(),
                 )?,
             })
         })
@@ -580,32 +581,41 @@ fn nullable(member: &Value) -> bool {
 pub(super) fn parameter(v: &SqlView<'_>, key: &str, member: &Value) -> Result<Field, String> {
     Ok(Field {
         name: key.to_owned(),
-        ty: annotation(v, target(member)?, member, nullable(member))?,
+        ty: annotation(v, target(member)?, member, nullable(member), &|_| false)?,
     })
 }
 
 pub(crate) fn input_type(
     v: &SqlView<'_>,
+    shape: &Value,
     key: &str,
     member: &Value,
-    optional: bool,
     projection: Option<&Projection>,
 ) -> Result<String, String> {
-    projected_type(v, key, member, optional, ModelUse::Row, projection)
+    projected_type(
+        v,
+        target(member)?,
+        member,
+        member_optional(shape, member),
+        ModelUse::Row,
+        projection.is_some_and(|p| p.contains(key)),
+        &|_| false,
+    )
 }
 
 fn projected_type(
     v: &SqlView<'_>,
-    key: &str,
+    id: &str,
     member: &Value,
     optional: bool,
     usage: ModelUse,
-    projection: Option<&Projection>,
+    inferred_uuid: bool,
+    shadowed: &dyn Fn(&str) -> bool,
 ) -> Result<String, String> {
-    let mut ty = if projection.is_some_and(|p| p.contains(key)) {
+    let mut ty = if inferred_uuid {
         format!("{}.UUID", v.uuid_module)
     } else {
-        python_type(v, target(member)?, member, usage, &mut Vec::new())?
+        python_type(v, id, member, usage, shadowed, &mut Vec::new())?
     };
     if optional {
         ty.push_str(" | None");
@@ -618,12 +628,9 @@ pub(crate) fn annotation(
     id: &str,
     member: &Value,
     optional: bool,
+    shadowed: &dyn Fn(&str) -> bool,
 ) -> Result<String, String> {
-    let mut ty = python_type(v, id, member, ModelUse::Row, &mut Vec::new())?;
-    if optional {
-        ty.push_str(" | None");
-    }
-    Ok(ty)
+    projected_type(v, id, member, optional, ModelUse::Row, false, shadowed)
 }
 
 fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
@@ -651,6 +658,7 @@ fn python_type<'a>(
     id: &'a str,
     member: &Value,
     usage: ModelUse,
+    shadowed: &dyn Fn(&str) -> bool,
     stack: &mut Vec<&'a str>,
 ) -> Result<String, String> {
     let shape = v.shape(id);
@@ -662,11 +670,18 @@ fn python_type<'a>(
         }
         .into());
     }
+    let qualify = |ty: String| {
+        if shadowed(&ty) {
+            format!("{}.UUID", v.uuid_module)
+        } else {
+            ty
+        }
+    };
     if let Some(ty) = uuid_type(v, id, member) {
         if shape["type"] != "string" {
             return Err(format!("@sqlUuid requires a string target, got {id}"));
         }
-        return Ok(ty);
+        return Ok(qualify(ty));
     }
     let kind = shape["type"].as_str().unwrap_or("");
     // SQL declarations and repository imports use the shape name verbatim.
@@ -681,13 +696,13 @@ fn python_type<'a>(
         stack.push(id);
         let map = kind == "map";
         let inner = &shape[if map { "value" } else { "member" }];
-        let mut ty = python_type(v, target(inner)?, inner, usage, stack)?;
+        let mut ty = python_type(v, target(inner)?, inner, usage, shadowed, stack)?;
         stack.pop();
         if sparse(shape, member, inner) {
             ty.push_str(" | None");
         }
         return Ok(if map {
-            let key_ty = uuid_key(v, shape).unwrap_or_else(|| "str".into());
+            let key_ty = uuid_key(v, shape).map_or_else(|| "str".into(), qualify);
             format!("dict[{key_ty}, {ty}]")
         } else {
             format!("list[{ty}]")

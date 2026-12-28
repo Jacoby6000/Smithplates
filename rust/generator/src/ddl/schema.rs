@@ -17,6 +17,12 @@ const UUID: &str = "smithplates.codegen.sql#sqlUuid";
 const JSON: &str = "smithplates.codegen.sql#sqlJson";
 const TIMESTAMP_FORMAT: &str = "smithy.api#timestampFormat";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Revision {
+    Baseline,
+    Current,
+}
+
 pub(crate) struct Table<'a> {
     pub id: &'a str,
     pub name: &'a str,
@@ -175,24 +181,29 @@ fn column_type<'a>(
     member: &'a Value,
     table: &str,
     name: &str,
+    revision: Revision,
 ) -> Result<ColumnType<'a>, String> {
     let id = member["target"].as_str().unwrap_or_default();
     let target = &model["shapes"][id];
     let kind = target["type"].as_str().unwrap_or_default();
     let traits = &member["traits"];
     let effective = |key: &str| traits.get(key).or_else(|| target["traits"].get(key));
+    let varchar = effective(VARCHAR);
     if effective(UUID).is_some() || traits.get(AUTO_UUID).is_some() {
         if kind != "string" {
             return Err(format!(
                 "@sqlUuid on table '{table}' member '{name}' requires a string target, got {id}"
             ));
         }
-        if effective(VARCHAR).is_some() || traits.get(JSON).is_some() {
+        if traits.get(JSON).is_some() || (revision == Revision::Current && varchar.is_some()) {
             return Err(format!(
                 "@sqlUuid on table '{table}' member '{name}' conflicts with @sqlVarchar or @sqlJson"
             ));
         }
-        return Ok(ColumnType::Uuid);
+        // Older snapshots gave an effective VARCHAR length precedence over UUID.
+        if varchar.is_none() {
+            return Ok(ColumnType::Uuid);
+        }
     }
     if traits.get(JSON).is_some() {
         return match kind {
@@ -202,7 +213,7 @@ fn column_type<'a>(
             )),
         };
     }
-    if let Some(varchar) = effective(VARCHAR) {
+    if let Some(varchar) = varchar {
         if kind != "string" {
             return Err(format!(
                 "@sqlVarchar on table '{table}' member '{name}' requires a string target, got {id}"
@@ -347,6 +358,7 @@ fn extract_table<'a>(
     id: &'a str,
     shape: &'a Value,
     sources: &mut UuidSources<'a>,
+    revision: Revision,
 ) -> Result<Table<'a>, String> {
     let members = ordered_members(id, shape)?;
     let mut errors = Vec::new();
@@ -381,14 +393,16 @@ fn extract_table<'a>(
             },
             None => (None, member),
         };
-        let kind = match column_type(model, type_member, table, name) {
+        let kind = match column_type(model, type_member, table, name, revision) {
             Ok(kind) => kind,
             Err(message) => {
                 errors.push(message);
                 continue;
             }
         };
-        if foreign.is_some()
+        // A legacy FK used the referenced column's storage even with a local UUID.
+        if revision == Revision::Current
+            && foreign.is_some()
             && !matches!(kind, ColumnType::Uuid)
             && declared_uuid(&model["shapes"], member)
         {
@@ -447,6 +461,7 @@ fn extract_table<'a>(
 pub(super) fn extract<'a>(
     model: &'a Value,
     sources: &mut UuidSources<'a>,
+    revision: Revision,
 ) -> Result<Vec<Table<'a>>, String> {
     let shapes = model["shapes"]
         .as_object()
@@ -454,7 +469,7 @@ pub(super) fn extract<'a>(
     let mut tables = Vec::new();
     let mut errors = Vec::new();
     for (id, shape) in shapes.iter().filter(|(_, shape)| is_table(shape)) {
-        match extract_table(model, id, shape, sources) {
+        match extract_table(model, id, shape, sources, revision) {
             Ok(table) => tables.push(table),
             Err(message) => errors.push(message),
         }

@@ -188,7 +188,6 @@ pub fn generate(
                     }
                     let plan = Plan {
                         model,
-                        sql_schema: &sql_schema,
                         settings,
                         language,
                         entry,
@@ -240,7 +239,6 @@ pub fn generate(
 
 struct Plan<'a> {
     model: &'a Value,
-    sql_schema: &'a crate::sql_ir::Schema,
     settings: &'a Value,
     language: &'a str,
     entry: &'a Value,
@@ -403,14 +401,9 @@ impl Plan<'_> {
                 Source::Bundled => {
                     // A model group can narrow the set of reserved class names.
                     let text = if a.binding.kind == "model" && g.members.is_some() {
-                        render(
-                            &v,
-                            &mut RenderCache::new(self.model),
-                            programs,
-                            self.sql_schema,
-                        )
+                        render(&v, &mut RenderCache::new(self.model), programs)
                     } else {
-                        render(&v, &mut cache, programs, self.sql_schema)
+                        render(&v, &mut cache, programs)
                     }
                     .map_err(|e| format!("{} ({}): {e}", a.id, g.service.id))?;
                     if text.is_empty() && sql {
@@ -644,21 +637,20 @@ impl<'a> RenderCache<'a> {
     }
 }
 
-fn render(
-    v: &View<'_>,
-    cache: &mut RenderCache<'_>,
-    programs: &mut Programs,
-    sql: &crate::sql_ir::Schema,
-) -> Result<String> {
+fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) -> Result<String> {
+    let sql = programs
+        .sql
+        .schema
+        .ok_or("missing SQL schema for Python SQL");
     match (v.language, v.role, v.template) {
         ("rust", _, _) => crate::reqwest::render(v, programs),
         ("typescript", "models", _) => crate::ts_models::render(v, programs),
         ("typescript", "client", _) => crate::ts_client::render(v, programs),
         ("python", "sql", "models/models.ssp" | "service_protocol.ssp") => {
-            cache.sql_models.render(v, programs, sql)
+            cache.sql_models.render(v, programs, sql?)
         }
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
-            crate::sql_repo::render(v, programs, sql)
+            crate::sql_repo::render(v, programs, sql?)
         }
         ("python", "sql", _) => crate::sql_support::render(v, programs),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {

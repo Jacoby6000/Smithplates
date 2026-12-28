@@ -289,6 +289,59 @@ fn union_payloads_preserve_sparse_json_until_a_reviewed_upgrade() {
 }
 
 #[test]
+fn legacy_uuid_conflicts_keep_varchar_and_referenced_text_until_migrated() {
+    const UUID: &str = "smithplates.codegen.sql#sqlUuid";
+    let mut old = baseline();
+    let shapes = &mut old["shapes"];
+    shapes["app#Token"] =
+        json!({"type":"string","traits":{"smithplates.codegen.sql#sqlVarchar":{"maxLength":36}}});
+    shapes["app#Item"]["members"]["label"] = json!({"target":"app#Token","traits":{(UUID):{}}});
+    shapes["app#Item"]["members"]["id"]["target"] = "smithy.api#String".into();
+    let mut item = fk("app#Item");
+    item["traits"][UUID] = json!({});
+    shapes["app#Detail"] = table("details", json!({"id":id(),"item":item}));
+
+    let error = run(&baseline(), &old, &settings()).unwrap_err();
+    assert!(error.contains("conflicts with @sqlVarchar"), "{error}");
+    assert!(error.contains("Incompatible UUID foreign key"), "{error}");
+    let mut unchanged = old.clone();
+    for (table, key) in [("app#Item", "label"), ("app#Detail", "item")] {
+        unchanged["shapes"][table]["members"][key]["traits"]
+            .as_object_mut()
+            .unwrap()
+            .remove(UUID);
+    }
+    assert_eq!(
+        run(&old, &unchanged, &settings()).unwrap().artifacts.len(),
+        2
+    );
+
+    let mut current = old.clone();
+    current["shapes"]["app#Token"]["traits"] = json!({});
+    current["shapes"]["app#Item"]["members"]["id"]["traits"][UUID] = json!({});
+    let error = run(&old, &current, &settings()).unwrap_err();
+    for column in ["Item$label", "Item$id", "Detail$item"] {
+        assert!(
+            error.contains(&format!("app#{column}: column type")),
+            "{error}"
+        );
+    }
+    let recipe = &mut current["shapes"]["app#Item"]["traits"][TRAIT];
+    *recipe = json!({"version":2,"tables":["app#Item","app#Detail"],
+        "sqlite":{"performed":"Rebuilt items and details with canonical UUIDs."}});
+    let error = run(&old, &current, &settings()).unwrap_err();
+    assert!(
+        error.contains("postgres:") && error.contains("@sqlManualMigration"),
+        "{error}"
+    );
+    let script = "CALL migrate_item_uuids();";
+    current["shapes"]["app#Item"]["traits"][TRAIT]["postgres"] = json!({"up":script});
+    let files = run(&old, &current, &settings()).unwrap();
+    assert_eq!(text(&files, POSTGRES), script);
+    assert!(!files.artifacts.contains_key(Path::new(SQLITE)));
+}
+
+#[test]
 fn reject_chained_foreign_keys_with_incompatible_postgres_storage() {
     let mut old = baseline();
     old["shapes"]["app#Item"]["members"]["id"] = json!({"target":"smithy.api#String","traits":{

@@ -55,6 +55,9 @@ golden. The audit verifies the current file before substituting its original
 digest in the v0.12.1 tree check. It rejects missing or edited outputs.
 `--from-pin` reads the historical files directly. The comparator and Python
 harness use the updated trees, including the separate `sql-uuid` fixture.
+The [UUID generator tests](../../rust/generator/tests/sql_uuid.rs) also
+check dataclass bindings against both protocol renderers and inspection,
+and verify that unique foreign keys reuse parent rows across columns.
 
 Negative test in a disposable checkout: remove a whole fixture and a shared
 case from the index and disk. Expect a nonzero exit naming both directories.

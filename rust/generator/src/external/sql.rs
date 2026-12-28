@@ -137,7 +137,7 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                         let column = schema.tables[table]
                             .member(member)
                             .ok_or_else(|| format!("{table}: missing column {member}"))?;
-                        parameter(v, table, column)
+                        parameter(v, table, column, &|_| false)
                     })
                     .collect::<Result<_>>()?
             }
@@ -146,14 +146,13 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                 .into_iter()
                 .flatten()
                 .map(|(key, m)| {
-                    let optional = member_optional(v.shape(&op.input), m);
                     Ok(Rc::new(Parameter {
                         name: key.clone(),
                         ty: input_type(
                             v,
+                            v.shape(&op.input),
                             key,
                             m,
-                            optional,
                             projections_by_shape.get(op.input.as_str()),
                         )?,
                     }))
@@ -168,7 +167,11 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                     let mut fields: Vec<_> = schema.tables[&from.id]
                         .columns
                         .iter()
-                        .map(|c| parameter(v, &from.id, c))
+                        .map(|c| {
+                            parameter(v, &from.id, c, &|alias| {
+                                v.shape(&from.id)["members"].get(alias).is_some()
+                            })
+                        })
                         .collect::<Result<_>>()?;
                     for join in joins {
                         let (key, ty) = crate::sql_models::joined_field(v, join)?;
@@ -196,7 +199,7 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                 }
                 _ => &serde_json::Value::Null,
             };
-            response.push(annotation(v, &op.output, member, false)?);
+            response.push(annotation(v, &op.output, member, false, &|_| false)?);
         }
         if matches!(query, Some(Query::SelectOne { .. })) {
             response.push("None".into());
@@ -241,7 +244,12 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
     })
 }
 
-fn parameter(v: &SqlView<'_>, table: &str, col: &Column) -> Result<Rc<Parameter>> {
+fn parameter(
+    v: &SqlView<'_>,
+    table: &str,
+    col: &Column,
+    shadowed: &dyn Fn(&str) -> bool,
+) -> Result<Rc<Parameter>> {
     let optional = !col.required && !col.primary && col.generation.is_none();
     Ok(Rc::new(Parameter {
         name: col.member.clone(),
@@ -250,11 +258,17 @@ fn parameter(v: &SqlView<'_>, table: &str, col: &Column) -> Result<Rc<Parameter>
             &col.target,
             &v.shape(table)["members"][&col.member],
             optional,
+            shadowed,
         )?,
     }))
 }
 
 fn projections(v: &SqlView<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<Parameter>>> {
+    let names: BTreeSet<_> = select
+        .projections
+        .iter()
+        .map(|p| p.alias.as_str())
+        .collect();
     select
         .projections
         .iter()
@@ -264,16 +278,12 @@ fn projections(v: &SqlView<'_>, schema: &Schema, select: &Select) -> Result<Vec<
                 Expression::Aggregate(Aggregate::Avg, _) => "float | None".into(),
                 Expression::Column(c) | Expression::Aggregate(_, c) => {
                     let (table, col) = select.column(schema, c)?;
-                    if matches!(projection.expression, Expression::Aggregate(..)) {
-                        annotation(
-                            v,
-                            &col.target,
-                            &v.shape(table)["members"][&col.member],
-                            true,
-                        )?
-                    } else {
-                        parameter(v, table, col)?.ty.clone()
-                    }
+                    let member = &v.shape(table)["members"][&col.member];
+                    let optional = matches!(projection.expression, Expression::Aggregate(..))
+                        || member_optional(v.shape(table), member);
+                    annotation(v, &col.target, member, optional, &|alias| {
+                        names.contains(alias)
+                    })?
                 }
             };
             Ok(Rc::new(Parameter {

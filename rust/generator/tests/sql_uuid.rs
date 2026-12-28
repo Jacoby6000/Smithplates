@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use smithplates::{Generation, generate};
+use smithplates::{Generation, Generator, generate};
 use std::path::Path;
 
 fn config() -> Value {
@@ -275,6 +275,162 @@ fn nullable_parent_guards_a_required_join_by_its_key_in_both_drivers_and_protoco
             assert!(repo.contains("LEFT JOIN owners AS o ON p.owner_id = o.id"));
             assert!(repo.contains("if row[6] is None"));
             assert!(repo.contains("id=_read_uuid(row, 6)"));
+        }
+    }
+}
+
+#[test]
+fn uuid_dataclasses_avoid_member_names_in_models_joined_rows_and_inspection() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#id"] = json!({"type":"string"});
+    let entry = &mut shapes["example#Entry"]["members"];
+    entry["str"] = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlColumn":{"name":"uuid__"}}});
+    entry["parent_id"]["target"] = "example#id".into();
+    entry["uuid"] = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlColumn":{"name":"label"}}});
+    entry["token"] =
+        json!({"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    entry["detail"] =
+        json!({"target":"example#Detail","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    entry["lookup"] =
+        json!({"target":"example#Ids","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["example#Detail"] = json!({"type":"structure","members":{
+        "uuid_":{"target":"smithy.api#String"}, "ids":{"target":"example#Ids"}
+    }});
+    shapes["example#Ids"] = json!({"type":"map",
+        "key":{"target":"example#id","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+        "value":{"target":"example#id","traits":{"smithplates.codegen.sql#sqlUuid":{}}}
+    });
+    let get = &mut shapes["example#Get"];
+    get["output"]["target"] = "smithplates.codegen.sql#DerivedStruct".into();
+    get["traits"]["smithplates.codegen.sql#sqlDeriveSelectOne"]["joins"] =
+        json!([{"table":"example#Parent","type":"left","tableAlias":"p"}]);
+    for config in protocol_configs() {
+        let generator = Generator::new(&config, ".").unwrap();
+        let output = generator.generate(&input).unwrap();
+        let protocol = "src/generated/example/store_protocol.py";
+        let models = text(&output, "src/generated/example/models/store_models.py");
+        assert!(models.contains("id = uuid__.UUID"));
+        assert!(models.contains("ids: dict[id, id] | None"));
+        for page in [models, text(&output, protocol)] {
+            assert!(page.contains("import uuid as uuid__\n"), "{page}");
+            assert!(page.contains("parent_id: uuid__.UUID | None"), "{page}");
+            assert!(page.contains("token: uuid__.UUID | None"), "{page}");
+            assert!(
+                page.contains("lookup: dict[uuid__.UUID, uuid__.UUID] | None"),
+                "{page}"
+            );
+        }
+        for driver in ["sqlite/store_aiosqlite.py", "postgres/store_psycopg.py"] {
+            let page = text(&output, &format!("src/generated/example/{driver}"));
+            assert!(page.contains("import uuid as uuid__\n"));
+            assert!(page.contains("parent_id: id | None"));
+        }
+        let context = generator.inspect(&input, protocol).unwrap();
+        let sql = &context[0]["values"]["sql_protocol"];
+        assert_eq!(sql["uuid_module"], "uuid__");
+        assert_eq!(sql["results"][0]["fields"][2]["ty"], "uuid__.UUID | None");
+    }
+}
+
+#[test]
+fn projected_dataclass_uses_result_field_names_for_uuid_bindings() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#id"] = json!({"type":"string"});
+    shapes["example#Entry"]["members"]["parent_id"]["target"] = "example#id".into();
+    shapes["example#Search"] = json!({"type":"operation",
+    "input":{"target":"example#Created"},
+    "output":{"target":"smithplates.codegen.sql#DerivedStruct"},
+    "traits":{"smithplates.codegen.sql#sqlDeriveSelect":{
+        "from":{"table":"example#Entry","alias":"e"},
+        "where":[{"left":"e.id","right":"input.id"}],
+        "projections":[{"source":"e.str","alias":"uuid"},{"source":"e.id","alias":"id"},
+            {"source":"e.parent_id","alias":"ref"}]
+    }}});
+    shapes["example#Store"]["operations"] = json!([{"target":"example#Search"}]);
+    let mut settings = protocol_configs()[1].clone();
+    for dialect in ["sqlite", "postgres"] {
+        settings["python"]["sql"][dialect]["enable"] = false.into();
+    }
+    let output = generate(&input, &settings, Path::new(".")).unwrap();
+    let protocol = text(&output, "src/generated/example/store_protocol.py");
+    assert!(protocol.contains("import uuid as uuid_\n"));
+    assert!(protocol.contains("ref: uuid_.UUID | None"));
+}
+
+#[test]
+fn independent_unique_foreign_keys_seed_two_rows_per_parent_and_phase() {
+    for depth in [2, 10] {
+        let mut input = model();
+        let shapes = &mut input["shapes"];
+        let key = shapes["example#Entry"]["members"]["id"].clone();
+        shapes["example#Entry"]["members"] = json!({"id":key});
+        let mut table = "example#Entry".to_owned();
+        for level in 1..=depth {
+            let parent = format!("example#Level{level}");
+            for field in ["src", "dest"] {
+                shapes[&table]["members"][field] = json!({"target":"smithy.api#String","traits":{
+                    "smithy.api#required":{}, "smithplates.codegen.sql#sqlUniqueIndex":{},
+                    "smithplates.codegen.sql#sqlForeignKey":{"references":parent}
+                }});
+            }
+            shapes[&parent] = json!({"type":"structure",
+                "traits":{"smithplates.codegen.sql#sqlTable":{"name":format!("level{level}")}},
+                "members":{"id":key}});
+            table = parent;
+        }
+        let output = generate(&input, &config(), Path::new(".")).unwrap();
+        for dialect in ["sqlite", "postgres"] {
+            let page = text(
+                &output,
+                &format!("test/example/{dialect}/test_store_derived_sql.py"),
+            );
+            assert_eq!(page.matches("INSERT INTO ").count(), depth * 4);
+            let mut keys = std::collections::BTreeSet::new();
+            for level in (1..=depth).rev() {
+                let insert = format!("INSERT INTO level{level} ");
+                let rows: Vec<_> = page
+                    .lines()
+                    .filter(|line| line.contains(&insert))
+                    .map(|line| {
+                        let values = line
+                            .split_once(" VALUES ('")
+                            .unwrap()
+                            .1
+                            .split_once("')")
+                            .unwrap()
+                            .0;
+                        values.split("', '").collect::<Vec<_>>()
+                    })
+                    .collect();
+                assert_eq!(rows.len(), 4);
+                let column = |i: usize| {
+                    rows.iter()
+                        .map(|row| row[i])
+                        .collect::<std::collections::BTreeSet<_>>()
+                };
+                if level < depth {
+                    assert_eq!(column(1), keys);
+                    assert_eq!(column(2), keys);
+                }
+                keys = column(0);
+                assert_eq!(keys.len(), 4);
+            }
+            let sample = |field| {
+                page.split_once(&format!("{field}=uuid.UUID(\""))
+                    .unwrap()
+                    .1
+                    .split('"')
+                    .next()
+                    .unwrap()
+            };
+            assert_ne!(sample("src"), sample("dest"));
+            for field in ["src", "dest"] {
+                assert!(keys.contains(sample(field)));
+            }
         }
     }
 }
