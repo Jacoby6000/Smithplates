@@ -61,6 +61,7 @@ struct Usage {
     json_epoch: bool,
     uuid: bool,
     uuid_bind: bool,
+    uuid_keys: bool,
     dict: bool,
     class: bool,
 }
@@ -80,6 +81,7 @@ impl Usage {
         match ty {
             Type::List(item) | Type::Optional(item) => self.reference(v, item, json)?,
             Type::Map(key, item) => {
+                self.uuid_keys |= json && matches!(**key, Type::Uuid(_));
                 self.reference(v, key, json)?;
                 self.reference(v, item, json)?;
             }
@@ -181,9 +183,24 @@ impl Usage {
             }
         }
         if !usage.closure.is_empty() {
-            crate::sql_models::validate_json_outputs(v, &usage.closure)?;
+            crate::sql_models::validate_json_outputs(v, &usage.closure, &v.insert_tables()?)?;
         }
         Ok(usage)
+    }
+
+    // Only names imported into this repository can capture a codec lookup.
+    // Check generated helpers too: a later def would replace an imported alias.
+    fn require(&self, symbols: &[&str]) -> Result<(), String> {
+        if self.uuid_bind || self.readers.contains("uuid") || self.columns.contains("uuid") {
+            for &symbol in symbols {
+                if self.models.contains(symbol) || self.enums.contains(symbol) {
+                    return Err(format!(
+                        "SQL repository model {symbol} conflicts with a generated Python binding; rename the shape"
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn imports(
@@ -201,13 +218,37 @@ impl Usage {
             .json
             .values()
             .any(|ty| matches!(ty, Type::List(_) | Type::Map(..)));
+        let import = |module: &str| -> Result<String, String> {
+            self.require(&[module])?;
+            Ok(format!("import {module}\n"))
+        };
+        let names = |symbols: &[&str]| -> Result<String, String> {
+            self.require(symbols)?;
+            Ok(symbols.join(", "))
+        };
+        self.require(&["super", "object", "isinstance"])?;
+        if self.uuid_bind {
+            self.require(&["TypeError"])?;
+        }
+        if !postgres || readers("uuid") || !self.json.is_empty() {
+            self.require(&["str"])?;
+        }
+        if self.dict || collections || !self.closure.is_empty() {
+            self.require(&["dict"])?;
+        }
+        if self.uuid_keys {
+            self.require(&["ValueError"])?;
+        }
+        for symbol in &self.json_symbols {
+            self.require(&[symbol])?;
+        }
         if !self.json.is_empty()
             && (!postgres || !self.closure.is_empty() || self.json.contains_key("Document"))
         {
-            text.push_str("import json\n");
+            text.push_str(&import("json")?);
         }
         if !postgres && row {
-            text.push_str("import sqlite3\n");
+            text.push_str(&import("sqlite3")?);
         }
         if self.uuid || self.uuid_bind || readers("uuid") {
             let module = &v.uuid_module;
@@ -218,63 +259,66 @@ impl Usage {
             text.push('\n');
         }
         if self.datetime {
-            text.push_str("from datetime import datetime");
-            if (!postgres && readers("datetime"))
+            let symbols = if (!postgres && readers("datetime"))
                 || readers("epoch_seconds")
                 || !self.binds.is_empty()
             {
                 if self.enums.contains("timezone") || self.models.contains("timezone") {
                     return Err("SQL repository model shadows datetime.timezone".into());
                 }
-                text.push_str(", timezone");
-            }
-            text.push('\n');
+                names(&["datetime", "timezone"])?
+            } else {
+                names(&["datetime"])?
+            };
+            writeln!(text, "from datetime import {symbols}").unwrap();
         }
         if self.decimal
             || self.columns.contains("epoch_seconds")
             || postgres && (readers("epoch_seconds") || self.binds.contains("epoch_seconds"))
         {
-            text.push_str("from decimal import Decimal\n");
+            writeln!(text, "from decimal import {}", names(&["Decimal"])?).unwrap();
         }
-        text.push_str(if row {
-            "from typing import cast, override\n\n"
+        let typing = if row {
+            names(&["cast", "override"])?
         } else {
-            "from typing import override\n\n"
-        });
+            names(&["override"])?
+        };
+        writeln!(text, "from typing import {typing}\n").unwrap();
         if postgres {
-            text.push_str("import psycopg\n");
+            text.push_str(&import("psycopg")?);
             if self.class || self.dict {
                 let rows = match (self.class, self.dict) {
-                    (true, true) => "class_row, dict_row",
-                    (true, false) => "class_row",
-                    _ => "dict_row",
+                    (true, true) => names(&["class_row", "dict_row"])?,
+                    (true, false) => names(&["class_row"])?,
+                    _ => names(&["dict_row"])?,
                 };
-                local.insert("psycopg.rows".into(), rows.to_owned());
+                local.insert("psycopg.rows".into(), rows);
             }
             if collections {
-                local.insert("psycopg.types.json".into(), "Jsonb".into());
+                local.insert("psycopg.types.json".into(), names(&["Jsonb"])?);
             }
         } else {
-            text.push_str("import aiosqlite\n");
+            text.push_str(&import("aiosqlite")?);
         }
         let package = v.package;
         let service = name(v.service);
         let module = v.strategy.member(service);
         let protocol = format!("{service}ServiceProtocol");
+        self.require(&[&protocol])?;
         let block = |names: &BTreeSet<String>| {
             format!(
                 "(\n    {},\n)",
                 names.iter().cloned().collect::<Vec<_>>().join(",\n    ")
             )
         };
-        let names = if self.protocol.is_empty() {
+        let protocol_imports = if self.protocol.is_empty() {
             protocol
         } else {
             let mut names = self.protocol.clone();
             names.insert(protocol);
             block(&names)
         };
-        local.insert(format!("{package}.{module}_protocol"), names);
+        local.insert(format!("{package}.{module}_protocol"), protocol_imports);
         if !self.models.is_empty() {
             local.insert(
                 format!("{package}.models.{module}_models"),
@@ -296,14 +340,14 @@ impl Usage {
                     .chain(["smithplates", "codegen"])
                     .collect::<Vec<_>>()
                     .join(".");
-                local.insert(module, "_otel_db".into());
+                local.insert(module, names(&["_otel_db"])?);
             }
             let run = if postgres {
                 "postgres.psycopg_transaction_run"
             } else {
                 "sqlite.sqlite_transaction_run"
             };
-            local.insert(format!("{package}.{run}"), "run".into());
+            local.insert(format!("{package}.{run}"), names(&["run"])?);
         }
         for (module, names) in local {
             writeln!(text, "from {module} import {names}").unwrap();
@@ -348,6 +392,7 @@ pub fn render(
         body.push_str("\n\n");
         body.push_str(method::render(v, q, postgres, transaction, &otel, programs)?.trim_end());
         if !postgres && q.class_row() && factories.insert(&q.output) {
+            usage.require(&[&format!("_{}_row_factory", q.output)])?;
             helpers.push(method::factory(v, q));
         }
     }
@@ -356,6 +401,7 @@ pub fn render(
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {
+        usage.require(&["_as_sqlite_named_row"])?;
         helpers.push(programs.verbatim(
             v,
             "sql_repo/named_row.py",
@@ -363,13 +409,16 @@ pub fn render(
         )?);
     }
     for reader in &usage.readers {
+        usage.require(&[&v.reader(reader, false)])?;
         helpers.push(readers::render(v, reader, postgres, false, programs)?);
     }
     for bind in &usage.binds {
+        usage.require(&[&format!("_timestamp_bind_{bind}")])?;
         helpers.push(readers::timestamp(v, bind, postgres, programs)?);
     }
     json::readers(v, &usage, postgres, false, &mut helpers, programs)?;
     for reader in &usage.columns {
+        usage.require(&[&v.reader(reader, true)])?;
         helpers.push(readers::render(v, reader, postgres, true, programs)?);
     }
     json::readers(v, &usage, postgres, true, &mut helpers, programs)?;

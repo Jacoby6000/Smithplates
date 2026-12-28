@@ -333,14 +333,18 @@ See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](inte
 produce `uuid.UUID` values. Named types keep aliases such as
 `AccountId = uuid.UUID`. The same mapping applies to foreign keys,
 joined rows and derived insert results, including a `String` field in
-an output structure that returns a UUID column. Unannotated text IDs
-remain `str` unless they reference a UUID column.
+an output structure that returns a UUID column. Reusing that structure as
+an operation input preserves the inferred UUID parameters in the service
+protocol. Other text IDs remain `str` unless they reference a UUID column.
 
 Leave an insert result field optional when its UUID column or JSON column
 containing UUIDs is nullable. This rule is independent of `@sparse`.
 Use Python identifiers for UUID aliases. Generation rejects keywords and
 names reserved by generated code, including `str`, `list`, `Protocol` and
-`TypeVar`. The same restrictions apply to aliases inherited through foreign keys.
+`TypeVar`. Keep module metadata names such as `__name__` and generated
+helper names free. The same restrictions apply to aliases inherited through
+foreign keys. Imported models must leave UUID codec dependencies such as
+`str` and `isinstance` available.
 
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
 with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
@@ -357,7 +361,9 @@ and all dependent references together in one migration.
 
 Typed JSON fields store UUIDs as strings. A map with a UUID key accepts
 `uuid.UUID` keys in Python and stores their canonical text as JSON object
-keys. Sparse lists and maps preserve `None` elements and values. A `RETURNING`
+keys. Repository readers and union validators raise `ValueError` if distinct
+keys decode to the same UUID, for example when only the letter case differs.
+Sparse lists and maps preserve `None` elements and values. A `RETURNING`
 collection must match the column's UUID keys, values, nesting and sparsity.
 When an insert result also serves
 as a table or JSON structure, declare matching UUID fields or use separate

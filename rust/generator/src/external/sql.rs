@@ -5,7 +5,7 @@ use crate::sql_ir::{self, Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
     model::Service,
     name,
-    sql_models::{Imports, SqlView, annotation, member_optional},
+    sql_models::{Imports, SqlView, annotation, input_type, member_optional},
 };
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -117,6 +117,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
         operations: v.operations.to_vec(),
     };
     let schema = sql_ir::extract(v.model, &[selected])?;
+    let returning = v.insert_tables()?;
     let mut operations = vec![];
     let mut results = vec![];
     for op in &schema.services[v.service].operations {
@@ -146,13 +147,16 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 .into_iter()
                 .flatten()
                 .map(|(key, m)| {
-                    let target = m["target"]
-                        .as_str()
-                        .ok_or_else(|| format!("{}: missing target for {key}", op.id))?;
                     let optional = member_optional(v.shape(&op.input), m);
                     Ok(Rc::new(Parameter {
                         name: key.clone(),
-                        ty: annotation(v, target, m, optional)?,
+                        ty: input_type(
+                            v,
+                            key,
+                            m,
+                            optional,
+                            returning.get(op.input.as_str()).copied(),
+                        )?,
                     }))
                 })
                 .collect::<Result<_>>()?,

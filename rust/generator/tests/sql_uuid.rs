@@ -109,6 +109,47 @@ fn uuid_bind_and_lifecycle_survive_str_and_uuid_names() {
 }
 
 #[test]
+fn reused_insert_input_keeps_inferred_fields_in_both_protocols() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Store"]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, json!({"target":"example#Check"}));
+    shapes["example#Check"] = json!({"type":"operation","input":{"target":"example#Created"}});
+    shapes["example#Created"]["members"]["parent_id"] = json!({"target":"smithy.api#String"});
+    shapes["example#Created"]["members"]["str"] = json!({"target":"smithy.api#String"});
+    shapes["example#uuid"] = json!({"type":"string"});
+    shapes["example#Entry"]["members"]["parent_id"]["target"] = "example#uuid".into();
+    let mut settings = config();
+    for external in [false, true] {
+        if external {
+            settings["python"]["enableExternalTemplates"] = true.into();
+            settings["python"]["sql"]["additionalTemplatesDirectory"] =
+                "templates/external/sql-additional-templates-override".into();
+        }
+        let output = generate(&input, &settings, Path::new(".")).unwrap();
+        let protocol = text(&output, "src/generated/example/store_protocol.py");
+        assert_eq!(protocol.contains("custom protocol override"), external);
+        assert!(protocol.contains("import uuid as uuid_"));
+        let check = protocol
+            .split("async def check(")
+            .nth(1)
+            .unwrap()
+            .split("*,")
+            .next()
+            .unwrap();
+        for field in [
+            "id: uuid_.UUID,",
+            "parent_id: uuid_.UUID | None,",
+            "str: str | None,",
+        ] {
+            assert!(check.contains(field), "{check}");
+        }
+    }
+}
+
+#[test]
 fn returning_cannot_retype_a_plain_table_key() {
     let mut input = model();
     let shapes = &mut input["shapes"];
@@ -184,6 +225,9 @@ fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
         "class",
         "True",
         "__debug__",
+        "__name__",
+        "__builtins__",
+        "__spec__",
         "Protocol",
         "TypeVar",
         "T",
@@ -199,6 +243,66 @@ fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
         let err = generate(&input, &config(), Path::new(".")).unwrap_err();
         assert!(
             err.message.contains(&format!("UUID alias {alias} ")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn repository_imports_cannot_replace_uuid_codec_dependencies() {
+    for class in [
+        "str",
+        "isinstance",
+        "TypeError",
+        "cast",
+        "object",
+        "override",
+        "run",
+        "psycopg",
+        "aiosqlite",
+    ] {
+        let mut input = model();
+        let id = format!("example#{class}");
+        let shapes = &mut input["shapes"];
+        shapes["example#Entry"]["members"]
+            .as_object_mut()
+            .unwrap()
+            .remove("str");
+        shapes[&id] = shapes["example#Created"].clone();
+        // An unreferenced class is outside the repository's namespace.
+        generate(&input, &config(), Path::new(".")).unwrap();
+        input["shapes"]["example#Create"]["output"]["target"] = id.into();
+        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+        assert!(
+            err.message.contains(&format!("repository model {class} ")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn inherited_aliases_conflict_only_with_emitted_helpers() {
+    for alias in [
+        "_read_str_col",
+        "_as_sqlite_named_row",
+        "_json_bind_Detail",
+        "_map_to_Detail",
+        "_dump_Detail",
+    ] {
+        let mut input = model();
+        let id = format!("example#{alias}");
+        let shapes = &mut input["shapes"];
+        shapes[&id] = json!({"type":"string"});
+        shapes["example#Entry"]["members"]["parent_id"]["target"] = id.into();
+        shapes["example#Create"]["output"]["target"] = "smithy.api#String".into();
+        generate(&input, &config(), Path::new(".")).unwrap();
+        input["shapes"]["example#Detail"] =
+            json!({"type":"structure","members":{"text":{"target":"smithy.api#String"}}});
+        input["shapes"]["example#Entry"]["members"]["detail"] = json!({"target":"example#Detail",
+            "traits":{"smithplates.codegen.sql#sqlJson":{}}});
+        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+        assert!(
+            err.message.contains(&format!("repository model {alias} ")),
             "{err}"
         );
     }
@@ -347,7 +451,16 @@ fn uuid_map_keys_reach_protocols_codecs_validators_and_samples() {
     let models = text(&output, "src/generated/example/models/store_models.py");
     assert!(models.contains("Key = uuid.UUID"));
     assert!(models.contains("assign: list[dict[Key, str | None]]"));
-    assert!(models.contains("uuid.UUID(key):"));
+    let checked_keys = |page: &str| {
+        assert_eq!(page.matches("def _uuid_keys(").count(), 1);
+        assert!(page.contains(
+            "parsed = uuid.UUID(key)\n        if parsed in result:\n            raise ValueError("
+        ));
+        assert!(page.contains(
+            "for key, mapped_value in _uuid_keys(cast(dict[str, object], item)).items()"
+        ));
+    };
+    checked_keys(models);
     let protocol = text(&output, "src/generated/example/store_protocol.py");
     assert!(protocol.contains("contacts: dict[Key, str | None]"));
     for (dialect, driver) in [("sqlite", "aiosqlite"), ("postgres", "psycopg")] {
@@ -359,7 +472,10 @@ fn uuid_map_keys_reach_protocols_codecs_validators_and_samples() {
         assert!(repo.contains("    Key,"));
         assert!(repo.contains("contacts: dict[Key, str | None]"));
         assert!(repo.contains("str(_require_uuid(key)):"));
-        assert!(repo.contains("uuid.UUID(key):"));
+        checked_keys(repo);
+        assert!(repo.contains(
+            "for key, mapped_value in _uuid_keys(cast(dict[str, object], data)).items()"
+        ));
         assert!(repo.contains("str(key):"));
         assert!(repo.contains("if mapped_value is not None else None"));
         let tests = text(
@@ -368,6 +484,18 @@ fn uuid_map_keys_reach_protocols_codecs_validators_and_samples() {
         );
         assert!(tests.contains("contacts={uuid.UUID("));
         assert!(tests.contains("assert fetched_after_commit.contacts == {uuid.UUID("));
+    }
+    let mut plain = input.clone();
+    plain["shapes"]["example#Contacts"]["key"]["target"] = "smithy.api#String".into();
+    let plain = generate(&plain, &config(), Path::new(".")).unwrap();
+    for path in [
+        "models/store_models.py",
+        "sqlite/store_aiosqlite.py",
+        "postgres/store_psycopg.py",
+    ] {
+        let page = text(&plain, &format!("src/generated/example/{path}"));
+        assert!(!page.contains("_uuid_keys"));
+        assert!(page.contains("str(key):"));
     }
     input["shapes"]["example#Created"]["members"]["contacts"] = json!({"target":"example#Labels"});
     let err = generate(&input, &config(), Path::new(".")).unwrap_err();
@@ -418,6 +546,66 @@ fn returning_checks_outer_nullability_for_shared_nested_uuid_collections() {
     let models = text(&output, "src/generated/example/models/store_models.py");
     assert!(models.contains("groups: list[Payload] | None"));
     assert!(models.contains("ids: dict[uuid.UUID, str | None] | None"));
+}
+
+#[test]
+fn repeated_projection_targets_keep_member_uuid_and_sparse_traits() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    let mut settings = config();
+    settings["python"]["sql"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == "outputs");
+    shapes["example#Choice"] =
+        json!({"type":"union","members":{"label":{"target":"smithy.api#String"}}});
+    shapes["example#Entry"]["members"]["choice"] =
+        json!({"target":"example#Choice","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["example#Payload"] = json!({"type":"structure","members":{}});
+    for i in 0..1000 {
+        shapes["example#Payload"]["members"][format!("text{i}")] =
+            json!({"target":"smithy.api#String"});
+    }
+    for i in 0..300 {
+        let key = format!("payload{i}");
+        shapes["example#Entry"]["members"][&key] =
+            json!({"target":"example#Payload","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+        shapes["example#Created"]["members"][&key] =
+            json!({"target":"example#Payload","traits":{"smithy.api#required":{}}});
+    }
+    for key in ["label", "token"] {
+        shapes["example#Entry"]["members"][key] = json!({"target":"smithy.api#String"});
+        shapes["example#Created"]["members"][key] =
+            json!({"target":"smithy.api#String","traits":{"smithy.api#required":{}}});
+    }
+    let run = |input: &Value| generate(input, &settings, Path::new("."));
+    let output = run(&input).unwrap();
+    let models = text(&output, "src/generated/example/models/store_models.py");
+    assert!(models.contains("payload299: Payload\n"));
+    assert!(models.contains("def validate_choice("));
+    input["shapes"]["example#Entry"]["members"]["token"]["traits"] =
+        json!({"smithplates.codegen.sql#sqlUuid":{}});
+    assert!(
+        run(&input)
+            .unwrap_err()
+            .message
+            .contains("Created$token: nullable UUID column")
+    );
+    let shapes = &mut input["shapes"];
+    shapes["example#Entry"]["members"]["token"]["traits"]["smithy.api#required"] = json!({});
+    shapes["example#Ids"] = json!({"type":"list","member":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlUuid":{}}}});
+    for key in ["dense", "sparse"] {
+        shapes["example#Entry"]["members"][key] =
+            json!({"target":"example#Ids","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+        shapes["example#Created"]["members"][key] = json!({"target":"example#Ids"});
+    }
+    shapes["example#Entry"]["members"]["sparse"]["traits"]["smithy.api#sparse"] = json!({});
+    assert!(
+        run(&input)
+            .unwrap_err()
+            .message
+            .contains("Created$sparse: incompatible UUID mapping")
+    );
 }
 
 #[test]

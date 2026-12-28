@@ -13,7 +13,9 @@ mod tests;
 use operations::Operation;
 pub(crate) use operations::joined_field;
 use shapes::{Closure, ModelUse, Shapes, members};
-pub(crate) use shapes::{annotation, json_epoch_seconds, member_optional, uuid_key, uuid_type};
+pub(crate) use shapes::{
+    annotation, input_type, json_epoch_seconds, member_optional, uuid_key, uuid_type,
+};
 
 /// Python SQL bindings shared by annotations and codecs for one render.
 pub(crate) struct SqlView<'a> {
@@ -21,6 +23,7 @@ pub(crate) struct SqlView<'a> {
     pub uuid_module: String,
     pub require_uuid: String,
     pub bind_uuid: String,
+    pub uuid_keys: String,
     read_uuid: String,
     read_uuid_col: String,
 }
@@ -58,9 +61,14 @@ impl<'a> SqlView<'a> {
             uuid_module: fresh("uuid"),
             require_uuid: fresh("_require_uuid"),
             bind_uuid: fresh("_bind_uuid"),
+            uuid_keys: fresh("_uuid_keys"),
             read_uuid: fresh("_read_uuid"),
             read_uuid_col: fresh("_read_uuid_col"),
         }
+    }
+
+    pub fn insert_tables(&self) -> Result<HashMap<&'a str, &'a str>, String> {
+        shapes::insert_tables(&self.view.model["shapes"], &operations::ordered(self))
     }
 
     pub fn reader(&self, reader: &str, named: bool) -> String {
@@ -73,9 +81,12 @@ impl<'a> SqlView<'a> {
     }
 }
 
-pub(crate) fn validate_json_outputs(v: &View<'_>, json: &BTreeSet<String>) -> Result<(), String> {
+pub(crate) fn validate_json_outputs(
+    v: &View<'_>,
+    json: &BTreeSet<String>,
+    returning: &HashMap<&str, &str>,
+) -> Result<(), String> {
     let shapes = &v.model["shapes"];
-    let returning = shapes::insert_tables(shapes, &operations::ordered(v))?;
     for output in json {
         let Some(&table) = returning.get(output.as_str()) else {
             continue;
@@ -298,11 +309,11 @@ impl<'a> Cache<'a> {
         let v = &SqlView::new(v);
         let ops = operations::ordered(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &ops)?;
+        let returning = shapes::insert_tables(self.shapes, &ops)?;
         let body = match v.template {
             "models/models.ssp" => {
                 // The same shape can use different timestamp and RETURNING
                 // annotations across services.
-                let returning = shapes::insert_tables(self.shapes, &ops)?;
                 let keys = shapes
                     .models
                     .iter()
@@ -365,7 +376,13 @@ impl<'a> Cache<'a> {
                             ));
                         }
                     }
-                    crate::sql_repo::union_validators(v, &shapes.models, exports, programs)?
+                    crate::sql_repo::union_validators(
+                        v,
+                        &shapes.models,
+                        exports,
+                        &returning,
+                        programs,
+                    )?
                 };
                 let page = Models {
                     imports,
@@ -383,7 +400,8 @@ impl<'a> Cache<'a> {
                 let mut results = Vec::new();
                 let mut operations = Vec::new();
                 for id in ops {
-                    let (operation, result) = operations::derive(v, id, sql.select_one_joins(id))?;
+                    let (operation, result) =
+                        operations::derive(v, id, sql.select_one_joins(id), &returning)?;
                     operations.push(operation);
                     results.extend(result);
                 }

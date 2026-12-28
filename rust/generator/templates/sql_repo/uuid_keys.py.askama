@@ -1,0 +1,8 @@
+def {{ function }}(data: dict[str, object]) -> dict[{{ module }}.UUID, object]:
+    result: dict[{{ module }}.UUID, object] = {}
+    for key, value in data.items():
+        parsed = {{ module }}.UUID(key)
+        if parsed in result:
+            raise ValueError(f"duplicate UUID map key: {parsed}")
+        result[parsed] = value
+    return result

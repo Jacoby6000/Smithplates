@@ -1,7 +1,7 @@
 use super::{Field, Model, SqlView};
 use crate::{View, ddl::uuid_member, name, namespace};
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, hash_map::Entry};
 
 pub(super) const UNIT: &str = "smithy.api#Unit";
 pub(super) const DERIVED: &str = "smithplates.codegen.sql#DerivedStruct";
@@ -83,12 +83,6 @@ pub(super) struct Closure<'a> {
 }
 
 impl<'a> Closure<'a> {
-    fn contains_uuid(shapes: &'a Value, ids: Vec<&'a str>) -> Result<bool, String> {
-        let mut closure = Self::default();
-        closure.walk(shapes, ids)?;
-        Ok(closure.uses_uuid)
-    }
-
     fn tables(shapes: &'a Value) -> Result<Self, String> {
         let mut tables = Self::default();
         let mut pending = Vec::new();
@@ -300,7 +294,9 @@ fn validate_aliases(v: &View<'_>, operations: &[&str], all: &Closure<'_>) -> Res
         }
     }
     for alias in &all.aliases {
-        if alias == "__debug__" || (alias != "id" && v.strategy.class(alias) != *alias) {
+        if (alias.starts_with("__") && alias.ends_with("__"))
+            || (alias != "id" && v.strategy.class(alias) != *alias)
+        {
             return Err(format!(
                 "{service}: SQL UUID alias {alias} is a reserved Python name; rename the string shape"
             ));
@@ -338,12 +334,31 @@ fn sparse(shape: &Value, member: &Value, slot: &Value) -> bool {
         .any(|s| has(s, "smithy.api#sparse"))
 }
 
+// Cache only the target closure. The referring member can independently
+// supply UUID, foreign-key and sparse traits.
+#[derive(Default)]
+struct UuidPresence<'a>(HashMap<&'a str, bool>);
+
+impl<'a> UuidPresence<'a> {
+    fn contains(&mut self, shapes: &'a Value, id: &'a str) -> Result<bool, String> {
+        match self.0.entry(id) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => {
+                let mut closure = Closure::default();
+                closure.walk(shapes, vec![id])?;
+                Ok(*entry.insert(closure.uses_uuid))
+            }
+        }
+    }
+}
+
 // Collection codecs follow the column, including sparse elements. Alias names
 // can differ, but a UUID must occur at the same depth in the same containers.
 fn compatible_projection<'a>(
     shapes: &'a Value,
     mut column: &'a Value,
     mut field: &'a Value,
+    presence: &mut UuidPresence<'a>,
 ) -> Result<bool, String> {
     let mut seen = BTreeSet::new();
     loop {
@@ -377,7 +392,7 @@ fn compatible_projection<'a>(
             column = &source[child];
             field = &output[child];
         } else {
-            return Ok(!Closure::contains_uuid(shapes, vec![left, right])?);
+            return Ok(!presence.contains(shapes, left)? && !presence.contains(shapes, right)?);
         }
     }
 }
@@ -388,6 +403,7 @@ pub(super) fn insert_tables<'a>(
     ops: &[&str],
 ) -> Result<HashMap<&'a str, &'a str>, String> {
     let mut tables = HashMap::new();
+    let mut presence = UuidPresence::default();
     for &id in ops {
         let op = &shapes[id];
         let Some(table) =
@@ -401,7 +417,7 @@ pub(super) fn insert_tables<'a>(
             let uuid = uuid_member(shapes, column);
             if nullable(column)
                 && !member_optional(&shapes[output], member)
-                && (uuid || Closure::contains_uuid(shapes, vec![target(column)?])?)
+                && (uuid || presence.contains(shapes, target(column)?)?)
             {
                 return Err(format!(
                     "{output}${key}: nullable UUID column {table}${key} requires an optional insert result field"
@@ -409,7 +425,7 @@ pub(super) fn insert_tables<'a>(
             }
             let infer =
                 uuid && !has(&shapes[output], TABLE) && shapes[target(member)?]["type"] == "string";
-            if !infer && !compatible_projection(shapes, column, member)? {
+            if !infer && !compatible_projection(shapes, column, member, &mut presence)? {
                 return Err(format!(
                     "{output}${key}: incompatible UUID mapping for {table}"
                 ));
@@ -453,22 +469,19 @@ pub(super) fn model(
     let fields = fields
         .into_iter()
         .map(|(key, member)| {
-            let optional = member_optional(shape, member);
-            if let Some(source) = insert_table {
-                let column = &v.shape(source)["members"][key];
-                let uuid = uuid_member(&v.model["shapes"], column);
-                let declared = uuid_member(&v.model["shapes"], member);
-                if uuid && !declared {
-                    let suffix = if optional { " | None" } else { "" };
-                    return Ok(Field {
-                        name: key.into(),
-                        ty: format!("{}.UUID{suffix}", v.uuid_module),
-                    });
-                }
-            }
-            field(v, key, member, optional, usage)
+            Ok(Field {
+                name: key.to_owned(),
+                ty: projected_type(
+                    v,
+                    key,
+                    member,
+                    member_optional(shape, member),
+                    usage,
+                    insert_table,
+                )?,
+            })
         })
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, String>>()?;
     Ok(Model {
         name: name(id).to_owned(),
         fields,
@@ -480,24 +493,42 @@ fn nullable(member: &Value) -> bool {
 }
 
 pub(super) fn parameter(v: &SqlView<'_>, key: &str, member: &Value) -> Result<Field, String> {
-    field(v, key, member, nullable(member), ModelUse::Row)
+    Ok(Field {
+        name: key.to_owned(),
+        ty: annotation(v, target(member)?, member, nullable(member))?,
+    })
 }
 
-fn field(
+pub(crate) fn input_type(
+    v: &SqlView<'_>,
+    key: &str,
+    member: &Value,
+    optional: bool,
+    insert_table: Option<&str>,
+) -> Result<String, String> {
+    projected_type(v, key, member, optional, ModelUse::Row, insert_table)
+}
+
+fn projected_type(
     v: &SqlView<'_>,
     key: &str,
     member: &Value,
     optional: bool,
     usage: ModelUse,
-) -> Result<Field, String> {
-    let mut ty = python_type(v, target(member)?, member, usage, &mut Vec::new())?;
+    insert_table: Option<&str>,
+) -> Result<String, String> {
+    let shapes = &v.model["shapes"];
+    let mut ty = if insert_table.is_some_and(|id| uuid_member(shapes, &shapes[id]["members"][key]))
+        && !uuid_member(shapes, member)
+    {
+        format!("{}.UUID", v.uuid_module)
+    } else {
+        python_type(v, target(member)?, member, usage, &mut Vec::new())?
+    };
     if optional {
         ty.push_str(" | None");
     }
-    Ok(Field {
-        name: key.to_owned(),
-        ty,
-    })
+    Ok(ty)
 }
 
 pub(crate) fn annotation(

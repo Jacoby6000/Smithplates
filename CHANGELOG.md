@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
   for UUID columns, generated keys and their foreign keys. Convert text IDs
   with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
-  Typed JSON maps use UUID objects for UUID keys. Nullable columns containing
+  Typed JSON maps use UUID objects for UUID keys and raise `ValueError` when
+  distinct keys decode to the same UUID. Nullable columns containing
   UUIDs require optional insert result fields. Avoid UUID aliases that shadow
   Python keywords, builtins or generated imports such as `Protocol`.
 - Distribution packaging retains files only on x86-64 Linux with glibc.

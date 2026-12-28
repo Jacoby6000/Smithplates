@@ -132,11 +132,16 @@ runners through `templateDirectory`.
 Use it for Python models, repository bindings and generated test values.
 Insert wrappers also need the source table: a plain `String` result can
 return a UUID column. `insert_tables` checks UUID nullability, collection
-projections and table models. `validate_json_outputs` rejects an inferred
+projections and table models. Cache UUID presence by target for each pass;
+check the referring member's UUID and sparsity traits separately. Both
+protocols use the insert projection for concrete inputs. `validate_json_outputs`
+uses the same projection as the models to reject an inferred
 UUID when the same field would use a JSON string codec. `Type::sql_name`
 tags UUIDs in map keys and collection values so an alias named `String`
 keeps a distinct codec. `SqlView` allocates the UUID module and helper
 names once per render. Use those bindings for definitions and calls.
+Repository readers and union validators share `uuid_keys.py.askama` to
+detect duplicate UUIDs before converting map values.
 Both protocols and repository readers use
 `sql_ir` join cardinalities. Exercise both drivers with `sql-uuid`, including
 its hand-written invalid input and storage tests.
