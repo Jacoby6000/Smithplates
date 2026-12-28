@@ -354,7 +354,7 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
     }});
     let v = view(&model, &strategy, &[]);
     let parameters = |op| {
-        operations::derive(&SqlView::new(&v), op, &[], &HashMap::new())
+        operations::derive(&ReservedNames::default().view(&v), op, &[], &HashMap::new())
             .unwrap()
             .0
             .parameters

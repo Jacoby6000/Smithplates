@@ -348,15 +348,13 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
                 continue;
             }
         };
-        if foreign.is_some() {
-            let local = &model["shapes"][member["target"].as_str().unwrap_or_default()];
-            if (matches!(kind, ColumnType::Uuid) && local["type"] != "string")
-                || (!matches!(kind, ColumnType::Uuid) && declared_uuid(&model["shapes"], member))
-            {
-                errors.push(format!(
-                    "Incompatible UUID foreign key on {id} member '{key}'"
-                ));
-            }
+        if foreign.is_some()
+            && !matches!(kind, ColumnType::Uuid)
+            && declared_uuid(&model["shapes"], member)
+        {
+            errors.push(format!(
+                "Incompatible UUID foreign key on {id} member '{key}'"
+            ));
         }
         let primary = traits.get(PRIMARY).is_some();
         let generation = if traits.get(AUTO_UUID).is_some() {

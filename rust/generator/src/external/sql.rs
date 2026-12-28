@@ -110,8 +110,8 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
     })
 }
 
-pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
-    let v = &SqlView::new(v);
+pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
+    let v = &v.sql_names.view(v);
     let selected = Service {
         id: v.service.into(),
         operations: v.operations.to_vec(),

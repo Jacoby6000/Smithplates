@@ -376,7 +376,7 @@ pub fn render(
         ),
         other => return Err(format!("unsupported SQL repository template: {other}")),
     };
-    let v = &SqlView::new(v);
+    let v = &programs.sql_names.view(v);
     let service = name(v.service);
     let otel = Telemetry::new(v);
     let queries = query::plan(v, postgres, sql)?;

@@ -46,6 +46,28 @@ fn text<'a>(output: &'a Generation, path: &str) -> &'a str {
 }
 
 #[test]
+fn uuid_associations_require_string_targets_only_for_python_rows() {
+    let mut input = model();
+    input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = "example#Parent".into();
+    let error = generate(&input, &config(), Path::new(".")).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("example#Entry$parent_id: Python SQL UUID requires a string target"),
+        "{error}"
+    );
+
+    input["shapes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("example#Store");
+    let ddl = generate(&input, &config(), Path::new(".")).unwrap();
+    input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = "smithy.api#String".into();
+    assert_eq!(ddl, generate(&input, &config(), Path::new(".")).unwrap());
+    assert!(text(&ddl, "db/migrations/postgres/v1_initial_schema.sql").contains("parent_id UUID"));
+}
+
+#[test]
 fn nullable_parent_guards_a_required_join_by_its_key_in_both_drivers_and_protocols() {
     let mut input = model();
     let get = &mut input["shapes"]["example#Get"];
@@ -71,6 +93,57 @@ fn nullable_parent_guards_a_required_join_by_its_key_in_both_drivers_and_protoco
             assert!(repo.contains("LEFT JOIN owners AS o ON p.owner_id = o.id"));
             assert!(repo.contains("if row[6] is None"));
             assert!(repo.contains("id=_read_uuid(row, 6)"));
+        }
+    }
+}
+
+#[test]
+fn uuid_methods_and_model_names_reserve_distinct_bindings_per_service() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Uuid"] = shapes["example#Create"].clone();
+    shapes["example#Uuid_"] = shapes["example#Get"].clone();
+    shapes["example#Other"] = shapes["example#Store"].clone();
+    shapes["example#Other"]["operations"] =
+        json!([{"target":"example#Uuid"},{"target":"example#Uuid_"}]);
+    shapes["example#uuid__"] = json!({"type":"string"});
+    shapes["example#Entry"]["members"]["parent_id"]["target"] = "example#uuid__".into();
+    let mut settings = config();
+    for external in [false, true] {
+        if external {
+            settings["python"]["enableExternalTemplates"] = true.into();
+            settings["python"]["sql"]["additionalTemplatesDirectory"] =
+                "templates/external/sql-additional-templates-override".into();
+        }
+        let output = generate(&input, &settings, Path::new(".")).unwrap();
+        for (service, module, method) in [("store", "uuid", "create"), ("other", "uuid___", "uuid")]
+        {
+            let import = if module == "uuid" {
+                "import uuid\n"
+            } else {
+                "import uuid as uuid___\n"
+            };
+            for path in [
+                format!("models/{service}_models.py"),
+                format!("{service}_protocol.py"),
+                format!("sqlite/{service}_aiosqlite.py"),
+                format!("postgres/{service}_psycopg.py"),
+            ] {
+                let page = text(&output, &format!("src/generated/example/{path}"));
+                assert!(page.contains(import), "{path}: {page}");
+                assert!(
+                    page.contains(&format!("id: {module}.UUID")),
+                    "{path}: {page}"
+                );
+                if path.starts_with("models/") {
+                    assert!(page.contains(&format!("uuid__ = {module}.UUID")));
+                } else {
+                    assert!(page.contains(&format!("async def {method}(")));
+                }
+                if path.ends_with("_protocol.py") {
+                    assert_eq!(page.contains("custom protocol override"), external);
+                }
+            }
         }
     }
 }

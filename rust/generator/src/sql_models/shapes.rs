@@ -102,9 +102,14 @@ impl<'a> Closure<'a> {
                 continue;
             }
             let shape = &shapes[id];
-            let mut visit = |member: &'a Value| -> Result<(), String> {
+            let mut visit = |key: &str, member: &'a Value| -> Result<(), String> {
                 let target = target(member)?;
                 if uuid_member(shapes, member) {
+                    if shapes[target]["type"] != "string" && target != "smithy.api#String" {
+                        return Err(format!(
+                            "{id}${key}: Python SQL UUID requires a string target, got {target}"
+                        ));
+                    }
                     self.uses_uuid = true;
                     if namespace(target) != "smithy.api" {
                         self.aliases.insert(name(target).into());
@@ -118,16 +123,16 @@ impl<'a> Closure<'a> {
                     if !self.models.insert(id) {
                         continue;
                     }
-                    for (_, member) in members(shape) {
-                        visit(member)?;
+                    for (key, member) in members(shape) {
+                        visit(key, member)?;
                     }
                 }
-                Some("list" | "set") => visit(&shape["member"])?,
+                Some("list" | "set") => visit("member", &shape["member"])?,
                 Some("map") => {
                     if uuid_member(shapes, &shape["key"]) {
-                        visit(&shape["key"])?;
+                        visit("key", &shape["key"])?;
                     }
-                    visit(&shape["value"])?;
+                    visit("value", &shape["value"])?;
                 }
                 Some("string") if has(shape, UUID) => {
                     self.uses_uuid = true;

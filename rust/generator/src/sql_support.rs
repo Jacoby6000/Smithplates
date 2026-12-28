@@ -56,6 +56,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         }
         "sqlite/tests/service_derived_sql_integration_tests.ssp"
         | "postgres/tests/service_derived_sql_integration_tests_postgres.ssp" => {
+            let v = &programs.sql_names.view(v);
             let Some(test) = lifecycle::build(v)? else {
                 return Ok(String::new());
             };

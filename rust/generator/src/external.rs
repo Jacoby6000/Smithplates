@@ -31,6 +31,20 @@ pub(crate) struct Programs {
     deck: Option<DeckProgram>,
     pages: HashMap<&'static str, (Type, Block)>,
     protected_http: bool,
+    pub(crate) sql_names: crate::sql_models::ReservedNames,
+}
+
+struct Context<'a> {
+    view: &'a View<'a>,
+    sql_names: &'a crate::sql_models::ReservedNames,
+}
+
+impl<'a> std::ops::Deref for Context<'a> {
+    type Target = View<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.view
+    }
 }
 
 struct DeckProgram {
@@ -96,7 +110,11 @@ impl Programs {
                 block: compile(bindings, root, v.template, None, false)?,
             }),
         };
-        execute(v, &program.block, vec![]).map_err(|e| format!("{}: {e}", v.template))
+        let ctx = Context {
+            view: v,
+            sql_names: &self.sql_names,
+        };
+        execute(&ctx, &program.block, vec![]).map_err(|e| format!("{}: {e}", v.template))
     }
 
     /// Use the same typed view and postprocessing for both sources of a page.
@@ -126,7 +144,11 @@ impl Programs {
         if *ty != T::TYPE {
             return Err(format!("inconsistent view type for {name}"));
         }
-        execute(v, block, vec![page.data()]).map_err(|e| format!("{name}: {e}"))
+        let ctx = Context {
+            view: v,
+            sql_names: &self.sql_names,
+        };
+        execute(&ctx, block, vec![page.data()]).map_err(|e| format!("{name}: {e}"))
     }
 
     pub fn verbatim(&self, v: &View<'_>, name: &str, bundled: &str) -> Result<String> {
@@ -211,7 +233,7 @@ fn compile(
     compiler.file(Path::new(""), name, &mut scope, 0)
 }
 
-fn execute<'a>(v: &'a View<'a>, program: &Block, locals: Vec<Data<'a>>) -> Result<String> {
+fn execute<'a>(v: &'a Context<'a>, program: &Block, locals: Vec<Data<'a>>) -> Result<String> {
     let mut run = Run {
         view: v,
         locals,
@@ -543,7 +565,7 @@ fn literal(lit: &Lit<'_>, before: Option<Whitespace>, after: Option<Whitespace>)
 }
 
 struct Run<'a> {
-    view: &'a View<'a>,
+    view: &'a Context<'a>,
     locals: Vec<Data<'a>>,
     out: String,
     remaining: usize,

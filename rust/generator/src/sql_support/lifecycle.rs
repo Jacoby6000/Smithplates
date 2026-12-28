@@ -257,7 +257,7 @@ impl Imports {
     }
 }
 
-pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, String> {
+pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, String> {
     let ops = lifecycle(v);
     let find = |kind| ops.iter().copied().find(|op| op.kind == kind);
     let (Some(insert), Some(select)) = (find(Kind::Insert), find(Kind::Select)) else {
@@ -269,7 +269,6 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         .find(|f| f.primary())
         .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
     let key = primary.name;
-    let v = &SqlView::new(v);
     let uuid = crate::ddl::uuid_member(&v.model["shapes"], primary.member);
     let key_type = if uuid {
         imports.uuid_type(v)

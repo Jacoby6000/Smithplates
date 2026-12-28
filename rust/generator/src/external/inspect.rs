@@ -1,8 +1,12 @@
 //! Read the same typed projections used by checked expressions.
-use super::{Data, Result, Term, Type, View, schema};
+use super::{Context, Data, Result, Term, Type, View, schema};
 use serde_json::{Value, json};
 
 pub fn inspect(v: &View<'_>) -> Result<Value> {
+    let v = &Context {
+        view: v,
+        sql_names: &Default::default(),
+    };
     let mut types = json!({});
     let mut values = json!({});
     let mut roots = vec![
@@ -38,7 +42,7 @@ pub fn inspect(v: &View<'_>) -> Result<Value> {
     Ok(json!({"types": types, "values": values}))
 }
 
-fn describe<'a>(v: &'a View<'a>, ty: Type, value: Data<'a>) -> Result<Value> {
+fn describe<'a>(v: &'a Context<'a>, ty: Type, value: Data<'a>) -> Result<Value> {
     use Type::*;
     match (ty, &value) {
         (Text, Data::Text(s)) => return Ok(json!(s.as_ref())),

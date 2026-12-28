@@ -3,6 +3,7 @@
 use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
 
 mod operations;
@@ -36,16 +37,19 @@ impl<'a> std::ops::Deref for SqlView<'a> {
     }
 }
 
-impl<'a> SqlView<'a> {
-    pub fn new(view: &View<'a>) -> Self {
-        // Repository methods capture their parameters in execute(). Reserve
-        // those names as well as imported models before defining helpers.
+#[derive(Default)]
+pub(crate) struct ReservedNames(OnceCell<BTreeSet<String>>);
+
+impl ReservedNames {
+    fn collect(shapes: &Value) -> BTreeSet<String> {
         let mut reserved = BTreeSet::new();
-        for (id, shape) in view.model["shapes"].as_object().into_iter().flatten() {
+        for (id, shape) in shapes.as_object().into_iter().flatten() {
             let class = name(id);
-            if class.starts_with("uuid") || class.starts_with('_') {
+            if (class.starts_with("uuid") || class.starts_with('_')) && shape["type"] != "operation"
+            {
                 reserved.insert(class.to_owned());
             }
+            // Repository methods capture their parameters in execute().
             if shapes::has(shape, shapes::TABLE) {
                 reserved.extend(
                     members(shape)
@@ -55,8 +59,20 @@ impl<'a> SqlView<'a> {
                 );
             }
         }
-        let fresh = |base: &str| crate::py_models::fresh(base.into(), &reserved);
-        Self {
+        reserved
+    }
+
+    pub(crate) fn view<'a>(&self, view: &View<'a>) -> SqlView<'a> {
+        let reserved = self.0.get_or_init(|| Self::collect(&view.model["shapes"]));
+        // A method can shadow the module in later annotations in the class.
+        let methods = view
+            .operations
+            .iter()
+            .map(|id| view.strategy.function(name(id)))
+            .collect::<BTreeSet<_>>();
+        let taken = |symbol: &str| reserved.contains(symbol) || methods.contains(symbol);
+        let fresh = |base: &str| crate::py_models::fresh_avoiding(base.into(), taken);
+        SqlView {
             view: *view,
             uuid_module: fresh("uuid"),
             require_uuid: fresh("_require_uuid"),
@@ -66,7 +82,9 @@ impl<'a> SqlView<'a> {
             read_uuid_col: fresh("_read_uuid_col"),
         }
     }
+}
 
+impl<'a> SqlView<'a> {
     pub fn insert_tables(&self) -> Result<HashMap<&'a str, &'a str>, String> {
         shapes::insert_tables(&self.view.model["shapes"], &operations::ordered(self))
     }
@@ -124,8 +142,10 @@ pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
 pub(crate) struct Cache<'a> {
     shapes: &'a Value,
     tables: Option<Closure<'a>>,
-    definitions: HashMap<(&'a str, ModelUse, Option<&'a str>), Definition>,
+    definitions: HashMap<String, Definitions<'a>>,
 }
+
+type Definitions<'a> = HashMap<(&'a str, ModelUse, Option<&'a str>), Definition>;
 
 enum Definition {
     Structure(Model),
@@ -306,20 +326,20 @@ impl<'a> Cache<'a> {
         programs: &mut Programs,
         sql: &crate::sql_ir::Schema,
     ) -> Result<String, String> {
-        let v = &SqlView::new(v);
+        let v = &programs.sql_names.view(v);
         let ops = operations::ordered(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &ops)?;
         let returning = shapes::insert_tables(self.shapes, &ops)?;
         let body = match v.template {
             "models/models.ssp" => {
-                // The same shape can use different timestamp and RETURNING
-                // annotations across services.
+                // Field annotations embed the service's UUID module binding.
+                let definitions = self.definitions.entry(v.uuid_module.clone()).or_default();
                 let keys = shapes
                     .models
                     .iter()
                     .map(|&id| (id, shapes.model_use(id), returning.get(id).copied()));
                 for (id, usage, table) in keys.clone() {
-                    if let Entry::Vacant(slot) = self.definitions.entry((id, usage, table)) {
+                    if let Entry::Vacant(slot) = definitions.entry((id, usage, table)) {
                         let model = shapes::model(v, id, usage, table)?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
@@ -331,7 +351,7 @@ impl<'a> Cache<'a> {
                 let mut structures = Vec::new();
                 let mut unions = Vec::new();
                 for key in keys {
-                    match &self.definitions[&key] {
+                    match &definitions[&key] {
                         Definition::Union(u) => unions.push(u),
                         Definition::Structure(m) => structures.push(m),
                     }

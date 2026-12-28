@@ -336,6 +336,8 @@ joined rows and derived insert results, including a `String` field in
 an output structure that returns a UUID column. Reusing that structure as
 an operation input preserves the inferred UUID parameters in the service
 protocol. Other text IDs remain `str` unless they reference a UUID column.
+Use a string target for a foreign key to a UUID column in Python SQL.
+Java-only [JPA associations](java-jpa.md) can target the entity directly.
 
 Leave an insert result field optional when its UUID column or JSON column
 containing UUIDs is nullable. This rule is independent of `@sparse`.

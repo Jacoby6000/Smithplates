@@ -1,11 +1,11 @@
-use super::{Data, Result, Scope, Source, Type, View, schema};
+use super::{Context, Data, Result, Scope, Source, Type, View, schema};
 use askama_parser::{Expr, Num, WithSpan};
 use std::cmp::Ordering;
 
 type Expression<'s> = WithSpan<Box<Expr<'s>>>;
 // The checked program owns only literals and instructions. Each invocation
 // borrows its own projection, typed page and locals.
-type Eval = dyn for<'a> Fn(&'a View<'a>, &[Data<'a>]) -> Result<Data<'a>>;
+type Eval = dyn for<'a> Fn(&'a Context<'a>, &[Data<'a>]) -> Result<Data<'a>>;
 
 pub(super) struct Term {
     pub ty: Type,
@@ -15,7 +15,7 @@ pub(super) struct Term {
 impl Term {
     pub fn new(
         ty: Type,
-        f: impl for<'a> Fn(&'a View<'a>, &[Data<'a>]) -> Result<Data<'a>> + 'static,
+        f: impl for<'a> Fn(&'a Context<'a>, &[Data<'a>]) -> Result<Data<'a>> + 'static,
     ) -> Self {
         Self {
             ty,
@@ -39,7 +39,7 @@ impl Term {
         Self::new(ty, move |v, locals| Ok(f(v, self.eval(v, locals)?)))
     }
 
-    pub fn eval<'a>(&self, v: &'a View<'a>, locals: &[Data<'a>]) -> Result<Data<'a>> {
+    pub fn eval<'a>(&self, v: &'a Context<'a>, locals: &[Data<'a>]) -> Result<Data<'a>> {
         let value = (self.run)(v, locals)?;
         if let Data::Text(s) = &value
             && s.len() > 4 * 1024 * 1024

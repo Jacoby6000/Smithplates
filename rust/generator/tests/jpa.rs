@@ -285,6 +285,13 @@ fn postgres_joins_check_resolved_storage_at_each_reference() {
             .unwrap()
             .contains("item UUID /* FK -> items (id) */")
     );
+    // JPA maps the association to the entity in either Smithy representation.
+    let mut association = model.clone();
+    association["shapes"]["example#Note"]["members"]["item"]["target"] = "example#Item".into();
+    assert_eq!(
+        inherited,
+        generate(&association, &config, Path::new(".")).unwrap()
+    );
     model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
         json!({});
     assert_eq!(

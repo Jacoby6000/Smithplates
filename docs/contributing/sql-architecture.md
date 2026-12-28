@@ -138,8 +138,10 @@ protocols use the insert projection for concrete inputs. `validate_json_outputs`
 uses the same projection as the models to reject an inferred
 UUID when the same field would use a JSON string codec. `Type::sql_name`
 tags UUIDs in map keys and collection values so an alias named `String`
-keeps a distinct codec. `SqlView` allocates the UUID module and helper
-names once per render. Use those bindings for definitions and calls.
+keeps a distinct codec. `Programs` caches reserved model and parameter
+names once per generation. `SqlView` also reserves the selected service's
+Python method names. Reuse model definitions only when their UUID module
+bindings match.
 Repository readers and union validators share `uuid_keys.py.askama` to
 detect duplicate UUIDs before converting map values.
 Both protocols and repository readers use
