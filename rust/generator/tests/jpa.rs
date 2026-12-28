@@ -30,6 +30,9 @@ fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     current["shapes"]["example#Item"]["members"]["label"] = json!({
         "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlIndex":{}}
     });
+    current["shapes"]["example#Item"]["members"]["token"] = json!({
+        "target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlUuid":{}}
+    });
     current["shapes"]["smithplates.codegen.sql#DerivedStruct"] = json!({"type":"structure"});
     current["shapes"]["example#Get"] = json!({
         "type":"operation", "input":{"target":"smithplates.codegen.sql#DerivedStruct"},
@@ -42,11 +45,14 @@ fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     });
     let mut config = settings();
     let postgres = json!({"enable":true,"migrationLocation":"db"});
+    let sqlite = json!({"enable":true,"migrationLocation":"sqlite"});
     config["java"]["sql"]["postgres"] = postgres.clone();
+    config["java"]["sql"]["sqlite"] = sqlite.clone();
     let java = generate(&current, &config, dir.path()).unwrap();
     let mut python = json!({"python":{"sql":{
         "outputs":[{"sourceOutputDir":"py","testOutputDir":"tests"}],
         "postgres":postgres,
+        "sqlite":sqlite,
         "migrationEngine":{"enabled":true},
         "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"}
     }}});
@@ -64,6 +70,19 @@ fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     assert_eq!(combined.artifacts, expected);
     let sql = &combined.artifacts[Path::new("changes/postgres/v0000000002_model_diff.sql")];
     let entity = &combined.artifacts[Path::new("src/generated/example/Item.java")];
+    let models = &combined.artifacts[Path::new("py/example/models/store_models.py")];
+    let sqlite = &combined.artifacts[Path::new("changes/sqlite/v0000000002_model_diff.sql")];
+    for (bytes, expected) in [
+        (sql, "ALTER TABLE items ADD COLUMN token UUID;"),
+        (sqlite, "ALTER TABLE items ADD COLUMN token TEXT;"),
+        (entity, "private java.util.UUID token;"),
+        (models, "token: uuid.UUID | None"),
+    ] {
+        assert!(
+            std::str::from_utf8(bytes).unwrap().contains(expected),
+            "{expected}"
+        );
+    }
     for bytes in [sql, entity] {
         assert!(
             std::str::from_utf8(bytes)
@@ -259,14 +278,26 @@ fn postgres_joins_check_resolved_storage_at_each_reference() {
         "members":{"id":{"target":"smithy.api#Long","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
             "item":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"example#Item"}}}}
     });
+    let inherited = generate(&model, &config, Path::new(".")).unwrap();
+    let ddl = &inherited.artifacts[Path::new("db/v1_initial_schema.sql")];
+    assert!(
+        std::str::from_utf8(ddl)
+            .unwrap()
+            .contains("item UUID /* FK -> items (id) */")
+    );
+    model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
+        json!({});
+    assert_eq!(
+        inherited,
+        generate(&model, &config, Path::new(".")).unwrap()
+    );
+    model["shapes"]["example#Note"]["members"]["item"]["traits"]["smithplates.codegen.sql#sqlForeignKey"]
+        ["column"] = "ID".into();
     reject(
         &model,
         &config,
         "example#Note$item: PostgreSQL foreign key type differs from example#Item$id",
     );
-    model["shapes"]["example#Item"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
-        json!({});
-    generate(&model, &config, Path::new(".")).unwrap();
 }
 
 #[test]
