@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -10,8 +9,7 @@ from pydantic import Field  # noqa: F401
 
 from generated.petstore.api.get_order_output import GetOrderOutput
 from generated.petstore.api.order_not_found import OrderNotFound
-from generated.petstore.api.petstore.client.client_response import parse_client_response
-from generated.petstore.api.petstore.client.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.petstore.api.petstore.client import client_response as _responses
 from generated.petstore.api.place_order_input import PlaceOrderInput
 from generated.petstore.api.place_order_output import PlaceOrderOutput
 from generated.petstore.api.validation_error import ValidationError
@@ -41,13 +39,7 @@ class OrdersApiClient:
             request_url,
             headers=headers,
         )
-        return cast(
-            GetOrderOutput | OrderNotFound,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["get_order"],
-            ),
-        )
+        return _responses.get_order_binding.parse(response)
 
     async def place_order(
         self,
@@ -62,10 +54,4 @@ class OrdersApiClient:
             headers=headers,
             json=place_order_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
-        return cast(
-            PlaceOrderOutput | ValidationError,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["place_order"],
-            ),
-        )
+        return _responses.place_order_binding.parse(response)

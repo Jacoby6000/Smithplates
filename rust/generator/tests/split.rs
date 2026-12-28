@@ -294,7 +294,7 @@ fn package_overrides_are_local_to_the_entry_and_side() {
         contains(
             &files,
             &format!("{dir}/catalog/catalog/client/client_response.py"),
-            &format!("from {package}.catalog.model_validation import"),
+            &format!("from {package}.catalog.client.operation_bindings import"),
         );
     }
     contains(
@@ -311,7 +311,11 @@ fn service_package_override_preserves_model_and_runtime_import_roots() {
     config["python"]["http"]["rootNamespace"] = json!("app.v2");
     let files = render(&config);
     let response = "a/catalog/catalog/client/client_response.py";
-    contains(&files, response, "from sdk.catalog.model_validation import");
+    contains(
+        &files,
+        response,
+        "from sdk.catalog.client.operation_bindings import",
+    );
     contains(
         &files,
         response,

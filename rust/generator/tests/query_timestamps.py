@@ -6,10 +6,17 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import get_type_hints
 
 import pytest
+from generated.events.calendar.client import client_response
 from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
+from generated.events.calendar.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.events.calendar.model_validation import validate_api_model
+from generated.events.color import Color
+from generated.events.headers_output import HeadersOutput
+from generated.events.item_binding import ItemBinding, validate_item_binding
+from generated.events.missing import Missing
 from generated.events.summary_output import SummaryOutput
+from pydantic import ValidationError
 
 if sys.argv[1] == "httpx2":
     import httpx2 as httpx
@@ -21,8 +28,21 @@ async def check() -> None:
     dates = [datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, 1, tzinfo=timezone(timedelta(hours=2)))]
     http_dates = ["Wed, 01 Jan 2025 00:00:00 GMT", "Wed, 01 Jan 2025 23:00:00 GMT"]
     requests: list[httpx.QueryParams] = []
+    status = 200
 
     def capture(request: httpx.Request) -> httpx.Response:
+        if status == 404:
+            return httpx.Response(404, json={"key": "gone"})
+        if status == 204:
+            return httpx.Response(204)
+        if request.url.path == "/lookup":
+            return httpx.Response(200, json={"label": "abc"})
+        if request.url.path == "/color":
+            return httpx.Response(200, json="red")
+        if request.url.path == "/headers":
+            return httpx.Response(200)
+        if request.url.path in ("/file", "/download"):
+            return httpx.Response(200, content=b"raw")
         if request.url.path == "/summary":
             return httpx.Response(200, json={"count": 2})
         assert request.url.path == "/events"
@@ -33,12 +53,38 @@ async def check() -> None:
 
     expected = SummaryOutput(count=2)
     assert validate_api_model(SummaryOutput | int, {"count": 2}) == expected
+    choice = validate_item_binding({"label": "abc"})
+    missing = Missing(key="gone")
+    response = httpx.Response(200, json={"label": "abc"}, request=httpx.Request("GET", "https://example.com"))
+    assert client_response.validate_item_binding.operation is OPERATION_HTTP_BINDINGS["ValidateItem"]
+    assert client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["validate_item"]) == choice
+    assert (
+        client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["file"], blob_status=200)
+        == response.content
+    )
+    with pytest.raises(ValidationError):
+        client_response.summary_binding.parse(response)
     with httpx.Client(transport=httpx.MockTransport(capture)) as client:
         sync = SyncEvents(client, "https://example.com")
         assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         assert sync.summary() == expected
         with pytest.raises(httpx.HTTPStatusError):
             sync.search()
+        assert sync.headers() == HeadersOutput()
+        assert sync.validate_item() == choice
+        assert sync.get_color() is Color.RED
+        assert sync.file() == b"raw"
+        with sync.download() as chunks:
+            assert b"".join(chunks) == b"raw"
+        status = 404
+        assert sync.validate_item() == sync.file() == missing
+        with sync.download() as error:
+            assert error == missing
+        status = 204
+        assert sync.validate_item() is None
+        with pytest.raises(KeyError):
+            sync.summary()
+        status = 200
     async with httpx.AsyncClient(transport=httpx.MockTransport(capture)) as async_client:
         events = AsyncEvents(async_client, "https://example.com")
         assert (
@@ -47,6 +93,18 @@ async def check() -> None:
         assert await events.summary() == expected
         with pytest.raises(httpx.HTTPStatusError):
             await events.search()
+        assert await events.headers() == HeadersOutput()
+        assert await events.validate_item() == choice
+        assert await events.get_color() is Color.RED
+        assert await events.file() == b"raw"
+        async with events.download() as stream:
+            assert [chunk async for chunk in stream] == [b"raw"]
+        status = 404
+        assert await events.validate_item() == await events.file() == missing
+        async with events.download() as failure:
+            assert failure == missing
+        status = 204
+        assert await events.validate_item() is None
 
     assert len(requests) == 2
     for query in requests:
@@ -60,6 +118,7 @@ async def check() -> None:
         hints = get_type_hints(client_type.search)
         assert hints["return"] is type(None)
         assert get_type_hints(client_type.summary)["return"] is SummaryOutput
+        assert get_type_hints(client_type.validate_item)["return"] == ItemBinding | Missing | None
         assert hints["dates"] == hints["deadlines"] == hints["times"] == list[datetime] | None
         assert hints["seconds"] == list[float] | None
         assert hints["since"] == datetime | None

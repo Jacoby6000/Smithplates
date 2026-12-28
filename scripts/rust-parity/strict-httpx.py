@@ -1,6 +1,6 @@
-"""Derive the reviewed typing changes from pinned files alone, before generation."""
+"""Stage reviewed typing references before generation, preserving the Scala fixtures."""
 
-import re
+import hashlib
 import sys
 from pathlib import Path
 
@@ -11,41 +11,21 @@ def replace_once(data, old, new):
     return data.replace(old, new)
 
 
-def route(data, alias):
-    name = b"_cast_" if alias else b"cast"
-    binding = b"cast as _cast_" if alias else b"cast"
-    data = replace_once(data, b"from urllib.parse", b"from typing import " + binding + b"\nfrom urllib.parse")
-    # Each affected method has one direct parser return. Use its pinned annotation.
-    types = iter(re.findall(rb"^    \) -> (.+):$", data, re.M))
-
-    def cast(match):
-        return (
-            b"        return " + name + b"(\n"
-            b"            " + next(types) + b",\n"
-            b"            parse_client_response(\n"
-            b"                response,\n"
-            b"                " + match[1] + b",\n"
-            b"            ),\n"
-            b"        )\n"
-        )
-
-    result, count = re.subn(
-        rb"        return parse_client_response\(\n"
-        rb"            response,\n"
-        rb'            (OPERATION_HTTP_BINDINGS\["\w+"\]),\n'
-        rb"        \)\n",
-        cast,
-        data,
-    )
-    if not count or next(types, None) is not None:
-        raise ValueError("Expected one parser call per route method")
-    return result, count
+def response_digests():
+    references = {}
+    for line in Path(__file__).with_name("python-httpx.sha256").read_text().splitlines():
+        original, current, path = line.split("  ")
+        if path in references or original == current or len(bytes.fromhex(current)) != 32:
+            raise ValueError(f"Invalid response reference: {path}")
+        references[path] = original, current
+    return references
 
 
 def main(destination):
     destination.mkdir()
     manifest = Path(__file__).with_name("v0.12.1.sha256")
-    models = bindings = routes = calls = 0
+    references = response_digests()
+    models = bindings = clients = 0
     for line in manifest.read_text().splitlines():
         _, fixture = line.split("  ")
         if not fixture.startswith("templates/python/tests/http-"):
@@ -71,17 +51,22 @@ def main(destination):
                     b"ClientOperationHttpBinding = _OperationHttpBinding\n\nOPERATION_HTTP_BINDINGS:",
                 )
                 bindings += 1
-            elif path.match("client/*_client.py") and b"return parse_client_response(" in data:
-                data, count = route(data, path.name == "warehouse_client.py")
-                routes += 1
-                calls += count
+            elif path.match("client/client_response.py") or (
+                path.match("client/*_client.py") and b"parse_client_response(" in data
+            ):
+                original, current = references.pop(str(path))
+                if hashlib.sha256(data).hexdigest() != original:
+                    raise ValueError(f"Changed Scala client: {path}")
+                path = path.with_suffix(".py.sha256")
+                data = (current + "\n").encode()
+                clients += 1
             else:
                 continue
             target = destination / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-    if (models, bindings, routes, calls) != (25, 9, 7, 28):
-        raise ValueError(f"Unexpected HTTPX changes: {models=}, {bindings=}, {routes=}, {calls=}")
+    if references or (models, bindings, clients) != (25, 9, 25):
+        raise ValueError(f"Unexpected HTTPX changes: {models=}, {bindings=}, {clients=}, {references=}")
 
 
 if __name__ == "__main__":

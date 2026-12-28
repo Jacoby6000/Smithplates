@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import httpx
 from pydantic import Field  # noqa: F401
 
 from generated.petstore.api.health_check_output import HealthCheckOutput
-from generated.petstore.api.petstore.client.client_response import parse_client_response
-from generated.petstore.api.petstore.client.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.petstore.api.petstore.client import client_response as _responses
 
 
 class HealthApiClient:
@@ -28,10 +25,4 @@ class HealthApiClient:
             request_url,
             headers=headers,
         )
-        return cast(
-            HealthCheckOutput,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["health_check"],
-            ),
-        )
+        return _responses.health_check_binding.parse(response)

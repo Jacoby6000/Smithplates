@@ -51,14 +51,15 @@ fn model_and_runtime_imports_are_independent_of_service_package() {
     let route = generate(&shapes, &settings, "httpx/sync_route_group_client.ssp").unwrap();
     assert!(route.contains("from app.v1.example.result import Result"));
     assert!(route.contains("from app.v1.other.entry import Entry"));
-    assert!(
-        route.contains("from my.sdk.api.client.operation_bindings import OPERATION_HTTP_BINDINGS")
-    );
+    assert!(route.contains("from my.sdk.api.client import client_response as _responses"));
+    assert!(route.contains("return _responses.submit_binding.parse(response, _observation)"));
+    assert!(!route.contains("cast("));
     assert!(route.contains("client: httpx2.Client"));
     settings["http"]["modelsPackageName"] = json!("shared.types");
     settings["http"]["client"]["openTelemetry"] = json!({"traces":false});
     let response = generate(&shapes, &settings, "client_response.ssp").unwrap();
     assert!(response.contains("from shared.types.result import Result"));
+    assert!(response.contains("submit_binding: ResponseBinding[Result]"));
     assert!(response.contains("from app.v1.smithplates.codegen import _otel_http"));
     assert!(response.contains("with nullcontext():"));
     assert!(!response.contains("_otel.inject"));
@@ -68,6 +69,28 @@ fn model_and_runtime_imports_are_independent_of_service_package() {
             .unwrap()
             .contains("_otel_http")
     );
+}
+
+#[test]
+fn response_models_can_share_names_with_binding_helpers() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"]["target"] = json!("example#ResponseBinding");
+    shapes["example#ResponseBinding"] = json!({"type":"structure"});
+    shapes["example#Submit"]["errors"] = json!([
+        {"target":"example#ClientResponseError"},
+        {"target":"example#ClientOperationHttpBinding"}
+    ]);
+    for id in [
+        "example#ClientResponseError",
+        "example#ClientOperationHttpBinding",
+    ] {
+        shapes[id] = json!({"type":"structure", "traits":{"smithy.api#error":"client"}});
+    }
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains("class _ClientResponseError(Exception):"));
+    assert!(response.contains("operation: _ClientOperationHttpBinding"));
+    assert!(response.contains("submit_binding: _ResponseBinding[ResponseBinding | ClientResponseError | ClientOperationHttpBinding]"));
+    assert!(response.contains(r#""ClientResponseError": ClientResponseError.model_validate"#));
 }
 
 #[test]
@@ -110,7 +133,7 @@ fn blob_request_query_uses_timestamp_element_format_for_type_and_values() {
     let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
     assert!(route.contains("times: list[float] | None"));
     assert!(route.contains(
-        r#"_serialize_query_value(epoch_value, timestamp_format="epoch-seconds") for epoch_value in times"#
+        r#"_serialize_query_value(_times_value, timestamp_format="epoch-seconds") for _times_value in times"#
     ));
 }
 

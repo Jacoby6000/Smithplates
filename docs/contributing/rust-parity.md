@@ -153,22 +153,24 @@ corresponding `.diff`.
 
 The comparator and [Java smoke test](rust-java.md) run
 [`strict-httpx.py`](../../scripts/rust-parity/strict-httpx.py) before generation.
-It reads only the pinned Python HTTP fixtures and writes 41 revised references
-under `reviewed/` in each report. The Scala files and manifest stay unchanged.
+It stages 34 revised files and 25 SHA-256 references under `reviewed/` in
+each report. The Scala files and manifest stay unchanged.
 
 * 25 shared `model_validation.py` files accept a model class or `UnionType`.
   The existing class guard keeps union validation on the Pydantic `TypeAdapter` path.
 * Nine client `operation_bindings.py` files explicitly export
   `ClientOperationHttpBinding` as an alias of the shared class.
-* Seven route modules cast 28 parser results to the methods' pinned return
-  annotations. The combined warehouse client uses `_cast_` to avoid a name
-  collision. `typing.cast` leaves values and exceptions unchanged.
+* Nine `client_response.py` modules bind each operation to its typed
+  validators. Sixteen route modules call those bindings, keep streaming
+  successes in the transport and give query loops separate local variables.
+  [The digest pairs](../../scripts/rust-parity/python-httpx.sha256) pin
+  the original and revised formatted bytes for each path. Review the diff
+  against the original before updating a revised digest.
 
 The script checks the replacement counts. Both comparisons still require the
 complete tracked path set and exact formatted bytes. A missing typing change
 or an unrelated edit fails. The [standalone test](rust-generator.md) also
-checks empty responses, which have no direct parser returns in these seven
-pinned modules.
+checks the inferred types and exercises responses outside the pinned cases.
 
 ## Execute the Rust generator's output
 

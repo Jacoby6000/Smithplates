@@ -287,6 +287,9 @@ struct Response<'a> {
     common: &'a Common<'a>,
     fw: Framework,
     models: BTreeSet<Import>,
+    validators: Vec<Validator>,
+    enums: BTreeSet<String>,
+    bindings: Vec<ResponseBinding>,
     roots: BTreeSet<(String, String)>,
     signed_json: bool,
     binary: bool,
@@ -297,16 +300,91 @@ struct Response<'a> {
 }
 
 crate::expose!(Response<'_> {
-    common, fw, models, roots, signed_json, binary, uploads, masked, multipart, member_json,
+    common, fw, models, validators, enums, bindings, roots, signed_json, binary, uploads, masked, multipart, member_json,
 });
+
+struct Validator {
+    model: String,
+    function: String,
+    import: Option<String>,
+}
+
+crate::expose!(Validator {
+    model,
+    function,
+    import
+});
+
+impl Validator {
+    fn new(v: &View<'_>, id: &str) -> Self {
+        let model = v.strategy.class(name(id));
+        let (function, import) = match v.shape(id)["type"].as_str() {
+            Some("union") => {
+                let suffix = v.strategy.member(name(id));
+                let suffix = suffix.strip_suffix('_').unwrap_or(&suffix);
+                let module = Import::new(v, id).module;
+                // Operation constants end in _binding, as can union validator names.
+                let alias = format!("_validate_{model}_response");
+                let import = format!("from {module} import validate_{suffix} as {alias}");
+                (alias, Some(import))
+            }
+            Some("enum" | "intEnum") => (format!("_validate_{model}_response"), None),
+            _ => (format!("{model}.model_validate"), None),
+        };
+        Self {
+            model,
+            function,
+            import,
+        }
+    }
+}
+
+struct ResponseBinding {
+    method: String,
+    annotation: String,
+    validators: Vec<Validator>,
+    empty: bool,
+    blob_status: Option<u64>,
+}
+
+crate::expose!(ResponseBinding {
+    method,
+    annotation,
+    validators,
+    empty,
+    blob_status
+});
+
+impl ResponseBinding {
+    fn new(v: &View<'_>, op: &Operation<'_>) -> Self {
+        let validators: Vec<_> = op
+            .response_models()
+            .map(|id| Validator::new(v, id))
+            .collect();
+        let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
+        let empty = op.empty_response();
+        Self {
+            method: op.method.clone(),
+            annotation: op.response_type(v, None),
+            validators,
+            empty,
+            blob_status,
+        }
+    }
+}
 
 impl<'a> Response<'a> {
     fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>]) -> Result<Self, String> {
         let mut models = BTreeSet::new();
+        let mut enums = BTreeSet::new();
+        let mut validators = Vec::new();
         let mut roots = BTreeSet::new();
         for op in ops {
             for id in op.response_models() {
                 let model = Import::new(v, id);
+                if matches!(v.shape(id)["type"].as_str(), Some("enum" | "intEnum")) {
+                    enums.insert(model.class_name.clone());
+                }
                 if !op.ws {
                     let body = fields(v.shape(id))
                         .filter(|(_, f)| f["traits"]["smithy.api#httpHeader"].is_null())
@@ -329,7 +407,9 @@ impl<'a> Response<'a> {
                         }
                     }
                 }
-                models.insert(model);
+                if models.insert(model) {
+                    validators.push(Validator::new(v, id));
+                }
             }
         }
         let fw = Framework {
@@ -339,10 +419,18 @@ impl<'a> Response<'a> {
                 .collect(),
         };
         let rest = ops.iter().filter(|op| !op.ws);
+        let bindings = rest
+            .clone()
+            .filter(|op| op.parses_response())
+            .map(|op| ResponseBinding::new(v, op))
+            .collect();
         Ok(Self {
             common,
             fw,
             models,
+            enums,
+            validators,
+            bindings,
             roots,
             signed_json: rest.clone().any(Operation::signed_json),
             binary: rest

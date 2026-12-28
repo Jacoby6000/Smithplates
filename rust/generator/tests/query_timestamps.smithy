@@ -2,11 +2,12 @@ $version: "2.0"
 namespace events
 
 use smithplates.codegen.http#httpService
+use smithplates.codegen.http#emptySuccess
 
 @httpService
 service Calendar {
     version: "1"
-    operations: [Search, Summary]
+    operations: [Search, Summary, ValidateItem, Headers, File, Download, GetColor]
 }
 
 @readonly
@@ -37,6 +38,64 @@ operation Search {
 @http(method: "GET", uri: "/summary")
 operation Summary {
     output := { @required count: Integer }
+}
+
+@error("client")
+@httpError(404)
+structure Missing {
+    @required key: String
+}
+
+union ItemBinding {
+    count: Integer
+    label: String
+}
+
+@readonly
+@tags(["events"])
+@emptySuccess
+@http(method: "GET", uri: "/lookup")
+operation ValidateItem {
+    output := { @required @httpPayload value: ItemBinding }
+    errors: [Missing]
+}
+
+enum Color {
+    RED = "red"
+    BLUE = "blue"
+}
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/color")
+operation GetColor {
+    output := { @required @httpPayload value: Color }
+}
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/headers")
+operation Headers {
+    output := { @httpHeader("ETag") revision: String }
+}
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/file")
+operation File {
+    output := { @required @httpPayload content: Blob }
+    errors: [Missing]
+}
+
+@streaming
+blob ByteStream
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/download")
+operation Download {
+    output := { @required @httpPayload content: ByteStream }
+    errors: [Missing]
 }
 
 @timestampFormat("epoch-seconds")

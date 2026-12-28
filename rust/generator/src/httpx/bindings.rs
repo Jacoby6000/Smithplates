@@ -422,6 +422,36 @@ impl<'a> Operation<'a> {
             .chain(self.errors.iter().copied())
     }
 
+    pub fn empty_response(&self) -> bool {
+        self.success.is_none()
+            || (self.status != 204
+                && !self.traits["smithplates.codegen.http#emptySuccess"].is_null())
+    }
+
+    // Streaming successes are yielded directly by the transport context manager.
+    pub fn parses_response(&self) -> bool {
+        !self.download() || !self.errors.is_empty() || self.empty_response()
+    }
+
+    pub fn response_type(&self, v: &View<'_>, stream: Option<String>) -> String {
+        let mut types = Vec::new();
+        match self.response {
+            Some(blob) if blob.streaming => types.extend(stream),
+            Some(_) => types.push("bytes".into()),
+            None => {}
+        }
+        for id in self.response_models() {
+            let ty = v.strategy.class(name(id));
+            if !types.contains(&ty) {
+                types.push(ty);
+            }
+        }
+        if self.empty_response() {
+            types.push("None".into());
+        }
+        types.join(" | ")
+    }
+
     pub fn bound(&self, binding: Binding) -> impl Iterator<Item = &Member<'a>> {
         self.members.iter().filter(move |m| m.binding == binding)
     }

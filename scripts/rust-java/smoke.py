@@ -5,6 +5,7 @@ import argparse
 import collections
 import difflib
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -78,10 +79,14 @@ def compare(expected, actual, log, reviewed=None):
             diff.write(f"Extra: {path}\n".encode())
         for path in sorted(wanted & found):
             reference = expected / path
+            right = (actual / path).read_bytes()
+            if reviewed is not None and (digest := reviewed / f"{path}.sha256").is_file():
+                if hashlib.sha256(right).hexdigest() == digest.read_text().strip():
+                    continue
+                diff.write(f"Changed typed client: {path}\n".encode())
             if reviewed is not None and (reviewed / path).is_file():
                 reference = reviewed / path
             left = reference.read_bytes()
-            right = (actual / path).read_bytes()
             if left != right:
                 diff.writelines(
                     difflib.diff_bytes(
