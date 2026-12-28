@@ -741,6 +741,13 @@ fn uuid_aliases_cannot_shadow_python_builtins() {
 
 #[test]
 fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
+    let with_alias = |alias: &str| {
+        let mut input = model();
+        let id = format!("example#{alias}");
+        input["shapes"][&id] = json!({"type":"string"});
+        input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = id.into();
+        input
+    };
     for alias in [
         "class",
         "True",
@@ -748,6 +755,7 @@ fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
         "__name__",
         "__builtins__",
         "__spec__",
+        "annotations",
         "Protocol",
         "TypeVar",
         "T",
@@ -756,15 +764,20 @@ fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
         "psycopg",
         "StoreServiceProtocol",
     ] {
-        let mut input = model();
-        let id = format!("example#{alias}");
-        input["shapes"][&id] = json!({"type":"string"});
-        input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = id.into();
-        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
-        assert!(
-            err.message.contains(&format!("UUID alias {alias} ")),
-            "{err}"
-        );
+        let input = with_alias(alias);
+        for settings in protocol_configs() {
+            let err = generate(&input, &settings, Path::new(".")).unwrap_err();
+            assert!(
+                err.message.contains(&format!("UUID alias {alias} ")),
+                "{err}"
+            );
+        }
+    }
+    let input = with_alias("ParentId");
+    for settings in protocol_configs() {
+        let output = generate(&input, &settings, Path::new(".")).unwrap();
+        let protocol = text(&output, "src/generated/example/store_protocol.py");
+        assert!(protocol.contains("parent_id: ParentId | None"));
     }
 }
 

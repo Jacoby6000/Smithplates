@@ -263,6 +263,7 @@ fn validate_aliases(v: &SqlView<'_>, operations: &[&str], all: &Closure<'_>) -> 
         "ValueError",
     ];
     const BINDINGS: &[&str] = &[
+        "annotations",
         "Protocol",
         "TypeVar",
         "T",
