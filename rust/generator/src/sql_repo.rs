@@ -9,7 +9,7 @@ mod readers;
 mod tests;
 mod types;
 
-use crate::{View, external::Programs, name, sql_models::uuid_module};
+use crate::{View, external::Programs, name, sql_models::SqlView};
 pub(crate) use json::union_validators;
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,35 +66,23 @@ struct Usage {
 }
 
 impl Usage {
-    fn json_dependencies(&mut self, v: &View<'_>, ty: &Type) {
-        match ty {
-            Type::List(item) | Type::Map(item) => {
-                let builtin = if matches!(ty, Type::List(_)) {
-                    "list"
-                } else {
-                    "dict"
-                };
-                self.json_symbols.insert(builtin.into());
-                self.json_dependencies(v, item);
-            }
-            Type::Optional(item) => self.json_dependencies(v, item),
-            Type::Uuid(_) => {
-                self.json_symbols.insert(uuid_module(v));
-            }
-            Type::Model(id)
-                if matches!(v.shape(id)["type"].as_str(), Some("union" | "structure")) =>
-            {
-                self.json_symbols.insert("dict".into());
-            }
-            Type::Scalar("Unit") | Type::Model(_) => {}
-            Type::Scalar(_) => {
-                self.json_symbols.insert(ty.python());
-            }
+    fn reference(&mut self, v: &SqlView<'_>, ty: &Type, json: bool) -> Result<(), String> {
+        if json {
+            let symbol = match ty {
+                Type::Map(..) => Some("dict".into()),
+                Type::List(_) => Some("list".into()),
+                Type::Uuid(_) => Some(v.uuid_module.clone()),
+                Type::Scalar("Unit") | Type::Model(_) | Type::Optional(_) => None,
+                Type::Scalar(_) => Some(ty.python()),
+            };
+            self.json_symbols.extend(symbol);
         }
-    }
-
-    fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
-        match ty.leaf() {
+        match ty {
+            Type::List(item) | Type::Optional(item) => self.reference(v, item, json)?,
+            Type::Map(key, item) => {
+                self.reference(v, key, json)?;
+                self.reference(v, item, json)?;
+            }
             Type::Uuid(ty) => {
                 self.uuid |= ty.ends_with(".UUID") || json;
                 self.uuid_bind |= json;
@@ -127,7 +115,13 @@ impl Usage {
                                 self.models.insert(variant(class, key));
                             }
                             let ty = Type::json_member(v, id, member)?;
-                            self.json_dependencies(v, &ty);
+                            // Only nested model conversions cast to dict. The
+                            // validator's outer parameter uses Mapping.
+                            if matches!(ty.leaf(), Type::Model(inner)
+                                if matches!(v.shape(inner)["type"].as_str(), Some("structure" | "union")))
+                            {
+                                self.json_symbols.insert("dict".into());
+                            }
                             self.reference(v, &ty, true)?;
                         }
                     }
@@ -138,7 +132,7 @@ impl Usage {
         Ok(())
     }
 
-    fn collect(v: &View<'_>, queries: &[Query], postgres: bool) -> Result<Self, String> {
+    fn collect(v: &SqlView<'_>, queries: &[Query], postgres: bool) -> Result<Self, String> {
         let mut usage = Self::default();
         for q in queries {
             usage.class |= q.class_row();
@@ -194,7 +188,7 @@ impl Usage {
 
     fn imports(
         &self,
-        v: &View<'_>,
+        v: &SqlView<'_>,
         postgres: bool,
         otel: &Telemetry,
         has_sql: bool,
@@ -206,7 +200,7 @@ impl Usage {
         let collections = self
             .json
             .values()
-            .any(|ty| matches!(ty, Type::List(_) | Type::Map(_)));
+            .any(|ty| matches!(ty, Type::List(_) | Type::Map(..)));
         if !self.json.is_empty()
             && (!postgres || !self.closure.is_empty() || self.json.contains_key("Document"))
         {
@@ -216,7 +210,7 @@ impl Usage {
             text.push_str("import sqlite3\n");
         }
         if self.uuid || self.uuid_bind || readers("uuid") {
-            let module = uuid_module(v);
+            let module = &v.uuid_module;
             text.push_str("import uuid");
             if module != "uuid" {
                 write!(text, " as {module}").unwrap();
@@ -338,6 +332,7 @@ pub fn render(
         ),
         other => return Err(format!("unsupported SQL repository template: {other}")),
     };
+    let v = &SqlView::new(v);
     let service = name(v.service);
     let otel = Telemetry::new(v);
     let queries = query::plan(v, postgres, sql)?;
@@ -349,35 +344,15 @@ pub fn render(
     );
     let mut helpers = Vec::new();
     let mut factories = BTreeSet::new();
-    let binder = if postgres {
-        "_require_uuid"
-    } else {
-        "_bind_uuid"
-    };
-    let reserved = queries
-        .iter()
-        .flat_map(|q| &q.params)
-        .map(|c| &c.member)
-        .chain(&usage.models)
-        .chain(&usage.enums)
-        .filter(|name| name.starts_with(binder))
-        .cloned()
-        .collect();
-    let uuid_bind = crate::py_models::fresh(binder.into(), &reserved);
     for q in &queries {
         body.push_str("\n\n");
-        body.push_str(
-            method::render(v, q, postgres, transaction, &uuid_bind, &otel, programs)?.trim_end(),
-        );
+        body.push_str(method::render(v, q, postgres, transaction, &otel, programs)?.trim_end());
         if !postgres && q.class_row() && factories.insert(&q.output) {
-            helpers.push(method::factory(q));
+            helpers.push(method::factory(v, q));
         }
     }
     if usage.uuid_bind {
         helpers.push(readers::require_uuid(v, postgres, programs)?);
-        if uuid_bind != binder {
-            helpers.push(format!("{uuid_bind} = {binder}"));
-        }
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {

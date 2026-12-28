@@ -5,7 +5,7 @@ use crate::sql_ir::{self, Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
     model::Service,
     name,
-    sql_models::{Imports, annotation, member_optional},
+    sql_models::{Imports, SqlView, annotation, member_optional},
 };
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -111,6 +111,7 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
 }
 
 pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
+    let v = &SqlView::new(v);
     let selected = Service {
         id: v.service.into(),
         operations: v.operations.to_vec(),
@@ -237,7 +238,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
     })
 }
 
-fn parameter(v: &View<'_>, table: &str, col: &Column) -> Result<Rc<Parameter>> {
+fn parameter(v: &SqlView<'_>, table: &str, col: &Column) -> Result<Rc<Parameter>> {
     let optional = !col.required && !col.primary && col.generation.is_none();
     Ok(Rc::new(Parameter {
         name: col.member.clone(),
@@ -250,7 +251,7 @@ fn parameter(v: &View<'_>, table: &str, col: &Column) -> Result<Rc<Parameter>> {
     }))
 }
 
-fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<Parameter>>> {
+fn projections(v: &SqlView<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<Parameter>>> {
     select
         .projections
         .iter()

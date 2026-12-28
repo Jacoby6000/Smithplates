@@ -3,7 +3,7 @@ use super::{
     readers::row_args,
     types::{Type, members, variant},
 };
-use crate::{View, external::Programs, name};
+use crate::{View, external::Programs, name, sql_models::SqlView};
 use askama::Template;
 use std::collections::BTreeSet;
 
@@ -26,7 +26,7 @@ impl Conversion {
     }
 }
 
-fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
+fn expression(v: &SqlView<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
     let dump = conversion == Conversion::Dump;
     let local = |variable: &str| {
         if matches!(ty.leaf(), Type::Model(id) if name(id) == variable) {
@@ -36,11 +36,8 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
         }
     };
     match ty {
-        Type::Uuid(_) if dump => format!("str(_require_uuid({value}))"),
-        Type::Uuid(_) => format!(
-            "{}.UUID(cast(str, {value}))",
-            crate::sql_models::uuid_module(v)
-        ),
+        Type::Uuid(_) if dump => format!("str({}({value}))", v.require_uuid),
+        Type::Uuid(_) => format!("{}.UUID(cast(str, {value}))", v.uuid_module),
         Type::Optional(inner) => {
             let item = expression(v, inner, value, conversion);
             format!("({item} if {value} is not None else None)")
@@ -54,15 +51,21 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
                 format!("[{item} for {var} in cast(list[object], {value})]")
             }
         }
-        Type::Map(inner) => {
+        Type::Map(key_type, inner) => {
             let key = local("key");
             let var = local("mapped_value");
             let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("{{{key}: {item} for {key}, {var} in {value}.items()}}")
+                let encoded = expression(v, key_type, &key, conversion);
+                format!("{{{encoded}: {item} for {key}, {var} in {value}.items()}}")
             } else {
+                let decoded = if matches!(**key_type, Type::Uuid(_)) {
+                    format!("{}.UUID({key})", v.uuid_module)
+                } else {
+                    format!("str({key})")
+                };
                 format!(
-                    "{{str({key}): {item} for {key}, {var} in cast(dict[str, object], {value}).items()}}"
+                    "{{{decoded}: {item} for {key}, {var} in cast(dict[str, object], {value}).items()}}"
                 )
             }
         }
@@ -147,7 +150,7 @@ crate::expose!(Model<'_> { class, mapper, parameter, discriminator, validate, un
 crate::expose!(Member<'_> { key, variant, map, dump });
 
 fn mapper(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     read: Conversion,
     programs: &mut Programs,
@@ -251,7 +254,7 @@ fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
 
 /// Model modules need only the read side of the union's transitive JSON codecs.
 pub(crate) fn union_validators(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     models: &[&str],
     mut exports: BTreeSet<String>,
     programs: &mut Programs,
@@ -304,7 +307,7 @@ pub(crate) fn union_validators(
 }
 
 fn model_mappings(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     usage: &Usage,
     read: Conversion,
     helpers: &mut Vec<String>,
@@ -353,7 +356,7 @@ fn model_mappings(
 }
 
 pub(super) fn mappings(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     usage: &Usage,
     postgres: bool,
     helpers: &mut Vec<String>,
@@ -363,7 +366,7 @@ pub(super) fn mappings(
     for ty in usage
         .json
         .values()
-        .filter(|t| matches!(t, Type::List(_) | Type::Map(_)))
+        .filter(|t| matches!(t, Type::List(_) | Type::Map(..)))
     {
         let helper = ty.helper();
         let annotation = ty.python();

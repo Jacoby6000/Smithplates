@@ -1,4 +1,4 @@
-use super::{Field, Model};
+use super::{Field, Model, SqlView};
 use crate::{View, ddl::uuid_member, name, namespace};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -83,6 +83,12 @@ pub(super) struct Closure<'a> {
 }
 
 impl<'a> Closure<'a> {
+    fn contains_uuid(shapes: &'a Value, ids: Vec<&'a str>) -> Result<bool, String> {
+        let mut closure = Self::default();
+        closure.walk(shapes, ids)?;
+        Ok(closure.uses_uuid)
+    }
+
     fn tables(shapes: &'a Value) -> Result<Self, String> {
         let mut tables = Self::default();
         let mut pending = Vec::new();
@@ -123,7 +129,12 @@ impl<'a> Closure<'a> {
                     }
                 }
                 Some("list" | "set") => visit(&shape["member"])?,
-                Some("map") => visit(&shape["value"])?,
+                Some("map") => {
+                    if uuid_member(shapes, &shape["key"]) {
+                        visit(&shape["key"])?;
+                    }
+                    visit(&shape["value"])?;
+                }
                 Some("string") if has(shape, UUID) => {
                     self.uses_uuid = true;
                     self.aliases.insert(name(id).into());
@@ -169,9 +180,10 @@ impl<'a> Shapes<'a> {
     pub fn collect(
         shapes: &'a Value,
         tables: &mut Option<Closure<'a>>,
-        service: &str,
+        v: &View<'_>,
         operations: &[&str],
     ) -> Result<Self, String> {
+        let service = v.service;
         let mut models = Vec::new();
         let mut direct = BTreeSet::new();
         let mut pending = Vec::new();
@@ -196,34 +208,7 @@ impl<'a> Shapes<'a> {
             slot => slot.insert(Closure::tables(shapes)?).clone(),
         };
         all.walk(shapes, pending)?;
-        // Aliases are module globals in both annotations and runtime codecs.
-        for alias in &all.aliases {
-            if matches!(
-                alias.as_str(),
-                "bool"
-                    | "bytes"
-                    | "dict"
-                    | "float"
-                    | "int"
-                    | "list"
-                    | "object"
-                    | "str"
-                    | "tuple"
-                    | "enumerate"
-                    | "isinstance"
-                    | "len"
-                    | "sorted"
-                    | "super"
-                    | "type"
-                    | "RuntimeError"
-                    | "TypeError"
-                    | "ValueError"
-            ) {
-                return Err(format!(
-                    "{service}: SQL UUID alias {alias} shadows a Python builtin"
-                ));
-            }
-        }
+        validate_aliases(v, operations, &all)?;
         models.extend(all.models.difference(&direct));
         // The shared table closure can include unions from other services.
         // Their validators need local enum modules even in a filtered output.
@@ -247,24 +232,104 @@ impl<'a> Shapes<'a> {
     }
 }
 
-pub(crate) fn uuid_module(v: &View<'_>) -> String {
-    let mut binding = String::from("uuid");
-    if let Some(shapes) = v.model["shapes"].as_object() {
-        while shapes.keys().any(|id| name(id) == binding) {
-            binding.push('_');
+// UUID aliases are module globals shared by annotations and runtime codecs.
+fn validate_aliases(v: &View<'_>, operations: &[&str], all: &Closure<'_>) -> Result<(), String> {
+    const BUILTINS: &[&str] = &[
+        "bool",
+        "bytes",
+        "dict",
+        "float",
+        "int",
+        "list",
+        "object",
+        "str",
+        "tuple",
+        "enumerate",
+        "isinstance",
+        "len",
+        "sorted",
+        "super",
+        "type",
+        "RuntimeError",
+        "TypeError",
+        "ValueError",
+    ];
+    const BINDINGS: &[&str] = &[
+        "Protocol",
+        "TypeVar",
+        "T",
+        "cast",
+        "override",
+        "_Mapping",
+        "datetime",
+        "timezone",
+        "Decimal",
+        "json",
+        "sqlite3",
+        "aiosqlite",
+        "psycopg",
+        "Jsonb",
+        "class_row",
+        "dict_row",
+        "run",
+        "_otel_db",
+    ];
+    if all.aliases.is_empty() {
+        return Ok(());
+    }
+    let service = v.service;
+    let conflict = |alias: &str| {
+        format!(
+            "{service}: SQL UUID alias {alias} conflicts with a generated Python binding; rename the string shape"
+        )
+    };
+    let classes = ["ServiceProtocol", "AiosqliteService", "PsycopgService"]
+        .map(|suffix| format!("{}{suffix}", name(service)));
+    let results = operations
+        .iter()
+        .filter(|id| v.shape(id)["output"]["target"] == DERIVED)
+        .map(|id| format!("{}Result", name(id)));
+    for symbol in classes.into_iter().chain(results) {
+        if all.aliases.contains(&symbol) {
+            return Err(conflict(&symbol));
         }
     }
-    binding
+    for id in all.models.iter().chain(&all.enums) {
+        if all.aliases.contains(name(id)) {
+            return Err(conflict(name(id)));
+        }
+    }
+    for alias in &all.aliases {
+        if alias == "__debug__" || (alias != "id" && v.strategy.class(alias) != *alias) {
+            return Err(format!(
+                "{service}: SQL UUID alias {alias} is a reserved Python name; rename the string shape"
+            ));
+        }
+        if BUILTINS.contains(&alias.as_str()) {
+            return Err(format!(
+                "{service}: SQL UUID alias {alias} shadows a Python builtin"
+            ));
+        }
+        if BINDINGS.contains(&alias.as_str()) {
+            return Err(conflict(alias));
+        }
+    }
+    Ok(())
 }
 
-pub(crate) fn uuid_type(v: &View<'_>, id: &str, member: &Value) -> Option<String> {
+pub(crate) fn uuid_type(v: &SqlView<'_>, id: &str, member: &Value) -> Option<String> {
     (has(v.shape(id), UUID) || uuid_member(&v.model["shapes"], member)).then(|| {
         if namespace(id) == "smithy.api" {
-            format!("{}.UUID", uuid_module(v))
+            format!("{}.UUID", v.uuid_module)
         } else {
             name(id).into()
         }
     })
+}
+
+pub(crate) fn uuid_key(v: &SqlView<'_>, shape: &Value) -> Option<String> {
+    let key = &shape["key"];
+    uuid_type(v, key["target"].as_str()?, key)
 }
 
 fn sparse(shape: &Value, member: &Value, slot: &Value) -> bool {
@@ -301,15 +366,18 @@ fn compatible_projection<'a>(
             return Ok(true);
         }
         if collection && kind == output["type"].as_str() && same_sparsity {
+            if kind == Some("map")
+                && uuid_member(shapes, &source["key"]) != uuid_member(shapes, &output["key"])
+            {
+                return Ok(false);
+            }
             if !seen.insert(left) {
                 return Err(format!("recursive SQL collection {left}"));
             }
             column = &source[child];
             field = &output[child];
         } else {
-            let mut closure = Closure::default();
-            closure.walk(shapes, vec![left, right])?;
-            return Ok(!closure.uses_uuid);
+            return Ok(!Closure::contains_uuid(shapes, vec![left, right])?);
         }
     }
 }
@@ -331,7 +399,10 @@ pub(super) fn insert_tables<'a>(
         for (key, member) in members(&shapes[output]) {
             let column = &shapes[table]["members"][key];
             let uuid = uuid_member(shapes, column);
-            if uuid && nullable(column) && !member_optional(&shapes[output], member) {
+            if nullable(column)
+                && !member_optional(&shapes[output], member)
+                && (uuid || Closure::contains_uuid(shapes, vec![target(column)?])?)
+            {
                 return Err(format!(
                     "{output}${key}: nullable UUID column {table}${key} requires an optional insert result field"
                 ));
@@ -368,7 +439,7 @@ pub(crate) fn member_optional(shape: &Value, member: &Value) -> bool {
 }
 
 pub(super) fn model(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     usage: ModelUse,
     insert_table: Option<&str>,
@@ -391,7 +462,7 @@ pub(super) fn model(
                     let suffix = if optional { " | None" } else { "" };
                     return Ok(Field {
                         name: key.into(),
-                        ty: format!("{}.UUID{suffix}", uuid_module(v)),
+                        ty: format!("{}.UUID{suffix}", v.uuid_module),
                     });
                 }
             }
@@ -408,12 +479,12 @@ fn nullable(member: &Value) -> bool {
     !required(member) && !has(member, PRIMARY) && !generated(member)
 }
 
-pub(super) fn parameter(v: &View<'_>, key: &str, member: &Value) -> Result<Field, String> {
+pub(super) fn parameter(v: &SqlView<'_>, key: &str, member: &Value) -> Result<Field, String> {
     field(v, key, member, nullable(member), ModelUse::Row)
 }
 
 fn field(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     key: &str,
     member: &Value,
     optional: bool,
@@ -430,7 +501,7 @@ fn field(
 }
 
 pub(crate) fn annotation(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     member: &Value,
     optional: bool,
@@ -463,7 +534,7 @@ pub(crate) fn json_epoch_seconds(v: &View<'_>, owner: &str, member: &Value) -> b
 // Direct service models use Smithy timestamp metadata.
 // Query parameters and synthesized rows use SQL types and datetime timestamps.
 fn python_type<'a>(
-    v: &'a View<'_>,
+    v: &'a SqlView<'_>,
     id: &'a str,
     member: &Value,
     usage: ModelUse,
@@ -503,7 +574,8 @@ fn python_type<'a>(
             ty.push_str(" | None");
         }
         return Ok(if map {
-            format!("dict[str, {ty}]")
+            let key_ty = uuid_key(v, shape).unwrap_or_else(|| "str".into());
+            format!("dict[{key_ty}, {ty}]")
         } else {
             format!("list[{ty}]")
         });

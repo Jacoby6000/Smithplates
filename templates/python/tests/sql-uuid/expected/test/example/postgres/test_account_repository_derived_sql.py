@@ -24,6 +24,7 @@ async def account_repository_service(
     connection = await psycopg.AsyncConnection.connect(postgres_dsn)
     migration_service = PsycopgMigrationService(connection, migrations_directory=MIGRATIONS_DIRECTORY)
     await migration_service.migrate_all()
+    await connection.execute("""DELETE FROM accounts WHERE token = '6acc5933-ffe0-34da-bbce-0dc54ce01c9e';""")
     await connection.commit()
     try:
         yield AccountRepositoryPsycopgService(connection)

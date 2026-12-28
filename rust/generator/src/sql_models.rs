@@ -13,7 +13,65 @@ mod tests;
 use operations::Operation;
 pub(crate) use operations::joined_field;
 use shapes::{Closure, ModelUse, Shapes, members};
-pub(crate) use shapes::{annotation, json_epoch_seconds, member_optional, uuid_module, uuid_type};
+pub(crate) use shapes::{annotation, json_epoch_seconds, member_optional, uuid_key, uuid_type};
+
+/// Python SQL bindings shared by annotations and codecs for one render.
+pub(crate) struct SqlView<'a> {
+    view: View<'a>,
+    pub uuid_module: String,
+    pub require_uuid: String,
+    pub bind_uuid: String,
+    read_uuid: String,
+    read_uuid_col: String,
+}
+
+impl<'a> std::ops::Deref for SqlView<'a> {
+    type Target = View<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.view
+    }
+}
+
+impl<'a> SqlView<'a> {
+    pub fn new(view: &View<'a>) -> Self {
+        // Repository methods capture their parameters in execute(). Reserve
+        // those names as well as imported models before defining helpers.
+        let mut reserved = BTreeSet::new();
+        for (id, shape) in view.model["shapes"].as_object().into_iter().flatten() {
+            let class = name(id);
+            if class.starts_with("uuid") || class.starts_with('_') {
+                reserved.insert(class.to_owned());
+            }
+            if shapes::has(shape, shapes::TABLE) {
+                reserved.extend(
+                    members(shape)
+                        .map(|(key, _)| key)
+                        .filter(|key| key.starts_with('_'))
+                        .map(str::to_owned),
+                );
+            }
+        }
+        let fresh = |base: &str| crate::py_models::fresh(base.into(), &reserved);
+        Self {
+            view: *view,
+            uuid_module: fresh("uuid"),
+            require_uuid: fresh("_require_uuid"),
+            bind_uuid: fresh("_bind_uuid"),
+            read_uuid: fresh("_read_uuid"),
+            read_uuid_col: fresh("_read_uuid_col"),
+        }
+    }
+
+    pub fn reader(&self, reader: &str, named: bool) -> String {
+        match (reader, named) {
+            ("uuid", true) => self.read_uuid_col.clone(),
+            ("uuid", false) => self.read_uuid.clone(),
+            (_, true) => format!("_read_{reader}_col"),
+            (_, false) => format!("_read_{reader}"),
+        }
+    }
+}
 
 pub(crate) fn validate_json_outputs(v: &View<'_>, json: &BTreeSet<String>) -> Result<(), String> {
     let shapes = &v.model["shapes"];
@@ -158,20 +216,15 @@ crate::expose!(Operation {
 
 impl Imports {
     pub(crate) fn protocol<'a>(
-        v: &View<'_>,
+        v: &SqlView<'_>,
         types: impl Iterator<Item = &'a str>,
     ) -> Result<Self, String> {
-        let shapes = Shapes::collect(
-            &v.model["shapes"],
-            &mut None,
-            v.service,
-            &operations::ordered(v),
-        )?;
+        let shapes = Shapes::collect(&v.model["shapes"], &mut None, v, &operations::ordered(v))?;
         Ok(Self::new(v, &shapes, types, false, true))
     }
 
     fn new<'a>(
-        v: &View<'_>,
+        v: &SqlView<'_>,
         shapes: &Shapes<'_>,
         types: impl Iterator<Item = &'a str>,
         dataclass: bool,
@@ -217,7 +270,7 @@ impl Imports {
         Self {
             uuid: used.iter().any(|ty| ty.ends_with(".UUID"))
                 || (!protocol && !shapes.aliases.is_empty()),
-            uuid_module: uuid_module(v),
+            uuid_module: v.uuid_module.clone(),
             dataclass,
             datetime: used.contains("datetime"),
             decimal: used.contains("Decimal"),
@@ -242,8 +295,9 @@ impl<'a> Cache<'a> {
         programs: &mut Programs,
         sql: &crate::sql_ir::Schema,
     ) -> Result<String, String> {
+        let v = &SqlView::new(v);
         let ops = operations::ordered(v);
-        let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
+        let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &ops)?;
         let body = match v.template {
             "models/models.ssp" => {
                 // The same shape can use different timestamp and RETURNING
@@ -373,12 +427,7 @@ impl<'a> Cache<'a> {
         v: &View<'_>,
         programs: &mut Programs,
     ) -> Result<Vec<(String, String)>, String> {
-        let shapes = Shapes::collect(
-            self.shapes,
-            &mut self.tables,
-            v.service,
-            &operations::ordered(v),
-        )?;
+        let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &operations::ordered(v))?;
         enum_artifacts(v, shapes, programs)
     }
 }

@@ -1,4 +1,4 @@
-def _read_{{ reader }}{% if named %}_col{% endif %}({{ args }}) -> {{ result }}:
+def {{ function }}({{ args }}) -> {{ result }}:
 {% if reader == "bool" && !(postgres && named) %}    value = row[{{ key }}]
     if isinstance(value, bool):
         return value

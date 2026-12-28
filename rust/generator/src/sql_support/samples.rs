@@ -1,5 +1,5 @@
 use super::{TABLE, lifecycle::Imports, uuid};
-use crate::{View, name};
+use crate::{name, sql_models::SqlView};
 use serde_json::Value;
 
 #[derive(Clone, Copy)]
@@ -24,6 +24,10 @@ impl<'a> Field<'a> {
 
     pub fn primary(self) -> bool {
         !self.member["traits"]["smithplates.codegen.sql#sqlPrimaryKey"].is_null()
+    }
+
+    pub fn unique(self) -> bool {
+        self.primary() || !self.member["traits"]["smithplates.codegen.sql#sqlUniqueIndex"].is_null()
     }
 
     pub fn timestamp(self) -> bool {
@@ -103,7 +107,7 @@ pub(super) struct Sample {
 }
 
 pub(super) fn sample(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     params: &[Field<'_>],
     updated: bool,
     imports: &mut Imports,
@@ -150,7 +154,7 @@ pub(super) fn sample(
 }
 
 struct Sampler<'a, 'b> {
-    v: &'a View<'a>,
+    v: &'a SqlView<'a>,
     updated: bool,
     imports: &'b mut Imports,
     stack: Vec<String>,
@@ -249,7 +253,12 @@ impl Sampler<'_, '_> {
             }
             "map" => {
                 let inner = self.literal(&shape["value"], seed)?;
-                format!("{{\"integration-key\": {inner}}}")
+                let key = if crate::ddl::uuid_member(&self.v.model["shapes"], &shape["key"]) {
+                    self.literal(&shape["key"], "key")?
+                } else {
+                    "\"integration-key\"".into()
+                };
+                format!("{{{key}: {inner}}}")
             }
             _ => return Err(format!("unsupported integration test sample type: {id}")),
         };

@@ -1,4 +1,4 @@
-use crate::{View, name};
+use crate::{name, sql_models::SqlView};
 use serde_json::Value;
 
 pub(super) fn members(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
@@ -39,26 +39,26 @@ pub(super) enum Type {
     Uuid(String),
     Model(String),
     List(Box<Type>),
-    Map(Box<Type>),
+    Map(Box<Type>, Box<Type>),
     Optional(Box<Type>),
 }
 
 crate::expose!(self::Type {} computed { python: Text });
 
 impl Type {
-    pub fn json_member(v: &View<'_>, owner: &str, member: &Value) -> Result<Self, String> {
+    pub fn json_member(v: &SqlView<'_>, owner: &str, member: &Value) -> Result<Self, String> {
         if crate::sql_models::json_epoch_seconds(v, owner, member) {
             return Ok(Self::Scalar("EpochSeconds"));
         }
         Self::member(v, member)
     }
 
-    pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
+    pub fn member(v: &SqlView<'_>, member: &Value) -> Result<Self, String> {
         Self::resolve(v, member, &mut Vec::new())
     }
 
     fn resolve<'a>(
-        v: &'a View<'_>,
+        v: &'a SqlView<'_>,
         member: &'a Value,
         path: &mut Vec<&'a str>,
     ) -> Result<Self, String> {
@@ -101,7 +101,9 @@ impl Type {
                 return Ok(if ty == "list" {
                     Self::List(inner)
                 } else {
-                    Self::Map(inner)
+                    let key = crate::sql_models::uuid_key(v, shape)
+                        .map_or(Self::Scalar("String"), Self::Uuid);
+                    Self::Map(Box::new(key), inner)
                 });
             }
             "structure" | "union" | "enum" | "intEnum" => return Ok(Self::Model(id.to_owned())),
@@ -112,7 +114,7 @@ impl Type {
 
     pub fn leaf(&self) -> &Self {
         match self {
-            Self::List(inner) | Self::Map(inner) | Self::Optional(inner) => inner.leaf(),
+            Self::List(inner) | Self::Map(_, inner) | Self::Optional(inner) => inner.leaf(),
             _ => self,
         }
     }
@@ -121,7 +123,7 @@ impl Type {
         match self {
             Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("list[{}]", inner.python()),
-            Self::Map(inner) => format!("dict[str, {}]", inner.python()),
+            Self::Map(key, inner) => format!("dict[{}, {}]", key.python(), inner.python()),
             Self::Optional(inner) => format!("{} | None", inner.python()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => match *ty {
@@ -145,7 +147,7 @@ impl Type {
         match self {
             Self::Uuid(ty) => format!("Uuid[{ty}]"),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
-            Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
+            Self::Map(key, inner) => format!("Map[{}, {}]", key.sql_name(), inner.sql_name()),
             Self::Optional(inner) => format!("Optional[{}]", inner.sql_name()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => (*ty).into(),
@@ -155,8 +157,8 @@ impl Type {
     pub fn helper(&self) -> String {
         let sql = self.sql_name();
         // JSON models named uuid or uuid_col share the scalar reader namespace.
-        if !matches!(self, Self::List(_) | Self::Map(_))
-            && !matches!(sql.as_str(), "uuid" | "uuid_col")
+        if !matches!(self, Self::List(_) | Self::Map(..))
+            && !matches!(sql.trim_end_matches('_'), "uuid" | "uuid_col")
         {
             return sql;
         }
@@ -193,7 +195,7 @@ crate::expose!(Column {
 });
 
 impl Column {
-    fn build(v: &View<'_>, field: &str, member: &Value) -> Result<Self, String> {
+    fn build(v: &SqlView<'_>, field: &str, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
         let shape = v.shape(id);
         let ty = Type::member(v, member)?;
@@ -208,7 +210,7 @@ impl Column {
         let json =
             !traits["smithplates.codegen.sql#sqlJson"].is_null() || ty == Type::Scalar("Document");
         if json
-            && !(matches!(ty, Type::List(_) | Type::Map(_) | Type::Scalar("Document"))
+            && !(matches!(ty, Type::List(_) | Type::Map(..) | Type::Scalar("Document"))
                 || matches!(shape["type"].as_str(), Some("structure" | "union")))
         {
             return Err(format!("invalid @sqlJson target {id} on {field}"));
@@ -283,7 +285,7 @@ pub(super) struct Table {
 }
 
 impl Table {
-    pub fn load(v: &View<'_>, id: &str) -> Result<Self, String> {
+    pub fn load(v: &SqlView<'_>, id: &str) -> Result<Self, String> {
         let shape = v.shape(id);
         let table = text(&shape["traits"]["smithplates.codegen.sql#sqlTable"]["name"])
             .ok_or_else(|| format!("missing @sqlTable name on {id}"))?;

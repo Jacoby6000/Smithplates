@@ -1,5 +1,5 @@
 use super::{migration_directory, samples, seeds};
-use crate::{View, name, namespace};
+use crate::{View, name, namespace, sql_models::SqlView};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -212,8 +212,8 @@ pub(super) struct Imports {
 }
 
 impl Imports {
-    pub(super) fn uuid_type(&mut self, v: &View<'_>) -> String {
-        let module = crate::sql_models::uuid_module(v);
+    pub(super) fn uuid_type(&mut self, v: &SqlView<'_>) -> String {
+        let module = &v.uuid_module;
         self.extra.insert(if module == "uuid" {
             "import uuid".into()
         } else {
@@ -269,13 +269,13 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         .find(|f| f.primary())
         .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
     let key = primary.name;
+    let v = &SqlView::new(v);
     let uuid = crate::ddl::uuid_member(&v.model["shapes"], primary.member);
     let key_type = if uuid {
         imports.uuid_type(v)
     } else {
         "str".into()
     };
-    let caller_uuid = (uuid && !primary.managed()).then_some(primary);
     let result = if select.joined {
         format!("{}Result", name(select.id))
     } else {
@@ -284,6 +284,11 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         class.to_owned()
     };
     let params = insert.parameters(v);
+    let caller_uuid = (uuid && !primary.managed()).then_some(primary).or_else(|| {
+        params.iter().copied().find(|f| {
+            f.unique() && !f.optional() && crate::ddl::uuid_member(&v.model["shapes"], f.member)
+        })
+    });
     let initial = samples::sample(v, &params, false, &mut imports)?;
     let mut updated_assertions = Vec::new();
     let update = if let Some(op) = find(Kind::Update) {

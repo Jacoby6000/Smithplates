@@ -134,14 +134,16 @@ Insert wrappers also need the source table: a plain `String` result can
 return a UUID column. `insert_tables` checks UUID nullability, collection
 projections and table models. `validate_json_outputs` rejects an inferred
 UUID when the same field would use a JSON string codec. `Type::sql_name`
-tags UUIDs so an alias named `String` keeps a distinct collection codec.
+tags UUIDs in map keys and collection values so an alias named `String`
+keeps a distinct codec. `SqlView` allocates the UUID module and helper
+names once per render. Use those bindings for definitions and calls.
 Both protocols and repository readers use
 `sql_ir` join cardinalities. Exercise both drivers with `sql-uuid`, including
 its hand-written invalid input and storage tests.
 
 PostgreSQL lifecycle tests share a disposable database. Before each scenario,
-the fixture deletes the row with the sampled caller-supplied UUID key. It
-keeps referenced parents and skips cleanup for database-generated keys.
+the fixture deletes the row matching the sampled caller-supplied UUID
+primary key or a required unique UUID column. It keeps referenced parents.
 
 | Change | Rust source | Fixture to start with |
 | --- | --- | --- |

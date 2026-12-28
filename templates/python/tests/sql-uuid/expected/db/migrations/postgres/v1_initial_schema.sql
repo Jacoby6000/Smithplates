@@ -10,6 +10,9 @@ CREATE TABLE accounts (
 );
 
 -- example#Account
+CREATE UNIQUE INDEX uidx_accounts_token ON accounts (token);
+
+-- example#Account
 ALTER TABLE accounts
     ADD CONSTRAINT fk_accounts_parent
     FOREIGN KEY (parent) REFERENCES accounts (pk);

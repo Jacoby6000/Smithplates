@@ -1,9 +1,9 @@
-def _require_uuid(value: object) -> {{ module }}.UUID:
+def {{ require }}(value: object) -> {{ module }}.UUID:
     if not isinstance(value, {{ module }}.UUID):
         raise TypeError("expected uuid.UUID")
     return value
 {% if sqlite %}
 
-def _bind_uuid(value: object) -> str:
-    return str(_require_uuid(value))
+def {{ bind }}(value: object) -> str:
+    return str({{ require }}(value))
 {% endif %}

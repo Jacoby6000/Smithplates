@@ -1,7 +1,8 @@
 use super::types::{Column, Table, has, members, target};
 use crate::{
-    View, name,
+    name,
     sql_ir::{Cardinality, Join, JoinKind, Schema},
+    sql_models::SqlView,
 };
 use std::collections::{HashMap, hash_map::Entry};
 use std::fmt::Write;
@@ -67,7 +68,7 @@ impl Query {
     }
 }
 
-pub(super) fn plan(v: &View<'_>, postgres: bool, sql: &Schema) -> Result<Vec<Query>, String> {
+pub(super) fn plan(v: &SqlView<'_>, postgres: bool, sql: &Schema) -> Result<Vec<Query>, String> {
     let mut queries = Vec::new();
     let mut tables = HashMap::new();
     for id in v.operations {
@@ -143,7 +144,7 @@ fn names(cols: &[Column]) -> String {
 }
 
 fn derive(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     output: &str,
     kind: Kind,
@@ -330,7 +331,7 @@ fn derive(
 }
 
 fn join_tables(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     joins: &[Join],
     projection: &mut Vec<String>,
     from: &mut String,

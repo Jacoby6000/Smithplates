@@ -368,3 +368,39 @@ fn generated_only_insert_has_no_leading_comma_in_transactions() {
     );
     assert!(generate(&model, &Value::Null, POSTGRES).contains(".save_record(transaction=tx)"));
 }
+
+#[test]
+fn postgres_isolates_unique_uuid_samples_with_a_generated_key() {
+    for foreign in [false, true] {
+        let mut model = schema();
+        let shapes = &mut model["shapes"];
+        let mut traits = json!({"smithy.api#required":{}, "smithplates.codegen.sql#sqlUniqueIndex":{},
+            "smithplates.codegen.sql#sqlColumn":{"name":"token_uid"}});
+        if foreign {
+            shapes["sample.db#Parent"] = shapes["sample.db#Record"].clone();
+            shapes["sample.db#Parent"]["traits"][TABLE]["name"] = "parents".into();
+            traits["smithplates.codegen.sql#sqlForeignKey"] =
+                json!({"references":"sample.db#Parent"});
+        } else {
+            traits["smithplates.codegen.sql#sqlUuid"] = json!({});
+        }
+        shapes["sample.db#Record"]["members"]["token"] =
+            json!({"target":"smithy.api#String","traits":traits});
+        let pg = generate(&model, &Value::Null, POSTGRES);
+        let value = uuid::sample("token_uid");
+        assert!(pg.contains(&format!("DELETE FROM records WHERE token_uid = '{value}';")));
+        assert_eq!(pg.matches("DELETE FROM").count(), 1);
+        assert_eq!(
+            pg.matches(&format!("save_record(token=uuid.UUID(\"{value}\")"))
+                .count(),
+            3
+        );
+        assert!(pg.contains(&format!(
+            "assert fetched_after_commit.token == uuid.UUID(\"{value}\")"
+        )));
+        if foreign {
+            assert!(pg.contains(&format!("INSERT INTO parents (id) VALUES ('{value}')")));
+        }
+        assert!(!generate(&model, &Value::Null, SQLITE).contains("DELETE FROM"));
+    }
+}

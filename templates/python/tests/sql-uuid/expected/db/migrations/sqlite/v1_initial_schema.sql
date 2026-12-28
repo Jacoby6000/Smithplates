@@ -9,3 +9,6 @@ CREATE TABLE accounts (
     PRIMARY KEY (pk),
     FOREIGN KEY (parent) REFERENCES accounts (pk)
 );
+
+-- example#Account
+CREATE UNIQUE INDEX uidx_accounts_token ON accounts (token);

@@ -179,6 +179,32 @@ fn uuid_aliases_cannot_shadow_python_builtins() {
 }
 
 #[test]
+fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
+    for alias in [
+        "class",
+        "True",
+        "__debug__",
+        "Protocol",
+        "TypeVar",
+        "T",
+        "cast",
+        "run",
+        "psycopg",
+        "StoreServiceProtocol",
+    ] {
+        let mut input = model();
+        let id = format!("example#{alias}");
+        input["shapes"][&id] = json!({"type":"string"});
+        input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = id.into();
+        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+        assert!(
+            err.message.contains(&format!("UUID alias {alias} ")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn uuid_binders_avoid_all_method_parameters() {
     let mut input = model();
     let members = &mut input["shapes"]["example#Entry"]["members"];
@@ -187,6 +213,8 @@ fn uuid_binders_avoid_all_method_parameters() {
         "_bind_uuid_",
         "_require_uuid",
         "_require_uuid_",
+        "_read_uuid_col",
+        "_read_uuid_col_",
     ] {
         members[key] = json!({"target":"smithy.api#String","traits":{
             "smithy.api#required":{}, "smithplates.codegen.sql#sqlUuid":{}
@@ -198,11 +226,41 @@ fn uuid_binders_avoid_all_method_parameters() {
         ("postgres/store_psycopg.py", "_require_uuid"),
     ] {
         let repo = text(&output, &format!("src/generated/example/{path}"));
-        assert!(repo.contains(&format!("{helper}__ = {helper}\n")));
+        assert!(repo.contains(&format!("def {helper}__(value: object)")));
         assert!(repo.contains(&format!("{helper}__({helper})")));
         assert!(repo.contains(&format!(
             "None if parent_id is None else {helper}__(parent_id)"
         )));
+        assert!(repo.contains("def _read_uuid_col__("));
+        assert!(repo.contains("id=_read_uuid_col__("));
+    }
+}
+
+#[test]
+fn uuid_helpers_do_not_replace_model_constructors_or_aliases() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#_require_uuid"] = json!({"type":"structure","members":{
+        "token":{"target":"example#_bind_uuid","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["example#_bind_uuid"] =
+        json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    shapes["example#Entry"]["members"]["detail"] = json!({"target":"example#_require_uuid",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["example#Entry"]["members"]["_read_uuid"] = json!({"target":"smithy.api#String"});
+    shapes["example#Create"]["output"]["target"] = "smithy.api#String".into();
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    for path in ["sqlite/store_aiosqlite.py", "postgres/store_psycopg.py"] {
+        let repo = text(&output, &format!("src/generated/example/{path}"));
+        assert!(repo.contains("return _require_uuid("));
+        assert!(repo.contains("def _require_uuid_("));
+        assert!(repo.contains("str(_require_uuid_(value.token))"));
+        assert!(repo.contains("def _read_uuid_("));
+        assert!(repo.contains("return _read_uuid_(row, 0)"));
+        if path.starts_with("sqlite") {
+            assert!(repo.contains("def _bind_uuid_("));
+            assert!(repo.contains("return str(_require_uuid_(value))"));
+        }
     }
 }
 
@@ -263,4 +321,126 @@ fn returning_checks_uuid_elements_through_sparse_maps_and_lists() {
             .message
             .contains("incompatible UUID mapping")
     );
+}
+
+#[test]
+fn uuid_map_keys_reach_protocols_codecs_validators_and_samples() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Key"] =
+        json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    for (field, map, target) in [
+        ("contacts", "Contacts", "example#Key"),
+        ("labels", "Labels", "smithy.api#String"),
+    ] {
+        shapes[format!("example#{map}")] = json!({"type":"map","traits":{"smithy.api#sparse":{}},
+            "key":{"target":target},"value":{"target":"smithy.api#String"}});
+        shapes["example#Entry"]["members"][field] = json!({"target":format!("example#{map}"),
+            "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    }
+    shapes["example#Groups"] = json!({"type":"list","member":{"target":"example#Contacts"}});
+    shapes["example#Action"] =
+        json!({"type":"union","members":{"assign":{"target":"example#Groups"}}});
+    shapes["example#Entry"]["members"]["action"] = json!({"target":"example#Action",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    let models = text(&output, "src/generated/example/models/store_models.py");
+    assert!(models.contains("Key = uuid.UUID"));
+    assert!(models.contains("assign: list[dict[Key, str | None]]"));
+    assert!(models.contains("uuid.UUID(key):"));
+    let protocol = text(&output, "src/generated/example/store_protocol.py");
+    assert!(protocol.contains("contacts: dict[Key, str | None]"));
+    for (dialect, driver) in [("sqlite", "aiosqlite"), ("postgres", "psycopg")] {
+        let repo = text(
+            &output,
+            &format!("src/generated/example/{dialect}/store_{driver}.py"),
+        );
+        assert_eq!(repo.matches("def _json_bind_collection_").count(), 2);
+        assert!(repo.contains("    Key,"));
+        assert!(repo.contains("contacts: dict[Key, str | None]"));
+        assert!(repo.contains("str(_require_uuid(key)):"));
+        assert!(repo.contains("uuid.UUID(key):"));
+        assert!(repo.contains("str(key):"));
+        assert!(repo.contains("if mapped_value is not None else None"));
+        let tests = text(
+            &output,
+            &format!("test/example/{dialect}/test_store_derived_sql.py"),
+        );
+        assert!(tests.contains("contacts={uuid.UUID("));
+        assert!(tests.contains("assert fetched_after_commit.contacts == {uuid.UUID("));
+    }
+    input["shapes"]["example#Created"]["members"]["contacts"] = json!({"target":"example#Labels"});
+    let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+    assert!(
+        err.message
+            .contains("example#Created$contacts: incompatible UUID mapping"),
+        "{err}"
+    );
+}
+
+#[test]
+fn returning_checks_outer_nullability_for_shared_nested_uuid_collections() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Lookup"] = json!({"type":"map","traits":{"smithy.api#sparse":{}},
+        "key":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+        "value":{"target":"smithy.api#String"}});
+    shapes["example#Payload"] =
+        json!({"type":"structure","members":{"ids":{"target":"example#Lookup"}}});
+    shapes["example#Groups"] = json!({"type":"list","member":{"target":"example#Payload"}});
+    shapes["example#Created"]["members"]["groups"] =
+        json!({"target":"example#Groups","traits":{"smithy.api#required":{}}});
+    for table in ["Entry", "Parent"] {
+        shapes[format!("example#{table}")]["members"]["groups"] = json!({"target":"example#Groups",
+            "traits":{"smithplates.codegen.sql#sqlJson":{}, "smithy.api#required":{}}});
+    }
+    shapes["example#AddParent"] = shapes["example#Create"].clone();
+    shapes["example#AddParent"]["traits"]["smithplates.codegen.sql#sqlDeriveInsert"]["targetTable"] =
+        "example#Parent".into();
+    shapes["example#Store"]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"target":"example#AddParent"}));
+    let run = |input: &Value| generate(input, &config(), Path::new("."));
+    run(&input).unwrap();
+    input["shapes"]["example#Parent"]["members"]["groups"]["traits"]
+        .as_object_mut()
+        .unwrap()
+        .remove("smithy.api#required");
+    let err = run(&input).unwrap_err();
+    assert!(
+        err.message
+            .contains("example#Created$groups: nullable UUID column example#Parent$groups"),
+        "{err}"
+    );
+    input["shapes"]["example#Created"]["members"]["groups"]["traits"] = json!({});
+    let output = run(&input).unwrap();
+    let models = text(&output, "src/generated/example/models/store_models.py");
+    assert!(models.contains("groups: list[Payload] | None"));
+    assert!(models.contains("ids: dict[uuid.UUID, str | None] | None"));
+}
+
+#[test]
+fn wide_inline_uuid_models_use_one_module_binding_throughout() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    for name in ["uuid", "uuid_"] {
+        shapes[format!("other#{name}")] = json!({"type":"string"});
+    }
+    for i in 0..500 {
+        shapes["example#Entry"]["members"][format!("token{i}")] = json!({"target":"smithy.api#String",
+            "traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    }
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    for path in [
+        "models/store_models.py",
+        "store_protocol.py",
+        "sqlite/store_aiosqlite.py",
+        "postgres/store_psycopg.py",
+    ] {
+        let page = text(&output, &format!("src/generated/example/{path}"));
+        assert_eq!(page.matches("import uuid as uuid__\n").count(), 1);
+        assert!(page.contains("token499: uuid__.UUID | None"));
+        assert!(!page.contains("uuid.UUID | None"));
+    }
 }

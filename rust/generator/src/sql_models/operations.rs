@@ -2,7 +2,7 @@ use super::shapes::{
     DERIVED, ModelUse, PRIMARY, TABLE, UNIT, annotation, columns, generated, has,
     managed_timestamp, members, model, parameter, target,
 };
-use super::{Field, Model};
+use super::{Field, Model, SqlView};
 use crate::{
     View, name,
     sql_ir::{Cardinality, Join},
@@ -63,7 +63,7 @@ pub(super) fn ordered<'a>(v: &'a View<'_>) -> Vec<&'a str> {
 }
 
 pub(super) fn derive(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     joins: &[Join],
 ) -> Result<(Operation, Option<Model>), String> {
@@ -144,7 +144,7 @@ pub(super) fn derive(
 }
 
 fn validate_insert(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     op: &str,
     table_id: &str,
     output: &str,
@@ -173,7 +173,7 @@ fn validate_insert(
     Ok(None)
 }
 
-fn parameters(v: &View<'_>, op: &str, table: &str, kind: Query) -> Result<Vec<Field>, String> {
+fn parameters(v: &SqlView<'_>, op: &str, table: &str, kind: Query) -> Result<Vec<Field>, String> {
     let mut params = Vec::new();
     let mut keys = Vec::new();
     for (key, member) in columns(v.shape(table)) {
@@ -208,7 +208,12 @@ fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str
     Ok(id)
 }
 
-fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Join]) -> Result<Model, String> {
+fn joined_result(
+    v: &SqlView<'_>,
+    op: &str,
+    primary: &str,
+    joins: &[Join],
+) -> Result<Model, String> {
     let mut result = model(v, primary, ModelUse::Row, None)?;
     result.name = format!("{}Result", name(op));
     for join in joins {

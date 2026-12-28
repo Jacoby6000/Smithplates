@@ -23,11 +23,9 @@ struct Input<'a> {
 impl<'a> Seed<'a> {
     fn input(&self, field: Field<'a>) -> Input<'a> {
         let name = field.column();
-        let unique = field.primary()
-            || !field.member["traits"]["smithplates.codegen.sql#sqlUniqueIndex"].is_null();
         self.values.get(name).copied().unwrap_or(Input {
             name,
-            unique_row: (unique && !self.values.is_empty()).then_some(self.row),
+            unique_row: (field.unique() && !self.values.is_empty()).then_some(self.row),
         })
     }
 }
@@ -179,7 +177,7 @@ pub(super) fn statements(
     collect(v, &root, &mut Vec::new(), &mut seeds)?;
     let mut statements = Vec::new();
     // PostgreSQL scenarios share a disposable database. Reset only the
-    // deterministic caller key; its parent rows can be reused.
+    // deterministic caller key or unique UUID; its parent rows can be reused.
     if v.variant == "postgres"
         && let Some(key) = caller_uuid
     {

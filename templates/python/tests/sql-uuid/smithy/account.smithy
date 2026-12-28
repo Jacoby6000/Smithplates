@@ -12,6 +12,7 @@ use smithplates.codegen.sql#sqlJson
 use smithplates.codegen.sql#sqlPrimaryKey
 use smithplates.codegen.sql#sqlService
 use smithplates.codegen.sql#sqlTable
+use smithplates.codegen.sql#sqlUniqueIndex
 use smithplates.codegen.sql#sqlUuid
 
 @sqlUuid
@@ -35,6 +36,7 @@ structure Account {
     parent: String
 
     @required
+    @sqlUniqueIndex
     @sqlUuid
     token: String
 

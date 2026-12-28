@@ -336,9 +336,11 @@ joined rows and derived insert results, including a `String` field in
 an output structure that returns a UUID column. Unannotated text IDs
 remain `str` unless they reference a UUID column.
 
-Leave an insert result field optional when its UUID column is nullable.
-Generation rejects `@required` on that field and UUID aliases that shadow
-Python builtins used by the generated code, such as `str` or `list`.
+Leave an insert result field optional when its UUID column or JSON column
+containing UUIDs is nullable. This rule is independent of `@sparse`.
+Use Python identifiers for UUID aliases. Generation rejects keywords and
+names reserved by generated code, including `str`, `list`, `Protocol` and
+`TypeVar`. The same restrictions apply to aliases inherited through foreign keys.
 
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
 with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
@@ -353,9 +355,11 @@ UUID columns for invalid values and for distinct keys that normalize to the
 same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
 and all dependent references together in one migration.
 
-Typed JSON fields store UUIDs as strings. Sparse lists and maps preserve
-`None` elements and values. A `RETURNING` collection must match the column's
-UUID element types, nesting and sparsity. When an insert result also serves
+Typed JSON fields store UUIDs as strings. A map with a UUID key accepts
+`uuid.UUID` keys in Python and stores their canonical text as JSON object
+keys. Sparse lists and maps preserve `None` elements and values. A `RETURNING`
+collection must match the column's UUID keys, values, nesting and sparsity.
+When an insert result also serves
 as a table or JSON structure, declare matching UUID fields or use separate
 shapes. Generation rejects conflicting inferred and declared types. Generated
 lifecycle tests require a single primary key returned by the insert.
