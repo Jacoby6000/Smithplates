@@ -31,6 +31,8 @@ async def open_repositories(database_path: Path = DEFAULT_DATABASE_PATH) -> Repo
     connection = await aiosqlite.connect(database_path)
     migration_service = SqliteMigrationService(connection, migrations_directory=MIGRATIONS_DIRECTORY)
     await migration_service.migrate_all()
+    # Older Petstore adapters stored an empty string for a missing owner.
+    await connection.execute("UPDATE pets SET owner_id = NULL WHERE owner_id = ''")
     await connection.commit()
     return RepositoryBundle(
         pets=PetRepositoryAiosqliteService(connection),

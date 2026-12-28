@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 # custom protocol override
+import uuid
 from typing import Protocol, TypeVar
 
 T = TypeVar("T", contravariant=True)
@@ -13,4 +14,4 @@ class BookmarkRepositoryServiceProtocol(Protocol[T]):
         title: str | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...

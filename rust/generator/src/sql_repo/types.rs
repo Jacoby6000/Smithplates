@@ -1,4 +1,4 @@
-use crate::{View, name};
+use crate::{name, sql_models::SqlView};
 use serde_json::Value;
 
 pub(super) fn members(shape: &Value) -> impl Iterator<Item = (&str, &Value)> {
@@ -15,7 +15,6 @@ pub(super) fn target(member: &Value) -> Result<&str, String> {
         .ok_or_else(|| "missing Smithy member target".to_owned())
 }
 
-const UUID: &str = "smithplates.codegen.sql#sqlUuid";
 const AUTO_UUID: &str = "smithplates.codegen.sql#sqlAutoUuid";
 
 pub(super) fn has(shape: &Value, key: &str) -> bool {
@@ -26,53 +25,42 @@ pub(super) fn required(member: &Value) -> bool {
     !member["traits"]["smithy.api#required"].is_null()
 }
 
-pub(super) fn variant(union: &str, member: &str) -> String {
-    let mut suffix = member.to_owned();
-    if let Some(first) = suffix.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    format!("{union}{suffix}")
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Type {
     Scalar(&'static str),
+    Uuid(String),
     Model(String),
     List(Box<Type>),
-    Map(Box<Type>),
+    Map(Box<Type>, Box<Type>),
     Optional(Box<Type>),
 }
 
 crate::expose!(self::Type {} computed { python: Text });
 
 impl Type {
-    pub fn json_member(v: &View<'_>, owner: &str, member: &Value) -> Result<Self, String> {
+    pub fn json_member(v: &SqlView<'_>, owner: &str, member: &Value) -> Result<Self, String> {
         if crate::sql_models::json_epoch_seconds(v, owner, member) {
             return Ok(Self::Scalar("EpochSeconds"));
         }
         Self::member(v, member)
     }
 
-    pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
+    pub fn member(v: &SqlView<'_>, member: &Value) -> Result<Self, String> {
+        Self::resolve(v, member, &mut Vec::new())
+    }
+
+    fn resolve<'a>(
+        v: &'a SqlView<'_>,
+        member: &'a Value,
+        path: &mut Vec<&'a str>,
+    ) -> Result<Self, String> {
         let id = target(member)?;
         if id == "smithy.api#Unit" {
             return Ok(Self::Scalar("Unit"));
         }
-        if id != "smithy.api#String" && (has(member, UUID) || has(member, AUTO_UUID)) {
-            return Ok(Self::Model(id.to_owned()));
-        }
-        Self::resolve(v, id, member, &mut Vec::new())
-    }
-
-    fn resolve<'a>(
-        v: &'a View<'_>,
-        id: &'a str,
-        member: &Value,
-        path: &mut Vec<&'a str>,
-    ) -> Result<Self, String> {
         let shape = v.shape(id);
-        if has(shape, UUID) {
-            return Ok(Self::Model(id.to_owned()));
+        if let Some(ty) = crate::sql_models::uuid_type(v, id, member) {
+            return Ok(Self::Uuid(ty));
         }
         let ty = shape["type"].as_str().unwrap_or_else(|| name(id));
         let primitive = match ty {
@@ -94,7 +82,7 @@ impl Type {
                 path.push(id);
                 let child = if ty == "list" { "member" } else { "value" };
                 let slot = &shape[child];
-                let mut inner = Box::new(Self::resolve(v, target(slot)?, &Value::Null, path)?);
+                let mut inner = Box::new(Self::resolve(v, slot, path)?);
                 if [shape, member, slot]
                     .iter()
                     .any(|s| has(s, "smithy.api#sparse"))
@@ -105,7 +93,9 @@ impl Type {
                 return Ok(if ty == "list" {
                     Self::List(inner)
                 } else {
-                    Self::Map(inner)
+                    let key = crate::sql_models::uuid_key(v, shape)
+                        .map_or(Self::Scalar("String"), Self::Uuid);
+                    Self::Map(Box::new(key), inner)
                 });
             }
             "structure" | "union" | "enum" | "intEnum" => return Ok(Self::Model(id.to_owned())),
@@ -116,15 +106,16 @@ impl Type {
 
     pub fn leaf(&self) -> &Self {
         match self {
-            Self::List(inner) | Self::Map(inner) | Self::Optional(inner) => inner.leaf(),
+            Self::List(inner) | Self::Map(_, inner) | Self::Optional(inner) => inner.leaf(),
             _ => self,
         }
     }
 
     pub fn python(&self) -> String {
         match self {
+            Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("list[{}]", inner.python()),
-            Self::Map(inner) => format!("dict[str, {}]", inner.python()),
+            Self::Map(key, inner) => format!("dict[{}, {}]", key.python(), inner.python()),
             Self::Optional(inner) => format!("{} | None", inner.python()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => match *ty {
@@ -146,8 +137,9 @@ impl Type {
     // Helper identities use SQL type names before Python type substitution.
     pub fn sql_name(&self) -> String {
         match self {
+            Self::Uuid(ty) => format!("Uuid[{ty}]"),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
-            Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
+            Self::Map(key, inner) => format!("Map[{}, {}]", key.sql_name(), inner.sql_name()),
             Self::Optional(inner) => format!("Optional[{}]", inner.sql_name()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => (*ty).into(),
@@ -156,17 +148,18 @@ impl Type {
 
     pub fn helper(&self) -> String {
         let sql = self.sql_name();
-        match self {
-            Self::List(_) | Self::Map(_) => {
-                use std::fmt::Write;
-                let mut key = String::from("collection_");
-                for byte in sql.bytes() {
-                    write!(key, "{byte:02x}").unwrap();
-                }
-                key
-            }
-            _ => sql,
+        // JSON models named uuid or uuid_col share the scalar reader namespace.
+        if !matches!(self, Self::List(_) | Self::Map(..))
+            && !matches!(sql.trim_end_matches('_'), "uuid" | "uuid_col")
+        {
+            return sql;
         }
+        use std::fmt::Write;
+        let mut key = String::from("collection_");
+        for byte in sql.bytes() {
+            write!(key, "{byte:02x}").unwrap();
+        }
+        key
     }
 }
 
@@ -174,7 +167,6 @@ impl Type {
 pub(super) struct Column {
     pub member: String,
     pub column: String,
-    pub target: String,
     pub ty: Type,
     pub optional: bool,
     pub primary: bool,
@@ -184,7 +176,6 @@ pub(super) struct Column {
     pub json: bool,
     pub epoch: bool,
     pub enum_type: bool,
-    pub foreign: Option<(String, Option<String>, bool)>,
     pub reader: &'static str,
 }
 
@@ -195,7 +186,7 @@ crate::expose!(Column {
 });
 
 impl Column {
-    fn build(v: &View<'_>, field: &str, member: &Value) -> Result<Self, String> {
+    fn build(v: &SqlView<'_>, field: &str, member: &Value) -> Result<Self, String> {
         let id = target(member)?;
         let shape = v.shape(id);
         let ty = Type::member(v, member)?;
@@ -210,7 +201,7 @@ impl Column {
         let json =
             !traits["smithplates.codegen.sql#sqlJson"].is_null() || ty == Type::Scalar("Document");
         if json
-            && !(matches!(ty, Type::List(_) | Type::Map(_) | Type::Scalar("Document"))
+            && !(matches!(ty, Type::List(_) | Type::Map(..) | Type::Scalar("Document"))
                 || matches!(shape["type"].as_str(), Some("structure" | "union")))
         {
             return Err(format!("invalid @sqlJson target {id} on {field}"));
@@ -233,6 +224,7 @@ impl Column {
         };
         let reader = match &ty {
             _ if json => "",
+            Type::Uuid(_) => "uuid",
             Type::Scalar("Timestamp") if epoch => "epoch_seconds",
             Type::Model(_) if shape["type"] == "intEnum" => "int",
             Type::Model(_) if matches!(shape["type"].as_str(), Some("enum" | "string")) => "str",
@@ -245,13 +237,11 @@ impl Column {
             Type::Scalar("String") => "str",
             _ => return Err(format!("unsupported SQL column {field} of type {id}")),
         };
-        let fk = &traits["smithplates.codegen.sql#sqlForeignKey"];
         Ok(Self {
             member: field.to_owned(),
             column: text(&traits["smithplates.codegen.sql#sqlColumn"]["name"])
                 .unwrap_or(field)
                 .into(),
-            target: id.to_owned(),
             ty,
             primary,
             auto,
@@ -262,13 +252,6 @@ impl Column {
             reader,
             optional: !primary && !auto && !required(member),
             enum_type: matches!(shape["type"].as_str(), Some("enum" | "intEnum")),
-            foreign: text(&fk["references"]).map(|table| {
-                (
-                    table.to_owned(),
-                    text(&fk["column"]).map(str::to_owned),
-                    required(member),
-                )
-            }),
         })
     }
 
@@ -286,13 +269,12 @@ fn text(value: &Value) -> Option<&str> {
 }
 
 pub(super) struct Table {
-    pub id: String,
     pub name: String,
     pub columns: Vec<Column>,
 }
 
 impl Table {
-    pub fn load(v: &View<'_>, id: &str) -> Result<Self, String> {
+    pub fn load(v: &SqlView<'_>, id: &str) -> Result<Self, String> {
         let shape = v.shape(id);
         let table = text(&shape["traits"]["smithplates.codegen.sql#sqlTable"]["name"])
             .ok_or_else(|| format!("missing @sqlTable name on {id}"))?;
@@ -313,7 +295,6 @@ impl Table {
             return Err(format!("duplicate SQL column index on {id}"));
         }
         Ok(Self {
-            id: id.into(),
             name: table.into(),
             columns: fields.into_iter().map(|(_, c)| c).collect(),
         })

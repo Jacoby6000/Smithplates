@@ -1,9 +1,12 @@
 //! Python annotation view for service protocols. Parameter order, generated
 //! columns, table relationships and projections come from the SQL extractor.
 use super::{Data, Result, Term, Type, View};
-use crate::sql_ir::{self, Aggregate, Cardinality, Column, Expression, Query, Schema, Select};
-use crate::{model::Service, name, namespace};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::sql_ir::{Aggregate, Column, Expression, Query, Schema, Select};
+use crate::{
+    name,
+    sql_models::{Imports, SqlView, annotation, input_type, member_optional, response_type},
+};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 pub(crate) struct Protocol {
@@ -12,6 +15,8 @@ pub(crate) struct Protocol {
     imports: Vec<Rc<Import>>,
     datetime: bool,
     decimal: bool,
+    uuid: bool,
+    uuid_module: String,
 }
 
 pub(crate) struct Method {
@@ -73,6 +78,8 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
         ),
         (Protocol, "datetime") => field!(Protocol, Bool, p, Data::Bool(p.datetime)),
         (Protocol, "decimal") => field!(Protocol, Bool, p, Data::Bool(p.decimal)),
+        (Protocol, "uuid") => field!(Protocol, Bool, p, Data::Bool(p.uuid)),
+        (Protocol, "uuid_module") => field!(Protocol, Text, p, Data::text(p.uuid_module.as_str())),
         (Import, "grouped") => field!(Import, Bool, i, Data::Bool(i.grouped)),
         (Import, "module") => field!(Import, Text, i, Data::text(i.module.as_str())),
         (Import, "names") => field!(
@@ -102,33 +109,29 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
     })
 }
 
-pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
-    let selected = Service {
-        id: v.service.into(),
-        operations: v.operations.to_vec(),
-    };
-    let schema = sql_ir::extract(v.model, &[selected])?;
+pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
+    let schema = v.sql.schema.ok_or("missing SQL schema for protocol")?;
+    let v = &v.sql.view(v);
+    let projections_by_shape = v.projections(schema)?;
+    let selected = v.operations.iter().collect::<BTreeSet<_>>();
     let mut operations = vec![];
     let mut results = vec![];
     for op in &schema.services[v.service].operations {
+        if !selected.contains(&op.id) {
+            continue;
+        }
         let query = schema.queries.get(&op.id);
         let parameters = match query {
             Some(q) if op.input == "smithplates.codegen.sql#DerivedStruct" => {
-                let table = match q {
-                    Query::Insert { table, .. }
-                    | Query::Update { table, .. }
-                    | Query::Delete { table, .. } => table,
-                    Query::SelectOne { from, .. } => &from.id,
-                    Query::Select(_) => {
-                        return Err(format!("{}: select requires a concrete input", op.id));
-                    }
-                };
+                let table = q
+                    .derived_table()
+                    .ok_or_else(|| format!("{}: select requires a concrete input", op.id))?;
                 q.bound_members()
                     .map(|member| {
                         let column = schema.tables[table]
                             .member(member)
                             .ok_or_else(|| format!("{table}: missing column {member}"))?;
-                        Ok(parameter(v, column))
+                        parameter(v, table, column, &|_| false)
                     })
                     .collect::<Result<_>>()?
             }
@@ -137,13 +140,15 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 .into_iter()
                 .flatten()
                 .map(|(key, m)| {
-                    let target = m["target"]
-                        .as_str()
-                        .ok_or_else(|| format!("{}: missing target for {key}", op.id))?;
-                    let optional = m["traits"].get("smithy.api#required").is_none();
                     Ok(Rc::new(Parameter {
                         name: key.clone(),
-                        ty: v.strategy.render_type(v.model, target, optional),
+                        ty: input_type(
+                            v,
+                            v.shape(&op.input),
+                            key,
+                            m,
+                            projections_by_shape.get(op.input.as_str()),
+                        )?,
                     }))
                 })
                 .collect::<Result<_>>()?,
@@ -156,17 +161,14 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                     let mut fields: Vec<_> = schema.tables[&from.id]
                         .columns
                         .iter()
-                        .map(|c| parameter(v, c))
-                        .collect();
+                        .map(|c| {
+                            parameter(v, &from.id, c, &|alias| {
+                                v.shape(&from.id)["members"].get(alias).is_some()
+                            })
+                        })
+                        .collect::<Result<_>>()?;
                     for join in joins {
-                        let model = name(&join.table.id);
-                        let key = v.strategy.member(model);
-                        let (key, ty) =
-                            match join.nested.ok_or("missing joined result cardinality")? {
-                                Cardinality::Many => (plural(&key), format!("list[{model}]")),
-                                Cardinality::Optional => (key, format!("{model} | None")),
-                                Cardinality::One => (key, model.to_string()),
-                            };
+                        let (key, ty) = crate::sql_models::joined_field(v, join)?;
                         fields.push(Rc::new(Parameter { name: key, ty }));
                     }
                     response.push(class.clone());
@@ -174,7 +176,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 }
                 Some(Query::Select(select)) => {
                     response.push(format!("list[{class}]"));
-                    projections(v, &schema, select)?
+                    projections(v, schema, select)?
                 }
                 _ => return Err(format!("{}: no result projection", op.id)),
             };
@@ -183,7 +185,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                 fields,
             }));
         } else if op.output != "smithy.api#Unit" {
-            response.push(annotation(v, &op.output, false));
+            response.push(response_type(v, &op.output, query)?);
         }
         if matches!(query, Some(Query::SelectOne { .. })) {
             response.push("None".into());
@@ -205,70 +207,54 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
         .iter()
         .flat_map(|m| m.parameters.iter().map(|p| &p.ty).chain([&m.response]))
         .chain(results.iter().flat_map(|m| m.fields.iter().map(|p| &p.ty)))
-        .flat_map(|s| s.split(['[', ']', ',', ' ', '|']))
-        .collect::<BTreeSet<_>>();
-    let datetime = used.contains("datetime");
-    let decimal = used.contains("Decimal");
-    let mut imports = BTreeMap::new();
-    for id in v.models.iter().map(String::as_str).chain(
-        schema
-            .tables
-            .values()
-            .flat_map(|table| table.columns.iter().map(|col| col.target.as_str())),
-    ) {
-        let class = name(id);
-        if !used.contains(class) || namespace(id) == "smithy.api" {
-            continue;
-        }
-        let grouped = !matches!(v.shape(id)["type"].as_str(), Some("enum" | "intEnum"));
-        let module = if grouped {
-            format!(
-                "{}.models.{}_models",
-                v.package,
-                v.strategy.member(name(v.service))
-            )
-        } else {
-            format!("{}.{}", v.package, crate::sql_models::enum_module(v, class))
-        };
-        imports
-            .entry(module.clone())
-            .or_insert_with(|| Import {
-                module,
-                grouped,
-                names: BTreeSet::new(),
-            })
-            .names
-            .insert(class.to_owned());
-    }
+        .map(String::as_str);
+    let imports = Imports::protocol(v, used)?;
     Ok(Protocol {
         operations,
         results,
-        imports: imports.into_values().map(Rc::new).collect(),
-        datetime,
-        decimal,
+        imports: imports
+            .local
+            .into_iter()
+            .map(|(module, local)| {
+                Rc::new(Import {
+                    module,
+                    grouped: local.class.is_none(),
+                    names: local.class.into_iter().chain(local.models).collect(),
+                })
+            })
+            .collect(),
+        datetime: imports.datetime,
+        decimal: imports.decimal,
+        uuid: imports.uuid,
+        uuid_module: imports.uuid_module,
     })
 }
 
-fn annotation(v: &View<'_>, id: &str, optional: bool) -> String {
-    if v.shape(id)["traits"]
-        .get("smithplates.codegen.sql#sqlUuid")
-        .is_some()
-    {
-        format!("{}{}", name(id), if optional { " | None" } else { "" })
-    } else {
-        v.strategy.render_type(v.model, id, optional)
-    }
-}
-
-fn parameter(v: &View<'_>, col: &Column) -> Rc<Parameter> {
+fn parameter(
+    v: &SqlView<'_>,
+    table: &str,
+    col: &Column,
+    shadowed: &dyn Fn(&str) -> bool,
+) -> Result<Rc<Parameter>> {
     let optional = !col.required && !col.primary && col.generation.is_none();
-    Rc::new(Parameter {
+    Ok(Rc::new(Parameter {
         name: col.member.clone(),
-        ty: annotation(v, &col.target, optional),
-    })
+        ty: annotation(
+            v,
+            &col.target,
+            &v.shape(table)["members"][&col.member],
+            optional,
+            shadowed,
+        )?,
+    }))
 }
 
-fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<Parameter>>> {
+fn projections(v: &SqlView<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<Parameter>>> {
+    let names: BTreeSet<_> = select
+        .projections
+        .iter()
+        .map(|p| p.alias.as_str())
+        .collect();
     select
         .projections
         .iter()
@@ -277,21 +263,13 @@ fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<
                 Expression::CountAll | Expression::Aggregate(Aggregate::Count, _) => "int".into(),
                 Expression::Aggregate(Aggregate::Avg, _) => "float | None".into(),
                 Expression::Column(c) | Expression::Aggregate(_, c) => {
-                    let col = std::iter::once(&select.from)
-                        .chain(select.joins.iter().map(|j| &j.table))
-                        .find(|t| t.alias == c.alias)
-                        .and_then(|t| {
-                            schema.tables[&t.id]
-                                .columns
-                                .iter()
-                                .find(|x| x.name == c.column)
-                        })
-                        .ok_or_else(|| format!("unknown column {}.{}", c.alias, c.column))?;
-                    if matches!(projection.expression, Expression::Aggregate(..)) {
-                        annotation(v, &col.target, true)
-                    } else {
-                        parameter(v, col).ty.clone()
-                    }
+                    let (table, col) = select.column(schema, c)?;
+                    let member = &v.shape(table)["members"][&col.member];
+                    let optional = matches!(projection.expression, Expression::Aggregate(..))
+                        || member_optional(v.shape(table), member);
+                    annotation(v, &col.target, member, optional, &|alias| {
+                        names.contains(alias)
+                    })?
                 }
             };
             Ok(Rc::new(Parameter {
@@ -300,17 +278,4 @@ fn projections(v: &View<'_>, schema: &Schema, select: &Select) -> Result<Vec<Rc<
             }))
         })
         .collect()
-}
-
-fn plural(word: &str) -> String {
-    if word.ends_with('s') {
-        format!("{word}es")
-    } else if let Some(stem) = word.strip_suffix('y')
-        && !stem.is_empty()
-        && !stem.ends_with(['a', 'e', 'i', 'o', 'u'])
-    {
-        format!("{stem}ies")
-    } else {
-        format!("{word}s")
-    }
 }

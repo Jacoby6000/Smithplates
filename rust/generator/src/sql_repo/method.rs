@@ -3,12 +3,12 @@ use super::{
     query::{Kind, Query},
     types::{Column, Type},
 };
-use crate::{View, external::Programs, name};
+use crate::{external::Programs, name, sql_models::SqlView};
 use askama::Template;
 use std::fmt::Write;
 
 impl Column {
-    fn bind(&self, postgres: bool) -> String {
+    fn bind(&self, v: &SqlView<'_>, postgres: bool) -> String {
         let key = &self.member;
         if self.json {
             let bind = format!("_json_bind_{}({key})", self.ty.helper());
@@ -17,6 +17,17 @@ impl Column {
             } else {
                 bind
             }
+        } else if self.reader == "uuid" {
+            let uuid_bind = if postgres {
+                &v.require_uuid
+            } else {
+                &v.bind_uuid
+            };
+            let mut bind = format!("{uuid_bind}({key})");
+            if self.optional {
+                bind = format!("None if {key} is None else {bind}");
+            }
+            bind
         } else if let Some(bind) = self.timestamp_bind(postgres) {
             let guard = if self.optional {
                 format!("None if {key} is None else ")
@@ -29,18 +40,18 @@ impl Column {
         }
     }
 
-    fn read(&self, row: &str, index: usize, dict: bool) -> String {
-        let (suffix, key) = if dict {
-            ("_col", format!("\"{}\"", self.column))
+    fn read(&self, v: &SqlView<'_>, row: &str, index: usize, dict: bool) -> String {
+        let key = if dict {
+            format!("\"{}\"", self.column)
         } else {
-            ("", index.to_string())
+            index.to_string()
         };
         let reader = if self.json {
             self.ty.helper()
         } else {
             self.reader.to_owned()
         };
-        let mut expr = format!("_read_{reader}{suffix}({row}, {key})");
+        let mut expr = format!("{}({row}, {key})", v.reader(&reader, dict));
         if self.enum_type {
             expr = format!("{}({expr})", self.ty.python());
         }
@@ -63,6 +74,7 @@ fn wrap_call(expr: &str, indent: &str, prefix: usize) -> String {
 }
 
 fn assignments(
+    v: &SqlView<'_>,
     body: &mut String,
     fields: &[Column],
     row: &str,
@@ -78,7 +90,7 @@ fn assignments(
         0
     };
     for (i, c) in fields.iter().enumerate() {
-        let expr = c.read(row, offset + i, dict);
+        let expr = c.read(v, row, offset + i, dict);
         let prefix = base + c.member.len() + 1;
         let wrapped = if indent.len() + prefix + expr.len() + 1 > 120
             && let Some((condition, value)) = expr
@@ -96,17 +108,17 @@ fn assignments(
     }
 }
 
-pub(super) fn factory(q: &Query) -> String {
+pub(super) fn factory(v: &SqlView<'_>, q: &Query) -> String {
     let class = &q.output;
     let mut out = format!(
         "def _{class}_row_factory(cursor: object, row: tuple[object, ...] | sqlite3.Row) -> {class}:\n    return {class}(\n"
     );
-    assignments(&mut out, &q.fields, "row", 0, "        ", false);
+    assignments(v, &mut out, &q.fields, "row", 0, "        ", false);
     out.push_str("    )");
     out
 }
 
-fn result(q: &Query, postgres: bool, cur: &str) -> String {
+fn result(v: &SqlView<'_>, q: &Query, postgres: bool, cur: &str) -> String {
     let class = &q.output;
     if matches!(q.kind, Kind::Update | Kind::Delete) {
         let expr = if q.rowcount {
@@ -120,7 +132,7 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         };
     }
     if q.scalar {
-        return format!("return {}", q.fields[0].read("row", 0, false));
+        return format!("return {}", q.fields[0].read(v, "row", 0, false));
     }
     if q.class_row() {
         return if postgres {
@@ -141,8 +153,9 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         writeln!(out, "{}: list[{}] = []", n.member, n.shape).unwrap();
     }
     for n in collections() {
-        writeln!(out, "for joined_row in rows:\n    if joined_row[{}] is not None:\n        {}.append(\n            {}(", n.offset, n.member, n.shape).unwrap();
+        writeln!(out, "for joined_row in rows:\n    if joined_row[{}] is not None:\n        {}.append(\n            {}(", n.key_index(), n.member, n.shape).unwrap();
         assignments(
+            v,
             &mut out,
             &n.fields,
             "joined_row",
@@ -153,15 +166,15 @@ fn result(q: &Query, postgres: bool, cur: &str) -> String {
         out.push_str("            )\n        )\n");
     }
     writeln!(out, "return {class}(").unwrap();
-    assignments(&mut out, &q.fields, row, 0, "    ", q.dict);
+    assignments(v, &mut out, &q.fields, row, 0, "    ", q.dict);
     for n in q.nested.iter().filter(|n| !n.collection) {
         let guard = if n.optional {
-            format!("None\n    if row[{}] is None\n    else ", n.offset)
+            format!("None\n    if row[{}] is None\n    else ", n.key_index())
         } else {
             String::new()
         };
         writeln!(out, "    {}={guard}{}(", n.member, n.shape).unwrap();
-        assignments(&mut out, &n.fields, row, n.offset, "        ", false);
+        assignments(v, &mut out, &n.fields, row, n.offset, "        ", false);
         out.push_str("    ),\n");
     }
     for n in collections() {
@@ -195,7 +208,7 @@ crate::expose!(Method<'_> {
 });
 
 pub(super) fn render(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     q: &Query,
     postgres: bool,
     transaction: &str,
@@ -218,7 +231,7 @@ pub(super) fn render(
     let params = q
         .params
         .iter()
-        .map(|c| c.bind(postgres))
+        .map(|c| c.bind(v, postgres))
         .collect::<Vec<_>>();
     let mut arguments = params.join(", ");
     if q.params.len() == 1 {
@@ -232,7 +245,7 @@ pub(super) fn render(
         }
         write!(arguments, "\n{indent}    ").unwrap();
     }
-    let result = result(q, postgres, cur).replace('\n', &format!("\n{indent}"));
+    let result = result(v, q, postgres, cur).replace('\n', &format!("\n{indent}"));
     let page = Method {
         q,
         postgres,

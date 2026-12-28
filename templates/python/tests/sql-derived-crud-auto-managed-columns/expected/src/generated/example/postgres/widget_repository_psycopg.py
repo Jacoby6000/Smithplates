@@ -11,14 +11,12 @@ from generated.example.models.widget_repository_models import (
 from generated.example.postgres.psycopg_transaction_run import run
 from generated.example.widget_repository_protocol import WidgetRepositoryServiceProtocol
 from psycopg.rows import class_row
-from psycopg.types.string import TextLoader
 
 
 class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.AsyncTransaction]):
     def __init__(self, connection: psycopg.AsyncConnection) -> None:
         super().__init__()
         self._connection = connection
-        connection.adapters.register_loader("uuid", TextLoader)
 
     @override
     async def create_widget(
@@ -27,8 +25,8 @@ class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.Asy
         bar: int | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO widgets (foo, bar) VALUES (%s, %s) RETURNING id;""",
                 (foo, bar),
@@ -36,14 +34,14 @@ class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.Asy
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Widget | None:
@@ -53,7 +51,7 @@ class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.Asy
                     """SELECT widgets.id, widgets.foo, widgets.bar, widgets.created_at, widgets.updated_at
 FROM widgets
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 return await cur.fetchone()
 
@@ -64,7 +62,7 @@ WHERE id = %s;""",
         self,
         foo: str | None,
         bar: int | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -73,7 +71,7 @@ WHERE id = %s;""",
                 """UPDATE widgets
 SET foo = %s, bar = %s, updated_at = CURRENT_TIMESTAMP
 WHERE id = %s RETURNING updated_at;""",
-                (foo, bar, id),
+                (foo, bar, _require_uuid(id)),
             )
             row = await cur.fetchone()
             return row is not None
@@ -83,14 +81,14 @@ WHERE id = %s RETURNING updated_at;""",
     @override
     async def delete_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM widgets WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
@@ -98,8 +96,14 @@ WHERE id = %s RETURNING updated_at;""",
         return await run(self._connection, transaction, execute)
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

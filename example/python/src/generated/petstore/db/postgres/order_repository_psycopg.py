@@ -50,7 +50,7 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
                 if row is None:
                     raise RuntimeError("INSERT RETURNING produced no row")
                 return CreateOrderRecordOutput(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                 )
 
         return await run(self._connection, transaction, execute)
@@ -58,7 +58,7 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
     @override
     async def get_order_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> GetOrderRecordResult | None:
@@ -68,7 +68,7 @@ class OrderRepositoryPsycopgService(OrderRepositoryServiceProtocol[psycopg.Async
 FROM orders AS orders
 LEFT JOIN order_lines AS ol ON orders.id = ol.order_id
 WHERE orders.id = %s;""",
-                (id,),
+                (_require_uuid(id),),
             )
             rows = await cur.fetchall()
             if not rows:
@@ -80,7 +80,7 @@ WHERE orders.id = %s;""",
                     order_lines.append(
                         OrderLine(
                             id=_read_int(joined_row, 6),
-                            order_id=_read_str(joined_row, 7),
+                            order_id=_read_uuid(joined_row, 7),
                             pet_id=_read_str(joined_row, 8),
                             quantity=_read_int(joined_row, 9),
                             unit_price_cents=_read_int(joined_row, 10),
@@ -88,7 +88,7 @@ WHERE orders.id = %s;""",
                         )
                     )
             return GetOrderRecordResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 label=_read_str(row, 1),
                 status=OrderStatus(_read_str(row, 2)),
                 priority=OrderPriority(_read_int(row, 3)),
@@ -98,6 +98,12 @@ WHERE orders.id = %s;""",
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -148,10 +154,14 @@ def _read_int(row: tuple[object, ...], index: int) -> int:
 
 
 def _read_str(row: tuple[object, ...], index: int) -> str:
+    return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _json_bind_FulfillmentState(value: FulfillmentState) -> str:
@@ -167,8 +177,8 @@ def _read_FulfillmentState(row: tuple[object, ...], index: int) -> FulfillmentSt
     return _map_to_FulfillmentState(data)
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

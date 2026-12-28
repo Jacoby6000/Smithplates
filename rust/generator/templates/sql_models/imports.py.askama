@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-{% if imports.dataclass %}from dataclasses import dataclass
+{% if imports.uuid %}import uuid{% if imports.uuid_module != "uuid" %} as {{ imports.uuid_module }}{% endif %}
+{% endif %}{% if imports.dataclass %}from dataclasses import dataclass
 {% endif %}{% if imports.datetime %}from datetime import datetime
 {% endif %}{% if imports.decimal %}from decimal import Decimal
 {% endif %}{% if imports.protocol %}from typing import Protocol, TypeVar

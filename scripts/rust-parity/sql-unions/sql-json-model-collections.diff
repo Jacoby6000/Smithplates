@@ -1,10 +1,10 @@
 --- scala/src/generated/example/models/record_repository_models.py
 +++ rust/src/generated/example/models/record_repository_models.py
-@@ -3,0 +4 @@
+@@ -4,0 +5 @@
 +from collections.abc import Mapping as _Mapping
-@@ -4,0 +6 @@
+@@ -5,0 +7 @@
 +from typing import cast
-@@ -44,0 +47,38 @@
+@@ -45,0 +48,38 @@
 +
 +
 +def _map_to_Branch(data: _Mapping[str, object]) -> Branch:

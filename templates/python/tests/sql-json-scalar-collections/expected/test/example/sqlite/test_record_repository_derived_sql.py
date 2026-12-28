@@ -1,6 +1,7 @@
 # Generated from example#RecordRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -46,11 +47,11 @@ async def test_derived_sql_methods_lifecycle(record_repository_service: RecordRe
         optional_instants=None,
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await record_repository_service.get_record(id=entity_id)
     assert isinstance(fetched, Record)
+    assert fetched.id == entity_id
     assert fetched.instants == [datetime(2024, 1, 1, tzinfo=timezone.utc)]
     assert fetched.instant_map == {"integration-key": datetime(2024, 1, 1, tzinfo=timezone.utc)}
     assert fetched.amounts == [Decimal("3.5")]
@@ -116,8 +117,7 @@ async def test_derived_sql_methods_transaction_commit(
             transaction=connection,
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await record_repository_service.get_record(id=entity_id, transaction=connection)
         assert isinstance(fetched, Record)
@@ -169,8 +169,7 @@ async def test_derived_sql_methods_transaction_rollback(
         transaction=connection,
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await record_repository_service.get_record(id=entity_id)

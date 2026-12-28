@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -24,7 +25,7 @@ class WidgetRepositoryAiosqliteService(WidgetRepositoryServiceProtocol[aiosqlite
     @override
     async def get_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> GetWidgetResult | None:
@@ -35,22 +36,22 @@ FROM widgets AS widgets
 INNER JOIN categories AS c ON widgets.category_id = c.id
 INNER JOIN departments AS d ON c.department_id = d.id
 WHERE widgets.id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
                 return None
             return GetWidgetResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 title=None if row[1] is None else _read_str(row, 1),
-                category_id=_read_str(row, 2),
+                category_id=_read_uuid(row, 2),
                 category=Category(
-                    id=_read_str(row, 3),
+                    id=_read_uuid(row, 3),
                     name=None if row[4] is None else _read_str(row, 4),
-                    department_id=_read_str(row, 5),
+                    department_id=_read_uuid(row, 5),
                 ),
                 department=Department(
-                    id=_read_str(row, 6),
+                    id=_read_uuid(row, 6),
                     name=None if row[7] is None else _read_str(row, 7),
                 ),
             )
@@ -58,5 +59,22 @@ WHERE widgets.id = ?;""",
         return await run(self._connection, transaction, execute)
 
 
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
+
+
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

@@ -79,8 +79,11 @@ in each enabled dialect's `migrationLocation`. With tables present it writes
 
 With [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations),
 [`Schema::incremental`](../../rust/generator/src/ddl/diff.rs) loads the old
-AST relative to the project root and runs the same normalization and physical
-schema extraction as the current projection. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
+AST relative to the project root and normalizes both projections. The AST
+contains no generator version. `baselineStorage` selects one-hop foreign key
+storage (`legacy`, default) or transitive UUID inheritance (`current`) for
+both baseline columns and reader comparisons. Always extract the new schema
+with current validation. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
 matches absolute table IDs and member names, including resolved column types,
 foreign keys and composite key order. Reuse the snapshot renderer for each
 DDL fragment. For new SQL features, test both additions and unsafe changes
@@ -92,9 +95,12 @@ All files go through the same relative path and collision checks as snapshots.
 
 ## Query renderers
 
-The [Python query planner](../../rust/generator/src/sql_repo/query.rs) reads
-the projected traits to build statements, bind order and row metadata for
-derived insert, select-one, update and delete operations. It requires
+The [Python query planner](../../rust/generator/src/sql_repo/query.rs) uses
+the validated SQL IR to build statements and row metadata for derived
+insert, select-one, update and delete operations. Both protocols and drivers
+use `Query::Insert.returning`: scalar outputs select the first matching key
+in declaration order, even when `@sqlColumnIndex` changes binding order.
+Single-member structures still return a model. The IR requires
 `DerivedStruct` inputs for these operations. The query IR can validate
 `@sqlDeriveSelect`, but the Python implementation rejects it. Test both
 layers when extending derived queries.
@@ -127,6 +133,36 @@ manual rename with a backfill. A replacement SQL deck supplies its own
 runners through `templateDirectory`.
 
 ## Change map
+
+`ddl::UuidSources` caches the terminal UUID source or its absence for
+each foreign-key chain. DDL retains the immediate constraint target and
+one-hop storage for non-UUID columns. Python models, repository bindings,
+generated test values and migration checks share the projection's cache.
+`sql_models::shapes::projections` uses the query IR for structured insert
+results, `@sqlUpdate` inputs and select predicates. Both protocols and
+dataclasses use the same inferred fields. Scalar inserts keep the resolved
+primary key. Check UUID nullability only for returned values. Cache UUID
+presence by target and check member traits separately. `validate_json_outputs`
+uses the same projection as the models to reject an inferred
+UUID when the same field would use a JSON string codec. `Type::sql_name`
+tags UUIDs in map keys and collection values so an alias named `String`
+keeps a distinct codec. `Programs` caches reserved model, union variant and
+parameter names once per generation. Use `py_models::variant` for both
+declarations and references. `SqlView` also reserves the selected service's
+Python method names. Reuse model definitions only when their UUID module
+bindings match.
+Repository readers and union validators share `uuid_keys.py.askama` to
+detect duplicate UUIDs before converting map values.
+Both protocols and repository readers use
+`sql_ir` join cardinalities. Exercise both drivers with `sql-uuid`, including
+its hand-written invalid input and storage tests.
+
+PostgreSQL lifecycle tests share a disposable database. Before each scenario,
+the fixture deletes the row matching the sampled caller-supplied UUID
+primary key or a required unique UUID column. It keeps referenced parents.
+For both drivers, `sql_support::seeds` forwards the sample row through each
+foreign key. Derive unique values from that row and the insert/update phase:
+tables sharing a parent can require different numbers of seed rows.
 
 | Change | Rust source | Fixture to start with |
 | --- | --- | --- |

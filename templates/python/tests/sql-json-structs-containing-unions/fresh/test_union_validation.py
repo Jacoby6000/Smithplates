@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from uuid import UUID
 
 import pytest
 from generated.example.models import shipment_repository_models as models
@@ -16,8 +17,10 @@ def test_decoded_column_serializes_without_warnings() -> None:
     state = models.validate_delivery_state(decoded)
     assert isinstance(state, models.DeliveryStateDelivered)
     assert state.delivered == datetime.fromisoformat(decoded["delivered"])
-    row = models.Shipment("1", "box", models.PostalAddress("Main", "York"), state, state.delivered)
-    assert TypeAdapter(models.Shipment).dump_python(row, mode="json")["state"] == decoded
+    row = models.Shipment(UUID(int=1), "box", models.PostalAddress("Main", "York"), state, state.delivered)
+    dumped = TypeAdapter(models.Shipment).dump_python(row, mode="json")
+    assert dumped["id"] == str(row.id)
+    assert dumped["state"] == decoded
 
 
 @pytest.mark.parametrize("data", [{}, {"unknown": True}, {"pending": "yes", "delivered": "2026-05-01"}])

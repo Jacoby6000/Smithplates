@@ -1,6 +1,26 @@
 use super::*;
 use std::collections::BTreeSet;
 
+impl Select {
+    pub(crate) fn column<'a>(
+        &'a self,
+        schema: &'a Schema,
+        c: &QualifiedColumn,
+    ) -> Result<(&'a str, &'a Column), String> {
+        std::iter::once(&self.from)
+            .chain(self.joins.iter().map(|j| &j.table))
+            .find(|t| t.alias == c.alias)
+            .and_then(|t| {
+                schema.tables[&t.id]
+                    .columns
+                    .iter()
+                    .find(|x| x.name == c.column)
+                    .map(|col| (t.id.as_str(), col))
+            })
+            .ok_or_else(|| format!("unknown column {}.{}", c.alias, c.column))
+    }
+}
+
 pub(super) fn extract(
     model: &Value,
     schema: &Schema,

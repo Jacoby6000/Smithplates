@@ -1,6 +1,7 @@
 # Generated from example#CustomerRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,11 +85,11 @@ async def test_derived_sql_methods_lifecycle(customer_repository_service: Custom
         ],
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await customer_repository_service.get_customer(id=entity_id)
     assert isinstance(fetched, Customer)
+    assert fetched.id == entity_id
     assert fetched.name == "integration-name"
     assert fetched.contact.email == "integration-email"
     assert fetched.contact.address == PostalAddress(
@@ -337,8 +338,7 @@ async def test_derived_sql_methods_transaction_commit(
             transaction=tx,
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await customer_repository_service.get_customer(id=entity_id, transaction=tx)
         assert isinstance(fetched, Customer)
@@ -430,7 +430,7 @@ async def test_derived_sql_methods_transaction_rollback(
     customer_repository_service: CustomerRepositoryPsycopgService,
 ) -> None:
     connection = customer_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await customer_repository_service.create_customer(

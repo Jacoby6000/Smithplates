@@ -1,5 +1,5 @@
 use super::{migration_directory, samples, seeds};
-use crate::{View, name, namespace};
+use crate::{View, name, namespace, sql_models::SqlView};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -12,12 +12,14 @@ pub(super) struct Integration<'a> {
     class: String,
     fixture: String,
     imports: String,
-    extra_imports: Vec<&'static str>,
+    extra_imports: Vec<String>,
     migration_class: &'static str,
     migration_module: String,
     directory: String,
     setup: Vec<String>,
     insert: Call,
+    key: &'a str,
+    key_type: String,
     select: String,
     result: String,
     update: Option<Call>,
@@ -35,7 +37,7 @@ struct Call {
 
 crate::expose!(Integration<'_> {
     service, dialect, class, fixture, imports, extra_imports, migration_class, migration_module,
-    directory, setup, insert, select, result, update, delete, assertions, updated_assertions,
+    directory, setup, insert, key, key_type, select, result, update, delete, assertions, updated_assertions,
     committed_assertions
 });
 crate::expose!(Call {
@@ -102,19 +104,19 @@ impl<'a> Operation<'a> {
 
     fn call(self, v: &View<'_>, args: String) -> Call {
         let output = v.shape(self.output);
-        let field = if output["type"] == "structure" {
-            output["members"]
-                .as_object()
-                .and_then(|m| m.keys().next())
-                .map(String::as_str)
-        } else if self.kind == Kind::Insert && namespace(self.output) != "smithy.api" {
-            samples::fields(v.shape(self.table))
-                .into_iter()
-                .find(|f| f.primary() && f.target() == self.output)
-                .map(|f| f.name)
-        } else {
-            None
-        };
+        let field = output["members"].as_object().and_then(|members| {
+            if output["type"] != "structure" {
+                return None;
+            }
+            if self.kind == Kind::Insert {
+                for key in samples::fields(v.shape(self.table)) {
+                    if key.primary() && members.contains_key(key.name) {
+                        return Some(key.name);
+                    }
+                }
+            }
+            members.keys().next().map(String::as_str)
+        });
         Call {
             method: v.strategy.function(name(self.id)),
             args,
@@ -124,11 +126,7 @@ impl<'a> Operation<'a> {
 }
 
 pub(super) fn eligible(v: &View<'_>) -> bool {
-    [Kind::Insert, Kind::Select].into_iter().all(|kind| {
-        v.operations
-            .iter()
-            .any(|id| Operation::parse(id, v.shape(id)).is_some_and(|op| op.kind == kind))
-    })
+    !lifecycle(v).is_empty()
 }
 
 // Keep declaration order when several operations serve the same role.
@@ -154,10 +152,20 @@ fn operations<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
         .collect()
 }
 
-fn lifecycle<'a>(operations: &[Operation<'a>]) -> Vec<Operation<'a>> {
+fn lifecycle<'a>(v: &'a View<'_>) -> Vec<Operation<'a>> {
     let mut tables: Vec<Vec<Operation<'a>>> = Vec::new();
     let mut indices = HashMap::new();
-    for &op in operations {
+    for op in operations(v) {
+        // A result projected without the key cannot identify the inserted row.
+        if op.kind == Kind::Insert && v.shape(op.output)["type"] == "structure" {
+            let output = &v.shape(op.output)["members"];
+            if samples::fields(v.shape(op.table))
+                .iter()
+                .any(|f| f.primary() && output.get(f.name).is_none())
+            {
+                continue;
+            }
+        }
         let index = indices.entry(op.table).or_insert_with(|| {
             tables.push(Vec::new());
             tables.len() - 1
@@ -170,9 +178,14 @@ fn lifecycle<'a>(operations: &[Operation<'a>]) -> Vec<Operation<'a>> {
         .filter(|group| {
             group.iter().any(|op| op.kind == Kind::Insert)
                 && group.iter().any(|op| op.kind == Kind::Select)
+                && samples::fields(v.shape(group[0].table))
+                    .iter()
+                    .filter(|f| f.primary())
+                    .count()
+                    == 1
         })
         .max_by_key(Vec::len)
-        .unwrap_or_else(|| operations.to_vec())
+        .unwrap_or_default()
 }
 
 fn directory(v: &View<'_>) -> String {
@@ -198,10 +211,20 @@ fn directory(v: &View<'_>) -> String {
 pub(super) struct Imports {
     pub models: BTreeSet<String>,
     pub enums: BTreeSet<String>,
-    pub extra: BTreeSet<&'static str>,
+    pub extra: BTreeSet<String>,
 }
 
 impl Imports {
+    pub(super) fn uuid_type(&mut self, v: &SqlView<'_>) -> String {
+        let module = &v.uuid_module;
+        self.extra.insert(if module == "uuid" {
+            "import uuid".into()
+        } else {
+            format!("import uuid as {module}")
+        });
+        format!("{module}.UUID")
+    }
+
     fn local(
         &self,
         v: &View<'_>,
@@ -237,13 +260,30 @@ impl Imports {
     }
 }
 
-pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, String> {
-    let ops = lifecycle(&operations(v));
+pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, String> {
+    let ops = lifecycle(v);
     let find = |kind| ops.iter().copied().find(|op| op.kind == kind);
     let (Some(insert), Some(select)) = (find(Kind::Insert), find(Kind::Select)) else {
         return Ok(None);
     };
     let mut imports = Imports::default();
+    let primary = samples::fields(v.shape(insert.table))
+        .into_iter()
+        .find(|f| f.primary())
+        .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
+    let key = primary.name;
+    let uuid = v.uuid_member(primary.member);
+    let enum_key = matches!(
+        v.shape(primary.target())["type"].as_str(),
+        Some("enum" | "intEnum")
+    );
+    let key_type = if uuid {
+        imports.uuid_type(v)
+    } else if enum_key {
+        name(primary.target()).into()
+    } else {
+        "str".into()
+    };
     let result = if select.joined {
         format!("{}Result", name(select.id))
     } else {
@@ -252,18 +292,26 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         class.to_owned()
     };
     let params = insert.parameters(v);
+    let caller_key = ((uuid || enum_key) && !primary.managed())
+        .then_some(primary)
+        .or_else(|| {
+            params
+                .iter()
+                .copied()
+                .find(|f| f.unique() && !f.optional() && v.uuid_member(f.member))
+        });
     let initial = samples::sample(v, &params, false, &mut imports)?;
     let mut updated_assertions = Vec::new();
     let update = if let Some(op) = find(Kind::Update) {
         let mut values = op.parameters(v);
-        values.retain(|f| f.name != "id");
+        values.retain(|f| f.name != key);
         let mut updated = samples::sample(v, &values, true, &mut imports)?;
         updated_assertions = if values.is_empty() {
             samples::sample(v, &params, true, &mut imports)?.assertions
         } else {
             updated.assertions
         };
-        updated.arguments.push("id=entity_id".into());
+        updated.arguments.push(format!("{key}=entity_id"));
         Some(op.call(v, updated.arguments.join(", ")))
     } else {
         None
@@ -295,12 +343,14 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         migration_class,
         migration_module: format!("{}.{}.{migration_driver}_migrations", v.package, v.variant),
         directory: directory(v),
-        setup: seeds::statements(v, insert.table)?,
+        setup: seeds::statements(v, insert.table, caller_key)?,
         insert: insert.call(v, initial.arguments.join(", ")),
+        key,
+        key_type,
         select: v.strategy.function(name(select.id)),
         result,
         update,
-        delete: find(Kind::Delete).map(|op| op.call(v, "id=entity_id".into())),
+        delete: find(Kind::Delete).map(|op| op.call(v, format!("{key}=entity_id"))),
         committed_assertions: initial
             .assertions
             .iter()

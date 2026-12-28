@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from importlib import import_module
 from pathlib import Path
 from typing import Protocol
+from uuid import UUID
 
 import aiosqlite
 import psycopg
@@ -34,7 +35,7 @@ def output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
                 "type": "structure",
                 "traits": {sql + "sqlTable": {"name": "events"}},
                 "members": {
-                    "id": key,
+                    "id": {"target": "smithy.api#String", "traits": {sql + "sqlPrimaryKey": {}, sql + "sqlUuid": {}}},
                     "started": {
                         "target": "smithy.api#Timestamp",
                         "traits": {**required, "smithy.api#timestampFormat": "epoch-seconds"},
@@ -113,13 +114,16 @@ async def round_trip(output: Path, db: aiosqlite.Connection | psycopg.AsyncConne
         await migrations.PsycopgMigrationService(db, output / "postgres").migrate_all()
         repo = import_module("generated.app.postgres.db_psycopg")
         store = repo.DbPsycopgService(db)
-    await db.execute("INSERT INTO events (id, started) VALUES ('e', 1700000000)")
+    event_id = UUID(int=1)
+    await db.execute("INSERT INTO events (id, started) VALUES ('00000000-0000-0000-0000-000000000001', 1700000000)")
     await db.commit()
-    event = await store.get_event("e")
+    event = await store.get_event(event_id)
+    assert event.id == event_id
     instant = datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
     assert event.started == instant
-    decoded = {"place": {"id": "e", "started": 1700000000.0}}
+    decoded = {"place": {"id": str(event_id), "started": 1700000000.0}}
     expected = models.validate_action(decoded)
+    assert expected.place.id == event_id
     for key, action in [("i", models.ActionPlace(event)), ("number", expected)]:
         saved = await store.save(key, action)
         assert saved.action == expected

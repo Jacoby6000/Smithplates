@@ -139,7 +139,7 @@ fn enumeration(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String
     )
 }
 
-fn variant(class: &str, field: &str) -> String {
+pub(crate) fn variant(class: &str, field: &str) -> String {
     let mut chars = field.chars();
     format!(
         "{class}{}{}",
@@ -148,8 +148,12 @@ fn variant(class: &str, field: &str) -> String {
     )
 }
 
-fn fresh(mut base: String, used: &Names) -> String {
-    while used.contains(&base) {
+fn fresh(base: String, used: &Names) -> String {
+    fresh_avoiding(base, |name| used.contains(name))
+}
+
+pub(crate) fn fresh_avoiding(mut base: String, taken: impl Fn(&str) -> bool) -> String {
+    while taken(&base) {
         base.push('_');
     }
     base

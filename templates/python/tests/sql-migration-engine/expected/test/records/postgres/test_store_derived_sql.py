@@ -1,6 +1,7 @@
 # Generated from records#Store by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -36,11 +37,11 @@ async def store_service(
 async def test_derived_sql_methods_lifecycle(store_service: StorePsycopgService) -> None:
     entity_id_result = await store_service.save(label=None)
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await store_service.get(id=entity_id)
     assert isinstance(fetched, Item)
+    assert fetched.id == entity_id
     assert fetched.label is None
 
 
@@ -52,8 +53,7 @@ async def test_derived_sql_methods_transaction_commit(store_service: StorePsycop
     async with connection.transaction() as tx:
         entity_id_result = await store_service.save(label=None, transaction=tx)
         entity_id = entity_id_result.id
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await store_service.get(id=entity_id, transaction=tx)
         assert isinstance(fetched, Item)
@@ -69,7 +69,7 @@ async def test_derived_sql_methods_transaction_commit(store_service: StorePsycop
 @pytest.mark.asyncio
 async def test_derived_sql_methods_transaction_rollback(store_service: StorePsycopgService) -> None:
     connection = store_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await store_service.save(label=None, transaction=tx)

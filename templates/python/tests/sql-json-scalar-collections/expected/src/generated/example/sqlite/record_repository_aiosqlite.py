@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import cast, override
@@ -34,8 +35,8 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
         optional_instants: list[datetime] | None,
         *,
         transaction: aiosqlite.Connection | None = None,
-    ) -> str:
-        async def execute(conn: aiosqlite.Connection) -> str:
+    ) -> uuid.UUID:
+        async def execute(conn: aiosqlite.Connection) -> uuid.UUID:
             cursor = await conn.execute(
                 """INSERT INTO records (instants, instant_map, amounts, amount_map, payloads, payload_map, instant_groups, nested_amounts, optional_instants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;""",
                 (
@@ -55,14 +56,14 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
             row = await cursor.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> Record | None:
@@ -71,14 +72,14 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
                 """SELECT records.id, records.instants, records.instant_map, records.amounts, records.amount_map, records.payloads, records.payload_map, records.instant_groups, records.nested_amounts, records.optional_instants
 FROM records
 WHERE id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
                 return None
             named_row = _as_sqlite_named_row(cursor, row)
             return Record(
-                id=_read_str_col(named_row, "id"),
+                id=_read_uuid_col(named_row, "id"),
                 instants=_read_collection_4c6973745b54696d657374616d705d_col(named_row, "instants"),
                 instant_map=_read_collection_4d61705b537472696e672c2054696d657374616d705d_col(named_row, "instant_map"),
                 amounts=_read_collection_4c6973745b426967446563696d616c5d_col(named_row, "amounts"),
@@ -110,7 +111,7 @@ WHERE id = ?;""",
         instant_groups: list[list[datetime]],
         nested_amounts: dict[str, dict[str, Decimal]],
         optional_instants: list[datetime] | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> bool:
@@ -131,7 +132,7 @@ WHERE id = ?;""",
                         nested_amounts
                     ),
                     _json_bind_collection_4c6973745b54696d657374616d705d(optional_instants),
-                    id,
+                    _bind_uuid(id),
                 ),
             )
             return cursor.rowcount > 0
@@ -141,19 +142,29 @@ WHERE id = ?;""",
     @override
     async def delete_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> bool:
         async def execute(conn: aiosqlite.Connection) -> bool:
             cursor = await conn.execute(
                 """DELETE FROM records WHERE id = ? RETURNING id;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -350,9 +361,15 @@ def _as_sqlite_named_row(
     return {cast(str, column[0]): row[index] for index, column in enumerate(description)}
 
 
-def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
-    return cast(str, row[index])
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
-    return cast(str, row[column])
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
+    value = row[column]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

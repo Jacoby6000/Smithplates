@@ -41,14 +41,17 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
             template: "models/models.ssp",
             ..view(model, &strategy, &[])
         };
-        Cache::new(model).render(&v, &mut Programs::default())
+        Cache::new(model).render(&v, &mut Programs::default(), &Default::default())
     };
     let page = render(&model).unwrap();
     assert!(page.contains("def validate_job_action(data: _Mapping[str, object]) -> JobAction:"));
     assert!(page.contains("def _map_to_CopyAction("));
     assert!(page.contains("copy=_map_to_CopyAction("));
-    assert!(page.contains("JobId = str"));
-    assert!(page.contains("source=cast(JobId,"));
+    assert!(page.contains("import uuid\n"));
+    assert!(page.contains("JobId = uuid.UUID"));
+    assert!(page.contains("source: JobId"));
+    assert!(page.contains("source=uuid.UUID(cast(str, data[\"source\"]))"));
+    assert!(page.contains("cancel: None"));
     assert!(page.contains("cancel=None,"));
     assert!(!page.contains("_map_to_Unit"));
     assert!(!page.contains("_dump_"));
@@ -69,8 +72,13 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
         "SQL UUID alias shadows dataclass decorator"
     );
     shadow["shapes"]["demo.db#dataclass"] = json!({"type":"string"});
+    assert_eq!(
+        render(&shadow).unwrap_err(),
+        "SQL UUID alias shadows dataclass decorator"
+    );
+    shadow["shapes"]["demo.db#Ids"]["member"] = json!({"target":"demo.db#dataclass"});
     let page = render(&shadow).unwrap();
-    assert!(!page.contains("dataclass = str"));
+    assert!(!page.contains("dataclass = "));
     assert!(page.contains("action: list[str]"));
     model["shapes"]["demo.db#validate_job_action"] = json!({"type":"structure"});
     model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
@@ -102,6 +110,31 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
 }
 
 #[test]
+fn sparse_union_uuid_alias_uses_the_same_module_as_its_validator() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#Action":{"type":"union","members":{"assign":{"target":"demo.db#Ids"}}},
+        "demo.db#Ids":{"type":"list","traits":{"smithy.api#sparse":{}},"member":{
+            "target":"shared#uuid","traits":{"smithplates.codegen.sql#sqlUuid":{}}
+        }},
+        "shared#uuid":{"type":"string"}
+    }});
+    let v = View {
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &[])
+    };
+    let page = Cache::new(&model)
+        .render(&v, &mut Programs::default(), &Default::default())
+        .unwrap();
+    assert!(page.contains("import uuid as uuid_\n"));
+    assert!(page.contains("uuid = uuid_.UUID"));
+    assert!(page.contains("assign: list[uuid | None]"));
+    assert!(page.contains("uuid_.UUID(cast(str, item)) if item is not None else None"));
+}
+
+#[test]
 fn union_validator_locals_allow_lowercase_model_names() {
     let strategy = Strategy::new("python").unwrap();
     let mut model = json!({"shapes":{
@@ -116,7 +149,7 @@ fn union_validator_locals_allow_lowercase_model_names() {
             ..view(model, &strategy, &[])
         };
         Cache::new(model)
-            .render(&v, &mut Programs::default())
+            .render(&v, &mut Programs::default(), &Default::default())
             .unwrap()
     };
     let page = render(&model);
@@ -166,7 +199,7 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
             template: "models/models.ssp",
             ..view(model, &strategy, &ops)
         };
-        Cache::new(model).render(&v, &mut Programs::default())
+        Cache::new(model).render(&v, &mut Programs::default(), &Default::default())
     };
     let page = render(&model).unwrap();
     assert!(page.contains("times: list[datetime | None]"));
@@ -188,7 +221,9 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
     };
     let mut cache = Cache::new(&model);
     let mut programs = Programs::default();
-    let page = cache.render(&remote, &mut programs).unwrap();
+    let page = cache
+        .render(&remote, &mut programs, &Default::default())
+        .unwrap();
     assert!(page.contains("from custom.other.status import Status"));
     assert!(page.contains("Status(mapped_value)"));
     assert_eq!(
@@ -281,13 +316,14 @@ fn union_payload_uses_its_service_timestamp_annotation() {
         template: "models/models.ssp",
         ..view(&model, &strategy, &ops)
     };
-    let direct = cache.render(&v, &mut Programs::default()).unwrap();
+    let sql = Default::default();
+    let direct = cache.render(&v, &mut Programs::default(), &sql).unwrap();
     assert!(direct.contains("until: float"));
     assert!(direct.contains("until=_map_json_epoch_seconds("));
     assert!(direct.contains("from datetime import datetime"));
     assert!(!direct.contains("_map_json_timestamp"));
     v.operations = &[];
-    let nested = cache.render(&v, &mut Programs::default()).unwrap();
+    let nested = cache.render(&v, &mut Programs::default(), &sql).unwrap();
     assert!(nested.contains("until: datetime"));
     assert!(nested.contains("until=_map_json_timestamp("));
 }
@@ -299,6 +335,7 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
         "smithy.api#Integer": {"type":"integer"},
         "smithy.api#String": {"type":"string"},
         "smithy.api#Boolean": {"type":"boolean"},
+        "smithy.api#Timestamp": {"type":"timestamp"},
         "demo.db#Item": {"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
             "members":{
                 "id":{"target":"smithy.api#Integer","traits":{
@@ -317,14 +354,20 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
             "traits":{"smithplates.codegen.sql#sqlDeriveUpdate":{"targetTable":"demo.db#Item"}}}
     }});
     let v = view(&model, &strategy, &[]);
+    let sql = crate::sql_ir::extract(&model, &[]).unwrap();
     let parameters = |op| {
-        operations::derive(&v, op)
-            .unwrap()
-            .0
-            .parameters
-            .into_iter()
-            .map(|f| format!("{}: {}", f.name, f.ty))
-            .collect::<Vec<_>>()
+        operations::derive(
+            &SqlContext::default().view(&v),
+            op,
+            sql.queries.get(op),
+            &HashMap::new(),
+        )
+        .unwrap()
+        .0
+        .parameters
+        .into_iter()
+        .map(|f| format!("{}: {}", f.name, f.ty))
+        .collect::<Vec<_>>()
     };
     assert_eq!(
         parameters("demo.db#Insert"),
@@ -338,24 +381,20 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
 
 #[test]
 fn ambiguous_relationships_are_rejected_before_rendering() {
-    let strategy = Strategy::new("python").unwrap();
     let fk = json!({"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlForeignKey":{"references":"demo.db#User"}}});
     let model = json!({"shapes":{
         "smithy.api#String":{"type":"string"},
         "demo.db#User":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"users"}},
             "members":{"key":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}}}},
         "demo.db#Transfer":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"transfers"}},
-            "members":{"sender":fk,"recipient":fk}},
+            "members":{"id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},"sender":fk,"recipient":fk}},
         "demo.db#Read":{"type":"operation","input":{"target":shapes::DERIVED},"output":{"target":shapes::DERIVED},
             "traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{
                 "targetTable":"demo.db#User","joins":[{"table":"demo.db#Transfer"}]
             }}}
     }});
-    let ops = ["demo.db#Read".to_owned()];
-    let err = Cache::new(&model)
-        .render(&view(&model, &strategy, &ops), &mut Programs::default())
-        .unwrap_err();
-    assert!(err.contains("ambiguous foreign key"), "{err}");
+    let err = crate::sql_ir::extract(&model, &[]).unwrap_err();
+    assert!(err.contains("multiple @sqlForeignKey"), "{err}");
 }
 
 #[test]
@@ -383,7 +422,9 @@ fn nested_enums_use_smithy_paths_and_configured_imports() {
             .1
             .ends_with("    A = \"A\"\n    Z = \"a\\\"b\\\\c\\nd\"\n")
     );
-    let protocol = cache.render(&v, &mut programs).unwrap();
+    let protocol = cache
+        .render(&v, &mut programs, &Default::default())
+        .unwrap();
     assert!(protocol.contains("from custom.repo.state import State"));
     assert!(protocol.contains("from custom.repo.models.class__models import (\n    Failure,"));
     assert!(protocol.contains("states: list[State] | None,"));
@@ -426,24 +467,28 @@ fn shared_tables_keep_service_order_types_and_local_enums() {
         cache.enums(&local, &mut programs).unwrap()[0].0,
         "demo/db/state.py"
     );
-    let indirect = cache.render(&remote, &mut programs).unwrap();
+    let sql = Default::default();
+    let indirect = cache.render(&remote, &mut programs, &sql).unwrap();
     assert!(
         indirect.contains(
             "class Row:\n    id: str\n    state: State | None\n    when: datetime | None"
         )
     );
     assert!(indirect.contains("class Request:"));
-    let direct = cache.render(&local, &mut programs).unwrap();
+    let direct = cache.render(&local, &mut programs, &sql).unwrap();
     assert!(direct.contains("class Row:\n    when: float | None\n    id: str"));
     assert!(!direct.contains("class Request:"));
-    assert_eq!(cache.render(&remote, &mut programs).unwrap(), indirect);
+    assert_eq!(
+        cache.render(&remote, &mut programs, &sql).unwrap(),
+        indirect
+    );
     let bad = ["other#Bad".to_owned()];
     let invalid = View {
         operations: &bad,
         ..remote
     };
     assert_eq!(
-        cache.render(&invalid, &mut programs).unwrap_err(),
+        cache.render(&invalid, &mut programs, &sql).unwrap_err(),
         "undefined SQL shape other#Missing"
     );
 }

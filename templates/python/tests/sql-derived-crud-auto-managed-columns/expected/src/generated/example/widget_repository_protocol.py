@@ -1,6 +1,7 @@
 # Generated from example#WidgetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.widget_repository_models import (
@@ -17,10 +18,10 @@ class WidgetRepositoryServiceProtocol(Protocol[T]):
         bar: int | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Widget | None: ...
@@ -28,13 +29,13 @@ class WidgetRepositoryServiceProtocol(Protocol[T]):
         self,
         foo: str | None,
         bar: int | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...
     async def delete_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...

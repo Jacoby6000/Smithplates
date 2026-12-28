@@ -83,7 +83,7 @@ for selectors and arguments.
 - Use a **dedicated SQL namespace** (for example `example.db`) separate from HTTP API namespaces. Do not share shapes with `@httpService` models; see [Integration — HTTP and SQL model separation](integration.md#http-and-sql-model-separation).
 - Use flat `operations` lists on `@sqlService` services, not Smithy `resources` (resource properties cannot carry SQL member traits).
 - Derive DML with `@sqlDeriveInsert`, `@sqlDeriveUpdate`, `@sqlDeriveDelete`, `@sqlDeriveSelectOne`, or `@sqlDeriveSelect` on operations; use `DerivedStruct` as derive input (and derive-select output). `@sqlDeriveInsert` rejects target tables that participate in a cycle made entirely of `@required` foreign-key members, because safely inserting those rows requires deferred constraint evaluation. Cycles with at least one optional FK remain derivable.
-- `@sqlDeriveSelectOne` accepts optional `joins`; when present, output must be `DerivedStruct` and codegen expands nested joined table structures from `@sqlForeignKey` cardinality (singular member for many-to-one/one-to-one, list member for one-to-many). Singular nested members are optional when the joining FK member is optional in Smithy, required when the FK member is `@required`. Each join after the first resolves its ON clause from the nearest prior joined table when no direct FK exists on the target table.
+- `@sqlDeriveSelectOne` accepts optional `joins`; when present, output must be `DerivedStruct` and codegen expands nested joined table structures from `@sqlForeignKey` cardinality (singular member for many-to-one/one-to-one, list member for one-to-many). Each join resolves its `ON` clause from the nearest preceding related table. Singular members are optional for optional foreign keys. In a chain of left joins, a missing parent also makes subsequent joins through that parent optional, even for `@required` foreign keys.
 - Bind repository SQL to service methods by matching operation shape ids on derive traits.
 
 ### Quick example
@@ -150,6 +150,7 @@ model only as a baseline file, outside the current Smithy sources.
       "postgres": {"enable": true, "migrationLocation": "bootstrap/postgres"},
       "migrationDiff": {
         "baseline": "schema/previous.json",
+        "baselineStorage": "current",
         "version": 2,
         "outputDirectory": "upgrades"
       },
@@ -185,11 +186,32 @@ new string enum types once; SQLite uses inline checks. Use unquoted SQL
 identifiers containing ASCII letters, digits and underscores, starting with
 a letter or underscore. Avoid reserved words. With PostgreSQL enabled,
 keep enum labels and names within 63 bytes, including generated names for primary indexes,
-foreign keys and identity sequences. For chained foreign keys, explicitly
-match SQL types at each link. Spell an explicit foreign key `column` exactly
-as declared to inherit its SQL type. A case-only match keeps the source
+foreign keys and identity sequences. Chained foreign keys inherit UUID
+storage. For other types, match SQL types at each link. Spell an explicit
+foreign key `column` exactly as declared to inherit its SQL type.
+
+A case-only match keeps the source
 member's type for snapshot compatibility. Review locking and deployment
 order before applying SQL.
+
+Set `migrationDiff.baselineStorage` to match the **deployed snapshot**.
+The projected JSON does not record which generator produced its DDL.
+
+- `legacy` (default): foreign keys used the immediate target's declared
+  traits. `@sqlVarchar` took precedence over `@sqlUuid`, and a UUID-marked
+  foreign key to a text key used text storage.
+- `current`: UUID storage follows the foreign key chain. Use this for
+  snapshots generated with transitive UUID inheritance. Switch to `current`
+  when you replace a legacy baseline after upgrading.
+
+For example, suppose `Leaf.id` references `Middle.id`, which references
+`Root.id` marked `@sqlUuid`. If `Middle.id` declared `@sqlVarchar(maxLength: 32)`,
+legacy SQLite checked `length(id) <= 32` on `Leaf`. Rebuild it to accept
+36-character UUIDs. Legacy PostgreSQL emitted `VARCHAR(32)` on `Leaf`, which
+cannot reference `Middle`'s `UUID` column. Check the deployed schema before
+converting values. Remove conflicting traits from the new model and supply
+`@sqlManualMigration` for each enabled dialect. A `current` baseline already
+uses UUID storage on `Leaf`; removing that length trait alone needs no delta.
 
 ### Manual revisions
 
@@ -325,6 +347,63 @@ with the directory containing `v1_initial_schema.sql`.
 The default service applies only the initial migration.
 
 See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
+
+## Python UUID values
+
+`@sqlUuid` on a string shape or member and `@sqlAutoUuid` on a member
+produce `uuid.UUID` values. Named types keep aliases such as
+`AccountId = uuid.UUID`. The same mapping applies to foreign keys,
+joined rows and derived insert results, including a `String` field in
+an output structure that returns a UUID column. Reusing that structure as
+an operation input preserves the inferred UUID parameters in the service
+protocol. `@sqlUpdate` inputs inherit UUIDs from matching table members.
+In `@sqlDeriveSelect` protocols, equality predicates bind input members
+to the referenced columns, even when their names differ. Use separate
+structures if one field would bind to both UUID and text columns.
+Other text IDs remain `str` unless they reference a UUID column.
+Use a string target for a foreign key to a UUID column in Python SQL.
+Java-only [JPA associations](java-jpa.md) can target the entity directly.
+
+Leave an insert result field optional when its UUID column or JSON column
+containing UUIDs is nullable. This rule is independent of `@sparse`.
+Use Python identifiers for UUID aliases. Generation rejects keywords and
+names reserved by generated code, including `str`, `list`, `Protocol` and
+`TypeVar`. Keep module metadata names such as `__name__`, generated
+helper names and repository method names free. The same restrictions apply
+to aliases inherited through foreign keys. Repositories import UUID aliases
+only for method and collection helper annotations. Aliases used only inside
+JSON structures or unions stay in the model module. Imported models must
+leave UUID codec dependencies such as `str` and `isinstance` available. PostgreSQL
+repositories that bind epoch seconds also need `round`. If a union variant
+shares a name with a private UUID helper, the generator appends underscores
+to the helper name until it is unique.
+
+Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
+with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
+keys from inserts. Repository methods reject strings for UUID arguments
+with `TypeError`; use `None` for a nullable column. At an HTTP boundary,
+convert the returned UUID to text with `str(value)`.
+
+PostgreSQL uses Psycopg's native UUID adapter. SQLite binds lowercase,
+hyphenated text. SQLite compares TEXT keys literally, so even valid uppercase
+or unhyphenated UUIDs can miss lookups. **Before upgrading**, check existing
+UUID columns for invalid values and for distinct keys that normalize to the
+same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
+and all dependent references together in one migration. Use SQL `NULL` for
+missing UUIDs. The Python Petstore example converts its old empty `owner_id`
+values to `NULL` on startup.
+
+Typed JSON fields store UUIDs as strings. A map with a UUID key accepts
+`uuid.UUID` keys in Python and stores their canonical text as JSON object
+keys. Repository readers and union validators raise `ValueError` if distinct
+keys decode to the same UUID, for example when only the letter case differs.
+Sparse lists and maps preserve `None` elements and values. A `RETURNING`
+collection must match the column's UUID keys, values, nesting and sparsity.
+When an insert result also serves
+as a table or JSON structure, declare matching UUID fields or use separate
+shapes. Generation rejects conflicting inferred and declared types. Generated
+lifecycle tests require a single primary key returned by the insert.
+Repository methods also support composite keys and other insert projections.
 
 ## Ordered migrations
 

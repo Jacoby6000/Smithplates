@@ -35,8 +35,8 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
         optional_instants: list[datetime] | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO records (instants, instant_map, amounts, amount_map, payloads, payload_map, instant_groups, nested_amounts, optional_instants) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id;""",
                 (
@@ -56,14 +56,14 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Record | None:
@@ -73,13 +73,13 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
                     """SELECT records.id, records.instants, records.instant_map, records.amounts, records.amount_map, records.payloads, records.payload_map, records.instant_groups, records.nested_amounts, records.optional_instants
 FROM records
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 row = await cur.fetchone()
                 if row is None:
                     return None
                 return Record(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                     instants=_read_collection_4c6973745b54696d657374616d705d_col(row, "instants"),
                     instant_map=_read_collection_4d61705b537472696e672c2054696d657374616d705d_col(row, "instant_map"),
                     amounts=_read_collection_4c6973745b426967446563696d616c5d_col(row, "amounts"),
@@ -111,7 +111,7 @@ WHERE id = %s;""",
         instant_groups: list[list[datetime]],
         nested_amounts: dict[str, dict[str, Decimal]],
         optional_instants: list[datetime] | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -132,7 +132,7 @@ WHERE id = %s;""",
                         nested_amounts
                     ),
                     _json_bind_collection_4c6973745b54696d657374616d705d(optional_instants),
-                    id,
+                    _require_uuid(id),
                 ),
             )
             return cur.rowcount > 0
@@ -142,19 +142,25 @@ WHERE id = %s;""",
     @override
     async def delete_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM records WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -338,15 +344,15 @@ def _read_collection_4d61705b537472696e672c2054696d657374616d705d_col(
     return {str(key): _map_json_timestamp(mapped_value) for key, mapped_value in cast(dict[str, object], data).items()}
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

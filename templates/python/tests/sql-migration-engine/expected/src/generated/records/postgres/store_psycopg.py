@@ -12,14 +12,12 @@ from generated.records.models.store_models import (
 from generated.records.postgres.psycopg_transaction_run import run
 from generated.records.store_protocol import StoreServiceProtocol
 from psycopg.rows import class_row, dict_row
-from psycopg.types.string import TextLoader
 
 
 class StorePsycopgService(StoreServiceProtocol[psycopg.AsyncTransaction]):
     def __init__(self, connection: psycopg.AsyncConnection) -> None:
         super().__init__()
         self._connection = connection
-        connection.adapters.register_loader("uuid", TextLoader)
 
     @override
     async def save(
@@ -38,7 +36,7 @@ class StorePsycopgService(StoreServiceProtocol[psycopg.AsyncTransaction]):
                 if row is None:
                     raise RuntimeError("INSERT RETURNING produced no row")
                 return Saved(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                 )
 
         return await run(self._connection, transaction, execute)
@@ -46,7 +44,7 @@ class StorePsycopgService(StoreServiceProtocol[psycopg.AsyncTransaction]):
     @override
     async def get(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Item | None:
@@ -56,15 +54,21 @@ class StorePsycopgService(StoreServiceProtocol[psycopg.AsyncTransaction]):
                     """SELECT items.id, items.label
 FROM items
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 return await cur.fetchone()
 
         return await run(self._connection, transaction, execute)
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

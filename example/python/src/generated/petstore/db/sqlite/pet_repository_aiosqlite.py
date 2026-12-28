@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from typing import cast, override
 
@@ -40,8 +41,8 @@ class PetRepositoryAiosqliteService(PetRepositoryServiceProtocol[aiosqlite.Conne
         name: str,
         status: PetStatus,
         species: PetSpecies,
-        category_id: str,
-        owner_id: str | None,
+        category_id: uuid.UUID,
+        owner_id: uuid.UUID | None,
         tag_count: int,
         tags: PetTags,
         featured_attribute: PetHighlight,
@@ -57,8 +58,8 @@ class PetRepositoryAiosqliteService(PetRepositoryServiceProtocol[aiosqlite.Conne
                     name,
                     status,
                     species,
-                    category_id,
-                    owner_id,
+                    _bind_uuid(category_id),
+                    None if owner_id is None else _bind_uuid(owner_id),
                     tag_count,
                     _json_bind_PetTags(tags),
                     _json_bind_PetHighlight(featured_attribute),
@@ -71,7 +72,7 @@ class PetRepositoryAiosqliteService(PetRepositoryServiceProtocol[aiosqlite.Conne
                 raise RuntimeError("INSERT RETURNING produced no row")
             named_row = _as_sqlite_named_row(cursor, row)
             return CreatePetRecordOutput(
-                id=_read_str_col(named_row, "id"),
+                id=_read_uuid_col(named_row, "id"),
             )
 
         return await run(self._connection, transaction, execute)
@@ -79,7 +80,7 @@ class PetRepositoryAiosqliteService(PetRepositoryServiceProtocol[aiosqlite.Conne
     @override
     async def get_pet_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> GetPetRecordResult | None:
@@ -92,7 +93,7 @@ INNER JOIN stores AS s ON c.store_id = s.id
 LEFT JOIN owners AS o ON pets.owner_id = o.id
 LEFT JOIN pet_profiles AS pp ON pets.id = pp.pet_id
 WHERE pets.id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -103,18 +104,18 @@ WHERE pets.id = ?;""",
                 if joined_row[22] is not None:
                     pet_profiles.append(
                         PetProfile(
-                            id=_read_str(joined_row, 22),
+                            id=_read_uuid(joined_row, 22),
                             biography=_read_str(joined_row, 23),
-                            pet_id=_read_str(joined_row, 24),
+                            pet_id=_read_uuid(joined_row, 24),
                         )
                     )
             return GetPetRecordResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 name=_read_str(row, 1),
                 status=PetStatus(_read_str(row, 2)),
                 species=PetSpecies(_read_int(row, 3)),
-                category_id=_read_str(row, 4),
-                owner_id=None if row[5] is None else _read_str(row, 5),
+                category_id=_read_uuid(row, 4),
+                owner_id=None if row[5] is None else _read_uuid(row, 5),
                 tag_count=_read_int(row, 6),
                 tags=_read_PetTags(row, 7),
                 featured_attribute=_read_PetHighlight(row, 8),
@@ -123,21 +124,21 @@ WHERE pets.id = ?;""",
                 created_at=_read_datetime(row, 11),
                 updated_at=_read_datetime(row, 12),
                 category=Category(
-                    id=_read_str(row, 13),
+                    id=_read_uuid(row, 13),
                     name=_read_str(row, 14),
-                    store_id=_read_str(row, 15),
+                    store_id=_read_uuid(row, 15),
                 ),
                 store=Store(
-                    id=_read_str(row, 16),
+                    id=_read_uuid(row, 16),
                     name=_read_str(row, 17),
                 ),
                 owner=None
                 if row[18] is None
                 else Owner(
-                    id=None if row[18] is None else _read_str(row, 18),
-                    full_name=None if row[19] is None else _read_str(row, 19),
-                    mailing_address=None if row[20] is None else _read_PostalAddress(row, 20),
-                    created_at=None if row[21] is None else _read_datetime(row, 21),
+                    id=_read_uuid(row, 18),
+                    full_name=_read_str(row, 19),
+                    mailing_address=_read_PostalAddress(row, 20),
+                    created_at=_read_datetime(row, 21),
                 ),
                 pet_profiles=pet_profiles,
             )
@@ -150,14 +151,14 @@ WHERE pets.id = ?;""",
         name: str,
         status: PetStatus,
         species: PetSpecies,
-        category_id: str,
-        owner_id: str | None,
+        category_id: uuid.UUID,
+        owner_id: uuid.UUID | None,
         tag_count: int,
         tags: PetTags,
         featured_attribute: PetHighlight,
         photo: bytes | None,
         adopted_at: datetime | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> UpdatePetRecordOutput:
@@ -170,14 +171,14 @@ WHERE id = ? RETURNING updated_at;""",
                     name,
                     status,
                     species,
-                    category_id,
-                    owner_id,
+                    _bind_uuid(category_id),
+                    None if owner_id is None else _bind_uuid(owner_id),
                     tag_count,
                     _json_bind_PetTags(tags),
                     _json_bind_PetHighlight(featured_attribute),
                     photo,
                     None if adopted_at is None else _timestamp_bind_epoch_seconds(adopted_at),
-                    id,
+                    _bind_uuid(id),
                 ),
             )
             row = await cursor.fetchone()
@@ -190,14 +191,14 @@ WHERE id = ? RETURNING updated_at;""",
     @override
     async def delete_pet_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> DeletePetRecordOutput:
         async def execute(conn: aiosqlite.Connection) -> DeletePetRecordOutput:
             cursor = await conn.execute(
                 """DELETE FROM pets WHERE id = ? RETURNING id;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             return DeletePetRecordOutput(
@@ -205,6 +206,16 @@ WHERE id = ? RETURNING updated_at;""",
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_to_PetHighlight(data: dict[str, object]) -> PetHighlight:
@@ -290,6 +301,13 @@ def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
 
 
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
+
+
 def _timestamp_bind_epoch_seconds(value: datetime) -> float:
     if value.tzinfo is None:
         normalized = value.replace(tzinfo=timezone.utc)
@@ -325,5 +343,8 @@ def _read_PostalAddress(row: tuple[object, ...] | sqlite3.Row, index: int) -> Po
     return _map_to_PostalAddress(data)
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
-    return cast(str, row[column])
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
+    value = row[column]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

@@ -1,17 +1,18 @@
 # Generated from example#WidgetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 
 
 @dataclass
 class Category:
-    id: str
+    id: uuid.UUID
     name: str | None
 
 
 @dataclass
 class Widget:
-    id: str
+    id: uuid.UUID
     title: str | None
-    category_id: str
+    category_id: uuid.UUID

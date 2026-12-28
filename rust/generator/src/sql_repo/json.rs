@@ -1,9 +1,10 @@
 use super::{
     Usage,
     readers::row_args,
-    types::{Type, members, variant},
+    types::{Type, members},
+    variant,
 };
-use crate::{View, external::Programs, name};
+use crate::{View, external::Programs, name, sql_models::SqlView};
 use askama::Template;
 use std::collections::BTreeSet;
 
@@ -26,7 +27,7 @@ impl Conversion {
     }
 }
 
-fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
+fn expression(v: &SqlView<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
     let dump = conversion == Conversion::Dump;
     let local = |variable: &str| {
         if matches!(ty.leaf(), Type::Model(id) if name(id) == variable) {
@@ -36,6 +37,8 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
         }
     };
     match ty {
+        Type::Uuid(_) if dump => format!("str({}({value}))", v.require_uuid),
+        Type::Uuid(_) => format!("{}.UUID(cast(str, {value}))", v.uuid_module),
         Type::Optional(inner) => {
             let item = expression(v, inner, value, conversion);
             format!("({item} if {value} is not None else None)")
@@ -49,16 +52,21 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> S
                 format!("[{item} for {var} in cast(list[object], {value})]")
             }
         }
-        Type::Map(inner) => {
+        Type::Map(key_type, inner) => {
             let key = local("key");
             let var = local("mapped_value");
             let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("{{{key}: {item} for {key}, {var} in {value}.items()}}")
+                let encoded = expression(v, key_type, &key, conversion);
+                format!("{{{encoded}: {item} for {key}, {var} in {value}.items()}}")
             } else {
-                format!(
-                    "{{str({key}): {item} for {key}, {var} in cast(dict[str, object], {value}).items()}}"
-                )
+                let data = format!("cast(dict[str, object], {value})");
+                let (decoded, data) = if matches!(**key_type, Type::Uuid(_)) {
+                    (key.clone(), format!("{}({data})", v.uuid_keys))
+                } else {
+                    (format!("str({key})"), data)
+                };
+                format!("{{{decoded}: {item} for {key}, {var} in {data}.items()}}")
             }
         }
         Type::Model(id) => {
@@ -142,7 +150,7 @@ crate::expose!(Model<'_> { class, mapper, parameter, discriminator, validate, un
 crate::expose!(Member<'_> { key, variant, map, dump });
 
 fn mapper(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     id: &str,
     read: Conversion,
     programs: &mut Programs,
@@ -246,17 +254,19 @@ fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
 
 /// Model modules need only the read side of the union's transitive JSON codecs.
 pub(crate) fn union_validators(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     models: &[&str],
     mut exports: BTreeSet<String>,
+    projections: &crate::sql_models::Projections<'_>,
     programs: &mut Programs,
 ) -> Result<Vec<String>, String> {
     let mut usage = Usage::default();
     for &id in models {
         if v.shape(id)["type"] == "union" {
-            usage.reference(v, &Type::Model(id.to_owned()), true)?;
+            usage.reference(v, &Type::Model(id.to_owned()), true, false)?;
         }
     }
+    crate::sql_models::validate_json_outputs(&usage.closure, projections)?;
     for id in &usage.closure {
         let mapper = Conversion::Validate.mapper(v, id);
         if !exports.insert(mapper.clone()) {
@@ -275,7 +285,10 @@ pub(crate) fn union_validators(
         "object",
         "str",
     ];
-    dependencies.extend(usage.json_builtins.iter().map(String::as_str));
+    dependencies.extend(usage.json_symbols.iter().map(String::as_str));
+    if usage.uuid_keys {
+        dependencies.push(&v.uuid_keys);
+    }
     if usage.datetime {
         dependencies.extend(["datetime", "isinstance"]);
     }
@@ -297,13 +310,32 @@ pub(crate) fn union_validators(
     Ok(helpers)
 }
 
+#[derive(Template)]
+#[template(path = "sql_repo/uuid_keys.py.askama", escape = "none")]
+struct UuidKeys<'a> {
+    function: &'a str,
+    module: &'a str,
+}
+
+crate::expose!(UuidKeys<'_> { function, module });
+
 fn model_mappings(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     usage: &Usage,
     read: Conversion,
     helpers: &mut Vec<String>,
     programs: &mut Programs,
 ) -> Result<(), String> {
+    if usage.uuid_keys {
+        helpers.push(programs.page(
+            v,
+            "sql_repo/uuid_keys.py.askama",
+            &UuidKeys {
+                function: &v.uuid_keys,
+                module: &v.uuid_module,
+            },
+        )?);
+    }
     if usage.json_epoch {
         helpers.push(programs.verbatim(
             v,
@@ -347,19 +379,35 @@ fn model_mappings(
 }
 
 pub(super) fn mappings(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     usage: &Usage,
     postgres: bool,
     helpers: &mut Vec<String>,
     programs: &mut Programs,
 ) -> Result<(), String> {
+    for id in &usage.closure {
+        usage.require(&[
+            &Conversion::Read.mapper(v, id),
+            &format!("_dump_{}", name(id)),
+        ])?;
+    }
+    if usage.json_epoch {
+        usage.require(&["_map_json_epoch_seconds"])?;
+    }
+    if usage.json_timestamp {
+        usage.require(&["_map_json_timestamp", "_dump_json_timestamp"])?;
+    }
     model_mappings(v, usage, Conversion::Read, helpers, programs)?;
     for ty in usage
         .json
         .values()
-        .filter(|t| matches!(t, Type::List(_) | Type::Map(_)))
+        .filter(|t| matches!(t, Type::List(_) | Type::Map(..)))
     {
         let helper = ty.helper();
+        let bind = format!("_json_bind_{helper}");
+        let read = format!("_read_{helper}");
+        let column = format!("{read}_col");
+        usage.require(&[&bind, &read, &column])?;
         let annotation = ty.python();
         let (encoder, returns) = if postgres {
             ("Jsonb", "Jsonb | None")
@@ -375,24 +423,9 @@ pub(super) fn mappings(
             );
         }
         let page = Collection {
-            bind_signature: signature(
-                &format!("_json_bind_{helper}"),
-                &format!("value: {annotation} | None"),
-                returns,
-                true,
-            ),
-            read_signature: signature(
-                &format!("_read_{helper}"),
-                row_args(postgres, false),
-                &annotation,
-                false,
-            ),
-            column_signature: signature(
-                &format!("_read_{helper}_col"),
-                row_args(postgres, true),
-                &annotation,
-                false,
-            ),
+            bind_signature: signature(&bind, &format!("value: {annotation} | None"), returns, true),
+            read_signature: signature(&read, row_args(postgres, false), &annotation, false),
+            column_signature: signature(&column, row_args(postgres, true), &annotation, false),
             postgres,
             dump,
             map: comprehension(&expression(v, ty, "data", Conversion::Read), 4, 7),
@@ -406,6 +439,7 @@ pub(super) fn mappings(
 #[template(path = "sql_repo/json_reader.py.askama", escape = "none")]
 struct Reader<'a> {
     helper: &'a str,
+    class: &'a str,
     document: bool,
     postgres: bool,
     named: bool,
@@ -414,7 +448,7 @@ struct Reader<'a> {
     suffix: &'a str,
 }
 
-crate::expose!(Reader<'_> { helper, document, postgres, named, args, key, suffix });
+crate::expose!(Reader<'_> { helper, class, document, postgres, named, args, key, suffix });
 
 pub(super) fn readers(
     v: &View<'_>,
@@ -431,23 +465,33 @@ pub(super) fn readers(
         }
         match ty.leaf() {
             Type::Model(id) if usage.closure.contains(id) => {
-                types.insert((if v.shape(id)["type"] == "union" { 0 } else { 1 }, name(id)));
+                types.insert((
+                    if v.shape(id)["type"] == "union" { 0 } else { 1 },
+                    name(id),
+                    ty.leaf().helper(),
+                ));
             }
             Type::Scalar("Document") if sql == "Document" => {
-                types.insert((2, "Document"));
+                types.insert((2, "Document", ty.helper()));
             }
             _ => {}
         }
     }
-    for (kind, helper) in types {
+    for (kind, class, helper) in types {
+        let suffix = if named { "_col" } else { "" };
+        usage.require(&[&format!("_read_{helper}{suffix}")])?;
+        if !named {
+            usage.require(&[&format!("_json_bind_{helper}")])?;
+        }
         let page = Reader {
-            helper,
+            helper: &helper,
+            class,
             document: kind == 2,
             postgres,
             named,
             args: row_args(postgres, named),
             key: if named { "column" } else { "index" },
-            suffix: if named { "_col" } else { "" },
+            suffix,
         };
         helpers.push(programs.page(v, "sql_repo/json_reader.py.askama", &page)?);
     }

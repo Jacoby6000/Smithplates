@@ -1,6 +1,7 @@
 # Generated from example#FlagRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def flag_repository_service() -> AsyncIterator[FlagRepositoryAiosqliteServ
 async def test_derived_sql_methods_lifecycle(flag_repository_service: FlagRepositoryAiosqliteService) -> None:
     entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await flag_repository_service.get_flag(id=entity_id)
     assert isinstance(fetched, Flag)
+    assert fetched.id == entity_id
     assert fetched.label is None
     assert fetched.enabled is None
 
@@ -60,8 +61,7 @@ async def test_derived_sql_methods_transaction_commit(flag_repository_service: F
     try:
         entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None, transaction=connection)
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await flag_repository_service.get_flag(id=entity_id, transaction=connection)
         assert isinstance(fetched, Flag)
@@ -88,8 +88,7 @@ async def test_derived_sql_methods_transaction_rollback(
     await connection.execute("BEGIN")
     entity_id_result = await flag_repository_service.create_flag(label=None, enabled=None, transaction=connection)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await flag_repository_service.get_flag(id=entity_id)

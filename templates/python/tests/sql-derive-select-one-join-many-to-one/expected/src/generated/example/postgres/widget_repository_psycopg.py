@@ -23,7 +23,7 @@ class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.Asy
     @override
     async def get_widget(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> GetWidgetResult | None:
@@ -33,17 +33,17 @@ class WidgetRepositoryPsycopgService(WidgetRepositoryServiceProtocol[psycopg.Asy
 FROM widgets AS widgets
 INNER JOIN categories AS c ON widgets.category_id = c.id
 WHERE widgets.id = %s;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             if row is None:
                 return None
             return GetWidgetResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 title=None if row[1] is None else _read_str(row, 1),
-                category_id=_read_str(row, 2),
+                category_id=_read_uuid(row, 2),
                 category=Category(
-                    id=_read_str(row, 3),
+                    id=_read_uuid(row, 3),
                     name=None if row[4] is None else _read_str(row, 4),
                 ),
             )
@@ -51,8 +51,18 @@ WHERE widgets.id = %s;""",
         return await run(self._connection, transaction, execute)
 
 
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
 def _read_str(row: tuple[object, ...], index: int) -> str:
+    return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

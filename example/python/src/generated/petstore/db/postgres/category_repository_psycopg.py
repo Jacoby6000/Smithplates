@@ -27,7 +27,7 @@ class CategoryRepositoryPsycopgService(CategoryRepositoryServiceProtocol[psycopg
     async def create_category_record(
         self,
         name: str,
-        store_id: str,
+        store_id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> CreateCategoryRecordOutput:
@@ -35,13 +35,13 @@ class CategoryRepositoryPsycopgService(CategoryRepositoryServiceProtocol[psycopg
             async with self._connection.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
                     """INSERT INTO categories (name, store_id) VALUES (%s, %s) RETURNING id;""",
-                    (name, store_id),
+                    (name, _require_uuid(store_id)),
                 )
                 row = await cur.fetchone()
                 if row is None:
                     raise RuntimeError("INSERT RETURNING produced no row")
                 return CreateCategoryRecordOutput(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                 )
 
         return await run(self._connection, transaction, execute)
@@ -49,7 +49,7 @@ class CategoryRepositoryPsycopgService(CategoryRepositoryServiceProtocol[psycopg
     @override
     async def get_category_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> GetCategoryRecordResult | None:
@@ -59,17 +59,17 @@ class CategoryRepositoryPsycopgService(CategoryRepositoryServiceProtocol[psycopg
 FROM categories AS categories
 INNER JOIN stores AS s ON categories.store_id = s.id
 WHERE categories.id = %s;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             if row is None:
                 return None
             return GetCategoryRecordResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 name=_read_str(row, 1),
-                store_id=_read_str(row, 2),
+                store_id=_read_uuid(row, 2),
                 store=Store(
-                    id=_read_str(row, 3),
+                    id=_read_uuid(row, 3),
                     name=_read_str(row, 4),
                 ),
             )
@@ -77,15 +77,25 @@ WHERE categories.id = %s;""",
         return await run(self._connection, transaction, execute)
 
 
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
 def _read_str(row: tuple[object, ...], index: int) -> str:
+    return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

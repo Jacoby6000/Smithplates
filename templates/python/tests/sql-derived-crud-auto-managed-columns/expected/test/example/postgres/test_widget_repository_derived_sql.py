@@ -1,6 +1,7 @@
 # Generated from example#WidgetRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -36,11 +37,11 @@ async def widget_repository_service(
 async def test_derived_sql_methods_lifecycle(widget_repository_service: WidgetRepositoryPsycopgService) -> None:
     entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await widget_repository_service.get_widget(id=entity_id)
     assert isinstance(fetched, Widget)
+    assert fetched.id == entity_id
     assert fetched.foo is None
     assert fetched.bar is None
 
@@ -69,8 +70,7 @@ async def test_derived_sql_methods_transaction_commit(
     async with connection.transaction() as tx:
         entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None, transaction=tx)
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await widget_repository_service.get_widget(id=entity_id, transaction=tx)
         assert isinstance(fetched, Widget)
@@ -90,7 +90,7 @@ async def test_derived_sql_methods_transaction_rollback(
     widget_repository_service: WidgetRepositoryPsycopgService,
 ) -> None:
     connection = widget_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await widget_repository_service.create_widget(foo=None, bar=None, transaction=tx)

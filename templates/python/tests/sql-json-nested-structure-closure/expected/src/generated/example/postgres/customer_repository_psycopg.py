@@ -43,8 +43,8 @@ class CustomerRepositoryPsycopgService(CustomerRepositoryServiceProtocol[psycopg
         collection_only: list[CollectionOnlyValue],
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO customers (name, contact, labels, contacts, contact_map, alternate_labels, collection_only) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id;""",
                 (
@@ -60,14 +60,14 @@ class CustomerRepositoryPsycopgService(CustomerRepositoryServiceProtocol[psycopg
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_customer(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Customer | None:
@@ -77,13 +77,13 @@ class CustomerRepositoryPsycopgService(CustomerRepositoryServiceProtocol[psycopg
                     """SELECT customers.id, customers.name, customers.contact, customers.labels, customers.contacts, customers.contact_map, customers.alternate_labels, customers.collection_only, customers.created_at
 FROM customers
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 row = await cur.fetchone()
                 if row is None:
                     return None
                 return Customer(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                     name=_read_str_col(row, "name"),
                     contact=_read_ContactInfo_col(row, "contact"),
                     labels=_read_collection_4c6973745b537472696e675d_col(row, "labels"),
@@ -112,7 +112,7 @@ WHERE id = %s;""",
         contact_map: dict[str, ContactInfo],
         alternate_labels: list[str] | None,
         collection_only: list[CollectionOnlyValue],
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -129,7 +129,7 @@ WHERE id = %s;""",
                     _json_bind_collection_4d61705b537472696e672c20436f6e74616374496e666f5d(contact_map),
                     _json_bind_collection_4c6973745b537472696e675d(alternate_labels),
                     _json_bind_collection_4c6973745b436f6c6c656374696f6e4f6e6c7956616c75655d(collection_only),
-                    id,
+                    _require_uuid(id),
                 ),
             )
             return cur.rowcount > 0
@@ -139,19 +139,25 @@ WHERE id = %s;""",
     @override
     async def delete_customer(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM customers WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -378,11 +384,11 @@ def _read_collection_4d61705b537472696e672c20436f6e74616374496e666f5d_col(
     }
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _json_bind_CollectionOnlyValue(value: CollectionOnlyValue) -> str:
@@ -416,10 +422,14 @@ def _read_datetime_col(row: dict[str, object], column: str) -> datetime:
 
 
 def _read_str_col(row: dict[str, object], column: str) -> str:
+    return cast(str, row[column])
+
+
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _read_CollectionOnlyValue_col(row: dict[str, object], column: str) -> CollectionOnlyValue:

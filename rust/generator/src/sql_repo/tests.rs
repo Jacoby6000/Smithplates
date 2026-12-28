@@ -4,6 +4,19 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, String> {
+    if postgres {
+        generate_template(model, settings, "postgres", "postgres/service_psycopg.ssp")
+    } else {
+        generate_template(model, settings, "sqlite", "sqlite/service_aiosqlite.ssp")
+    }
+}
+
+fn generate_template(
+    model: &Value,
+    settings: &Value,
+    variant: &str,
+    template: &str,
+) -> Result<String, String> {
     let operations = model["shapes"]
         .as_object()
         .unwrap()
@@ -22,18 +35,20 @@ fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, S
         role: "sql",
         subject: None,
         tag: None,
-        variant: if postgres { "postgres" } else { "sqlite" },
-        template: if postgres {
-            "postgres/service_psycopg.ssp"
-        } else {
-            "sqlite/service_aiosqlite.ssp"
-        },
+        variant,
+        template,
         id: "",
         package: "custom.store",
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    render(&view, &mut Programs::default())
+    let sql = crate::sql_ir::extract(model, &[])?;
+    let mut programs = Programs::default();
+    if template == "models/models.ssp" {
+        crate::sql_models::Cache::new(model).render(&view, &mut programs, &sql)
+    } else {
+        render(&view, &mut programs, &sql)
+    }
 }
 
 fn schema() -> Value {
@@ -63,6 +78,70 @@ fn schema() -> Value {
             "input":{"target":"smithplates.codegen.sql#DerivedStruct"},"output":{"target":"sample#Event"}
         }
     }})
+}
+
+#[test]
+fn json_insert_wrapper_requires_matching_uuid_fields() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["smithy.api#String"] = json!({"type":"string"});
+    shapes["sample#Event"]["members"]["id"] = json!({"target":"smithy.api#String",
+        "traits":{"smithplates.codegen.sql#sqlAutoUuid":{}}});
+    shapes["sample#Event"]["members"]["data"] = json!({"target":"sample#Created",
+        "traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["sample#Created"] = json!({"type":"structure","members":{
+        "id":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["sample#Create"] = json!({"type":"operation",
+        "traits":{"smithplates.codegen.sql#sqlDeriveInsert":{"targetTable":"sample#Event"}},
+        "input":{"target":"smithplates.codegen.sql#DerivedStruct"},"output":{"target":"sample#Created"}});
+    for pg in [false, true] {
+        let error = generate(&model, &Value::Null, pg).unwrap_err();
+        assert!(
+            error.contains("sample#Created$id: conflicting UUID mapping"),
+            "{error}"
+        );
+    }
+    model["shapes"]["sample#Created"]["members"]["id"]["traits"]["smithplates.codegen.sql#sqlUuid"] =
+        json!({});
+    for pg in [false, true] {
+        let text = generate(&model, &Value::Null, pg).unwrap();
+        assert!(text.contains("str(_require_uuid(value.id))"));
+        assert!(text.contains("uuid.UUID(cast(str, data[\"id\"]))"));
+    }
+}
+
+#[test]
+fn union_validators_and_repositories_decode_nested_sparse_uuid_members() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["smithy.api#String"] = json!({"type":"string"});
+    shapes["smithy.api#Boolean"] = json!({"type":"boolean"});
+    shapes["sample#Event"]["members"]["data"] = json!({"target":"sample#uuid",
+        "traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["sample#uuid"] = json!({"type":"union","members":{"ids":{"target":"sample#Groups"}}});
+    shapes["sample#Groups"] = json!({"type":"map","traits":{"smithy.api#sparse":{}},
+        "key":{"target":"smithy.api#String"},"value":{"target":"sample#Ids"}});
+    shapes["sample#Ids"] = json!({"type":"list","member":{"target":"smithy.api#String",
+        "traits":{"smithy.api#sparse":{},"smithplates.codegen.sql#sqlUuid":{}}}});
+
+    let check_decode = |page: &str| {
+        assert!(page.contains("import uuid as uuid_"));
+        assert!(page.contains("uuid_.UUID(cast(str, item)) if item is not None else None"));
+        assert!(page.contains("if mapped_value is not None else None"));
+    };
+    let models = generate_template(&model, &Value::Null, "shared", "models/models.ssp").unwrap();
+    check_decode(&models);
+    assert!(models.contains("ids: dict[str, list[uuid_.UUID | None] | None]"));
+    assert!(models.contains("def validate_uuid("));
+    for forbidden in ["psycopg", "sqlite", "_require_uuid", "_dump_"] {
+        assert!(!models.contains(forbidden));
+    }
+    for postgres in [false, true] {
+        let repo = generate(&model, &Value::Null, postgres).unwrap();
+        check_decode(&repo);
+        assert!(repo.contains("str(_require_uuid(item)) if item is not None else None"));
+    }
 }
 
 #[test]
@@ -164,6 +243,6 @@ fn ambiguous_join_is_rejected_before_rendering() {
     assert!(
         generate(&model, &Value::Null, false)
             .unwrap_err()
-            .contains("ambiguous foreign key")
+            .contains("multiple @sqlForeignKey")
     );
 }

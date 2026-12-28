@@ -190,6 +190,16 @@ pub enum Operand {
 }
 
 impl Query {
+    pub(crate) fn derived_table(&self) -> Option<&str> {
+        match self {
+            Self::Insert { table, .. }
+            | Self::Update { table, .. }
+            | Self::Delete { table, .. } => Some(table),
+            Self::SelectOne { from, .. } => Some(&from.id),
+            Self::Select(_) => None,
+        }
+    }
+
     /// Smithy member names in SQL parameter order, including repeated uses.
     pub fn bound_members(&self) -> impl Iterator<Item = &str> {
         let (values, keys, select): (&[String], &[String], Option<&Select>) = match self {

@@ -37,6 +37,32 @@ TREES = (
 )
 
 
+def uuid_deltas():
+    """Only listed Python outputs may replace a pinned file, with exact bytes."""
+    deltas = {}
+    manifest = MANIFEST.with_name("python-sql-uuid.sha256")
+    for line in manifest.read_text().splitlines():
+        original, current, path = line.split("  ")
+        if path in deltas or not fnmatchcase(path, "templates/python/tests/sql-*/expected/*.py"):
+            sys.exit(f"Unexpected UUID delta: {path}")
+        deltas[path] = bytes.fromhex(original), bytes.fromhex(current)
+    return deltas
+
+
+def file_digests(files, deltas=None):
+    remaining = dict(deltas or {})
+    for path, data in files:
+        content = hashlib.sha256(data).digest()
+        if path in remaining:
+            original, current = remaining.pop(path)
+            if content != current:
+                sys.exit(f"Changed UUID output: {path}")
+            content = original
+        yield path, content
+    if remaining:
+        sys.exit(f"Missing UUID outputs: {sorted(remaining)}")
+
+
 def group(path):
     if path.startswith(SCALA + "/"):
         return SCALA
@@ -96,9 +122,9 @@ def working_files(expected):
 
 def hashes(files):
     groups = {}
-    for path, data in sorted(files):
+    for path, content in sorted(files):
         digest = groups.setdefault(group(path), hashlib.sha256())
-        digest.update(path.encode() + b"\0" + hashlib.sha256(data).digest())
+        digest.update(path.encode() + b"\0" + content)
     return {name: digest.hexdigest() for name, digest in groups.items()}
 
 
@@ -108,7 +134,7 @@ def main():
     args = parser.parse_args()
     os.chdir(Path(__file__).resolve().parents[2])
     if args.from_pin:
-        for name, digest in hashes(pinned_files()).items():
+        for name, digest in hashes(file_digests(pinned_files())).items():
             print(f"{digest}  {name}")
         return
 
@@ -118,14 +144,14 @@ def main():
         expected[name] = digest
     if len(expected) != 55 + len(TREES) or not expected.keys() >= set(TREES):
         sys.exit(f"Incomplete v0.12.1 manifest: {MANIFEST}")
-    actual = hashes(working_files(expected))
+    actual = hashes(file_digests(working_files(expected), uuid_deltas()))
     errors = []
     for name, digest in expected.items():
         if actual.get(name) != digest:
             errors.append(f"{'changed' if name in actual else 'missing'}: {name}")
     if errors:
         sys.exit(f"Baseline differs from {PIN}:\n" + "\n".join(errors))
-    print("Scala and OpenAPI Generator references match v0.12.1")
+    print("Verified v0.12.1 references and Python SQL UUID deltas")
 
 
 if __name__ == "__main__":

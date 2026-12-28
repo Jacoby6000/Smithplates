@@ -1,10 +1,10 @@
 --- scala/src/generated/example/models/order_repository_models.py
 +++ rust/src/generated/example/models/order_repository_models.py
-@@ -3,0 +4 @@
+@@ -4,0 +5 @@
 +from collections.abc import Mapping as _Mapping
-@@ -5,0 +7 @@
+@@ -6,0 +8 @@
 +from typing import cast
-@@ -44,0 +47,25 @@
+@@ -45,0 +48,25 @@
 +
 +
 +def _map_json_timestamp(value: object) -> datetime:

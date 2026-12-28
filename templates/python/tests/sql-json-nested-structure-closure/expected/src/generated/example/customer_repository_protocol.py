@@ -1,6 +1,7 @@
 # Generated from example#CustomerRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import Protocol, TypeVar
 
 from generated.example.models.customer_repository_models import (
@@ -24,10 +25,10 @@ class CustomerRepositoryServiceProtocol(Protocol[T]):
         collection_only: list[CollectionOnlyValue],
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_customer(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Customer | None: ...
@@ -40,13 +41,13 @@ class CustomerRepositoryServiceProtocol(Protocol[T]):
         contact_map: dict[str, ContactInfo],
         alternate_labels: list[str] | None,
         collection_only: list[CollectionOnlyValue],
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...
     async def delete_customer(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...

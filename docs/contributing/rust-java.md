@@ -90,7 +90,7 @@ The 19 SQL fixtures contain 30 scalar results. Use inline output structures:
 
 | Original | Replacement | Python caller |
 | --- | --- | --- |
-| `output: String` (17 inserts) | `output := { @required id: String }` | Read `result.id`, e.g. on `CreateFlagOutput`. |
+| `output: String` (17 inserts) | `output := { @required id: String }` | Read `result.id` as `uuid.UUID` from the `@sqlAutoUuid` column, e.g. on `CreateFlagOutput`. |
 | `output: Boolean` (13 updates and deletes) | `output := { @required changed: Boolean }` | Test `result.changed`, e.g. on `UpdateFlagOutput`. Testing the wrapper itself loses the false result. |
 
 The checks cover the required member, dataclass, protocol and both SQLite

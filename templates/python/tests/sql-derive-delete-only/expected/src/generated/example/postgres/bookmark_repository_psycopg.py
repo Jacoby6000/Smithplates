@@ -1,6 +1,7 @@
 # Generated from example#BookmarkRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from typing import override
 
 import psycopg
@@ -16,16 +17,22 @@ class BookmarkRepositoryPsycopgService(BookmarkRepositoryServiceProtocol[psycopg
     @override
     async def delete_bookmark(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM bookmarks WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value

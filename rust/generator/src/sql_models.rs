@@ -1,9 +1,11 @@
 //! Python SQL row models, service protocols and standalone enums.
 
-use crate::{View, external::Programs, name, namespace};
+use crate::{View, external::Programs, name, namespace, py_models::variant};
 use askama::Template;
 use serde_json::Value;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
+use std::rc::Rc;
 
 mod operations;
 mod shapes;
@@ -11,8 +13,146 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
+pub(crate) use operations::{joined_field, response_type};
 use shapes::{Closure, ModelUse, Shapes, members};
-pub(crate) use shapes::{json_epoch_seconds, member_optional};
+pub(crate) use shapes::{
+    Projections, annotation, input_type, json_epoch_seconds, member_optional, uuid_key, uuid_type,
+};
+
+/// Python SQL bindings shared by annotations and codecs for one render.
+pub(crate) struct SqlView<'a> {
+    view: View<'a>,
+    sources: Rc<crate::ddl::UuidSources<'a>>,
+    methods: BTreeSet<String>,
+    pub uuid_module: String,
+    pub require_uuid: String,
+    pub bind_uuid: String,
+    pub uuid_keys: String,
+    read_uuid: String,
+    read_uuid_col: String,
+}
+
+impl<'a> std::ops::Deref for SqlView<'a> {
+    type Target = View<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.view
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SqlContext<'a> {
+    names: OnceCell<BTreeSet<String>>,
+    pub sources: Rc<crate::ddl::UuidSources<'a>>,
+    pub schema: Option<&'a crate::sql_ir::Schema>,
+}
+
+impl<'a> SqlContext<'a> {
+    fn collect(&self, shapes: &Value) -> BTreeSet<String> {
+        let mut reserved = BTreeSet::new();
+        for (id, shape) in shapes.as_object().into_iter().flatten() {
+            let class = name(id);
+            let reserve_class = class.starts_with("uuid") || class.starts_with('_');
+            if reserve_class && shape["type"] != "operation" {
+                reserved.insert(class.to_owned());
+            }
+            // Dataclasses emit member names verbatim. Repository methods also
+            // capture table parameters in execute().
+            if matches!(shape["type"].as_str(), Some("structure" | "union")) {
+                let table = shapes::has(shape, shapes::TABLE);
+                let reserve_variants = reserve_class && shape["type"] == "union";
+                for (key, _) in members(shape) {
+                    if key.starts_with("uuid") || (table && key.starts_with('_')) {
+                        reserved.insert(key.to_owned());
+                    }
+                    if reserve_variants {
+                        reserved.insert(variant(class, key));
+                    }
+                }
+            }
+        }
+        if let Some(schema) = self.schema {
+            for query in schema.queries.values() {
+                if let crate::sql_ir::Query::Select(select) = query {
+                    reserved.extend(
+                        select
+                            .projections
+                            .iter()
+                            .filter(|p| p.alias.starts_with("uuid"))
+                            .map(|p| p.alias.clone()),
+                    );
+                }
+            }
+        }
+        reserved
+    }
+
+    pub(crate) fn view(&self, view: &View<'a>) -> SqlView<'a> {
+        let reserved = self
+            .names
+            .get_or_init(|| self.collect(&view.model["shapes"]));
+        // A method can shadow the module in later annotations in the class.
+        let methods = view
+            .operations
+            .iter()
+            .map(|id| view.strategy.function(name(id)))
+            .collect::<BTreeSet<_>>();
+        let taken = |symbol: &str| reserved.contains(symbol) || methods.contains(symbol);
+        let fresh = |base: &str| crate::py_models::fresh_avoiding(base.into(), taken);
+        SqlView {
+            view: *view,
+            uuid_module: fresh("uuid"),
+            require_uuid: fresh("_require_uuid"),
+            bind_uuid: fresh("_bind_uuid"),
+            uuid_keys: fresh("_uuid_keys"),
+            read_uuid: fresh("_read_uuid"),
+            read_uuid_col: fresh("_read_uuid_col"),
+            sources: self.sources.clone(),
+            methods,
+        }
+    }
+}
+
+impl<'a> SqlView<'a> {
+    pub(crate) fn uuid_member(&self, member: &Value) -> bool {
+        self.sources.uuid_member(&self.model["shapes"], member)
+    }
+
+    pub fn projections(&self, sql: &crate::sql_ir::Schema) -> Result<Projections<'a>, String> {
+        shapes::projections(
+            self,
+            &self.view.model["shapes"],
+            &operations::ordered(self),
+            sql,
+        )
+    }
+
+    pub fn reader(&self, reader: &str, named: bool) -> String {
+        match (reader, named) {
+            ("uuid", true) => self.read_uuid_col.clone(),
+            ("uuid", false) => self.read_uuid.clone(),
+            (_, true) => format!("_read_{reader}_col"),
+            (_, false) => format!("_read_{reader}"),
+        }
+    }
+}
+
+pub(crate) fn validate_json_outputs(
+    json: &BTreeSet<String>,
+    projections: &Projections<'_>,
+) -> Result<(), String> {
+    for output in json {
+        if let Some(key) = projections
+            .get(output.as_str())
+            .and_then(|fields| fields.first())
+        {
+            return Err(format!(
+                "{output}${key}: conflicting UUID mapping for SQL projection and @sqlJson; declare @sqlUuid or use separate shapes"
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// A sibling module takes precedence over a Python namespace package.
 pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
@@ -34,8 +174,10 @@ pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
 pub(crate) struct Cache<'a> {
     shapes: &'a Value,
     tables: Option<Closure<'a>>,
-    definitions: HashMap<(&'a str, ModelUse), Definition>,
+    definitions: HashMap<String, Definitions<'a>>,
 }
+
+type Definitions<'a> = HashMap<(&'a str, ModelUse, Option<shapes::Projection>), Definition>;
 
 enum Definition {
     Structure(Model),
@@ -62,15 +204,9 @@ impl Union {
         let variants = model
             .fields
             .into_iter()
-            .map(|field| {
-                let mut suffix = field.name.clone();
-                if let Some(first) = suffix.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
-                Model {
-                    name: format!("{}{suffix}", model.name),
-                    fields: vec![field],
-                }
+            .map(|field| Model {
+                name: variant(&model.name, &field.name),
+                fields: vec![field],
             })
             .collect();
         Self {
@@ -99,22 +235,26 @@ struct Protocol<'a> {
     operations: Vec<Operation>,
 }
 
-struct Imports {
+pub(crate) struct Imports {
+    pub uuid: bool,
+    pub uuid_module: String,
     dataclass: bool,
-    datetime: bool,
-    decimal: bool,
+    pub datetime: bool,
+    pub decimal: bool,
     protocol: bool,
-    local: BTreeMap<String, LocalImport>,
+    pub local: BTreeMap<String, LocalImport>,
 }
 
-struct LocalImport {
-    class: Option<String>,
-    models: BTreeSet<String>,
+pub(crate) struct LocalImport {
+    pub class: Option<String>,
+    pub models: BTreeSet<String>,
 }
 
 crate::expose!(Models<'_> { imports, aliases, unions, structures, validators });
 crate::expose!(Protocol<'_> { imports, service, results, operations });
 crate::expose!(Imports {
+    uuid,
+    uuid_module,
     dataclass,
     datetime,
     decimal,
@@ -132,8 +272,16 @@ crate::expose!(Operation {
 });
 
 impl Imports {
+    pub(crate) fn protocol<'a>(
+        v: &SqlView<'_>,
+        types: impl Iterator<Item = &'a str>,
+    ) -> Result<Self, String> {
+        let shapes = Shapes::collect(&v.model["shapes"], &mut None, v, &operations::ordered(v))?;
+        Ok(Self::new(v, &shapes, types, false, true))
+    }
+
     fn new<'a>(
-        v: &View<'_>,
+        v: &SqlView<'_>,
         shapes: &Shapes<'_>,
         types: impl Iterator<Item = &'a str>,
         dataclass: bool,
@@ -177,6 +325,9 @@ impl Imports {
             }
         }
         Self {
+            uuid: used.iter().any(|ty| ty.ends_with(".UUID"))
+                || (!protocol && !shapes.aliases.is_empty()),
+            uuid_module: v.uuid_module.clone(),
             dataclass,
             datetime: used.contains("datetime"),
             decimal: used.contains("Decimal"),
@@ -199,17 +350,23 @@ impl<'a> Cache<'a> {
         &mut self,
         v: &View<'_>,
         programs: &mut Programs,
+        sql: &crate::sql_ir::Schema,
     ) -> Result<String, String> {
+        let v = &programs.sql.view(v);
         let ops = operations::ordered(v);
-        let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
+        let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &ops)?;
+        let projections = shapes::projections(v, self.shapes, &ops, sql)?;
         let body = match v.template {
             "models/models.ssp" => {
-                // Direct service shapes use declaration order and Smithy timestamps.
-                // Other services can use the same ID as a SQL row.
-                let keys = shapes.models.iter().map(|&id| (id, shapes.model_use(id)));
-                for (id, usage) in keys.clone() {
-                    if let Entry::Vacant(slot) = self.definitions.entry((id, usage)) {
-                        let model = shapes::model(v, id, usage)?;
+                // Field annotations embed the service's UUID module binding.
+                let definitions = self.definitions.entry(v.uuid_module.clone()).or_default();
+                let keys = shapes
+                    .models
+                    .iter()
+                    .map(|&id| (id, shapes.model_use(id), projections.get(id).cloned()));
+                for (id, usage, projection) in keys.clone() {
+                    if let Entry::Vacant(slot) = definitions.entry((id, usage, projection)) {
+                        let model = shapes::model(v, id, usage, slot.key().2.as_ref())?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
                         } else {
@@ -220,7 +377,7 @@ impl<'a> Cache<'a> {
                 let mut structures = Vec::new();
                 let mut unions = Vec::new();
                 for key in keys {
-                    match &self.definitions[&key] {
+                    match &definitions[&key] {
                         Definition::Union(u) => unions.push(u),
                         Definition::Structure(m) => structures.push(m),
                     }
@@ -265,7 +422,13 @@ impl<'a> Cache<'a> {
                             ));
                         }
                     }
-                    crate::sql_repo::union_validators(v, &shapes.models, exports, programs)?
+                    crate::sql_repo::union_validators(
+                        v,
+                        &shapes.models,
+                        exports,
+                        &projections,
+                        programs,
+                    )?
                 };
                 let page = Models {
                     imports,
@@ -283,7 +446,8 @@ impl<'a> Cache<'a> {
                 let mut results = Vec::new();
                 let mut operations = Vec::new();
                 for id in ops {
-                    let (operation, result) = operations::derive(v, id)?;
+                    let (operation, result) =
+                        operations::derive(v, id, sql.queries.get(id), &projections)?;
                     operations.push(operation);
                     results.extend(result);
                 }
@@ -327,12 +491,8 @@ impl<'a> Cache<'a> {
         v: &View<'_>,
         programs: &mut Programs,
     ) -> Result<Vec<(String, String)>, String> {
-        let shapes = Shapes::collect(
-            self.shapes,
-            &mut self.tables,
-            v.service,
-            &operations::ordered(v),
-        )?;
+        let v = &programs.sql.view(v);
+        let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &operations::ordered(v))?;
         enum_artifacts(v, shapes, programs)
     }
 }

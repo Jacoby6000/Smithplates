@@ -36,8 +36,8 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
         groups: dict[str, list[Branch]] | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO records (leaves, choices, singleton_choices, groups) VALUES (%s, %s, %s, %s) RETURNING id;""",
                 (
@@ -50,14 +50,14 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Record | None:
@@ -67,13 +67,13 @@ class RecordRepositoryPsycopgService(RecordRepositoryServiceProtocol[psycopg.Asy
                     """SELECT records.id, records.leaves, records.choices, records.singleton_choices, records.groups
 FROM records
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 row = await cur.fetchone()
                 if row is None:
                     return None
                 return Record(
-                    id=_read_str_col(row, "id"),
+                    id=_read_uuid_col(row, "id"),
                     leaves=_read_collection_4d61705b537472696e672c204c6561665d_col(row, "leaves"),
                     choices=_read_collection_4c6973745b43686f6963655d_col(row, "choices"),
                     singleton_choices=_read_collection_4c6973745b53696e676c65746f6e43686f6963655d_col(
@@ -93,7 +93,7 @@ WHERE id = %s;""",
         choices: list[Choice],
         singleton_choices: list[SingletonChoice],
         groups: dict[str, list[Branch]] | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -107,7 +107,7 @@ WHERE id = %s;""",
                     _json_bind_collection_4c6973745b43686f6963655d(choices),
                     _json_bind_collection_4c6973745b53696e676c65746f6e43686f6963655d(singleton_choices),
                     _json_bind_collection_4d61705b537472696e672c204c6973745b4272616e63685d5d(groups),
-                    id,
+                    _require_uuid(id),
                 ),
             )
             return cur.rowcount > 0
@@ -117,19 +117,25 @@ WHERE id = %s;""",
     @override
     async def delete_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
         async def execute() -> bool:
             cur = await self._connection.execute(
                 """DELETE FROM records WHERE id = %s RETURNING id;""",
-                (id,),
+                (_require_uuid(id),),
             )
             row = await cur.fetchone()
             return row is not None
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
 
 
 def _map_to_Branch(data: dict[str, object]) -> Branch:
@@ -284,11 +290,11 @@ def _read_collection_4d61705b537472696e672c204c6973745b4272616e63685d5d_col(
     }
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _json_bind_Choice(value: Choice) -> str:
@@ -343,11 +349,11 @@ def _read_Leaf(row: tuple[object, ...], index: int) -> Leaf:
     return _map_to_Leaf(data)
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
     value = row[column]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _read_Choice_col(row: dict[str, object], column: str) -> Choice:

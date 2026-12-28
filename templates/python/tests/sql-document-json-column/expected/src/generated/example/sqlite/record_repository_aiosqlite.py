@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -24,8 +25,8 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
         metadata: object,
         *,
         transaction: aiosqlite.Connection | None = None,
-    ) -> str:
-        async def execute(conn: aiosqlite.Connection) -> str:
+    ) -> uuid.UUID:
+        async def execute(conn: aiosqlite.Connection) -> uuid.UUID:
             cursor = await conn.execute(
                 """INSERT INTO records (metadata) VALUES (?) RETURNING id;""",
                 (_json_bind_Document(metadata),),
@@ -33,14 +34,14 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
             row = await cursor.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_record_by_id(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> Record | None:
@@ -49,18 +50,28 @@ class RecordRepositoryAiosqliteService(RecordRepositoryServiceProtocol[aiosqlite
                 """SELECT records.id, records.metadata
 FROM records
 WHERE id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
                 return None
             named_row = _as_sqlite_named_row(cursor, row)
             return Record(
-                id=_read_str_col(named_row, "id"),
+                id=_read_uuid_col(named_row, "id"),
                 metadata=_read_Document_col(named_row, "metadata"),
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _as_sqlite_named_row(
@@ -78,6 +89,13 @@ def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
 
 
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
+
+
 def _json_bind_Document(value: object) -> str:
     return json.dumps(value)
 
@@ -88,6 +106,13 @@ def _read_Document(row: tuple[object, ...] | sqlite3.Row, index: int) -> object:
 
 def _read_str_col(row: dict[str, object], column: str) -> str:
     return cast(str, row[column])
+
+
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
+    value = row[column]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
 
 
 def _read_Document_col(row: dict[str, object], column: str) -> object:

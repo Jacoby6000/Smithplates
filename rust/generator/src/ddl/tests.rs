@@ -222,6 +222,141 @@ fn escapes_enum_labels_and_orders_by_member_name() {
 }
 
 #[test]
+fn uuid_keys_follow_renamed_foreign_key_chains_and_stop_at_cycles() {
+    let mut middle = fk("app#Root");
+    middle["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+    middle["traits"]["smithplates.codegen.sql#sqlColumn"] = json!({"name":"middle_pk"});
+    let mut parent = fk("app#Middle");
+    parent["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "middle_pk".into();
+    let mut cyclic = fk("app#Cycle");
+    cyclic["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+    let model = model(json!({
+        "app#Root":table("roots", json!({"id":{"target":"smithy.api#String","traits":{
+            "smithplates.codegen.sql#sqlAutoUuid":{}, "smithplates.codegen.sql#sqlPrimaryKey":{}
+        }}})),
+        "app#Middle":table("middles", json!({"id":middle})),
+        "app#Child":table("children", json!({"id":id(), "parent":parent})),
+        "app#Cycle":table("cycles", json!({"id":cyclic}))
+    }));
+    let files = migrations(&model, &settings()).unwrap();
+    assert!(
+        files[1]
+            .1
+            .contains("parent UUID /* FK -> middles (middle_pk) */")
+    );
+    assert!(files[1].1.contains("middle_pk UUID NOT NULL"));
+    assert_eq!(files[1].1.matches("gen_random_uuid()").count(), 1);
+    let shapes = &model["shapes"];
+    let ddl = super::Schema::extract(&model).unwrap();
+    assert!(
+        ddl.sources
+            .uuid_member(shapes, &shapes["app#Child"]["members"]["parent"])
+    );
+    assert!(
+        !ddl.sources
+            .uuid_member(shapes, &shapes["app#Cycle"]["members"]["id"])
+    );
+}
+
+#[test]
+fn ddl_and_python_scan_each_foreign_key_target_and_column_once() {
+    use super::schema::Revision;
+
+    let mut explicit = fk("app#Parent");
+    explicit["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "pk".into();
+    let mut missing = explicit.clone();
+    missing["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "missing".into();
+    let mut local = missing.clone();
+    local["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+    let model = model(json!({
+        "app#Parent": table("parents", json!({"key":{"target":"app#Id","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{},
+            "smithplates.codegen.sql#sqlColumn":{"name":"pk"}
+        }}})),
+        "app#Id":{"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+        "app#Other": table("others", json!({"id":id()})),
+        "app#Child": table("children", json!({
+            "id":id(), "a":explicit, "b":explicit, "c":fk("app#Parent"), "d":fk("app#Parent"),
+            "text":missing, "uuid":local, "other":fk("app#Other")
+        }))
+    }));
+    let shapes = &model["shapes"];
+    for revision in [Revision::Legacy, Revision::Current] {
+        let ddl = super::Schema::extract_for(&model, revision).unwrap();
+        assert_eq!(ddl.sources.scans.get(), 4);
+        let child = ddl.tables().iter().find(|t| t.id == "app#Child").unwrap();
+        for column in &child.columns {
+            let member = &shapes["app#Child"]["members"][column.member];
+            let (target, uuid) = match column.member {
+                "id" | "other" => ("smithy.api#Integer", false),
+                "text" => ("smithy.api#String", false),
+                "uuid" => ("smithy.api#String", true),
+                _ => ("app#Id", true),
+            };
+            assert_eq!(column.type_target, target);
+            assert_eq!(ddl.sources.uuid_member(shapes, member), uuid);
+        }
+        assert_eq!(ddl.sources.scans.get(), 4);
+    }
+}
+
+#[test]
+fn ddl_memoizes_positive_and_negative_suffixes_for_python_in_either_order() {
+    const SIZE: usize = 400;
+    for uuid in [false, true] {
+        for reverse in [false, true] {
+            let mut shapes = json!({});
+            for n in 0..SIZE {
+                let i = if reverse { SIZE - n - 1 } else { n };
+                let mut key = if i == 0 {
+                    json!({"target":"smithy.api#String","traits":{}})
+                } else {
+                    fk(&format!("app#Row{}", i - 1))
+                };
+                key["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+                if i == 0 && uuid {
+                    key["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+                }
+                shapes[format!("app#Row{i}")] = table(&format!("rows{i}"), json!({"id":key}));
+            }
+            let model = model(shapes);
+            let ddl = super::Schema::extract(&model).unwrap();
+            let shapes = &model["shapes"];
+            for i in 1..SIZE {
+                let current = &shapes[format!("app#Row{i}")]["members"]["id"];
+                let prior = &shapes[format!("app#Row{}", i - 1)]["members"]["id"];
+                let (source, uncached) = ddl.sources.resolve(shapes, prior);
+                assert!(uncached.is_empty(), "uncached FK path at {i}");
+                let expected = if uuid {
+                    &shapes["app#Row0"]["members"]["id"]
+                } else {
+                    prior
+                };
+                assert!(std::ptr::eq(source, expected));
+                assert_eq!(ddl.sources.uuid_member(shapes, current), uuid);
+            }
+        }
+    }
+}
+
+#[test]
+fn reject_conflicting_uuid_storage_and_foreign_key_types() {
+    let uuid = json!({"target":"smithy.api#String","traits":{
+        "smithplates.codegen.sql#sqlUuid":{},
+        "smithplates.codegen.sql#sqlVarchar":{"maxLength":36}
+    }});
+    let mut reference = fk("app#Parent");
+    reference["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+    let model = model(json!({
+        "app#Parent":table("parents", json!({"id":id()})),
+        "app#Child":table("children", json!({"id":id(), "code":uuid, "parent":reference}))
+    }));
+    let error = migrations(&model, &settings()).unwrap_err();
+    assert!(error.contains("conflicts with @sqlVarchar"));
+    assert!(error.contains("Incompatible UUID foreign key"));
+}
+
+#[test]
 fn foreign_keys_inherit_physical_types_and_keep_dialect_specific_order() {
     let mut by_code = fk("app#Parent");
     by_code["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "ref_code".into();

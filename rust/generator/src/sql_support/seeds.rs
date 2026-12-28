@@ -5,12 +5,29 @@ use super::{
     samples::{Field, enum_member, fields, suffix},
     uuid,
 };
-use crate::View;
+use crate::{View, sql_models::SqlView};
 use std::collections::BTreeMap;
 
 struct Seed<'a> {
     table: &'a str,
-    values: BTreeMap<&'a str, &'a str>,
+    values: BTreeMap<&'a str, Input<'a>>,
+    row: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Input<'a> {
+    name: &'a str,
+    unique_row: Option<usize>,
+}
+
+impl<'a> Seed<'a> {
+    fn input(&self, field: Field<'a>) -> Input<'a> {
+        let name = field.column();
+        self.values.get(name).copied().unwrap_or(Input {
+            name,
+            unique_row: (field.unique() && !self.values.is_empty()).then_some(self.row),
+        })
+    }
 }
 
 fn reference<'a>(
@@ -37,26 +54,50 @@ fn reference<'a>(
 
 fn collect<'a>(
     v: &'a View<'_>,
-    table: &'a str,
+    seed: &mut Seed<'a>,
     path: &mut Vec<&'a str>,
     seeds: &mut Vec<Seed<'a>>,
+    by_table: &mut BTreeMap<&'a str, Vec<usize>>,
 ) -> Result<(), String> {
-    path.push(table);
-    for field in fields(v.shape(table)).into_iter().filter(|f| !f.optional()) {
+    path.push(seed.table);
+    for field in fields(v.shape(seed.table)) {
+        let pinned = seed.values.contains_key(field.column());
+        if field.optional() && !pinned {
+            continue;
+        }
         let Some((target, key)) = reference(v, field)? else {
             continue;
         };
         if path.contains(&target) {
             continue;
         }
-        collect(v, target, path, seeds)?;
-        if let Some(seed) = seeds.iter_mut().find(|s| s.table == target) {
-            seed.values.insert(key.column(), field.column());
+        // Uniqueness is per column. Independent FKs can share a parent key
+        // at the same row position. Preserve root samples and forwarded keys.
+        let input = seed.input(field);
+        let reusable = !pinned && input.unique_row.is_some();
+        let rows = by_table.entry(target).or_default();
+        if let Some(index) = rows.iter().copied().find(|&i| {
+            seeds[i].values.get(key.column()).map_or(
+                key.member["traits"]["smithplates.codegen.sql#sqlForeignKey"].is_null(),
+                |&existing| {
+                    existing == input || (reusable && existing.unique_row == input.unique_row)
+                },
+            )
+        }) {
+            let parent = &mut seeds[index];
+            let value = *parent.values.entry(key.column()).or_insert(input);
+            if value != input {
+                seed.values.insert(field.column(), value);
+            }
         } else {
-            seeds.push(Seed {
+            let mut parent = Seed {
                 table: target,
-                values: BTreeMap::from([(key.column(), field.column())]),
-            });
+                values: BTreeMap::from([(key.column(), input)]),
+                row: rows.len(),
+            };
+            collect(v, &mut parent, path, seeds, by_table)?;
+            by_table.entry(target).or_default().push(seeds.len());
+            seeds.push(parent);
         }
     }
     path.pop();
@@ -67,40 +108,55 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<String, String> {
+fn literal(
+    v: &SqlView<'_>,
+    field: Field<'_>,
+    input: Input<'_>,
+    updated: bool,
+) -> Result<String, String> {
     let source = reference(v, field)?.map_or(field, |(_, key)| key);
     let shape = v.shape(source.target());
     let traits = &source.member["traits"];
-    let suffix = suffix(seed, updated);
+    let mut suffix = suffix(input.name, updated);
+    if let Some(row) = input.unique_row.filter(|&row| row > 0) {
+        suffix.push_str(&format!("-{row}"));
+    }
+    // A forwarded key can cross tables with different numbers of seed rows.
+    let index = input
+        .unique_row
+        .map_or(0, |row| 2 * row + usize::from(updated));
     let value = match shape["type"].as_str().unwrap_or_default() {
-        _ if !traits["smithplates.codegen.sql#sqlJson"].is_null() => "'{}'".into(),
-        "string"
-            if !traits["smithplates.codegen.sql#sqlAutoUuid"].is_null()
-                || !traits["smithplates.codegen.sql#sqlUuid"].is_null()
-                || !shape["traits"]["smithplates.codegen.sql#sqlUuid"].is_null() =>
+        _ if !traits["smithplates.codegen.sql#sqlJson"].is_null()
+            || shape["type"] == "document" =>
         {
-            quote(&uuid::sample(&suffix))
+            if index == 0 {
+                "'{}'".into()
+            } else {
+                format!("'{{\"seed\":{index}}}'")
+            }
         }
+        "string" if v.uuid_member(field.member) => quote(&uuid::sample(&suffix)),
         "string" => quote(&format!("integration-{suffix}")),
         "enum" => {
-            let (name, value) = enum_member(shape)?;
+            let (name, value) = enum_member(shape, index)?;
             quote(value.as_str().unwrap_or(name))
         }
-        "intEnum" => enum_member(shape)?.1.to_string(),
-        "integer" | "long" => "42".into(),
-        "boolean" => "true".into(),
+        "intEnum" => enum_member(shape, index)?.1.to_string(),
+        "integer" | "long" => (42 + index).to_string(),
+        "boolean" => (index == 0).to_string(),
+        "blob" if input.unique_row.is_some() => quote(&format!("seed-{index}")),
         "blob" => "X'00'".into(),
-        "document" => "'{}'".into(),
         "timestamp" => {
             let format = traits["smithy.api#timestampFormat"]
                 .as_str()
                 .or_else(|| shape["traits"]["smithy.api#timestampFormat"].as_str());
             if format == Some("epoch-seconds") {
-                "1704067200"
+                (1_704_067_200 + index).to_string()
+            } else if index == 0 {
+                "'2024-01-01T00:00:00Z'".into()
             } else {
-                "'2024-01-01T00:00:00Z'"
+                format!("'2024-01-01T00:00:00.{index:06}Z'")
             }
-            .into()
         }
         _ => {
             return Err(format!(
@@ -112,25 +168,57 @@ fn literal(v: &View<'_>, field: Field<'_>, seed: &str, updated: bool) -> Result<
     Ok(value)
 }
 
-pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, String> {
+pub(super) fn statements(
+    v: &SqlView<'_>,
+    table: &str,
+    caller_key: Option<Field<'_>>,
+) -> Result<Vec<String>, String> {
+    let table_name = |id: &str| {
+        v.shape(id)["traits"][TABLE]["name"]
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| format!("missing SQL table name: {id}"))
+    };
     let mut seeds = Vec::new();
-    collect(v, table, &mut Vec::new(), &mut seeds)?;
+    let mut root = Seed {
+        table,
+        values: BTreeMap::new(),
+        row: 0,
+    };
+    collect(
+        v,
+        &mut root,
+        &mut Vec::new(),
+        &mut seeds,
+        &mut BTreeMap::new(),
+    )?;
     let mut statements = Vec::new();
+    // PostgreSQL scenarios share a disposable database. Reset only the
+    // deterministic caller key or unique UUID; its parent rows can be reused.
+    if v.variant == "postgres"
+        && let Some(key) = caller_key
+    {
+        let name = table_name(table)?;
+        let value = literal(v, key, root.input(key), false)?;
+        statements.push(format!(
+            "DELETE FROM {name} WHERE {} = {value};",
+            key.column()
+        ));
+    }
     for updated in [false, true] {
         for seed in &seeds {
             let shape = v.shape(seed.table);
-            let table = shape["traits"][TABLE]["name"]
-                .as_str()
-                .ok_or_else(|| format!("missing SQL table name: {}", seed.table))?
-                .trim();
+            let table = table_name(seed.table)?;
             let mut names = Vec::new();
             let mut values = Vec::new();
             for field in fields(shape) {
-                if field.primary() || (!field.optional() && !field.managed()) {
+                if seed.values.contains_key(field.column())
+                    || field.primary()
+                    || (!field.optional() && !field.managed())
+                {
                     let key = field.column();
-                    let input = seed.values.get(key).copied().unwrap_or(key);
                     names.push(key);
-                    values.push(literal(v, field, input, updated)?);
+                    values.push(literal(v, field, seed.input(field), updated)?);
                 }
             }
             if !names.is_empty() {

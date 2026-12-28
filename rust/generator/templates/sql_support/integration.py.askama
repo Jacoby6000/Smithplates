@@ -36,24 +36,26 @@ async def {{ fixture }}({% if dialect == "postgres" %}
 async def test_derived_sql_methods_lifecycle({{ fixture }}: {{ class }}) -> None:
     entity_id_result = await {{ fixture }}.{{ insert.method }}({{ insert.args }})
     entity_id = entity_id_result{{ insert.accessor }}
-    assert isinstance(entity_id, str)
-    assert entity_id
-
-    fetched = await {{ fixture }}.{{ select }}(id=entity_id)
+    assert isinstance(entity_id, {{ key_type }})
+{% if key_type == "str" %}    assert entity_id
+{% endif %}
+    fetched = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert isinstance(fetched, {{ result }})
+{% if key_type != "str" %}    assert fetched.{{ key }} == entity_id
+{% endif -%}
 {% for line in assertions %}    {{ line }}
 {% endfor %}{% if let Some(call) = update %}
     updated = await {{ fixture }}.{{ call.method }}({{ call.args }})
     assert updated{{ call.accessor }} is True
 
-    fetched_after_update = await {{ fixture }}.{{ select }}(id=entity_id)
+    fetched_after_update = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert isinstance(fetched_after_update, {{ result }})
 {% for line in updated_assertions %}    {{ line }}
 {% endfor %}{% endif %}{% if let Some(call) = delete %}
     deleted = await {{ fixture }}.{{ call.method }}({{ call.args }})
     assert deleted{{ call.accessor }} is True
 
-    missing = await {{ fixture }}.{{ select }}(id=entity_id)
+    missing = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert missing is None
 {% endif %}
 
@@ -67,10 +69,10 @@ async def test_derived_sql_methods_transaction_commit({{ fixture }}: {{ class }}
     try:
 {% endif %}        entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction={% if dialect == "postgres" %}tx{% else %}connection{% endif %})
         entity_id = entity_id_result{{ insert.accessor }}
-        assert isinstance(entity_id, str)
-        assert entity_id
-
-        fetched = await {{ fixture }}.{{ select }}(id=entity_id, transaction={% if dialect == "postgres" %}tx{% else %}connection{% endif %})
+        assert isinstance(entity_id, {{ key_type }})
+{% if key_type == "str" %}        assert entity_id
+{% endif %}
+        fetched = await {{ fixture }}.{{ select }}({{ key }}=entity_id, transaction={% if dialect == "postgres" %}tx{% else %}connection{% endif %})
         assert isinstance(fetched, {{ result }})
 {% for line in assertions %}        {{ line }}
 {% endfor %}{% if dialect == "sqlite" %}        await connection.commit()
@@ -78,7 +80,7 @@ async def test_derived_sql_methods_transaction_commit({{ fixture }}: {{ class }}
         await connection.rollback()
         raise
 {% endif %}
-    fetched_after_commit = await {{ fixture }}.{{ select }}(id=entity_id)
+    fetched_after_commit = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert isinstance(fetched_after_commit, {{ result }})
 {% for line in committed_assertions %}    {{ line }}
 {% endfor %}
@@ -88,7 +90,7 @@ async def test_derived_sql_methods_transaction_commit({{ fixture }}: {{ class }}
 @pytest.mark.asyncio
 async def test_derived_sql_methods_transaction_rollback({{ fixture }}: {{ class }}) -> None:
     connection = {{ fixture }}._connection
-{% if dialect == "postgres" %}    entity_id: str | None = None
+{% if dialect == "postgres" %}    entity_id: {{ key_type }} | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction=tx)
@@ -99,9 +101,9 @@ async def test_derived_sql_methods_transaction_rollback({{ fixture }}: {{ class 
 {% else %}    await connection.execute("BEGIN")
     entity_id_result = await {{ fixture }}.{{ insert.method }}({% if !insert.args.is_empty() %}{{ insert.args }}, {% endif %}transaction=connection)
     entity_id = entity_id_result{{ insert.accessor }}
-    assert isinstance(entity_id, str)
-    assert entity_id
-    await connection.rollback()
+    assert isinstance(entity_id, {{ key_type }})
+{% if key_type == "str" %}    assert entity_id
+{% endif %}    await connection.rollback()
 
-{% endif %}    missing = await {{ fixture }}.{{ select }}(id=entity_id)
+{% endif %}    missing = await {{ fixture }}.{{ select }}({{ key }}=entity_id)
     assert missing is None

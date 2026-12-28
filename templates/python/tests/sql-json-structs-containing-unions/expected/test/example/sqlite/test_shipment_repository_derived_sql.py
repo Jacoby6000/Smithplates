@@ -1,6 +1,7 @@
 # Generated from example#ShipmentRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -40,11 +41,11 @@ async def test_derived_sql_methods_lifecycle(shipment_repository_service: Shipme
         state=DeliveryStatePending(pending="integration-pending"),
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await shipment_repository_service.get_shipment(id=entity_id)
     assert isinstance(fetched, Shipment)
+    assert fetched.id == entity_id
     assert fetched.label == "integration-label"
     assert fetched.destination.street == "integration-street"
     assert fetched.destination.city == "integration-city"
@@ -88,8 +89,7 @@ async def test_derived_sql_methods_transaction_commit(
             transaction=connection,
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await shipment_repository_service.get_shipment(id=entity_id, transaction=connection)
         assert isinstance(fetched, Shipment)
@@ -125,8 +125,7 @@ async def test_derived_sql_methods_transaction_rollback(
         transaction=connection,
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await shipment_repository_service.get_shipment(id=entity_id)

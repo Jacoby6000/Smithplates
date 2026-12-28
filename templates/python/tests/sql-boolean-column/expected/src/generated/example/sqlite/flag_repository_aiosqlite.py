@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from typing import cast, override
 
 import aiosqlite
@@ -24,8 +25,8 @@ class FlagRepositoryAiosqliteService(FlagRepositoryServiceProtocol[aiosqlite.Con
         enabled: bool | None,
         *,
         transaction: aiosqlite.Connection | None = None,
-    ) -> str:
-        async def execute(conn: aiosqlite.Connection) -> str:
+    ) -> uuid.UUID:
+        async def execute(conn: aiosqlite.Connection) -> uuid.UUID:
             cursor = await conn.execute(
                 """INSERT INTO flags (label, enabled) VALUES (?, ?) RETURNING id;""",
                 (label, enabled),
@@ -33,14 +34,14 @@ class FlagRepositoryAiosqliteService(FlagRepositoryServiceProtocol[aiosqlite.Con
             row = await cursor.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_flag(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> Flag | None:
@@ -49,7 +50,7 @@ class FlagRepositoryAiosqliteService(FlagRepositoryServiceProtocol[aiosqlite.Con
                 """SELECT flags.id, flags.label, flags.enabled
 FROM flags
 WHERE id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -63,7 +64,7 @@ WHERE id = ?;""",
         self,
         label: str | None,
         enabled: bool | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> bool:
@@ -72,7 +73,7 @@ WHERE id = ?;""",
                 """UPDATE flags
 SET label = ?, enabled = ?
 WHERE id = ?;""",
-                (label, enabled, id),
+                (label, enabled, _bind_uuid(id)),
             )
             return cursor.rowcount > 0
 
@@ -81,10 +82,20 @@ WHERE id = ?;""",
 
 def _Flag_row_factory(cursor: object, row: tuple[object, ...] | sqlite3.Row) -> Flag:
     return Flag(
-        id=_read_str(row, 0),
+        id=_read_uuid(row, 0),
         label=None if row[1] is None else _read_str(row, 1),
         enabled=None if row[2] is None else _read_bool(row, 2),
     )
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:
@@ -105,3 +116,10 @@ def _read_bool(row: tuple[object, ...] | sqlite3.Row, index: int) -> bool:
 
 def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
+
+
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

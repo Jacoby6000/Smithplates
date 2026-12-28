@@ -49,6 +49,18 @@ helper=templates/python/tests/http-fastapi-routing-api/expected/src/generated/sm
 git show "$pin:templates/python/src/http/server/request_validation.py" | cmp - "$helper"
 ```
 
+**Python SQL UUID change:** [the delta list](../../scripts/rust-parity/python-sql-uuid.sha256)
+records the original hash, current hash and path for each changed Python
+golden. The audit verifies the current file before substituting its original
+digest in the v0.12.1 tree check. It rejects missing or edited outputs.
+`--from-pin` reads the historical files directly. The comparator and Python
+harness use the updated trees, including the separate `sql-uuid` fixture.
+The [UUID generator tests](../../rust/generator/tests/sql_uuid.rs) also
+check dataclass bindings against both protocol renderers and inspection,
+verify that unique foreign keys reuse parent rows across columns, and
+check that PostgreSQL epoch bindings reject an imported `round` alias
+while allowing one confined to a nested JSON model.
+
 Negative test in a disposable checkout: remove a whole fixture and a shared
 case from the index and disk. Expect a nonzero exit naming both directories.
 
@@ -123,9 +135,10 @@ specific negative case below.
 For the four Python SQL fixtures with unions, compare the complete formatted
 diff against the [SQL union additions](../../scripts/rust-parity/sql-unions/).
 Each `changes` file records paths and zero-context hunks. Missing validators,
-extra changes and changes to either repository fail. Keep the Scala files and
-manifest pinned. Review the generated module and `changes` before updating
-the corresponding `.diff`.
+extra changes and changes to either repository fail. The hunks apply on top
+of the audited UUID goldens. Keep the original Scala digests and manifest
+pinned. Review the generated module and `changes` before updating the
+corresponding `.diff`.
 
 * Python: from `language-test-harnesses/python`, run `uv run --locked ruff check --fix --config pyproject.toml "$out"`
   then `uv run --locked ruff format --config pyproject.toml "$out"` with an absolute

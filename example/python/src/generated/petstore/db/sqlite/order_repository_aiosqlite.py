@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from typing import cast, override
 
@@ -49,7 +50,7 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
                 raise RuntimeError("INSERT RETURNING produced no row")
             named_row = _as_sqlite_named_row(cursor, row)
             return CreateOrderRecordOutput(
-                id=_read_str_col(named_row, "id"),
+                id=_read_uuid_col(named_row, "id"),
             )
 
         return await run(self._connection, transaction, execute)
@@ -57,7 +58,7 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
     @override
     async def get_order_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: aiosqlite.Connection | None = None,
     ) -> GetOrderRecordResult | None:
@@ -67,7 +68,7 @@ class OrderRepositoryAiosqliteService(OrderRepositoryServiceProtocol[aiosqlite.C
 FROM orders AS orders
 LEFT JOIN order_lines AS ol ON orders.id = ol.order_id
 WHERE orders.id = ?;""",
-                (id,),
+                (_bind_uuid(id),),
             )
             rows = list(await cursor.fetchall())
             if not rows:
@@ -79,7 +80,7 @@ WHERE orders.id = ?;""",
                     order_lines.append(
                         OrderLine(
                             id=_read_int(joined_row, 6),
-                            order_id=_read_str(joined_row, 7),
+                            order_id=_read_uuid(joined_row, 7),
                             pet_id=_read_str(joined_row, 8),
                             quantity=_read_int(joined_row, 9),
                             unit_price_cents=_read_int(joined_row, 10),
@@ -87,7 +88,7 @@ WHERE orders.id = ?;""",
                         )
                     )
             return GetOrderRecordResult(
-                id=_read_str(row, 0),
+                id=_read_uuid(row, 0),
                 label=_read_str(row, 1),
                 status=OrderStatus(_read_str(row, 2)),
                 priority=OrderPriority(_read_int(row, 3)),
@@ -97,6 +98,16 @@ WHERE orders.id = ?;""",
             )
 
         return await run(self._connection, transaction, execute)
+
+
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _bind_uuid(value: object) -> str:
+    return str(_require_uuid(value))
 
 
 def _map_json_timestamp(value: object) -> datetime:
@@ -171,6 +182,13 @@ def _read_str(row: tuple[object, ...] | sqlite3.Row, index: int) -> str:
     return cast(str, row[index])
 
 
+def _read_uuid(row: tuple[object, ...] | sqlite3.Row, index: int) -> uuid.UUID:
+    value = row[index]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))
+
+
 def _json_bind_FulfillmentState(value: FulfillmentState) -> str:
     return json.dumps(_dump_FulfillmentState(value))
 
@@ -180,5 +198,8 @@ def _read_FulfillmentState(row: tuple[object, ...] | sqlite3.Row, index: int) ->
     return _map_to_FulfillmentState(data)
 
 
-def _read_str_col(row: dict[str, object], column: str) -> str:
-    return cast(str, row[column])
+def _read_uuid_col(row: dict[str, object], column: str) -> uuid.UUID:
+    value = row[column]
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(cast(str, value))

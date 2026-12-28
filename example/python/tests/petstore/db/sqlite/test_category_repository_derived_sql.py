@@ -1,6 +1,7 @@
 # Generated from petstore.db#CategoryRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -40,16 +41,16 @@ async def category_repository_service() -> AsyncIterator[CategoryRepositoryAiosq
 @pytest.mark.asyncio
 async def test_derived_sql_methods_lifecycle(category_repository_service: CategoryRepositoryAiosqliteService) -> None:
     entity_id_result = await category_repository_service.create_category_record(
-        name="integration-name", store_id="d511c78e-cf3b-3fd2-9037-db356d2b78f1"
+        name="integration-name", store_id=uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1")
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await category_repository_service.get_category_record(id=entity_id)
     assert isinstance(fetched, GetCategoryRecordResult)
+    assert fetched.id == entity_id
     assert fetched.name == "integration-name"
-    assert fetched.store_id == "d511c78e-cf3b-3fd2-9037-db356d2b78f1"
+    assert fetched.store_id == uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1")
 
 
 @pytest.mark.integration
@@ -62,16 +63,15 @@ async def test_derived_sql_methods_transaction_commit(
     await connection.execute("BEGIN")
     try:
         entity_id_result = await category_repository_service.create_category_record(
-            name="integration-name", store_id="d511c78e-cf3b-3fd2-9037-db356d2b78f1", transaction=connection
+            name="integration-name", store_id=uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1"), transaction=connection
         )
         entity_id = entity_id_result.id
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await category_repository_service.get_category_record(id=entity_id, transaction=connection)
         assert isinstance(fetched, GetCategoryRecordResult)
         assert fetched.name == "integration-name"
-        assert fetched.store_id == "d511c78e-cf3b-3fd2-9037-db356d2b78f1"
+        assert fetched.store_id == uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1")
         await connection.commit()
     except BaseException:
         await connection.rollback()
@@ -80,7 +80,7 @@ async def test_derived_sql_methods_transaction_commit(
     fetched_after_commit = await category_repository_service.get_category_record(id=entity_id)
     assert isinstance(fetched_after_commit, GetCategoryRecordResult)
     assert fetched_after_commit.name == "integration-name"
-    assert fetched_after_commit.store_id == "d511c78e-cf3b-3fd2-9037-db356d2b78f1"
+    assert fetched_after_commit.store_id == uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1")
 
 
 @pytest.mark.integration
@@ -92,11 +92,10 @@ async def test_derived_sql_methods_transaction_rollback(
     connection = category_repository_service._connection
     await connection.execute("BEGIN")
     entity_id_result = await category_repository_service.create_category_record(
-        name="integration-name", store_id="d511c78e-cf3b-3fd2-9037-db356d2b78f1", transaction=connection
+        name="integration-name", store_id=uuid.UUID("d511c78e-cf3b-3fd2-9037-db356d2b78f1"), transaction=connection
     )
     entity_id = entity_id_result.id
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await category_repository_service.get_category_record(id=entity_id)

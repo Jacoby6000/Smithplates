@@ -1,6 +1,7 @@
 # Generated from example#TreeNodeRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -34,11 +35,11 @@ async def tree_node_repository_service() -> AsyncIterator[TreeNodeRepositoryAios
 async def test_derived_sql_methods_lifecycle(tree_node_repository_service: TreeNodeRepositoryAiosqliteService) -> None:
     entity_id_result = await tree_node_repository_service.create_tree_node(label=None, parent_node_id=None)
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await tree_node_repository_service.get_tree_node(id=entity_id)
     assert isinstance(fetched, TreeNode)
+    assert fetched.id == entity_id
     assert fetched.label is None
     assert fetched.parent_node_id is None
 
@@ -56,8 +57,7 @@ async def test_derived_sql_methods_transaction_commit(
             label=None, parent_node_id=None, transaction=connection
         )
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await tree_node_repository_service.get_tree_node(id=entity_id, transaction=connection)
         assert isinstance(fetched, TreeNode)
@@ -86,8 +86,7 @@ async def test_derived_sql_methods_transaction_rollback(
         label=None, parent_node_id=None, transaction=connection
     )
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
     await connection.rollback()
 
     missing = await tree_node_repository_service.get_tree_node(id=entity_id)

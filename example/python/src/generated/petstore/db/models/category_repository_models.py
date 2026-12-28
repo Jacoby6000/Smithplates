@@ -1,6 +1,7 @@
 # Generated from petstore.db#CategoryRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping as _Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,19 +33,19 @@ FulfillmentState = FulfillmentStatePending | FulfillmentStateShipped | Fulfillme
 
 @dataclass
 class CreateCategoryRecordOutput:
-    id: str
+    id: uuid.UUID
 
 
 @dataclass
 class Category:
-    id: str
+    id: uuid.UUID
     name: str
-    store_id: str
+    store_id: uuid.UUID
 
 
 @dataclass
 class Order:
-    id: str
+    id: uuid.UUID
     label: str
     status: OrderStatus
     priority: OrderPriority
@@ -55,7 +56,7 @@ class Order:
 @dataclass
 class OrderLine:
     id: int
-    order_id: str
+    order_id: uuid.UUID
     pet_id: str
     quantity: int
     unit_price_cents: int
@@ -64,7 +65,7 @@ class OrderLine:
 
 @dataclass
 class Owner:
-    id: str
+    id: uuid.UUID
     full_name: str
     mailing_address: PostalAddress
     created_at: datetime
@@ -72,12 +73,12 @@ class Owner:
 
 @dataclass
 class Pet:
-    id: str
+    id: uuid.UUID
     name: str
     status: PetStatus
     species: PetSpecies
-    category_id: str
-    owner_id: str | None
+    category_id: uuid.UUID
+    owner_id: uuid.UUID | None
     tag_count: int
     tags: PetTags
     featured_attribute: PetHighlight
@@ -95,9 +96,9 @@ class PetHighlight:
 
 @dataclass
 class PetProfile:
-    id: str
+    id: uuid.UUID
     biography: str
-    pet_id: str
+    pet_id: uuid.UUID
 
 
 @dataclass
@@ -114,7 +115,7 @@ class PostalAddress:
 
 @dataclass
 class Store:
-    id: str
+    id: uuid.UUID
     name: str
 
 

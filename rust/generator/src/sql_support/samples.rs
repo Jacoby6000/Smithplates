@@ -1,5 +1,5 @@
 use super::{TABLE, lifecycle::Imports, uuid};
-use crate::{View, name};
+use crate::{name, sql_models::SqlView};
 use serde_json::Value;
 
 #[derive(Clone, Copy)]
@@ -24,6 +24,10 @@ impl<'a> Field<'a> {
 
     pub fn primary(self) -> bool {
         !self.member["traits"]["smithplates.codegen.sql#sqlPrimaryKey"].is_null()
+    }
+
+    pub fn unique(self) -> bool {
+        self.primary() || !self.member["traits"]["smithplates.codegen.sql#sqlUniqueIndex"].is_null()
     }
 
     pub fn timestamp(self) -> bool {
@@ -78,12 +82,14 @@ pub(super) fn fields(shape: &Value) -> Vec<Field<'_>> {
     fields
 }
 
-pub(super) fn enum_member(shape: &Value) -> Result<(&str, &Value), String> {
-    shape["members"]
-        .as_object()
-        .and_then(|m| m.iter().min_by_key(|(k, _)| *k))
-        .map(|(k, v)| (k.as_str(), &v["traits"]["smithy.api#enumValue"]))
-        .ok_or_else(|| "empty SQL enum".into())
+pub(super) fn enum_member(shape: &Value, index: usize) -> Result<(&str, &Value), String> {
+    let mut variants: Vec<_> = shape["members"].as_object().into_iter().flatten().collect();
+    variants.sort_unstable_by_key(|(k, _)| *k);
+    let (key, member) = variants
+        .get(index)
+        .or_else(|| variants.first())
+        .ok_or("empty SQL enum")?;
+    Ok((key.as_str(), &member["traits"]["smithy.api#enumValue"]))
 }
 
 pub(super) fn suffix(seed: &str, updated: bool) -> String {
@@ -101,7 +107,7 @@ pub(super) struct Sample {
 }
 
 pub(super) fn sample(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     params: &[Field<'_>],
     updated: bool,
     imports: &mut Imports,
@@ -125,8 +131,10 @@ pub(super) fn sample(
         let path = format!("{fetched}.{key}");
         let expr = if param.optional() {
             "None".into()
+        } else if v.uuid_member(param.member) {
+            sampler.literal(param.member, param.column())?
         } else {
-            sampler.literal(id, key)?
+            sampler.literal(param.member, key)?
         };
         sample.arguments.push(format!("{key}={expr}"));
         if shape["type"] == "structure" {
@@ -146,7 +154,7 @@ pub(super) fn sample(
 }
 
 struct Sampler<'a, 'b> {
-    v: &'a View<'a>,
+    v: &'a SqlView<'a>,
     updated: bool,
     imports: &'b mut Imports,
     stack: Vec<String>,
@@ -164,11 +172,12 @@ impl Sampler<'_, '_> {
             }
             .into())
         } else {
-            self.literal(field.target(), field.name)
+            self.literal(field.member, field.name)
         }
     }
 
-    fn literal(&mut self, id: &str, seed: &str) -> Result<String, String> {
+    fn literal(&mut self, member: &Value, seed: &str) -> Result<String, String> {
+        let id = member["target"].as_str().unwrap_or_default();
         if id == "smithy.api#Unit" {
             return Ok("None".into());
         }
@@ -181,11 +190,14 @@ impl Sampler<'_, '_> {
         let suffix = suffix(seed, self.updated);
         let number = if self.updated { "7.0" } else { "3.5" };
         let value = match shape["type"].as_str().unwrap_or_default() {
-            "string"
-                if seed == "id"
-                    || seed.ends_with("_id")
-                    || !shape["traits"]["smithplates.codegen.sql#sqlUuid"].is_null() =>
-            {
+            "string" if self.v.uuid_member(member) => {
+                format!(
+                    "{}(\"{}\")",
+                    self.imports.uuid_type(self.v),
+                    uuid::sample(&suffix)
+                )
+            }
+            "string" if seed == "id" || seed.ends_with("_id") => {
                 format!("\"{}\"", uuid::sample(&suffix))
             }
             "string" => format!("\"integration-{suffix}\""),
@@ -197,19 +209,21 @@ impl Sampler<'_, '_> {
             "blob" => format!("b\"integration-{suffix}\""),
             "document" => r#"{"integration": True}"#.into(),
             "bigDecimal" => {
-                self.imports.extra.insert("from decimal import Decimal");
+                self.imports
+                    .extra
+                    .insert("from decimal import Decimal".into());
                 format!("Decimal(\"{number}\")")
             }
             "timestamp" => {
                 self.imports
                     .extra
-                    .insert("from datetime import datetime, timezone");
+                    .insert("from datetime import datetime, timezone".into());
                 let day = if self.updated { 2 } else { 1 };
                 format!("datetime(2024, 1, {day}, tzinfo=timezone.utc)")
             }
             "enum" | "intEnum" => {
                 self.imports.enums.insert(class.into());
-                format!("{class}.{}", enum_member(shape)?.0)
+                format!("{class}.{}", enum_member(shape, 0)?.0)
             }
             "structure" => {
                 self.imports.models.insert(class.into());
@@ -224,24 +238,24 @@ impl Sampler<'_, '_> {
                     .into_iter()
                     .next()
                     .ok_or_else(|| format!("empty SQL union: {id}"))?;
-                let mut variant = field.name.to_owned();
-                if let Some(first) = variant.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
+                let variant = crate::py_models::variant(class, field.name);
                 self.imports.models.insert(class.into());
-                self.imports.models.insert(format!("{class}{variant}"));
-                let inner = self.literal(field.target(), field.name)?;
-                format!("{class}{variant}({}={inner})", field.name)
+                self.imports.models.insert(variant.clone());
+                let inner = self.literal(field.member, field.name)?;
+                format!("{variant}({}={inner})", field.name)
             }
             "list" => {
-                let inner =
-                    self.literal(shape["member"]["target"].as_str().unwrap_or_default(), seed)?;
+                let inner = self.literal(&shape["member"], seed)?;
                 format!("[{inner}]")
             }
             "map" => {
-                let inner =
-                    self.literal(shape["value"]["target"].as_str().unwrap_or_default(), seed)?;
-                format!("{{\"integration-key\": {inner}}}")
+                let inner = self.literal(&shape["value"], seed)?;
+                let key = if self.v.uuid_member(&shape["key"]) {
+                    self.literal(&shape["key"], "key")?
+                } else {
+                    "\"integration-key\"".into()
+                };
+                format!("{{{key}: {inner}}}")
             }
             _ => return Err(format!("unsupported integration test sample type: {id}")),
         };

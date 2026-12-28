@@ -33,6 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
+  for UUID columns, generated keys and their foreign keys. Convert text IDs
+  with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
+  Typed JSON maps use UUID objects for UUID keys and raise `ValueError` when
+  distinct keys decode to the same UUID. Nullable columns containing
+  UUIDs require optional insert result fields. Concrete `@sqlUpdate` inputs
+  inherit UUIDs from their table. Avoid UUID aliases that shadow Python
+  keywords, builtins, repository methods or generated imports such as `Protocol`.
+- The Python Petstore example converts empty `owner_id` values to SQL `NULL`
+  on startup so existing ownerless pets remain readable.
+- [Forward migrations](docs/usage/sql-plugin.md#forward-migrations) default to
+  legacy one-hop foreign key storage for previous snapshots. Set
+  `migrationDiff.baselineStorage` to `current` after upgrading to transitive
+  UUID inheritance.
 - Distribution packaging retains files only on x86-64 Linux with glibc.
   Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
   to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.

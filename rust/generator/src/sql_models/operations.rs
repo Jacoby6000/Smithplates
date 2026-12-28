@@ -1,11 +1,12 @@
 use super::shapes::{
-    DERIVED, ModelUse, PRIMARY, TABLE, UNIT, columns, generated, has, managed_timestamp, members,
-    model, output_type, parameter, required, target,
+    DERIVED, ModelUse, UNIT, annotation, columns, has, input_type, model, parameter, target,
 };
-use super::{Field, Model};
-use crate::{View, name};
+use super::{Field, Model, SqlView};
+use crate::{
+    View, name,
+    sql_ir::{Cardinality, Join, Query},
+};
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 pub(super) struct Operation {
     pub name: String,
@@ -13,29 +14,15 @@ pub(super) struct Operation {
     pub response: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Query {
-    Insert,
-    SelectOne,
-    Update,
-    Delete,
-}
-
-fn query(op: &Value) -> Option<(Query, &Value)> {
+fn crud_order(op: &Value) -> Option<usize> {
     [
-        (Query::Insert, "smithplates.codegen.sql#sqlDeriveInsert"),
-        (
-            Query::SelectOne,
-            "smithplates.codegen.sql#sqlDeriveSelectOne",
-        ),
-        (Query::Update, "smithplates.codegen.sql#sqlDeriveUpdate"),
-        (Query::Delete, "smithplates.codegen.sql#sqlDeriveDelete"),
+        "smithplates.codegen.sql#sqlDeriveInsert",
+        "smithplates.codegen.sql#sqlDeriveSelectOne",
+        "smithplates.codegen.sql#sqlDeriveUpdate",
+        "smithplates.codegen.sql#sqlDeriveDelete",
     ]
     .into_iter()
-    .find_map(|(kind, key)| {
-        let spec = &op["traits"][key];
-        (!spec.is_null()).then_some((kind, spec))
-    })
+    .position(|key| has(op, key))
 }
 
 pub(super) fn ordered<'a>(v: &'a View<'_>) -> Vec<&'a str> {
@@ -53,70 +40,63 @@ pub(super) fn ordered<'a>(v: &'a View<'_>) -> Vec<&'a str> {
         if declared.len() == ids.len() && !declared.is_sorted() {
             return declared;
         }
-        if ids.iter().all(|id| query(v.shape(id)).is_some()) {
-            ids.sort_by_cached_key(|id| query(v.shape(id)).map(|(kind, _)| kind));
+        if ids.iter().all(|id| crud_order(v.shape(id)).is_some()) {
+            ids.sort_by_cached_key(|id| crud_order(v.shape(id)));
         }
     }
     ids
 }
 
-pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>), String> {
+pub(super) fn derive(
+    v: &SqlView<'_>,
+    id: &str,
+    query: Option<&Query>,
+    projections: &super::Projections<'_>,
+) -> Result<(Operation, Option<Model>), String> {
     let op = v.shape(id);
     let input = op["input"]["target"].as_str().unwrap_or(UNIT);
     let output = op["output"]["target"].as_str().unwrap_or(UNIT);
-    if has(op, "smithplates.codegen.sql#sqlDeriveSelect") && input == DERIVED {
+    if matches!(query, Some(Query::Select(_))) && input == DERIVED {
         return Err(format!(
             "{id}: @sqlDeriveSelect cannot expand {DERIVED} in a SQL protocol"
         ));
     }
-    let mut result = None;
-    let query = query(op);
-    let parameters = if let Some((kind, spec)) = query {
-        if input != DERIVED {
-            return Err(format!("{id} input must be {DERIVED}"));
+    let result = match query {
+        Some(Query::SelectOne { from, joins, .. }) if !joins.is_empty() => {
+            Some(joined_result(v, id, &from.id, joins)?)
         }
-        let table_id = table_ref(v, id, &spec["targetTable"])?;
-        match kind {
-            Query::Insert => validate_insert(v, id, table_id, output)?,
-            Query::Update | Query::Delete => {
-                let out = v.shape(output);
-                let mut fields = members(out);
-                let boolean_wrapper = out["type"] == "structure"
-                    && matches!((fields.next(), fields.next()), (Some((_, m)), None) if m["target"] == "smithy.api#Boolean");
-                if output != "smithy.api#Boolean" && !boolean_wrapper {
-                    return Err(format!("{id}: expected Boolean or a single Boolean member"));
-                }
-            }
-            Query::SelectOne => {
-                let joins = spec["joins"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
-                let expected = if joins.is_empty() { table_id } else { DERIVED };
-                if output != expected {
-                    return Err(format!("{id}: expected output {expected}, got {output}"));
-                }
-                if !joins.is_empty() {
-                    result = Some(joined_result(v, id, table_id, joins)?);
-                }
-            }
-        }
-        parameters(v, id, table_id, kind)?
+        _ => None,
+    };
+    let parameters = if let Some(plan) = query
+        && let Some(table) = plan.derived_table()
+    {
+        let fields = &v.shape(table)["members"];
+        plan.bound_members()
+            .map(|key| parameter(v, key, &fields[key]))
+            .collect::<Result<_, _>>()?
     } else if input == UNIT {
         Vec::new()
     } else if input == DERIVED || v.shape(input)["type"] != "structure" {
         return Err(format!("{id}: expected structure input, got {input}"));
     } else {
-        model(v, input, ModelUse::Row)?.fields
+        columns(v.shape(input))
+            .into_iter()
+            .map(|(key, member)| {
+                Ok(Field {
+                    name: key.to_owned(),
+                    ty: input_type(v, v.shape(input), key, member, projections.get(input))?,
+                })
+            })
+            .collect::<Result<_, String>>()?
     };
 
     let mut responses = Vec::new();
     if let Some(model) = &result {
         responses.push(model.name.clone());
     } else if output != UNIT {
-        responses.push(output_type(v, output)?);
+        responses.push(response_type(v, output, query)?);
     }
-    if matches!(query, Some((Query::SelectOne, _))) {
+    if matches!(query, Some(Query::SelectOne { .. })) {
         responses.push("None".to_owned());
     } else {
         for error in op["errors"].as_array().into_iter().flatten() {
@@ -138,143 +118,45 @@ pub(super) fn derive(v: &View<'_>, id: &str) -> Result<(Operation, Option<Model>
     ))
 }
 
-fn validate_insert(v: &View<'_>, op: &str, table_id: &str, output: &str) -> Result<(), String> {
-    let table = v.shape(table_id);
-    if matches!(output, UNIT | DERIVED) {
-        return Err(format!(
-            "{op}: derived inserts must return a key or a structure"
-        ));
-    }
-    if v.shape(output)["type"] == "structure" {
-        for (key, _) in members(v.shape(output)) {
-            if table["members"].get(key).is_none() {
-                return Err(format!("{op}: {key} is not a member of {table_id}"));
-            }
-        }
-    } else if !members(table).any(|(_, m)| has(m, PRIMARY) && m["target"] == output) {
-        return Err(format!(
-            "{op}: {output} does not match a primary key on {table_id}"
-        ));
-    }
-    Ok(())
-}
-
-fn parameters(v: &View<'_>, op: &str, table: &str, kind: Query) -> Result<Vec<Field>, String> {
-    let mut params = Vec::new();
-    let mut keys = Vec::new();
-    for (key, member) in columns(v.shape(table)) {
-        if kind == Query::Insert {
-            if !generated(member) {
-                params.push(parameter(v, key, member)?);
-            }
-        } else if has(member, PRIMARY) {
-            keys.push(parameter(v, key, member)?);
-        } else if kind == Query::Update && !managed_timestamp(member) {
-            params.push(parameter(v, key, member)?);
-        }
-    }
-    if kind != Query::Insert && keys.is_empty() {
-        return Err(format!("{op}: {table} has no primary key"));
-    }
-    if kind == Query::Update && params.is_empty() {
-        return Err(format!("{op}: {table} has no updatable columns"));
-    }
-    // UPDATE binds all SET columns before the primary key predicates.
-    params.extend(keys);
-    Ok(params)
-}
-
-fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str, String> {
-    let id = reference
-        .as_str()
-        .ok_or_else(|| format!("{op}: missing table reference"))?;
-    if !has(v.shape(id), TABLE) {
-        return Err(format!("{op}: {id} is not a SQL table"));
-    }
-    Ok(id)
-}
-
-fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Value]) -> Result<Model, String> {
-    let mut result = model(v, primary, ModelUse::Row)?;
-    result.name = format!("{}Result", name(op));
-    let mut sources = vec![primary];
-    let table_name = |id: &str| {
-        v.shape(id)["traits"][TABLE]["name"]
-            .as_str()
-            .unwrap_or_default()
+pub(crate) fn response_type(
+    v: &SqlView<'_>,
+    output: &str,
+    query: Option<&Query>,
+) -> Result<String, String> {
+    let member = match query {
+        Some(Query::Insert {
+            table, returning, ..
+        }) if v.shape(output)["type"] != "structure" => &v.shape(table)["members"][&returning[0]],
+        _ => &Value::Null,
     };
-    let mut aliases = BTreeSet::from([table_name(primary)]);
+    annotation(v, output, member, false, &|_| false)
+}
+
+fn joined_result(
+    v: &SqlView<'_>,
+    op: &str,
+    primary: &str,
+    joins: &[Join],
+) -> Result<Model, String> {
+    let mut result = model(v, primary, ModelUse::Row, None)?;
+    result.name = format!("{}Result", name(op));
     for join in joins {
-        let id = table_ref(v, op, &join["table"])?;
-        let alias = join["tableAlias"]
-            .as_str()
-            .unwrap_or_else(|| table_name(id));
-        if id == primary || !aliases.insert(alias) {
-            return Err(format!("{op}: duplicate join table or alias {alias}"));
-        }
-        if let Some(kind) = join["type"].as_str()
-            && !matches!(
-                kind.to_ascii_lowercase().as_str(),
-                "inner" | "left" | "right" | "full" | "cross"
-            )
-        {
-            return Err(format!("{op}: unknown join type {kind}"));
-        }
-        result.fields.push(nested_field(v, op, &sources, id)?);
-        sources.push(id);
+        let (name, ty) = joined_field(v, join)?;
+        result.fields.push(Field { name, ty });
     }
     Ok(result)
 }
 
-fn foreign_keys<'a>(v: &'a View<'_>, source: &str, destination: &str) -> Vec<&'a Value> {
-    let single_key = members(v.shape(destination))
-        .filter(|(_, m)| has(m, PRIMARY))
-        .count()
-        == 1;
-    members(v.shape(source))
-        .filter_map(|(_, member)| {
-            let fk = &member["traits"]["smithplates.codegen.sql#sqlForeignKey"];
-            let explicit = fk["column"]
-                .as_str()
-                .is_some_and(|column| !column.trim().is_empty());
-            (fk["references"] == destination && (explicit || single_key)).then_some(member)
-        })
-        .collect()
-}
-
-fn nested_field(v: &View<'_>, op: &str, sources: &[&str], id: &str) -> Result<Field, String> {
-    // The nearest preceding table with a relationship determines orientation.
-    for &source in sources.iter().rev() {
-        let reverse = foreign_keys(v, id, source);
-        let forward = foreign_keys(v, source, id);
-        let class = name(id);
-        let key = v.strategy.member(class);
-        match (reverse.as_slice(), forward.as_slice()) {
-            ([], []) => continue,
-            ([_], []) => {
-                return Ok(Field {
-                    name: plural(&key),
-                    ty: format!("list[{class}]"),
-                });
-            }
-            ([], [fk]) => {
-                return Ok(Field {
-                    name: key,
-                    ty: if required(fk) {
-                        class.to_owned()
-                    } else {
-                        format!("{class} | None")
-                    },
-                });
-            }
-            _ => {
-                return Err(format!(
-                    "{op}: ambiguous foreign key between {source} and {id}"
-                ));
-            }
-        }
-    }
-    Err(format!("{op}: missing foreign key for join to {id}"))
+pub(crate) fn joined_field(v: &View<'_>, join: &Join) -> Result<(String, String), String> {
+    let model = name(&join.table.id);
+    let key = v.strategy.member(model);
+    Ok(
+        match join.nested.ok_or("missing joined result cardinality")? {
+            Cardinality::Many => (plural(&key), format!("list[{model}]")),
+            Cardinality::Optional => (key, format!("{model} | None")),
+            Cardinality::One => (key, model.to_string()),
+        },
+    )
 }
 
 fn plural(word: &str) -> String {

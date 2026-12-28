@@ -1,6 +1,7 @@
 # Generated from example#RecordRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Protocol, TypeVar
@@ -26,10 +27,10 @@ class RecordRepositoryServiceProtocol(Protocol[T]):
         optional_instants: list[datetime] | None,
         *,
         transaction: T | None = None,
-    ) -> str: ...
+    ) -> uuid.UUID: ...
     async def get_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> Record | None: ...
@@ -44,13 +45,13 @@ class RecordRepositoryServiceProtocol(Protocol[T]):
         instant_groups: list[list[datetime]],
         nested_amounts: dict[str, dict[str, Decimal]],
         optional_instants: list[datetime] | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...
     async def delete_record(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: T | None = None,
     ) -> bool: ...

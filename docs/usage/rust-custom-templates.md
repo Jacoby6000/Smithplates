@@ -197,7 +197,7 @@ files before compiling the client.
 | `Field` | `name` (generated identifier), `smithy_name`, `wire`, `target` (absolute ID), `ty` (rendered type), `optional: Bool`, `documentation`, `traits` |
 | `Trait` | `id`, `name`, `namespace`, `value: Node` |
 | `Node` | `json: Text` (serialized trait value) |
-| `Protocol` | `operations: List(Method)`, `results: List(ResultModel)`, `imports: List(Import)`, `datetime` and `decimal` flags |
+| `Protocol` | `operations: List(Method)`, `results: List(ResultModel)`, `imports: List(Import)`, `datetime`, `decimal` and `uuid` flags. When `uuid` is true, import `uuid` using the binding in `uuid_module: Text` to avoid model name collisions. |
 | `Method` | `name`, `response` (Python annotation), `parameters: List(Parameter)` in binding order |
 | `ResultModel` | `name`, `fields: List(Parameter)` |
 | `Parameter` | `name`, `ty` (Python annotation) |

@@ -1,6 +1,7 @@
 # Generated from example#CustomerRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -33,7 +34,7 @@ NestedChoice = NestedChoiceText | NestedChoiceDeeper
 
 @dataclass
 class Customer:
-    id: str
+    id: uuid.UUID
     name: str
     contact: ContactInfo
     labels: list[str]

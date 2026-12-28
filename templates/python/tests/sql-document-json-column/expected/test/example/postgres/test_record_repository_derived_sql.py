@@ -1,6 +1,7 @@
 # Generated from example#RecordRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -36,11 +37,11 @@ async def record_repository_service(
 async def test_derived_sql_methods_lifecycle(record_repository_service: RecordRepositoryPsycopgService) -> None:
     entity_id_result = await record_repository_service.insert_record(metadata={"integration": True})
     entity_id = entity_id_result
-    assert isinstance(entity_id, str)
-    assert entity_id
+    assert isinstance(entity_id, uuid.UUID)
 
     fetched = await record_repository_service.get_record_by_id(id=entity_id)
     assert isinstance(fetched, Record)
+    assert fetched.id == entity_id
     assert fetched.metadata == {"integration": True}
 
 
@@ -54,8 +55,7 @@ async def test_derived_sql_methods_transaction_commit(
     async with connection.transaction() as tx:
         entity_id_result = await record_repository_service.insert_record(metadata={"integration": True}, transaction=tx)
         entity_id = entity_id_result
-        assert isinstance(entity_id, str)
-        assert entity_id
+        assert isinstance(entity_id, uuid.UUID)
 
         fetched = await record_repository_service.get_record_by_id(id=entity_id, transaction=tx)
         assert isinstance(fetched, Record)
@@ -73,7 +73,7 @@ async def test_derived_sql_methods_transaction_rollback(
     record_repository_service: RecordRepositoryPsycopgService,
 ) -> None:
     connection = record_repository_service._connection
-    entity_id: str | None = None
+    entity_id: uuid.UUID | None = None
     with pytest.raises(RuntimeError, match="rollback probe"):
         async with connection.transaction() as tx:
             entity_id_result = await record_repository_service.insert_record(

@@ -11,14 +11,12 @@ from generated.example.models.flag_repository_models import (
 )
 from generated.example.postgres.psycopg_transaction_run import run
 from psycopg.rows import class_row
-from psycopg.types.string import TextLoader
 
 
 class FlagRepositoryPsycopgService(FlagRepositoryServiceProtocol[psycopg.AsyncTransaction]):
     def __init__(self, connection: psycopg.AsyncConnection) -> None:
         super().__init__()
         self._connection = connection
-        connection.adapters.register_loader("uuid", TextLoader)
 
     @override
     async def create_flag(
@@ -27,8 +25,8 @@ class FlagRepositoryPsycopgService(FlagRepositoryServiceProtocol[psycopg.AsyncTr
         enabled: bool | None,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
-    ) -> str:
-        async def execute() -> str:
+    ) -> uuid.UUID:
+        async def execute() -> uuid.UUID:
             cur = await self._connection.execute(
                 """INSERT INTO flags (label, enabled) VALUES (%s, %s) RETURNING id;""",
                 (label, enabled),
@@ -36,14 +34,14 @@ class FlagRepositoryPsycopgService(FlagRepositoryServiceProtocol[psycopg.AsyncTr
             row = await cur.fetchone()
             if row is None:
                 raise RuntimeError("INSERT RETURNING produced no row")
-            return _read_str(row, 0)
+            return _read_uuid(row, 0)
 
         return await run(self._connection, transaction, execute)
 
     @override
     async def get_flag(
         self,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> Flag | None:
@@ -53,7 +51,7 @@ class FlagRepositoryPsycopgService(FlagRepositoryServiceProtocol[psycopg.AsyncTr
                     """SELECT flags.id, flags.label, flags.enabled
 FROM flags
 WHERE id = %s;""",
-                    (id,),
+                    (_require_uuid(id),),
                 )
                 return await cur.fetchone()
 
@@ -64,7 +62,7 @@ WHERE id = %s;""",
         self,
         label: str | None,
         enabled: bool | None,
-        id: str,
+        id: uuid.UUID,
         *,
         transaction: psycopg.AsyncTransaction | None = None,
     ) -> bool:
@@ -73,15 +71,21 @@ WHERE id = %s;""",
                 """UPDATE flags
 SET label = %s, enabled = %s
 WHERE id = %s;""",
-                (label, enabled, id),
+                (label, enabled, _require_uuid(id)),
             )
             return cur.rowcount > 0
 
         return await run(self._connection, transaction, execute)
 
 
-def _read_str(row: tuple[object, ...], index: int) -> str:
+def _require_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, uuid.UUID):
+        raise TypeError("expected uuid.UUID")
+    return value
+
+
+def _read_uuid(row: tuple[object, ...], index: int) -> uuid.UUID:
     value = row[index]
     if isinstance(value, uuid.UUID):
-        return str(value)
-    return cast(str, value)
+        return value
+    return uuid.UUID(cast(str, value))

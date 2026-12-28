@@ -4,7 +4,19 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 fn render(v: &View<'_>, root: &Path) -> super::Result<String> {
-    Programs::default().render(v, root)
+    let mut programs = Programs::default();
+    let sql;
+    if v.role == "sql" {
+        let selected = crate::model::Service {
+            id: v.service.into(),
+            operations: v.operations.to_vec(),
+        };
+        let (schema, ddl) = crate::sql_ir::extract_with_ddl(v.model, &[selected])?;
+        sql = schema;
+        programs.sql.schema = Some(&sql);
+        programs.sql.sources = ddl.sources;
+    }
+    programs.render(v, root)
 }
 
 fn example(run: impl FnOnce(View<'_>, &Path)) {
@@ -264,7 +276,7 @@ fn traits_bindings_and_whitespace() {
             "\"greeting\"demo#Itemstructure\n{{ no_interpolation }}\n"
         );
         assert_eq!(
-            inspect(&v).unwrap()["values"]["model"]["fields"][0]["ty"],
+            inspect(&v, &Default::default()).unwrap()["values"]["model"]["fields"][0]["ty"],
             "Option<String>"
         );
         v.subject = Some("demo#GetItem");
@@ -357,6 +369,82 @@ fn lexical_includes_are_checked_in_each_scope() {
                 .unwrap_err()
                 .contains("unknown template variable `local`")
         );
+    });
+}
+
+#[test]
+fn uuid_imports_and_sparse_collections_match_both_protocols_and_drivers() {
+    example(|v, _| {
+        let model = json!({"smithy":"2.0","shapes":{
+            "demo#Catalog":{"type":"service","version":"1","traits":{"smithplates.codegen.sql#sqlService":{}}},
+            "demo#Add":{"type":"operation","traits":{"smithplates.codegen.sql#sqlDeriveInsert":{"targetTable":"demo#Entry"}},
+                "input":{"target":"smithplates.codegen.sql#DerivedStruct"},"output":{"target":"demo#Created"}},
+            "demo#Created":{"type":"structure","members":{"id":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}}}},
+            "demo#Entry":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"entries"}},
+                "members":{
+                    "id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{},"smithplates.codegen.sql#sqlAutoUuid":{}}},
+                    "owner":{"target":"demo#uuid"},
+                    "token":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+                    "contacts":{"target":"demo#Contacts","traits":{"smithplates.codegen.sql#sqlJson":{},"smithy.api#required":{}}},
+                    "dense":{"target":"demo#Dense","traits":{"smithplates.codegen.sql#sqlJson":{}}},
+                    "lookup":{"target":"demo#Lookup","traits":{"smithplates.codegen.sql#sqlJson":{}}}
+                }},
+            "demo#uuid":{"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+            "demo#ContactId":{"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+            "demo#Contacts":{"type":"list","traits":{"smithy.api#sparse":{}},"member":{"target":"demo#ContactId"}},
+            "demo#Dense":{"type":"list","member":{"target":"demo#ContactId"}},
+            "demo#Lookup":{"type":"map","traits":{"smithy.api#sparse":{}},"key":{"target":"smithy.api#String"},"value":{"target":"demo#Contacts"}},
+            "smithy.api#String":{"type":"string"}
+        }});
+        let strategy = Strategy::new("python").unwrap();
+        let operations = ["demo#Add".to_string()];
+        let mut v = View {
+            model: &model,
+            language: "python",
+            strategy: &strategy,
+            role: "sql",
+            operations: &operations,
+            models: &[],
+            template: "service_protocol.askama",
+            ..v
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("templates/external/sql-additional-templates-override");
+        let custom = render(&v, &root.canonicalize().unwrap()).unwrap();
+        let mut cache = crate::sql_models::Cache::new(&model);
+        let sql = crate::sql_ir::extract(&model, &[]).unwrap();
+        let mut programs = Programs::default();
+        v.template = "models/models.ssp";
+        let models = cache.render(&v, &mut programs, &sql).unwrap();
+        assert!(models.contains("uuid = uuid_.UUID"));
+        assert!(models.contains("id: uuid_.UUID"));
+        v.template = "service_protocol.ssp";
+        let bundled = cache.render(&v, &mut programs, &sql).unwrap();
+        for text in [&custom, &bundled, &models] {
+            assert!(text.contains("import uuid as uuid_"));
+            assert!(text.contains("contacts: list[ContactId | None]"));
+            assert!(text.contains("lookup: dict[str, list[ContactId | None] | None] | None"));
+            assert!(text.contains("dense: list[ContactId] | None"));
+            assert!(text.contains("token: uuid_.UUID | None"));
+        }
+        for text in [custom, bundled] {
+            assert!(text.contains("    ContactId,"));
+            assert!(text.contains("    uuid,"));
+        }
+        for template in [
+            "sqlite/service_aiosqlite.ssp",
+            "postgres/service_psycopg.ssp",
+        ] {
+            v.template = template;
+            let repo = crate::sql_repo::render(&v, &mut programs, &sql).unwrap();
+            assert!(repo.contains("import uuid as uuid_"));
+            assert!(repo.contains("isinstance(value, uuid_.UUID)"));
+            assert!(repo.contains("contacts: list[ContactId | None]"));
+            assert!(repo.contains("str(_require_uuid(item)) if item is not None else None"));
+            assert!(repo.contains("uuid_.UUID(cast(str, item)) if item is not None else None"));
+            assert!(repo.contains("if mapped_value is not None else None"));
+            assert!(repo.contains("[str(_require_uuid(item)) for item in value]"));
+        }
     });
 }
 
