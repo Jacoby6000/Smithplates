@@ -235,7 +235,9 @@ impl Usage {
         if self.uuid_bind {
             self.require(&["TypeError"])?;
         }
-        if !postgres || readers("uuid") || !self.json.is_empty() {
+        if postgres && self.binds.contains("epoch_seconds") {
+            self.require(&["round", "str"])?;
+        } else if !postgres || readers("uuid") || !self.json.is_empty() {
             self.require(&["str"])?;
         }
         if self.dict || collections || !self.closure.is_empty() {

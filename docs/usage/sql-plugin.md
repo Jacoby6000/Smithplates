@@ -370,10 +370,11 @@ Use Python identifiers for UUID aliases. Generation rejects keywords and
 names reserved by generated code, including `str`, `list`, `Protocol` and
 `TypeVar`. Keep module metadata names such as `__name__`, generated
 helper names and repository method names free. The same restrictions apply
-to aliases inherited through foreign keys. Imported models must leave UUID codec dependencies such as
-`str` and `isinstance` available. If a union variant shares a name with a
-private UUID helper, the generator appends underscores to the helper name
-until it is unique.
+to aliases inherited through foreign keys. Imported models must leave UUID
+codec dependencies such as `str` and `isinstance` available. PostgreSQL
+repositories that bind epoch seconds also need `round`. If a union variant
+shares a name with a private UUID helper, the generator appends underscores
+to the helper name until it is unique.
 
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
 with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
@@ -386,7 +387,9 @@ hyphenated text. SQLite compares TEXT keys literally, so even valid uppercase
 or unhyphenated UUIDs can miss lookups. **Before upgrading**, check existing
 UUID columns for invalid values and for distinct keys that normalize to the
 same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
-and all dependent references together in one migration.
+and all dependent references together in one migration. Use SQL `NULL` for
+missing UUIDs. The Python Petstore example converts its old empty `owner_id`
+values to `NULL` on startup.
 
 Typed JSON fields store UUIDs as strings. A map with a UUID key accepts
 `uuid.UUID` keys in Python and stores their canonical text as JSON object

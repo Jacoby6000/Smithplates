@@ -3,23 +3,60 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import aiosqlite
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from server.app import build_app
 
 
-@pytest.fixture
-async def api_client(tmp_path: Path) -> AsyncIterator[tuple[AsyncClient, str]]:
-    database_path = tmp_path / "petstore.sqlite3"
+@asynccontextmanager
+async def _api_client(database_path: Path) -> AsyncIterator[tuple[AsyncClient, str]]:
     app = build_app(database_path=database_path)
     transport = ASGITransport(app=app)
     async with app.router.lifespan_context(app):
         category_id = app.state.seed_category_id
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             yield client, category_id
+
+
+@pytest.fixture
+async def api_client(tmp_path: Path) -> AsyncIterator[tuple[AsyncClient, str]]:
+    async with _api_client(tmp_path / "petstore.sqlite3") as client:
+        yield client
+
+
+@pytest.mark.asyncio
+async def test_startup_migrates_legacy_ownerless_pets(tmp_path: Path) -> None:
+    database_path = tmp_path / "petstore.sqlite3"
+    async with _api_client(database_path) as (_, category_id), aiosqlite.connect(database_path) as db:
+        await db.execute(
+            """INSERT INTO owners (full_name, mailing_address)
+               VALUES ('Alex', '{"street":"Main","city":"Boston","postal_code":"02108"}')"""
+        )
+        [(owner_id,)] = await db.execute_fetchall("SELECT id FROM owners")
+        await db.executemany(
+            """INSERT INTO pets (name, status, species, category_id, owner_id, tag_count, tags, featured_attribute)
+               VALUES (?, 'available', 1, ?, ?, 1, '{"items":["friendly"]}', '{"name":"color","color":"golden"}')""",
+            [("Comet", category_id, ""), ("Nova", category_id, owner_id)],
+        )
+        ids = {name: pet_id for name, pet_id in await db.execute_fetchall("SELECT name, id FROM pets")}
+        await db.commit()
+
+    for _ in range(2):
+        async with _api_client(database_path) as (client, _category_id):
+            for name, expected_owner in [("Comet", None), ("Nova", owner_id)]:
+                response = await client.get(f"/pets/{ids[name]}")
+                assert response.status_code == 200
+                pet = response.json()["pet"]
+                assert pet["name"] == name
+                assert pet.get("owner_id") == expected_owner
+        async with aiosqlite.connect(database_path) as db:
+            rows = await db.execute_fetchall("SELECT name, owner_id FROM pets ORDER BY name")
+            assert list(rows) == [("Comet", None), ("Nova", owner_id)]
 
 
 @pytest.mark.asyncio

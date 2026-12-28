@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UUIDs require optional insert result fields. Concrete `@sqlUpdate` inputs
   inherit UUIDs from their table. Avoid UUID aliases that shadow Python
   keywords, builtins, repository methods or generated imports such as `Protocol`.
+- The Python Petstore example converts empty `owner_id` values to SQL `NULL`
+  on startup so existing ownerless pets remain readable.
 - [Forward migrations](docs/usage/sql-plugin.md#forward-migrations) default to
   legacy one-hop foreign key storage for previous snapshots. Set
   `migrationDiff.baselineStorage` to `current` after upgrading to transitive

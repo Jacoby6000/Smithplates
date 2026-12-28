@@ -769,6 +769,29 @@ fn inherited_uuid_aliases_cannot_replace_python_keywords_or_imports() {
 }
 
 #[test]
+fn inherited_round_alias_conflicts_only_with_postgres_epoch_binds() {
+    let mut input = model();
+    input["shapes"]["example#round"] = json!({"type":"string"});
+    input["shapes"]["example#Entry"]["members"]["parent_id"]["target"] = "example#round".into();
+    generate(&input, &config(), Path::new(".")).unwrap();
+
+    input["shapes"]["example#Entry"]["members"]["created"] = json!({
+        "target":"smithy.api#Timestamp",
+        "traits":{"smithy.api#required":{},"smithy.api#timestampFormat":"epoch-seconds"}
+    });
+    let mut sqlite = config();
+    sqlite["python"]["sql"]["postgres"]["enable"] = false.into();
+    generate(&input, &sqlite, Path::new(".")).unwrap();
+
+    let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+    assert!(err.message.contains("repository model round "), "{err}");
+
+    let created = &mut input["shapes"]["example#Entry"]["members"]["created"];
+    created["traits"]["smithplates.codegen.sql#sqlCreatedTimestamp"] = json!({});
+    generate(&input, &config(), Path::new(".")).unwrap();
+}
+
+#[test]
 fn repository_imports_cannot_replace_uuid_codec_dependencies() {
     for class in [
         "str",
