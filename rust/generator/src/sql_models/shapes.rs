@@ -100,9 +100,9 @@ impl<'a> Closure<'a> {
                 continue;
             }
             let shape = &shapes[id];
-            let mut visit = |member: &'a Value| -> Result<(), String> {
+            let mut visit = |member: &'a Value, traits: &Value| -> Result<(), String> {
                 let ty = target(member)?;
-                if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
+                if namespace(ty) != "smithy.api" && uuid(&shapes[ty], traits) {
                     self.aliases.insert(name(ty).to_owned());
                 }
                 pending.push(ty);
@@ -114,11 +114,12 @@ impl<'a> Closure<'a> {
                         continue;
                     }
                     for (_, member) in members(shape) {
-                        visit(member)?;
+                        visit(member, member)?;
                     }
                 }
-                Some("list" | "set") => visit(&shape["member"])?,
-                Some("map") => visit(&shape["value"])?,
+                // Collection annotations and codecs use the target's UUID traits only.
+                Some("list" | "set") => visit(&shape["member"], &Value::Null)?,
+                Some("map") => visit(&shape["value"], &Value::Null)?,
                 Some("enum" | "intEnum") => {
                     self.enums.insert(id);
                 }

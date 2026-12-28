@@ -21,7 +21,10 @@ pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
     let module = v.strategy.member(class);
     match module.as_str() {
         "id_" if class.eq_ignore_ascii_case("id") => "id".into(),
-        "models" | "sqlite" | "postgres" => format!("{module}_enum"),
+        "models" => "models_enum".into(),
+        "sqlite" | "postgres" if v.settings["sql"][&module]["enable"] == true => {
+            format!("{module}_enum")
+        }
         _ => module,
     }
 }
@@ -238,6 +241,9 @@ impl<'a> Cache<'a> {
                     !structures.is_empty() || !unions.is_empty(),
                     false,
                 );
+                if imports.dataclass && shapes.aliases.contains("dataclass") {
+                    return Err("SQL UUID alias shadows dataclass decorator".into());
+                }
                 let validators = if unions.is_empty() {
                     Vec::new()
                 } else {

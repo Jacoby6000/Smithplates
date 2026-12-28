@@ -58,8 +58,20 @@ fn decoded_union_validators_follow_the_table_without_a_dialect() {
         json!("demo.db#dataclass");
     assert_eq!(
         render(&shadow).unwrap_err(),
-        "SQL model shadows union validator dependency dataclass"
+        "SQL UUID alias shadows dataclass decorator"
     );
+    shadow["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#Ids");
+    shadow["shapes"]["demo.db#Ids"] = json!({"type":"list","member":{
+        "target":"demo.db#dataclass","traits":{"smithplates.codegen.sql#sqlUuid":{}}
+    }});
+    assert_eq!(
+        render(&shadow).unwrap_err(),
+        "SQL UUID alias shadows dataclass decorator"
+    );
+    shadow["shapes"]["demo.db#dataclass"] = json!({"type":"string"});
+    let page = render(&shadow).unwrap();
+    assert!(!page.contains("dataclass = str"));
+    assert!(page.contains("action: list[str]"));
     model["shapes"]["demo.db#validate_job_action"] = json!({"type":"structure"});
     model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
     for id in ["demo.db#validate_job_action", "demo.db#Job_Action"] {
@@ -185,8 +197,8 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
     );
     for (class, module) in [
         ("Models", "models_enum"),
-        ("Sqlite", "sqlite_enum"),
-        ("Postgres", "postgres_enum"),
+        ("Sqlite", "sqlite"),
+        ("Postgres", "postgres"),
         ("Class", "class_"),
         ("id", "id"),
     ] {
@@ -201,6 +213,15 @@ fn union_payloads_keep_sparse_values_and_check_enum_availability() {
         let v = view(&model, &strategy, &ops);
         let files = Cache::new(&model).enums(&v, &mut programs).unwrap();
         assert_eq!(files[0].0, format!("demo/db/{module}.py"));
+        if matches!(module, "sqlite" | "postgres") {
+            let settings = json!({"sql":{module:{"enable":true}}});
+            let enabled = View {
+                settings: &settings,
+                ..v
+            };
+            let files = Cache::new(&model).enums(&enabled, &mut programs).unwrap();
+            assert_eq!(files[0].0, format!("demo/db/{module}_enum.py"));
+        }
     }
 }
 
