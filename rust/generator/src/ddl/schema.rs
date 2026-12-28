@@ -49,7 +49,7 @@ pub(crate) struct Index<'a> {
     pub unique: bool,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
@@ -260,13 +260,23 @@ fn column_type<'a>(
     }
 }
 
+type ReferenceKey<'a> = (&'a str, Option<&'a str>);
+type Reference<'a> = (ForeignKey<'a>, Option<&'a Value>);
+
+fn reference_key(foreign: &Value) -> ReferenceKey<'_> {
+    (
+        foreign["references"].as_str().unwrap_or_default(),
+        nonblank(&foreign["column"]),
+    )
+}
+
 fn reference<'a>(
+    _sources: &UuidSources<'_>,
     shapes: &'a Value,
     source: &str,
     name: &str,
-    foreign: &'a Value,
-) -> Result<(ForeignKey<'a>, Option<&'a Value>), String> {
-    let id = foreign["references"].as_str().unwrap_or_default();
+    (id, requested): ReferenceKey<'a>,
+) -> Result<Reference<'a>, String> {
     let target = &shapes[id];
     if !is_table(target) {
         return Err(format!(
@@ -275,7 +285,9 @@ fn reference<'a>(
     }
     let table = nonblank(&target["traits"][TABLE]["name"])
         .unwrap_or_else(|| id.rsplit('#').next().unwrap_or(id));
-    let (column, member) = if let Some(column) = nonblank(&foreign["column"]) {
+    #[cfg(test)]
+    _sources.scans.set(_sources.scans.get() + 1);
+    let (column, member) = if let Some(column) = requested {
         // An explicit physical column without a matching member uses the source type.
         let member = members(target)
             .find_map(|(key, member)| (column_name(key, member) == column).then_some(member));
@@ -302,6 +314,11 @@ type Resolution<'a> = (ColumnId<'a>, Option<&'a Value>);
 /// immediate target's storage type, even when a later hop has another type.
 pub(crate) struct UuidSources<'a> {
     revision: Revision,
+    // Keep the immediate constraint and this revision's storage member together.
+    // An unmatched column must fall back to each referring member separately.
+    references: HashMap<ReferenceKey<'a>, Reference<'a>>,
+    #[cfg(test)]
+    pub(super) scans: std::cell::Cell<usize>,
     columns: HashMap<ColumnId<'a>, Option<&'a Value>>,
 }
 
@@ -315,6 +332,9 @@ impl<'a> UuidSources<'a> {
     pub(super) fn new(revision: Revision) -> Self {
         Self {
             revision,
+            references: HashMap::new(),
+            #[cfg(test)]
+            scans: std::cell::Cell::new(0),
             columns: HashMap::new(),
         }
     }
@@ -340,7 +360,8 @@ impl<'a> UuidSources<'a> {
             let Some(fk) = member["traits"].get(FOREIGN) else {
                 break (uuid(member), path.len());
             };
-            let Ok((target, Some(next))) = reference(shapes, "", "", fk) else {
+            let Ok((target, Some(next))) = reference(self, shapes, "", "", reference_key(fk))
+            else {
                 break (uuid(member), path.len());
             };
             let key = (target.id, target.column);
@@ -366,21 +387,40 @@ impl<'a> UuidSources<'a> {
         (source.unwrap_or(immediate), path)
     }
 
-    fn record(&mut self, shapes: &'a Value, immediate: &'a Value) -> &'a Value {
-        let (source, path) = self.resolve(shapes, immediate);
-        self.columns.extend(path);
-        source
+    fn record(
+        &mut self,
+        shapes: &'a Value,
+        id: &str,
+        name: &str,
+        fk: &'a Value,
+    ) -> Result<Reference<'a>, String> {
+        let key = reference_key(fk);
+        if let Some(&cached) = self.references.get(&key) {
+            return Ok(cached);
+        }
+        let (foreign, target) = reference(self, shapes, id, name, key)?;
+        let source = target.map(|immediate| {
+            let (source, path) = self.resolve(shapes, immediate);
+            self.columns.extend(path);
+            source
+        });
+        self.references.insert(key, (foreign, source));
+        Ok((foreign, source))
     }
 
     pub(crate) fn uuid_member(&self, shapes: &Value, member: &Value) -> bool {
         let Some(fk) = member["traits"].get(FOREIGN) else {
             return declared_uuid(shapes, member);
         };
-        let source = reference(shapes, "", "", fk)
-            .ok()
-            .and_then(|(_, target)| target)
-            .map_or(member, |m| self.resolve(shapes, m).0);
-        stored_uuid(shapes, source, self.revision)
+        let key = reference_key(fk);
+        let source = match self.references.get(&key) {
+            Some((_, source)) => *source,
+            None => reference(self, shapes, "", "", key)
+                .ok()
+                .and_then(|(_, target)| target)
+                .map(|m| self.resolve(shapes, m).0),
+        };
+        stored_uuid(shapes, source.unwrap_or(member), self.revision)
     }
 }
 
@@ -411,11 +451,8 @@ fn extract_table<'a>(
         let traits = &member["traits"];
         let name = column_name(key, member);
         let (foreign, type_member) = match traits.get(FOREIGN) {
-            Some(fk) => match reference(&model["shapes"], id, name, fk) {
-                Ok((foreign, target)) => {
-                    let source = target.map_or(member, |m| sources.record(&model["shapes"], m));
-                    (Some(foreign), source)
-                }
+            Some(fk) => match sources.record(&model["shapes"], id, name, fk) {
+                Ok((foreign, source)) => (Some(foreign), source.unwrap_or(member)),
                 Err(message) => {
                     reference_errors.push(message);
                     (None, member)
