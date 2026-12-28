@@ -9,6 +9,15 @@ mod tests;
 
 const DIALECTS: [&str; 2] = ["sqlite", "postgres"];
 
+/// Java was previously a custom language. Filesystem replacement decks
+/// retain their own base configuration and namespace defaults.
+pub(crate) fn java_entities(settings: &Value) -> bool {
+    settings["sql"].is_object()
+        && settings["sql"]["templateDirectory"]
+            .as_str()
+            .is_none_or(|dir| dir.starts_with("classpath:"))
+}
+
 /// Keep explicit package overrides at their original scope for the planner.
 pub fn normalize(settings: &Value) -> Result<Value, String> {
     let mut normalized = settings.clone();
@@ -217,6 +226,8 @@ impl Language<'_> {
         }
         self.telemetry(&path, config, false);
         for feature in ["sql", "http"] {
+            let default_root = self.bundled()
+                && (self.id != "java" || (feature == "sql" && java_entities(config)));
             if let Some(target) = config.get_mut(feature) {
                 let path = format!("{path}.{feature}");
                 if !target.is_object() {
@@ -228,7 +239,7 @@ impl Language<'_> {
                 } else {
                     self.http(&path, target);
                 }
-                if self.bundled() && target["rootNamespace"].is_null() {
+                if default_root && target["rootNamespace"].is_null() {
                     target["rootNamespace"] = "generated".into();
                 }
             }
@@ -236,10 +247,11 @@ impl Language<'_> {
     }
 
     fn bundled(&self) -> bool {
-        matches!(
-            self.id.to_ascii_lowercase().as_str(),
-            "python" | "typescript" | "rust"
-        )
+        self.id == "java"
+            || matches!(
+                self.id.to_ascii_lowercase().as_str(),
+                "python" | "typescript" | "rust"
+            )
     }
 
     // Legacy strict decoding checks allowed keys without case, then reads exact
@@ -336,6 +348,7 @@ impl Language<'_> {
         }
         let default = format!("classpath:{}/src/{feature}", self.id);
         let available = self.id == "python"
+            || (feature == "db" && self.id == "java")
             || (feature == "http/client" && matches!(self.id, "typescript" | "rust"));
         if let Some(root) = target["templateDirectory"].as_str() {
             // Replacement decks supply their own defaults and variants.
@@ -343,7 +356,7 @@ impl Language<'_> {
         }
         if !self.bundled() {
             self.errors.push(format!(
-                "{path} requires `templateDirectory` because bundled templates are not available for '{}'; supported bundled languages: python, rust, typescript",
+                "{path} requires `templateDirectory` because bundled templates are not available for '{}'; supported bundled languages: java, python, rust, typescript",
                 self.id
             ));
         } else if !available {

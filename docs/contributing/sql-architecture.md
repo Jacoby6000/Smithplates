@@ -1,7 +1,8 @@
 # SQL architecture
 
 Smithplates generates initial migrations for SQLite and PostgreSQL, Python
-repository protocols and implementations, migration runners and tests.
+repository protocols and implementations, migration runners and tests,
+and [Java entities](../usage/java-jpa.md).
 See the [SQL guide](../usage/sql-plugin.md) for the modeling contract.
 
 ## Pipeline
@@ -42,6 +43,22 @@ Shared models, protocols and the root test fixture can be emitted without
 a dialect. `sqlite` and `postgres` variants add driver-specific files.
 For the bundled Python deck, the planner calls `sql_models::enums` separately
 for string and integer enums and checks their paths against planned files.
+
+## Java entities
+
+The [Java deck](../../templates/java/src/db/outputs.json) selects
+`entity.ssp`. The planner passes the validated physical tables to
+[jpa](../../rust/generator/src/jpa.rs) independently of service jobs.
+The [Askama template](../../rust/generator/templates/jpa/entity.java.askama)
+uses a typed entity per table. `{{packageDir}}` expands to the Java
+package path. Like standalone SQL enums, these jobs have no service view
+for `--inspect`.
+
+Run `./scripts/run-template-golden-tests.sh 'java/*'`, then
+`scripts/rust-parity/run-harnesses.sh <report-directory> java`.
+The harness compiles fresh sources against Jakarta Persistence 3.2 with
+`javac --release 17` and checks annotations, keys and lifecycle callbacks.
+The Java fixture is separate from the pinned Scala references.
 
 ## DDL renderers
 

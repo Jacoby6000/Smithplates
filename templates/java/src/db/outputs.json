@@ -1,0 +1,11 @@
+{
+  "shared": [
+    {
+      "id": "java.sql.entity",
+      "artifactKind": "src",
+      "template": "entity.ssp",
+      "binding": { "type": "model", "filters": [{ "kind": "structure" }] },
+      "outputPath": "{{packageDir}}/{{modelFileName}}"
+    }
+  ]
+}

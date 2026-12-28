@@ -2,7 +2,7 @@
 
 pub(crate) mod diff;
 mod render;
-mod schema;
+pub(crate) mod schema;
 pub(crate) use schema::uuid_member;
 #[cfg(test)]
 mod tests;
@@ -14,6 +14,23 @@ use serde_json::Value;
 enum Dialect {
     Sqlite,
     Postgres,
+}
+
+impl schema::Column<'_> {
+    pub(crate) fn validate_postgres_reference(
+        &self,
+        table: &str,
+        parent: &str,
+        target: &Self,
+    ) -> Result<(), String> {
+        if Dialect::Postgres.storage(&self.kind) != Dialect::Postgres.storage(&target.kind) {
+            return Err(format!(
+                "{table}${}: PostgreSQL foreign key type differs from {parent}${}; explicitly match the referenced SQL type along the foreign key chain",
+                self.member, target.member
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -58,6 +75,10 @@ impl<'a> Schema<'a> {
             .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))
     }
 
+    pub fn tables(&self) -> &[schema::Table<'a>] {
+        &self.0
+    }
+
     pub fn migrations(&self, sql: &Value) -> Result<Vec<(String, String)>, String> {
         let mut outputs = Vec::new();
         let mut errors = Vec::new();
@@ -71,7 +92,7 @@ impl<'a> Schema<'a> {
         if !errors.is_empty() {
             return Err(errors.join("; "));
         }
-        let tables = &self.0;
+        let tables = self.tables();
         if tables.is_empty() || outputs.is_empty() {
             return Ok(Vec::new());
         }

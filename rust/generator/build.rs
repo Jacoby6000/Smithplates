@@ -40,7 +40,7 @@ fn main() {
         Path::new("../../templates")
     };
     let mut assets = Vec::new();
-    for language in ["python", "typescript", "rust"] {
+    for language in ["java", "python", "typescript", "rust"] {
         let dir = root.join(language);
         collect(&dir.join("src"), root, &mut assets);
         let config = dir.join("base_config.json");

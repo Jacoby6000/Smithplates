@@ -47,7 +47,7 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
                 files[path.relative_to(RUST).as_posix()] = path.read_bytes()
 
     templates = RUST.parent / "templates"
-    for language in ("python", "rust", "typescript"):
+    for language in ("java", "python", "rust", "typescript"):
         root = templates / language
         assets = [root / "base_config.json"]
         assets.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
@@ -60,7 +60,7 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
 def check_resources(files: dict[str, bytes], language: str) -> None:
     # A missing helper can otherwise go unnoticed when testing a different target.
     root = PurePosixPath("generator/resources") / language / "src"
-    decks = ["http/client", "http/models"]
+    decks = ["db"] if language == "java" else ["http/client", "http/models"]
     if language == "python":
         decks.extend(["http/server", "db", "telemetry"])
     for directory in decks:
