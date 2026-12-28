@@ -1,7 +1,7 @@
 use super::{
     Usage,
     readers::row_args,
-    types::{Type, members, required, variant},
+    types::{Type, members, variant},
 };
 use crate::{View, external::Programs, name};
 use askama::Template;
@@ -175,7 +175,7 @@ fn mapper(
             let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
             let prefix = key.len() + if conversion == Conversion::Dump { 5 } else { 2 };
-            if union || required(member) {
+            if !crate::sql_models::member_optional(shape, member) {
                 return comprehension(&expr, indent, prefix);
             }
             let single = format!("({expr} if {value} is not None else None)");

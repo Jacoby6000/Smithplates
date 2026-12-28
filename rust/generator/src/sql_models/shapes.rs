@@ -68,7 +68,8 @@ pub(super) fn columns(shape: &Value) -> Vec<(&str, &Value)> {
 
 pub(super) struct Shapes<'a> {
     pub models: Vec<&'a str>,
-    pub direct: BTreeSet<&'a str>,
+    direct: BTreeSet<&'a str>,
+    payload_tables: BTreeSet<&'a str>,
     pub aliases: BTreeSet<String>,
     pub enums: BTreeSet<&'a str>,
 }
@@ -140,7 +141,24 @@ fn operation_references(op: &Value) -> impl Iterator<Item = &Value> {
         .chain(op["errors"].as_array().into_iter().flatten())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum ModelUse {
+    Row,
+    Operation,
+    OperationAndPayloadTable,
+}
+
 impl<'a> Shapes<'a> {
+    pub fn model_use(&self, id: &str) -> ModelUse {
+        if !self.direct.contains(id) {
+            ModelUse::Row
+        } else if self.payload_tables.contains(id) {
+            ModelUse::OperationAndPayloadTable
+        } else {
+            ModelUse::Operation
+        }
+    }
+
     pub fn collect(
         shapes: &'a Value,
         tables: &mut Option<Closure<'a>>,
@@ -174,24 +192,20 @@ impl<'a> Shapes<'a> {
         models.extend(all.models.difference(&direct));
         // The shared table closure can include unions from other services.
         // Their validators need local enum modules even in a filtered output.
-        if all
-            .enums
+        let mut payloads = Closure::default();
+        let unions = models
             .iter()
-            .any(|id| namespace(id) != namespace(service))
-        {
-            let mut payloads = Closure::default();
-            let unions = models
-                .iter()
-                .copied()
-                .filter(|id| shapes[*id]["type"] == "union")
-                .collect();
-            payloads.walk(shapes, unions)?;
-            all.enums
-                .retain(|id| namespace(id) == namespace(service) || payloads.enums.contains(id));
-        }
+            .copied()
+            .filter(|id| shapes[*id]["type"] == "union")
+            .collect();
+        payloads.walk(shapes, unions)?;
+        all.enums
+            .retain(|id| namespace(id) == namespace(service) || payloads.enums.contains(id));
+        payloads.models.retain(|id| has(&shapes[*id], TABLE));
         Ok(Self {
             models,
             direct,
+            payload_tables: payloads.models,
             aliases: all.aliases,
             enums: all.enums,
         })
@@ -202,26 +216,24 @@ fn uuid(shape: &Value, member: &Value) -> bool {
     has(member, UUID) || has(member, AUTO_UUID) || has(shape, UUID)
 }
 
-pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, String> {
+pub(crate) fn member_optional(shape: &Value, member: &Value) -> bool {
+    if has(shape, TABLE) {
+        nullable(member)
+    } else {
+        shape["type"] != "union" && !required(member)
+    }
+}
+
+pub(super) fn model(v: &View<'_>, id: &str, usage: ModelUse) -> Result<Model, String> {
     let shape = v.shape(id);
-    let table = has(shape, TABLE);
-    let union = shape["type"] == "union";
-    let fields = if direct {
+    let fields = if usage != ModelUse::Row {
         members(shape).collect()
     } else {
         columns(shape)
     };
     let fields = fields
         .into_iter()
-        .map(|(key, member)| {
-            let optional = !union
-                && if table {
-                    nullable(member)
-                } else {
-                    !required(member)
-                };
-            field(v, key, member, optional, direct)
-        })
+        .map(|(key, member)| field(v, key, member, member_optional(shape, member), usage))
         .collect::<Result<_, _>>()?;
     Ok(Model {
         name: name(id).to_owned(),
@@ -234,7 +246,7 @@ fn nullable(member: &Value) -> bool {
 }
 
 pub(super) fn parameter(v: &View<'_>, key: &str, member: &Value) -> Result<Field, String> {
-    field(v, key, member, nullable(member), false)
+    field(v, key, member, nullable(member), ModelUse::Row)
 }
 
 fn field(
@@ -242,9 +254,9 @@ fn field(
     key: &str,
     member: &Value,
     optional: bool,
-    direct: bool,
+    usage: ModelUse,
 ) -> Result<Field, String> {
-    let mut ty = python_type(v, target(member)?, member, direct, &mut Vec::new())?;
+    let mut ty = python_type(v, target(member)?, member, usage, &mut Vec::new())?;
     if optional {
         ty.push_str(" | None");
     }
@@ -255,7 +267,7 @@ fn field(
 }
 
 pub(super) fn output_type(v: &View<'_>, id: &str) -> Result<String, String> {
-    python_type(v, id, &Value::Null, false, &mut Vec::new())
+    python_type(v, id, &Value::Null, ModelUse::Row, &mut Vec::new())
 }
 
 fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
@@ -282,12 +294,17 @@ fn python_type<'a>(
     v: &'a View<'_>,
     id: &'a str,
     member: &Value,
-    direct: bool,
+    usage: ModelUse,
     stack: &mut Vec<&'a str>,
 ) -> Result<String, String> {
     let shape = v.shape(id);
     if id == UNIT {
-        return Ok(if direct { "str" } else { "None" }.into());
+        return Ok(if usage == ModelUse::Row {
+            "None"
+        } else {
+            "str"
+        }
+        .into());
     }
     if namespace(id) != "smithy.api" && uuid(shape, member) {
         return Ok(name(id).to_owned());
@@ -305,7 +322,7 @@ fn python_type<'a>(
         stack.push(id);
         let map = kind == "map";
         let inner = &shape[if map { "value" } else { "member" }];
-        let mut ty = python_type(v, target(inner)?, &Value::Null, direct, stack)?;
+        let mut ty = python_type(v, target(inner)?, &Value::Null, usage, stack)?;
         stack.pop();
         if [shape, member, inner]
             .iter()
@@ -321,7 +338,13 @@ fn python_type<'a>(
     }
     if kind == "timestamp" || id == "smithy.api#Timestamp" {
         return match timestamp_format(member, shape) {
-            Some("epoch-seconds") if direct && stack.is_empty() => Ok("float".into()),
+            // SQL selects return datetime; decoded JSON uses numeric epoch seconds.
+            Some("epoch-seconds") if stack.is_empty() => Ok(match usage {
+                ModelUse::Row => "datetime",
+                ModelUse::Operation => "float",
+                ModelUse::OperationAndPayloadTable => "float | datetime",
+            }
+            .into()),
             Some("epoch-seconds" | "date-time") | None => Ok("datetime".into()),
             Some(other) => Err(format!("unsupported SQL timestamp format {other} on {id}")),
         };

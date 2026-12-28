@@ -11,8 +11,8 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
-pub(crate) use shapes::json_epoch_seconds;
-use shapes::{Closure, Shapes, members};
+use shapes::{Closure, ModelUse, Shapes, members};
+pub(crate) use shapes::{json_epoch_seconds, member_optional};
 
 /// A sibling module takes precedence over a Python namespace package.
 pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
@@ -34,7 +34,7 @@ pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
 pub(crate) struct Cache<'a> {
     shapes: &'a Value,
     tables: Option<Closure<'a>>,
-    definitions: HashMap<(&'a str, bool), Definition>,
+    definitions: HashMap<(&'a str, ModelUse), Definition>,
 }
 
 enum Definition {
@@ -206,13 +206,10 @@ impl<'a> Cache<'a> {
             "models/models.ssp" => {
                 // Direct service shapes use declaration order and Smithy timestamps.
                 // Other services can use the same ID as a SQL row.
-                let keys = shapes
-                    .models
-                    .iter()
-                    .map(|&id| (id, shapes.direct.contains(id)));
-                for (id, direct) in keys.clone() {
-                    if let Entry::Vacant(slot) = self.definitions.entry((id, direct)) {
-                        let model = shapes::model(v, id, direct)?;
+                let keys = shapes.models.iter().map(|&id| (id, shapes.model_use(id)));
+                for (id, usage) in keys.clone() {
+                    if let Entry::Vacant(slot) = self.definitions.entry((id, usage)) {
+                        let model = shapes::model(v, id, usage)?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
                         } else {

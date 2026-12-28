@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from importlib import import_module
 from pathlib import Path
@@ -80,6 +81,20 @@ def output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         [os.environ["SMITHPLATES_BIN"], "--settings", config, "--output", tmp_path],
         input=json.dumps(model),
         text=True,
+        check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--strict",
+            "--explicit-package-bases",
+            "--enable-error-code=redundant-expr",
+            "generated",
+        ],
+        cwd=tmp_path / "src",
+        env={**os.environ, "MYPYPATH": str(tmp_path / "src")},
         check=True,
     )
     monkeypatch.syspath_prepend(str(tmp_path / "src"))

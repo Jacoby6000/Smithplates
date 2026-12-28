@@ -451,7 +451,8 @@ For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
 Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
 For operation inputs and outputs, JSON readers convert scalar `epoch-seconds`
 fields from numbers or ISO timestamps to `float`. A derived SQL select returns
-those columns as `datetime`. You can put that row directly into a union:
+those columns as `datetime`. Tables used as both operation models and union
+payloads annotate those fields as `float | datetime`. You can put that row directly into a union:
 repository JSON writes accept both representations and store UTC ISO timestamps.
 Naive datetimes are treated as UTC.
 Generation rejects model names that shadow validators or their dependencies.
