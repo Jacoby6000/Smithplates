@@ -128,7 +128,7 @@ impl Type {
     // Helper identities use SQL type names before Python type substitution.
     pub fn sql_name(&self) -> String {
         match self {
-            Self::Uuid(ty) => ty.clone(),
+            Self::Uuid(ty) => format!("Uuid[{ty}]"),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
             Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
             Self::Nullable(inner) => format!("Nullable[{}]", inner.sql_name()),

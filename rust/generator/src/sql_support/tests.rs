@@ -32,6 +32,12 @@ fn generate(model: &Value, settings: &Value, template: &str) -> String {
         strategy: &Strategy::new("python").unwrap(),
         root: Path::new("."),
     };
+    if matches!(template, SQLITE | POSTGRES) {
+        assert!(
+            !should_skip(&view),
+            "integration eligibility belongs to build"
+        );
+    }
     render(&view, &mut Programs::default()).unwrap()
 }
 
@@ -306,6 +312,34 @@ fn skip_composite_lifecycle_and_its_stub() {
     ] {
         assert!(generate(&model, &Value::Null, template).is_empty());
     }
+}
+
+#[test]
+fn postgres_resets_only_the_caller_supplied_uuid_key_and_keeps_its_parent() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Parent"] = shapes["sample.db#Record"].clone();
+    shapes["sample.db#Parent"]["traits"][TABLE]["name"] = "parents".into();
+    shapes["sample.db#Record"]["members"]["id"]["traits"] = json!({
+        "smithplates.codegen.sql#sqlPrimaryKey":{},
+        "smithplates.codegen.sql#sqlColumn":{"name":"pk"},
+        "smithplates.codegen.sql#sqlForeignKey":{"references":"sample.db#Parent"}
+    });
+    let pg = generate(&model, &Value::Null, POSTGRES);
+    let key = uuid::sample("pk");
+    assert!(pg.contains(&format!("DELETE FROM records WHERE pk = '{key}';")));
+    assert_eq!(pg.matches("DELETE FROM").count(), 1);
+    assert!(pg.contains(&format!("INSERT INTO parents (id) VALUES ('{key}')")));
+    assert_eq!(
+        pg.matches(&format!("save_record(id=uuid.UUID(\"{key}\")"))
+            .count(),
+        3
+    );
+    assert!(pg.contains(&format!(
+        "assert fetched_after_commit.id == uuid.UUID(\"{key}\")"
+    )));
+    assert!(!generate(&model, &Value::Null, SQLITE).contains("DELETE FROM"));
+    assert!(!generate(&schema(), &Value::Null, POSTGRES).contains("DELETE FROM"));
 }
 
 #[test]

@@ -13,7 +13,8 @@ mod uuid;
 
 const TABLE: &str = "smithplates.codegen.sql#sqlTable";
 
-/// Check this before copying the PostgreSQL test stub as well as rendering tests.
+/// Integration templates select their lifecycle in `build`. Only the copied stub
+/// needs a separate eligibility check.
 pub fn should_skip(v: &View<'_>) -> bool {
     match v.template {
         "sqlite/migrations_service.ssp" | "postgres/migrations_service.ssp" => {
@@ -24,11 +25,7 @@ pub fn should_skip(v: &View<'_>) -> bool {
                         .any(|s| s["type"] == "structure" && !s["traits"][TABLE].is_null())
                 })
         }
-        "postgres/stubs/testcontainers/postgres.pyi"
-        | "sqlite/tests/service_derived_sql_integration_tests.ssp"
-        | "postgres/tests/service_derived_sql_integration_tests_postgres.ssp" => {
-            !lifecycle::eligible(v)
-        }
+        "postgres/stubs/testcontainers/postgres.pyi" => !lifecycle::eligible(v),
         _ => false,
     }
 }

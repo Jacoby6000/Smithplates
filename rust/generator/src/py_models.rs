@@ -148,7 +148,7 @@ fn variant(class: &str, field: &str) -> String {
     )
 }
 
-fn fresh(mut base: String, used: &Names) -> String {
+pub(crate) fn fresh(mut base: String, used: &Names) -> String {
     while used.contains(&base) {
         base.push('_');
     }

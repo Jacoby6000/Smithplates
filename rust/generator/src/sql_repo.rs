@@ -307,15 +307,35 @@ pub fn render(
     );
     let mut helpers = Vec::new();
     let mut factories = BTreeSet::new();
+    let binder = if postgres {
+        "_require_uuid"
+    } else {
+        "_bind_uuid"
+    };
+    let reserved = queries
+        .iter()
+        .flat_map(|q| &q.params)
+        .map(|c| &c.member)
+        .chain(&usage.models)
+        .chain(&usage.enums)
+        .filter(|name| name.starts_with(binder))
+        .cloned()
+        .collect();
+    let uuid_bind = crate::py_models::fresh(binder.into(), &reserved);
     for q in &queries {
         body.push_str("\n\n");
-        body.push_str(method::render(v, q, postgres, transaction, &otel, programs)?.trim_end());
+        body.push_str(
+            method::render(v, q, postgres, transaction, &uuid_bind, &otel, programs)?.trim_end(),
+        );
         if !postgres && q.class_row() && factories.insert(&q.output) {
             helpers.push(method::factory(q));
         }
     }
     if usage.uuid_bind {
         helpers.push(readers::require_uuid(v, postgres, programs)?);
+        if uuid_bind != binder {
+            helpers.push(format!("{uuid_bind} = {binder}"));
+        }
     }
     json::mappings(v, &usage, postgres, &mut helpers, programs)?;
     if !postgres && usage.dict {

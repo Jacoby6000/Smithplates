@@ -159,7 +159,17 @@ fn literal(
     Ok(value)
 }
 
-pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, String> {
+pub(super) fn statements(
+    v: &View<'_>,
+    table: &str,
+    caller_uuid: Option<Field<'_>>,
+) -> Result<Vec<String>, String> {
+    let table_name = |id: &str| {
+        v.shape(id)["traits"][TABLE]["name"]
+            .as_str()
+            .map(str::trim)
+            .ok_or_else(|| format!("missing SQL table name: {id}"))
+    };
     let mut seeds = Vec::new();
     let root = Seed {
         table,
@@ -168,13 +178,22 @@ pub(super) fn statements(v: &View<'_>, table: &str) -> Result<Vec<String>, Strin
     };
     collect(v, &root, &mut Vec::new(), &mut seeds)?;
     let mut statements = Vec::new();
+    // PostgreSQL scenarios share a disposable database. Reset only the
+    // deterministic caller key; its parent rows can be reused.
+    if v.variant == "postgres"
+        && let Some(key) = caller_uuid
+    {
+        let name = table_name(table)?;
+        let value = literal(v, key, root.input(key), false, 0)?;
+        statements.push(format!(
+            "DELETE FROM {name} WHERE {} = {value};",
+            key.column()
+        ));
+    }
     for updated in [false, true] {
         for seed in &seeds {
             let shape = v.shape(seed.table);
-            let table = shape["traits"][TABLE]["name"]
-                .as_str()
-                .ok_or_else(|| format!("missing SQL table name: {}", seed.table))?
-                .trim();
+            let table = table_name(seed.table)?;
             let mut names = Vec::new();
             let mut values = Vec::new();
             let offset = if updated {

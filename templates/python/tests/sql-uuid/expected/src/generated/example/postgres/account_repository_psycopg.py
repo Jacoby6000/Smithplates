@@ -40,7 +40,7 @@ class AccountRepositoryPsycopgService(AccountRepositoryServiceProtocol[psycopg.A
                     (
                         None if parent is None else _require_uuid(parent),
                         _require_uuid(token),
-                        _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
+                        _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(contacts),
                         external_id,
                     ),
                 )
@@ -75,7 +75,7 @@ WHERE pk = %s;""",
                     id=_read_uuid_col(row, "pk"),
                     parent=None if row["parent"] is None else _read_uuid_col(row, "parent"),
                     token=_read_uuid_col(row, "token"),
-                    contacts=_read_collection_4c6973745b436f6e7461637449645d_col(row, "contacts"),
+                    contacts=_read_collection_4c6973745b557569645b436f6e7461637449645d5d_col(row, "contacts"),
                     external_id=None if row["external_id"] is None else _read_str_col(row, "external_id"),
                 )
 
@@ -100,7 +100,7 @@ WHERE pk = %s;""",
                 (
                     None if parent is None else _require_uuid(parent),
                     _require_uuid(token),
-                    _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
+                    _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(contacts),
                     external_id,
                     _require_uuid(id),
                 ),
@@ -118,18 +118,20 @@ def _require_uuid(value: object) -> uuid.UUID:
     return value
 
 
-def _json_bind_collection_4c6973745b436f6e7461637449645d(value: list[ContactId] | None) -> Jsonb | None:
+def _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(value: list[ContactId] | None) -> Jsonb | None:
     if value is None:
         return None
     return Jsonb([str(_require_uuid(item)) for item in value])
 
 
-def _read_collection_4c6973745b436f6e7461637449645d(row: tuple[object, ...], index: int) -> list[ContactId]:
+def _read_collection_4c6973745b557569645b436f6e7461637449645d5d(row: tuple[object, ...], index: int) -> list[ContactId]:
     data = row[index]
     return [uuid.UUID(cast(str, item)) for item in cast(list[object], data)]
 
 
-def _read_collection_4c6973745b436f6e7461637449645d_col(row: dict[str, object], column: str) -> list[ContactId]:
+def _read_collection_4c6973745b557569645b436f6e7461637449645d5d_col(
+    row: dict[str, object], column: str
+) -> list[ContactId]:
     data = row[column]
     return [uuid.UUID(cast(str, item)) for item in cast(list[object], data)]
 

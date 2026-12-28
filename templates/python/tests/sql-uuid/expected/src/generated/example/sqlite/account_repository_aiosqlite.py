@@ -39,7 +39,7 @@ class AccountRepositoryAiosqliteService(AccountRepositoryServiceProtocol[aiosqli
                 (
                     None if parent is None else _bind_uuid(parent),
                     _bind_uuid(token),
-                    _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
+                    _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(contacts),
                     external_id,
                 ),
             )
@@ -75,7 +75,7 @@ WHERE pk = ?;""",
                 id=_read_uuid_col(named_row, "pk"),
                 parent=None if named_row["parent"] is None else _read_uuid_col(named_row, "parent"),
                 token=_read_uuid_col(named_row, "token"),
-                contacts=_read_collection_4c6973745b436f6e7461637449645d_col(named_row, "contacts"),
+                contacts=_read_collection_4c6973745b557569645b436f6e7461637449645d5d_col(named_row, "contacts"),
                 external_id=None if named_row["external_id"] is None else _read_str_col(named_row, "external_id"),
             )
 
@@ -100,7 +100,7 @@ WHERE pk = ?;""",
                 (
                     None if parent is None else _bind_uuid(parent),
                     _bind_uuid(token),
-                    _json_bind_collection_4c6973745b436f6e7461637449645d(contacts),
+                    _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(contacts),
                     external_id,
                     _bind_uuid(id),
                 ),
@@ -122,20 +122,22 @@ def _bind_uuid(value: object) -> str:
     return str(_require_uuid(value))
 
 
-def _json_bind_collection_4c6973745b436f6e7461637449645d(value: list[ContactId] | None) -> str | None:
+def _json_bind_collection_4c6973745b557569645b436f6e7461637449645d5d(value: list[ContactId] | None) -> str | None:
     if value is None:
         return None
     return json.dumps([str(_require_uuid(item)) for item in value])
 
 
-def _read_collection_4c6973745b436f6e7461637449645d(
+def _read_collection_4c6973745b557569645b436f6e7461637449645d5d(
     row: tuple[object, ...] | sqlite3.Row, index: int
 ) -> list[ContactId]:
     data = json.loads(cast(str, row[index]))
     return [uuid.UUID(cast(str, item)) for item in cast(list[object], data)]
 
 
-def _read_collection_4c6973745b436f6e7461637449645d_col(row: dict[str, object], column: str) -> list[ContactId]:
+def _read_collection_4c6973745b557569645b436f6e7461637449645d5d_col(
+    row: dict[str, object], column: str
+) -> list[ContactId]:
     data = json.loads(cast(str, row[column]))
     return [uuid.UUID(cast(str, item)) for item in cast(list[object], data)]
 

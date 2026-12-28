@@ -336,6 +336,10 @@ joined rows and derived insert results, including a `String` field in
 an output structure that returns a UUID column. Unannotated text IDs
 remain `str` unless they reference a UUID column.
 
+Leave an insert result field optional when its UUID column is nullable.
+Generation rejects `@required` on that field and UUID aliases that shadow
+Python builtins used by the generated code, such as `str` or `list`.
+
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
 with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
 keys from inserts. Repository methods reject strings for UUID arguments

@@ -8,7 +8,7 @@ use askama::Template;
 use std::fmt::Write;
 
 impl Column {
-    fn bind(&self, postgres: bool) -> String {
+    fn bind(&self, postgres: bool, uuid_bind: &str) -> String {
         let key = &self.member;
         if self.json {
             let bind = format!("_json_bind_{}({key})", self.ty.helper());
@@ -18,12 +18,7 @@ impl Column {
                 bind
             }
         } else if self.reader == "uuid" {
-            let helper = if postgres {
-                "_require_uuid"
-            } else {
-                "_bind_uuid"
-            };
-            let mut bind = format!("{helper}({key})");
+            let mut bind = format!("{uuid_bind}({key})");
             if self.optional {
                 bind = format!("None if {key} is None else {bind}");
             }
@@ -210,6 +205,7 @@ pub(super) fn render(
     q: &Query,
     postgres: bool,
     transaction: &str,
+    uuid_bind: &str,
     otel: &Telemetry,
     programs: &mut Programs,
 ) -> Result<String, String> {
@@ -229,7 +225,7 @@ pub(super) fn render(
     let params = q
         .params
         .iter()
-        .map(|c| c.bind(postgres))
+        .map(|c| c.bind(postgres, uuid_bind))
         .collect::<Vec<_>>();
     let mut arguments = params.join(", ");
     if q.params.len() == 1 {

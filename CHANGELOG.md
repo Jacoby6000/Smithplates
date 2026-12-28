@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
   for UUID columns, generated keys and their foreign keys. Convert text IDs
   with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
+  Nullable UUID columns require optional insert result fields. Avoid UUID
+  aliases that shadow Python builtins such as `str`.
 - Distribution packaging retains files only on x86-64 Linux with glibc.
   Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
   to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.

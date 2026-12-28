@@ -175,6 +175,34 @@ impl<'a> Shapes<'a> {
             slot => slot.insert(Closure::tables(shapes)?).clone(),
         };
         all.walk(shapes, pending)?;
+        // Aliases are module globals in both annotations and runtime codecs.
+        for alias in &all.aliases {
+            if matches!(
+                alias.as_str(),
+                "bool"
+                    | "bytes"
+                    | "dict"
+                    | "float"
+                    | "int"
+                    | "list"
+                    | "object"
+                    | "str"
+                    | "tuple"
+                    | "enumerate"
+                    | "isinstance"
+                    | "len"
+                    | "sorted"
+                    | "super"
+                    | "type"
+                    | "RuntimeError"
+                    | "TypeError"
+                    | "ValueError"
+            ) {
+                return Err(format!(
+                    "{service}: SQL UUID alias {alias} shadows a Python builtin"
+                ));
+            }
+        }
         models.extend(all.models.difference(&direct));
         all.enums.retain(|id| namespace(id) == namespace(service));
         Ok(Self {
@@ -260,9 +288,14 @@ pub(super) fn insert_tables<'a>(
         let output = target(&op["output"])?;
         for (key, member) in members(&shapes[output]) {
             let column = &shapes[table]["members"][key];
-            let infer = !has(&shapes[output], TABLE)
-                && uuid_member(shapes, column)
-                && shapes[target(member)?]["type"] == "string";
+            let uuid = uuid_member(shapes, column);
+            if uuid && nullable(column) && !optional_field(&shapes[output], member) {
+                return Err(format!(
+                    "{output}${key}: nullable UUID column {table}${key} requires an optional insert result field"
+                ));
+            }
+            let infer =
+                uuid && !has(&shapes[output], TABLE) && shapes[target(member)?]["type"] == "string";
             if !infer && !compatible_projection(shapes, column, member)? {
                 return Err(format!(
                     "{output}${key}: incompatible UUID mapping for {table}"
@@ -291,8 +324,6 @@ pub(super) fn model(
     insert_table: Option<&str>,
 ) -> Result<Model, String> {
     let shape = v.shape(id);
-    let table = has(shape, TABLE);
-    let union = shape["type"] == "union";
     let fields = if direct {
         members(shape).collect()
     } else {
@@ -301,12 +332,7 @@ pub(super) fn model(
     let fields = fields
         .into_iter()
         .map(|(key, member)| {
-            let optional = !union
-                && if table {
-                    nullable(member)
-                } else {
-                    !required(member)
-                };
+            let optional = optional_field(shape, member);
             if let Some(source) = insert_table {
                 let column = &v.shape(source)["members"][key];
                 let uuid = uuid_member(&v.model["shapes"], column);
@@ -326,6 +352,14 @@ pub(super) fn model(
         name: name(id).to_owned(),
         fields,
     })
+}
+
+fn optional_field(shape: &Value, member: &Value) -> bool {
+    if has(shape, TABLE) {
+        nullable(member)
+    } else {
+        shape["type"] != "union" && !required(member)
+    }
 }
 
 fn nullable(member: &Value) -> bool {

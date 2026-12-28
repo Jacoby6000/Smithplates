@@ -125,11 +125,17 @@ runners through `templateDirectory`.
 `ddl::uuid_member` follows the same foreign-key chain as DDL.
 Use it for Python models, repository bindings and generated test values.
 Insert wrappers also need the source table: a plain `String` result can
-return a UUID column. `insert_tables` checks collection projections and table
-models. `validate_json_outputs` rejects an inferred UUID when the same field
-would use a JSON string codec. Both protocols and repository readers use
+return a UUID column. `insert_tables` checks UUID nullability, collection
+projections and table models. `validate_json_outputs` rejects an inferred
+UUID when the same field would use a JSON string codec. `Type::sql_name`
+tags UUIDs so an alias named `String` keeps a distinct collection codec.
+Both protocols and repository readers use
 `sql_ir` join cardinalities. Exercise both drivers with `sql-uuid`, including
 its hand-written invalid input and storage tests.
+
+PostgreSQL lifecycle tests share a disposable database. Before each scenario,
+the fixture deletes the row with the sampled caller-supplied UUID key. It
+keeps referenced parents and skips cleanup for database-generated keys.
 
 | Change | Rust source | Fixture to start with |
 | --- | --- | --- |

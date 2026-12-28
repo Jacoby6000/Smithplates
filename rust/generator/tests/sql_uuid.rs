@@ -135,6 +135,102 @@ fn returning_cannot_retype_a_plain_table_key() {
 }
 
 #[test]
+fn returning_nullable_uuid_requires_an_optional_field() {
+    for declared in [false, true] {
+        let mut input = model();
+        let parent = &mut input["shapes"]["example#Created"]["members"]["parent_id"];
+        *parent = json!({"target":"smithy.api#String","traits":{"smithy.api#required":{}}});
+        if declared {
+            parent["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+        }
+        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+        assert!(
+            err.message
+                .contains("example#Created$parent_id: nullable UUID column"),
+            "{err}"
+        );
+        input["shapes"]["example#Created"]["members"]["parent_id"]["traits"]
+            .as_object_mut()
+            .unwrap()
+            .remove("smithy.api#required");
+        let output = generate(&input, &config(), Path::new(".")).unwrap();
+        let models = text(&output, "src/generated/example/models/store_models.py");
+        assert!(
+            models.contains("class Created:\n    id: uuid.UUID\n    parent_id: uuid.UUID | None")
+        );
+    }
+}
+
+#[test]
+fn uuid_aliases_cannot_shadow_python_builtins() {
+    for alias in ["str", "list", "isinstance", "TypeError"] {
+        let mut input = model();
+        let id = format!("example#{alias}");
+        input["shapes"][&id] =
+            json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+        input["shapes"]["example#Entry"]["members"]["id"]["target"] = id.into();
+        let err = generate(&input, &config(), Path::new(".")).unwrap_err();
+        assert!(
+            err.message
+                .contains(&format!("UUID alias {alias} shadows a Python builtin")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn uuid_binders_avoid_all_method_parameters() {
+    let mut input = model();
+    let members = &mut input["shapes"]["example#Entry"]["members"];
+    for key in [
+        "_bind_uuid",
+        "_bind_uuid_",
+        "_require_uuid",
+        "_require_uuid_",
+    ] {
+        members[key] = json!({"target":"smithy.api#String","traits":{
+            "smithy.api#required":{}, "smithplates.codegen.sql#sqlUuid":{}
+        }});
+    }
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    for (path, helper) in [
+        ("sqlite/store_aiosqlite.py", "_bind_uuid"),
+        ("postgres/store_psycopg.py", "_require_uuid"),
+    ] {
+        let repo = text(&output, &format!("src/generated/example/{path}"));
+        assert!(repo.contains(&format!("{helper}__ = {helper}\n")));
+        assert!(repo.contains(&format!("{helper}__({helper})")));
+        assert!(repo.contains(&format!(
+            "None if parent_id is None else {helper}__(parent_id)"
+        )));
+    }
+}
+
+#[test]
+fn uuid_alias_named_string_keeps_its_own_json_codec() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#String"] =
+        json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    for (key, list, target) in [
+        ("contacts", "Contacts", "example#String"),
+        ("labels", "Labels", "smithy.api#String"),
+    ] {
+        shapes[format!("example#{list}")] = json!({"type":"list","member":{"target":target}});
+        shapes["example#Entry"]["members"][key] = json!({"target":format!("example#{list}"),
+            "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    }
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    for path in ["sqlite/store_aiosqlite.py", "postgres/store_psycopg.py"] {
+        let repo = text(&output, &format!("src/generated/example/{path}"));
+        assert_eq!(repo.matches("def _json_bind_collection_").count(), 2);
+        assert!(repo.contains("[str(_require_uuid(item)) for item in value]"));
+        assert!(repo.contains("[uuid.UUID(cast(str, item)) for item in"));
+        assert!(repo.contains("[cast(str, item) for item in"));
+    }
+}
+
+#[test]
 fn returning_checks_uuid_elements_through_sparse_maps_and_lists() {
     let mut input = model();
     let shapes = &mut input["shapes"];

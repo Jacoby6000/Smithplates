@@ -266,14 +266,16 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
     let mut imports = Imports::default();
     let primary = samples::fields(v.shape(insert.table))
         .into_iter()
-        .find(|f| f.primary());
-    let key = primary.map_or("id", |field| field.name);
-    let key_type =
-        if primary.is_some_and(|field| crate::ddl::uuid_member(&v.model["shapes"], field.member)) {
-            imports.uuid_type(v)
-        } else {
-            "str".into()
-        };
+        .find(|f| f.primary())
+        .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
+    let key = primary.name;
+    let uuid = crate::ddl::uuid_member(&v.model["shapes"], primary.member);
+    let key_type = if uuid {
+        imports.uuid_type(v)
+    } else {
+        "str".into()
+    };
+    let caller_uuid = (uuid && !primary.managed()).then_some(primary);
     let result = if select.joined {
         format!("{}Result", name(select.id))
     } else {
@@ -325,7 +327,7 @@ pub(super) fn build<'a>(v: &'a View<'_>) -> Result<Option<Integration<'a>>, Stri
         migration_class,
         migration_module: format!("{}.{}.{migration_driver}_migrations", v.package, v.variant),
         directory: directory(v),
-        setup: seeds::statements(v, insert.table)?,
+        setup: seeds::statements(v, insert.table, caller_uuid)?,
         insert: insert.call(v, initial.arguments.join(", ")),
         key,
         key_type,
