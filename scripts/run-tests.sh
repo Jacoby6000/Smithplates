@@ -14,7 +14,7 @@ test_templates() (
   local target=$1 log report
   local -a harnesses
   case "$target" in
-    all|templates) harnesses=(python typescript rust python-otel) ;;
+    all|templates) harnesses=(java python typescript rust python-otel) ;;
     python) harnesses=(python python-otel) ;;
     typescript|rust) harnesses=("$target") ;;
     python/db|python/db/sqlite|python/db/postgres)

@@ -1,0 +1,38 @@
+{
+  "commentPrefix": "//",
+  "namingStrategy": {
+    "fileNames": { "style": "pascal_case", "suffix": ".java" },
+    "packageSeparator": ".",
+    "classNames": { "style": "pascal_case" },
+    "packageNames": { "style": "unchanged" },
+    "valueNames": { "style": "camel_case" },
+    "constantNames": { "style": "screaming_snake_case" },
+    "functionNames": { "style": "camel_case" },
+    "reservedKeywordRemaps": {
+      "abstract": "abstract_", "assert": "assert_", "boolean": "boolean_", "break": "break_",
+      "byte": "byte_", "case": "case_", "catch": "catch_", "char": "char_", "class": "class_",
+      "const": "const_", "continue": "continue_", "default": "default_", "do": "do_",
+      "double": "double_", "else": "else_", "enum": "enum_", "extends": "extends_",
+      "false": "false_", "final": "final_", "finally": "finally_", "float": "float_",
+      "for": "for_", "goto": "goto_", "if": "if_", "implements": "implements_",
+      "import": "import_", "instanceof": "instanceof_", "int": "int_", "interface": "interface_",
+      "long": "long_", "native": "native_", "new": "new_", "null": "null_", "package": "package_",
+      "private": "private_", "protected": "protected_", "public": "public_", "return": "return_",
+      "short": "short_", "static": "static_", "strictfp": "strictfp_", "super": "super_",
+      "switch": "switch_", "synchronized": "synchronized_", "this": "this_", "throw": "throw_",
+      "throws": "throws_", "transient": "transient_", "true": "true_", "try": "try_",
+      "void": "void_", "volatile": "volatile_", "while": "while_", "_": "__"
+    }
+  },
+  "typeSyntax": {
+    "primitives": {
+      "boolean": "java.lang.Boolean", "integer": "java.lang.Integer", "long": "java.lang.Long",
+      "bigInteger": "java.math.BigInteger", "float": "java.lang.Float", "double": "java.lang.Double",
+      "bigDecimal": "java.math.BigDecimal", "string": "java.lang.String", "bytes": "byte[]",
+      "document": "java.lang.String"
+    },
+    "timestamp": { "dateTime": "java.time.Instant", "epochSeconds": "java.math.BigDecimal" },
+    "optional": "{inner}", "list": "java.util.List<{element}>",
+    "map": "java.util.Map<{key}, {value}>", "modelRef": "{name}"
+  }
+}

@@ -59,6 +59,20 @@ pub fn generate(
     let mut result = Generation::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
+        // A pre-existing Java HTTP deck owns its conventions independently
+        // of the built-in SQL target.
+        let java_http = if language == "java"
+            && crate::settings::java_entities(settings)
+            && settings["http"].is_object()
+        {
+            let http = serde_json::json!({
+                "http": settings["http"],
+                "enableExternalTemplates": settings["enableExternalTemplates"]
+            });
+            Some(Strategy::configured(language, &http, root)?)
+        } else {
+            None
+        };
         // A SQL deck can supply the only copy of a protected HTTP model.
         // Validate both features before loading or caching any pages.
         let mut features = Vec::new();
@@ -70,7 +84,7 @@ pub fn generate(
             }
             let available = model::services(model, marker)?;
             let mut warnings = Vec::new();
-            if feature == "sql" {
+            let schema = if feature == "sql" {
                 let (_, ddl) = crate::sql_ir::extract_with_ddl(model, &available)?;
                 for (path, content) in ddl.migrations(section)? {
                     result.insert(&path, content.into_bytes())?;
@@ -80,6 +94,7 @@ pub fn generate(
                         result.insert(&path, content.into_bytes())?;
                     }
                 }
+                Some(ddl)
             } else {
                 for service in &available {
                     let (service_warnings, protected) = crate::http_validate::validate(
@@ -93,14 +108,16 @@ pub fn generate(
                     warnings.extend(service_warnings);
                     protected_http |= protected;
                 }
-            }
-            features.push((feature, marker, available, warnings));
+                None
+            };
+            features.push((feature, marker, available, warnings, schema));
         }
         let mut programs = Programs::new(protected_http);
-        for (feature, marker, available, warnings) in features {
+        for (feature, marker, available, warnings, schema) in features {
             result.warnings.extend(warnings);
             let section = &settings[feature];
             let sql = feature == "sql";
+            let mut java_names = BTreeMap::new();
             for (index, entry) in section["outputs"]
                 .as_array()
                 .ok_or("missing outputs")?
@@ -108,7 +125,11 @@ pub fn generate(
                 .enumerate()
             {
                 let selected = model::select(model, &available, entry);
-                if selected.is_empty() {
+                let allow_without_service = sql
+                    && language == "java"
+                    && crate::settings::java_entities(settings)
+                    && selector(entry, "services").is_empty();
+                if selected.is_empty() && !allow_without_service {
                     if !selector(entry, "services").is_empty() && selector(entry, "tags").is_empty()
                     {
                         let all = available.iter().map(|s| s.id.as_str()).collect::<Vec<_>>();
@@ -150,7 +171,7 @@ pub fn generate(
                     {
                         emit_models = false;
                     }
-                    if selected.is_empty() {
+                    if selected.is_empty() && !allow_without_service {
                         continue;
                     }
                     let plan = Plan {
@@ -162,14 +183,24 @@ pub fn generate(
                         models: &models,
                         aliases: &aliases,
                         root,
-                        strategy: &strategy,
+                        strategy: if sql {
+                            &strategy
+                        } else {
+                            java_http.as_ref().unwrap_or(&strategy)
+                        },
                         section,
                         target,
+                        tables: schema.as_ref().map_or(&[], crate::ddl::Schema::tables),
                     };
-                    plan.run(&mut result, &outputs, sql, &mut inspect, &mut programs)
-                        .map_err(|e| {
-                            format!("{language}.{feature}.outputs[{index}] {role}: {e}")
-                        })?;
+                    plan.run(
+                        &mut result,
+                        &outputs,
+                        sql,
+                        &mut inspect,
+                        &mut programs,
+                        &mut java_names,
+                    )
+                    .map_err(|e| format!("{language}.{feature}.outputs[{index}] {role}: {e}"))?;
                 }
             }
         }
@@ -189,6 +220,7 @@ struct Plan<'a> {
     strategy: &'a Strategy,
     section: &'a Value,
     target: &'a Value,
+    tables: &'a [crate::ddl::schema::Table<'a>],
 }
 
 struct Group<'a> {
@@ -217,10 +249,53 @@ impl Plan<'_> {
         sql: bool,
         inspect: &mut Inspection<'_>,
         programs: &mut Programs,
+        java_names: &mut BTreeMap<String, crate::jpa::Names>,
     ) -> Result<()> {
         let mut paths = BTreeMap::new();
         let mut jobs = vec![];
+        let mut entities = vec![];
         for artifact in outputs {
+            // Entity jobs have a physical table context, even without a service.
+            if sql && self.language == "java" && matches!(artifact.source, Source::Bundled) {
+                if artifact.template != "entity.ssp"
+                    || artifact.binding.kind != "model"
+                    || artifact.binding.group_by.is_some()
+                {
+                    return Err(format!(
+                        "unsupported bundled Java SQL template: {}",
+                        artifact.template
+                    ));
+                }
+                for entity in crate::jpa::entities(
+                    self.model,
+                    self.tables,
+                    self.strategy,
+                    |ns| self.package(ns),
+                    self.section["postgres"]["enable"] == true,
+                )? {
+                    if !artifact.binding.matches(&self.model["shapes"][entity.id]) {
+                        continue;
+                    }
+                    let file = artifact
+                        .path
+                        .replace("{{packageDir}}", &entity.package.replace('.', "/"))
+                        .replace("{{modelFileName}}", &self.strategy.file(name(entity.id)));
+                    let path = self.destination(artifact.test, &file)?;
+                    let root = self.entry["sourceOutputDir"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim_end_matches('/');
+                    java_names
+                        .entry(root.into())
+                        .or_default()
+                        .register(&entity)?;
+                    if paths.insert(path.clone(), &artifact.id).is_some() {
+                        return Err(format!("Duplicate resolved output path '{path}'"));
+                    }
+                    entities.push((path, entity));
+                }
+                continue;
+            }
             for group in self.expand(artifact) {
                 let path = self.path(artifact, &group)?;
                 if let Some(id) = paths.insert(path.clone(), &artifact.id) {
@@ -230,6 +305,11 @@ impl Plan<'_> {
                     ));
                 }
                 jobs.push((path, artifact, group));
+            }
+        }
+        if inspect.is_none() {
+            for (path, entity) in entities {
+                result.insert(&path, entity.source()?.into_bytes())?;
             }
         }
         let mut cache = RenderCache::new(self.model);
@@ -412,6 +492,9 @@ impl Plan<'_> {
     }
 
     fn destination(&self, test: bool, path: &str) -> Result<String> {
+        if path.contains("{{") || path.contains("}}") {
+            return Err(format!("unresolved path placeholder: {path}"));
+        }
         let base = self.entry[if test {
             "testOutputDir"
         } else {
@@ -502,10 +585,8 @@ impl Plan<'_> {
             path = path.replace("{{rootNamespaceDir}}/", "")
         }
         path = path.replace("{{rootNamespaceDir}}", &root);
-        if path.contains("{{") || path.contains("}}") {
-            return Err(format!("{}: unresolved path placeholder: {path}", a.id));
-        }
         self.destination(a.test, &path)
+            .map_err(|e| format!("{}: {e}", a.id))
     }
 }
 

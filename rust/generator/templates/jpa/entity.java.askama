@@ -1,0 +1,70 @@
+package {{ package }};
+{% if !imports.is_empty() %}
+{% for import in imports %}import {{ import }};
+{% endfor %}{% endif %}
+@jakarta.persistence.Entity{% if class != query_name %}(name = "{{ query_name }}"){% endif %}
+@jakarta.persistence.Table(name = {{ table }}{% if !indexes.is_empty() %}, indexes = {
+{% for index in indexes %}    @jakarta.persistence.Index(name = {{ index.name }}, columnList = {{ index.column }}, unique = {{ index.unique }}){% if !loop.last %},{% endif %}
+{% endfor %}}{% endif %})
+{% if keys.len() > 1 %}@jakarta.persistence.IdClass({{ class }}.{{ class }}Id.class)
+{% endif %}public class {{ class }} {
+    public {{ class }}() {}
+{% if keys.len() > 1 %}
+    public record {{ class }}Id({% for key in keys %}{{ fields[*key].ty }} {{ fields[*key].name }}{% if !loop.last %}, {% endif %}{% endfor %}) implements java.io.Serializable {}
+{% endif %}{% for field in fields %}{% if let Some(enumeration) = field.enumeration %}
+    public enum {{ field.ty }} {
+{% for (constant, value) in enumeration.variants %}        {{ constant }}({{ value }}){% if loop.last %};{% else %},{% endif %}
+{% endfor %}
+{% if !enumeration.integer %}        @jakarta.persistence.EnumeratedValue
+{% endif %}        public final {% if enumeration.integer %}int{% else %}java.lang.String{% endif %} value;
+
+        {{ field.ty }}({% if enumeration.integer %}int{% else %}java.lang.String{% endif %} value) {
+            this.value = value;
+        }
+{% if enumeration.integer %}
+        @jakarta.persistence.Converter
+        public static class {{ class }}Converter implements jakarta.persistence.AttributeConverter<{{ field.ty }}, java.lang.Integer> {
+            @java.lang.Override
+            public java.lang.Integer convertToDatabaseColumn({{ field.ty }} attribute) {
+                return attribute == null ? null : attribute.value;
+            }
+
+            @java.lang.Override
+            public {{ field.ty }} convertToEntityAttribute(java.lang.Integer value) {
+                if (value == null) return null;
+                for ({{ field.ty }} candidate : values()) {
+                    if (candidate.value == value) return candidate;
+                }
+                throw new java.lang.IllegalArgumentException("Unknown {{ field.ty }}: " + value);
+            }
+        }
+{% endif %}    }
+{% endif %}
+{% if field.primary %}    @jakarta.persistence.Id
+{% endif %}{% if let Some(generator) = field.generator %}    @jakarta.persistence.GeneratedValue(strategy = jakarta.persistence.GenerationType.{{ generator }})
+{% endif %}{% if let Some(join) = field.join %}    @jakarta.persistence.{% if join.unique %}OneToOne{% else %}ManyToOne{% endif %}(fetch = jakarta.persistence.FetchType.LAZY, optional = {{ field.nullable }})
+    @jakarta.persistence.JoinColumn(name = {{ field.column }}, referencedColumnName = {{ join.referenced }}, nullable = {{ field.nullable }}{% if join.unique %}, unique = true{% endif %}{% if join.read_only %}, insertable = false, updatable = false{% endif %})
+{% else %}{% if let Some(enumeration) = field.enumeration %}{% if enumeration.integer %}    @jakarta.persistence.Convert(converter = {{ field.ty }}.{{ class }}Converter.class)
+{% else %}    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+{% endif %}
+{%- endif %}    @jakarta.persistence.Column(name = {{ field.column }}, nullable = {{ field.nullable }}{% if field.insert_only %}, updatable = false{% endif %}{% if let Some(length) = field.length %}, length = {{ length }}{% endif %}{% if let Some(definition) = field.definition %}, columnDefinition = {{ definition }}{% endif %})
+{% endif %}    private {{ field.ty }} {{ field.name }};
+
+    public {{ field.ty }} get{{ field.accessor }}() {
+        return this.{{ field.name }};
+    }
+{% if field.writable() %}
+    public void set{{ field.accessor }}({{ field.ty }} value) {
+        this.{{ field.name }} = value;
+    }
+{% endif %}{% endfor %}{% if !insert.is_empty() %}
+    @jakarta.persistence.PrePersist
+    protected void beforeInsert() {
+{% for assignment in insert %}        this.{{ assignment.field }} = {% if assignment.uuid %}java.util.UUID.randomUUID(){% else if assignment.epoch %}java.math.BigDecimal.valueOf(java.lang.System.currentTimeMillis(), 3){% else %}java.time.Instant.now(){% endif %};
+{% endfor %}    }
+{% endif %}{% if !update.is_empty() %}
+    @jakarta.persistence.PreUpdate
+    protected void beforeUpdate() {
+{% for assignment in update %}        this.{{ assignment.field }} = {% if assignment.epoch %}java.math.BigDecimal.valueOf(java.lang.System.currentTimeMillis(), 3){% else %}java.time.Instant.now(){% endif %};
+{% endfor %}    }
+{% endif %}}
