@@ -175,7 +175,6 @@ impl Type {
 pub(super) struct Column {
     pub member: String,
     pub column: String,
-    pub target: String,
     pub ty: Type,
     pub optional: bool,
     pub primary: bool,
@@ -251,7 +250,6 @@ impl Column {
             column: text(&traits["smithplates.codegen.sql#sqlColumn"]["name"])
                 .unwrap_or(field)
                 .into(),
-            target: id.to_owned(),
             ty,
             primary,
             auto,
@@ -279,7 +277,6 @@ fn text(value: &Value) -> Option<&str> {
 }
 
 pub(super) struct Table {
-    pub id: String,
     pub name: String,
     pub columns: Vec<Column>,
 }
@@ -306,7 +303,6 @@ impl Table {
             return Err(format!("duplicate SQL column index on {id}"));
         }
         Ok(Self {
-            id: id.into(),
             name: table.into(),
             columns: fields.into_iter().map(|(_, c)| c).collect(),
         })

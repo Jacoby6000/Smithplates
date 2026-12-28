@@ -54,6 +54,64 @@ fn protocol_configs() -> [Value; 2] {
 }
 
 #[test]
+fn insert_binds_by_column_index_and_returns_the_first_declared_matching_key() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Entry"]["members"] = json!({
+        "id":{"target":"smithy.api#String","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{}, "smithplates.codegen.sql#sqlUuid":{},
+            "smithplates.codegen.sql#sqlColumn":{"name":"entry_id"},
+            "smithplates.codegen.sql#sqlColumnIndex":{"index":2}
+        }},
+        "tenant":{"target":"smithy.api#String","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{},
+            "smithplates.codegen.sql#sqlColumnIndex":{"index":1}
+        }}
+    });
+    shapes["example#CreateKey"] = shapes["example#Create"].clone();
+    shapes["example#CreateKey"]["output"]["target"] = "smithy.api#String".into();
+    shapes["example#Store"]["operations"] = json!([
+        {"target":"example#CreateKey"},{"target":"example#Create"}
+    ]);
+    for settings in protocol_configs() {
+        let output = generate(&input, &settings, Path::new(".")).unwrap();
+        let protocol = text(&output, "src/generated/example/store_protocol.py");
+        for (method, ty) in [("create_key", "uuid.UUID"), ("create", "Created")] {
+            let signature = protocol
+                .split_once(&format!("async def {method}("))
+                .unwrap()
+                .1
+                .split_once(": ...")
+                .unwrap()
+                .0;
+            assert!(
+                signature.contains("tenant: str,\n        id: uuid.UUID,"),
+                "{signature}"
+            );
+            assert!(signature.ends_with(&format!(") -> {ty}")), "{signature}");
+        }
+        for (path, bind) in [
+            ("sqlite/store_aiosqlite.py", "_bind_uuid"),
+            ("postgres/store_psycopg.py", "_require_uuid"),
+        ] {
+            let repo = text(&output, &format!("src/generated/example/{path}"));
+            assert_eq!(
+                repo.matches("INSERT INTO entries (tenant, entry_id)")
+                    .count(),
+                2
+            );
+            assert_eq!(repo.matches(&format!("(tenant, {bind}(id)")).count(), 2);
+            assert_eq!(repo.matches("RETURNING entry_id;").count(), 2);
+            assert!(repo.contains("return _read_uuid(row, 0)"), "{repo}");
+            assert!(
+                repo.contains("return Created(") && repo.contains("id=_read_uuid_col("),
+                "{repo}"
+            );
+        }
+    }
+}
+
+#[test]
 fn scalar_enum_returning_uses_the_key_instead_of_enumerating_variants() {
     for (kind, value, reader) in [("enum", json!("top"), "str"), ("intEnum", json!(1), "int")] {
         let mut input = model();

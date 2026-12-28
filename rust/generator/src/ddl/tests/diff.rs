@@ -299,7 +299,11 @@ fn legacy_uuid_conflicts_keep_varchar_and_referenced_text_until_migrated() {
     shapes["app#Item"]["members"]["id"]["target"] = "smithy.api#String".into();
     let mut item = fk("app#Item");
     item["traits"][UUID] = json!({});
-    shapes["app#Detail"] = table("details", json!({"id":id(),"item":item}));
+    let mut label = fk("app#Item");
+    label["traits"]["smithplates.codegen.sql#sqlForeignKey"]["column"] = "label".into();
+    shapes["app#Item"]["members"]["label"]["traits"]["smithplates.codegen.sql#sqlUniqueIndex"] =
+        json!({});
+    shapes["app#Detail"] = table("details", json!({"id":id(),"item":item,"label":label}));
 
     let error = run(&baseline(), &old, &settings()).unwrap_err();
     assert!(error.contains("conflicts with @sqlVarchar"), "{error}");
@@ -320,7 +324,7 @@ fn legacy_uuid_conflicts_keep_varchar_and_referenced_text_until_migrated() {
     current["shapes"]["app#Token"]["traits"] = json!({});
     current["shapes"]["app#Item"]["members"]["id"]["traits"][UUID] = json!({});
     let error = run(&old, &current, &settings()).unwrap_err();
-    for column in ["Item$label", "Item$id", "Detail$item"] {
+    for column in ["Item$label", "Item$id", "Detail$item", "Detail$label"] {
         assert!(
             error.contains(&format!("app#{column}: column type")),
             "{error}"
@@ -339,6 +343,85 @@ fn legacy_uuid_conflicts_keep_varchar_and_referenced_text_until_migrated() {
     let files = run(&old, &current, &settings()).unwrap();
     assert_eq!(text(&files, POSTGRES), script);
     assert!(!files.artifacts.contains_key(Path::new(SQLITE)));
+}
+
+#[test]
+fn chained_uuid_diff_uses_the_storage_rules_that_produced_the_snapshot() {
+    const PK: &str = "smithplates.codegen.sql#sqlPrimaryKey";
+    const UUID: &str = "smithplates.codegen.sql#sqlUuid";
+    const VARCHAR: &str = "smithplates.codegen.sql#sqlVarchar";
+    let mut middle = fk("app#Root");
+    middle["traits"][PK] = json!({});
+    let mut leaf = fk("app#Middle");
+    leaf["traits"][PK] = json!({});
+    let current = model(json!({
+        "app#Root":table("roots", json!({"id":{"target":"smithy.api#String","traits":{(PK):{},(UUID):{}}}})),
+        "app#Middle":table("middles", json!({"id":middle})),
+        "app#Leaf":table("leaves", json!({"id":leaf}))
+    }));
+    let mut old = current.clone();
+    old["shapes"]["app#Middle"]["members"]["id"]["traits"][VARCHAR] = json!({"maxLength":32});
+    let mut config = settings();
+    let legacy = crate::ddl::Schema::extract_for(&old, crate::ddl::schema::Revision::Legacy)
+        .unwrap()
+        .migrations(&config["python"]["sql"])
+        .unwrap();
+    assert!(
+        legacy[0]
+            .1
+            .contains("CREATE TABLE leaves (\n    id TEXT NOT NULL CHECK(length(id) <= 32)")
+    );
+    assert!(
+        legacy[1]
+            .1
+            .contains("CREATE TABLE leaves (\n    id VARCHAR(32)")
+    );
+    assert!(legacy[1].1.contains("CREATE TABLE middles (\n    id UUID"));
+
+    let error = run(&old, &current, &config).unwrap_err();
+    for dialect in ["sqlite", "postgres"] {
+        assert!(
+            error.contains(&format!("{dialect}: app#Leaf$id: column type")),
+            "{error}"
+        );
+    }
+    let mut reviewed = current.clone();
+    reviewed["shapes"]["app#Leaf"]["traits"][TRAIT] = json!({
+        "version":2,"tables":["app#Leaf"],
+        "sqlite":{"performed":"Rebuilt leaves without the length check."},
+        "postgres":{"up":"ALTER TABLE leaves ALTER COLUMN id TYPE UUID USING id::uuid;"}
+    });
+    let files = run(&old, &reviewed, &config).unwrap();
+    assert!(!files.artifacts.contains_key(Path::new(SQLITE)));
+    assert!(text(&files, POSTGRES).contains("TYPE UUID USING id::uuid"));
+
+    // Even without a length trait, legacy Leaf used TEXT. A current snapshot
+    // of the very same AST already uses UUID.
+    config["python"]["sql"]["migrationDiff"]["baselineStorage"] = "legacy".into();
+    assert!(
+        run(&current, &current, &config)
+            .unwrap_err()
+            .contains("app#Leaf$id: column type")
+    );
+    config["python"]["sql"]["migrationDiff"]["baselineStorage"] = "current".into();
+    for baseline in [&old, &current] {
+        let files = run(baseline, &current, &config).unwrap();
+        assert_eq!(files.artifacts.len(), 2);
+        assert!(!text(&files, "schema/sqlite/v1_initial_schema.sql").contains("CHECK(length"));
+        assert!(
+            text(&files, "schema/postgres/v1_initial_schema.sql")
+                .contains("CREATE TABLE leaves (\n    id UUID")
+        );
+    }
+    let mut text_root = current.clone();
+    text_root["shapes"]["app#Root"]["members"]["id"]["traits"] = json!({(PK):{}});
+    let error = run(&current, &text_root, &config).unwrap_err();
+    assert!(error.contains("app#Leaf$id: column type"), "{error}");
+    let error = run(&current, &text_root, &settings()).unwrap_err();
+    assert!(
+        error.contains("app#Middle$id") && !error.contains("app#Leaf"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -572,6 +655,8 @@ fn no_delta_for_unrelated_changes_and_no_fallback_for_bad_baseline() {
     );
     for (field, invalid) in [
         ("baseline", json!("../old.json")),
+        ("baselineStorage", json!("auto")),
+        ("baselineStorage", Value::Null),
         ("version", json!(1)),
         ("version", json!("2")),
         ("outputDirectory", json!("/tmp")),

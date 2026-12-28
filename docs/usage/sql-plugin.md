@@ -150,6 +150,7 @@ model only as a baseline file, outside the current Smithy sources.
       "postgres": {"enable": true, "migrationLocation": "bootstrap/postgres"},
       "migrationDiff": {
         "baseline": "schema/previous.json",
+        "baselineStorage": "current",
         "version": 2,
         "outputDirectory": "upgrades"
       },
@@ -189,13 +190,28 @@ foreign keys and identity sequences. Chained foreign keys inherit UUID
 storage. For other types, match SQL types at each link. Spell an explicit
 foreign key `column` exactly as declared to inherit its SQL type.
 
-In older baselines, `@sqlVarchar` took precedence over `@sqlUuid`, and a
-UUID-marked foreign key to a text key used text storage. Remove conflicting
-traits from the current model. Converting these columns to UUID requires
-`@sqlManualMigration` for each enabled dialect.
 A case-only match keeps the source
 member's type for snapshot compatibility. Review locking and deployment
 order before applying SQL.
+
+Set `migrationDiff.baselineStorage` to match the **deployed snapshot**.
+The projected JSON does not record which generator produced its DDL.
+
+- `legacy` (default): foreign keys used the immediate target's declared
+  traits. `@sqlVarchar` took precedence over `@sqlUuid`, and a UUID-marked
+  foreign key to a text key used text storage.
+- `current`: UUID storage follows the foreign key chain. Use this for
+  snapshots generated with transitive UUID inheritance. Switch to `current`
+  when you replace a legacy baseline after upgrading.
+
+For example, suppose `Leaf.id` references `Middle.id`, which references
+`Root.id` marked `@sqlUuid`. If `Middle.id` declared `@sqlVarchar(maxLength: 32)`,
+legacy SQLite checked `length(id) <= 32` on `Leaf`. Rebuild it to accept
+36-character UUIDs. Legacy PostgreSQL emitted `VARCHAR(32)` on `Leaf`, which
+cannot reference `Middle`'s `UUID` column. Check the deployed schema before
+converting values. Remove conflicting traits from the new model and supply
+`@sqlManualMigration` for each enabled dialect. A `current` baseline already
+uses UUID storage on `Leaf`; removing that length trait alone needs no delta.
 
 ### Manual revisions
 

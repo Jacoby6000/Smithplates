@@ -46,6 +46,8 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 
 ## Decisions log
 
+* **SQL baselines:** projected ASTs omit the generator version. `migrationDiff.baselineStorage` defaults to `legacy` (one-hop foreign key storage). Use `current` for transitive UUID snapshots. Keep the new projection strict in both modes. See [forward migrations](docs/usage/sql-plugin.md#forward-migrations).
+
 * **Python OpenTelemetry:** resolve `openTelemetry` per signal before planning SQL, HTTP server and HTTP client output. Enabled targets append verbatim helpers from `templates/python/src/telemetry/outputs.json` under `smithplates/codegen/` relative to the source output directory. Keep helper bytes independent of target settings; pass flags at generated call sites. Applications own providers. Verify enabled output with `language-test-harnesses/python-otel/run-tests.sh` and disabled compatibility with the existing goldens. See [the instrument catalog](docs/usage/python-opentelemetry.md).
 
 * **Rust HTTP clients:** async reqwest only, one selected service per output entry and flat grouped models. Reject recursion, duplicate names and unsupported bindings. Consumers include `mod.rs` in an existing crate. `./validate --target rust` compares goldens, compiles fresh output and runs the locked loopback harness. See [usage](docs/usage/rust-http-client.md) and [development](docs/contributing/rust-http-client.md).

@@ -1,13 +1,11 @@
-use super::types::{Column, Table, has, members, target};
+use super::types::{Column, Table, target};
 use crate::{
     name,
-    sql_ir::{Cardinality, Join, JoinKind, Schema},
+    sql_ir::{Cardinality, Join, JoinKind, Query as Plan, Schema},
     sql_models::SqlView,
 };
 use std::collections::{HashMap, hash_map::Entry};
 use std::fmt::Write;
-
-const DERIVED: &str = "smithplates.codegen.sql#DerivedStruct";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub(super) enum Kind {
@@ -72,44 +70,17 @@ pub(super) fn plan(v: &SqlView<'_>, postgres: bool, sql: &Schema) -> Result<Vec<
     let mut queries = Vec::new();
     let mut tables = HashMap::new();
     for id in v.operations {
-        let operation = v.shape(id);
-        if has(operation, "smithplates.codegen.sql#sqlDeriveSelect") {
-            return Err(format!(
-                "@sqlDeriveSelect on {id} is unsupported for Python SQL implementations"
-            ));
-        }
-        let Some((kind, key)) = [
-            (Kind::Insert, "smithplates.codegen.sql#sqlDeriveInsert"),
-            (Kind::Select, "smithplates.codegen.sql#sqlDeriveSelectOne"),
-            (Kind::Update, "smithplates.codegen.sql#sqlDeriveUpdate"),
-            (Kind::Delete, "smithplates.codegen.sql#sqlDeriveDelete"),
-        ]
-        .into_iter()
-        .find(|(_, key)| has(operation, key)) else {
+        let Some(plan) = sql.queries.get(id) else {
             continue;
         };
-        if operation["input"]["target"] != DERIVED {
-            return Err(format!("@{} on {id} requires input {DERIVED}", name(key)));
-        }
-        let spec = &operation["traits"][key];
-        let table_id = spec["targetTable"]
-            .as_str()
-            .ok_or_else(|| format!("missing targetTable on {id}"))?;
+        let table_id = plan.derived_table().ok_or_else(|| {
+            format!("@sqlDeriveSelect on {id} is unsupported for Python SQL implementations")
+        })?;
         let table = match tables.entry(table_id) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => entry.insert(Table::load(v, table_id)?),
         };
-        let output = target(&operation["output"]).map_err(|_| format!("missing output on {id}"))?;
-        let query = derive(
-            v,
-            id,
-            output,
-            kind,
-            sql.select_one_joins(id),
-            table,
-            postgres,
-        )
-        .map_err(|e| format!("{id}: {e}"))?;
+        let query = derive(v, id, plan, table, postgres).map_err(|e| format!("{id}: {e}"))?;
         queries.push(query);
     }
     // Smithy serializers can canonicalize the service operation set by ID.
@@ -146,21 +117,19 @@ fn names(cols: &[Column]) -> String {
 fn derive(
     v: &SqlView<'_>,
     id: &str,
-    output: &str,
-    kind: Kind,
-    joins: &[Join],
+    plan: &Plan,
     table: &Table,
     postgres: bool,
 ) -> Result<Query, String> {
     let placeholder = if postgres { "%s" } else { "?" };
-    let output_shape = v.shape(output);
-    let keys = table.keys().cloned().collect::<Vec<_>>();
+    let output = target(&v.shape(id)["output"])?;
+    let (kind, bool_member) = match plan {
+        Plan::Insert { .. } => (Kind::Insert, None),
+        Plan::SelectOne { .. } | Plan::Select(_) => (Kind::Select, None),
+        Plan::Update { boolean_member, .. } => (Kind::Update, boolean_member.clone()),
+        Plan::Delete { boolean_member, .. } => (Kind::Delete, boolean_member.clone()),
+    };
     let table_name = &table.name;
-    if keys.is_empty() && kind != Kind::Insert {
-        return Err(format!(
-            "table '{table_name}' has no @sqlPrimaryKey members for whereClause"
-        ));
-    }
     let mut q = Query {
         operation: name(id).into(),
         kind,
@@ -172,34 +141,18 @@ fn derive(
         fields: Vec::new(),
         nested: Vec::new(),
         scalar: false,
-        bool_member: None,
+        bool_member,
         rowcount: false,
         dict: false,
     };
     let mut returning = Vec::new();
-    if matches!(kind, Kind::Update | Kind::Delete) {
-        if output == "smithy.api#Boolean" {
-            q.output = "bool".into();
-        } else {
-            let mut fields = members(output_shape);
-            match (fields.next(), fields.next()) {
-                (Some((key, m)), None)
-                    if output_shape["type"] == "structure"
-                        && m["target"] == "smithy.api#Boolean" =>
-                {
-                    q.bool_member = Some(key.into())
-                }
-                _ => {
-                    return Err(
-                        "output must be Boolean or a structure with exactly one Boolean member"
-                            .into(),
-                    );
-                }
-            }
-        }
+    if matches!(kind, Kind::Update | Kind::Delete) && q.bool_member.is_none() {
+        q.output = "bool".into();
     }
-    match kind {
-        Kind::Insert => {
+    match plan {
+        Plan::Insert {
+            returning: fields, ..
+        } => {
             q.params = table.columns.iter().filter(|c| !c.auto).cloned().collect();
             q.statement = if q.params.is_empty() {
                 format!("INSERT INTO {table_name} DEFAULT VALUES")
@@ -210,47 +163,28 @@ fn derive(
                     names(&q.params)
                 )
             };
-            if output_shape["type"] == "structure" && output != "smithy.api#Unit" {
-                q.dict = true;
-                for (field, _) in members(output_shape) {
-                    let c = table
-                        .columns
-                        .iter()
-                        .find(|c| c.member == field)
-                        .ok_or_else(|| {
-                            format!("output member {field} is not on table '{table_name}'")
-                        })?;
-                    q.fields.push(c.clone());
-                }
-            } else {
-                let key = members(v.shape(&table.id))
-                    .find_map(|(field, _)| {
-                        keys.iter()
-                            .find(|c| c.member == field && c.target == output)
-                    })
-                    .ok_or_else(|| {
-                        format!(
-                            "output {output} does not match a primary key target on '{table_name}'"
-                        )
-                    })?;
-                q.scalar = true;
-                q.output = key.ty.python();
-                q.fields.push(key.clone());
+            for field in fields {
+                let column = table
+                    .columns
+                    .iter()
+                    .find(|c| c.member == *field)
+                    .ok_or_else(|| format!("missing RETURNING column {field} on '{table_name}'"))?;
+                q.fields.push(column.clone());
+            }
+            q.dict = v.shape(output)["type"] == "structure";
+            q.scalar = !q.dict;
+            if q.scalar {
+                q.output = q.fields[0].ty.python();
             }
             returning.clone_from(&q.fields);
         }
-        Kind::Update => {
+        Plan::Update { .. } => {
             q.params = table
                 .columns
                 .iter()
                 .filter(|c| !c.primary && !c.created && !c.updated)
                 .cloned()
                 .collect();
-            if q.params.is_empty() {
-                return Err(format!(
-                    "table '{table_name}' has no updatable columns for updateFields"
-                ));
-            }
             let mut assignments = q
                 .params
                 .iter()
@@ -268,15 +202,11 @@ fn derive(
             q.rowcount = returning.is_empty();
             q.statement = format!("UPDATE {table_name}\nSET {}\n", assignments.join(", "));
         }
-        Kind::Delete => {
+        Plan::Delete { .. } => {
             q.statement = format!("DELETE FROM {table_name} ");
-            returning.clone_from(&keys);
+            returning.extend(table.keys().cloned());
         }
-        Kind::Select => {
-            let expected = if joins.is_empty() { &table.id } else { DERIVED };
-            if output != expected {
-                return Err(format!("@sqlDeriveSelectOne requires output {expected}"));
-            }
+        Plan::SelectOne { joins, .. } => {
             let mut projection = table
                 .columns
                 .iter()
@@ -298,6 +228,7 @@ fn derive(
             q.statement = format!("SELECT {}\nFROM {from}\n", projection.join(", "));
             q.fields.clone_from(&table.columns);
         }
+        Plan::Select(_) => unreachable!("only table-derived queries"),
     }
     if kind != Kind::Insert {
         let prefix = if q.nested.is_empty() {
@@ -305,13 +236,13 @@ fn derive(
         } else {
             format!("{table_name}.")
         };
-        let where_clause = keys
-            .iter()
+        let where_clause = table
+            .keys()
             .map(|c| format!("{prefix}{} = {placeholder}", c.column))
             .collect::<Vec<_>>()
             .join(" AND ");
         write!(q.statement, "WHERE {where_clause}").unwrap();
-        q.params.extend(keys);
+        q.params.extend(table.keys().cloned());
     }
     if !returning.is_empty() {
         write!(q.statement, " RETURNING {}", names(&returning)).unwrap();

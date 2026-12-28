@@ -4,7 +4,7 @@ use super::{Data, Result, Term, Type, View};
 use crate::sql_ir::{Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
     name,
-    sql_models::{Imports, SqlView, annotation, input_type, member_optional},
+    sql_models::{Imports, SqlView, annotation, input_type, member_optional, response_type},
 };
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -123,15 +123,9 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
         let query = schema.queries.get(&op.id);
         let parameters = match query {
             Some(q) if op.input == "smithplates.codegen.sql#DerivedStruct" => {
-                let table = match q {
-                    Query::Insert { table, .. }
-                    | Query::Update { table, .. }
-                    | Query::Delete { table, .. } => table,
-                    Query::SelectOne { from, .. } => &from.id,
-                    Query::Select(_) => {
-                        return Err(format!("{}: select requires a concrete input", op.id));
-                    }
-                };
+                let table = q
+                    .derived_table()
+                    .ok_or_else(|| format!("{}: select requires a concrete input", op.id))?;
                 q.bound_members()
                     .map(|member| {
                         let column = schema.tables[table]
@@ -191,15 +185,7 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                 fields,
             }));
         } else if op.output != "smithy.api#Unit" {
-            let member = match query {
-                Some(Query::Insert {
-                    table, returning, ..
-                }) if returning.len() == 1 && v.shape(&op.output)["type"] != "structure" => {
-                    &v.shape(table)["members"][&returning[0]]
-                }
-                _ => &serde_json::Value::Null,
-            };
-            response.push(annotation(v, &op.output, member, false, &|_| false)?);
+            response.push(response_type(v, &op.output, query)?);
         }
         if matches!(query, Some(Query::SelectOne { .. })) {
             response.push("None".into());

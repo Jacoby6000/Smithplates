@@ -335,6 +335,7 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
         "smithy.api#Integer": {"type":"integer"},
         "smithy.api#String": {"type":"string"},
         "smithy.api#Boolean": {"type":"boolean"},
+        "smithy.api#Timestamp": {"type":"timestamp"},
         "demo.db#Item": {"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
             "members":{
                 "id":{"target":"smithy.api#Integer","traits":{
@@ -353,14 +354,20 @@ fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
             "traits":{"smithplates.codegen.sql#sqlDeriveUpdate":{"targetTable":"demo.db#Item"}}}
     }});
     let v = view(&model, &strategy, &[]);
+    let sql = crate::sql_ir::extract(&model, &[]).unwrap();
     let parameters = |op| {
-        operations::derive(&SqlContext::default().view(&v), op, &[], &HashMap::new())
-            .unwrap()
-            .0
-            .parameters
-            .into_iter()
-            .map(|f| format!("{}: {}", f.name, f.ty))
-            .collect::<Vec<_>>()
+        operations::derive(
+            &SqlContext::default().view(&v),
+            op,
+            sql.queries.get(op),
+            &HashMap::new(),
+        )
+        .unwrap()
+        .0
+        .parameters
+        .into_iter()
+        .map(|f| format!("{}: {}", f.name, f.ty))
+        .collect::<Vec<_>>()
     };
     assert_eq!(
         parameters("demo.db#Insert"),

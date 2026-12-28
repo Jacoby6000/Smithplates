@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UUIDs require optional insert result fields. Concrete `@sqlUpdate` inputs
   inherit UUIDs from their table. Avoid UUID aliases that shadow Python
   keywords, builtins, repository methods or generated imports such as `Protocol`.
+- [Forward migrations](docs/usage/sql-plugin.md#forward-migrations) default to
+  legacy one-hop foreign key storage for previous snapshots. Set
+  `migrationDiff.baselineStorage` to `current` after upgrading to transitive
+  UUID inheritance.
 - Distribution packaging retains files only on x86-64 Linux with glibc.
   Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
   to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.

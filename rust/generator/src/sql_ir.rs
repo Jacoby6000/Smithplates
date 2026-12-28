@@ -26,15 +26,6 @@ pub struct Schema {
     pub queries: BTreeMap<String, Query>,
 }
 
-impl Schema {
-    pub(crate) fn select_one_joins(&self, id: &str) -> &[Join] {
-        match self.queries.get(id) {
-            Some(Query::SelectOne { joins, .. }) => joins,
-            _ => &[],
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct SqlService {
     pub version: String,
@@ -199,6 +190,16 @@ pub enum Operand {
 }
 
 impl Query {
+    pub(crate) fn derived_table(&self) -> Option<&str> {
+        match self {
+            Self::Insert { table, .. }
+            | Self::Update { table, .. }
+            | Self::Delete { table, .. } => Some(table),
+            Self::SelectOne { from, .. } => Some(&from.id),
+            Self::Select(_) => None,
+        }
+    }
+
     /// Smithy member names in SQL parameter order, including repeated uses.
     pub fn bound_members(&self) -> impl Iterator<Item = &str> {
         let (values, keys, select): (&[String], &[String], Option<&Select>) = match self {

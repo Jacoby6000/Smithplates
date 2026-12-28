@@ -79,8 +79,11 @@ in each enabled dialect's `migrationLocation`. With tables present it writes
 
 With [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations),
 [`Schema::incremental`](../../rust/generator/src/ddl/diff.rs) loads the old
-AST relative to the project root and runs the same normalization and physical
-schema extraction as the current projection. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
+AST relative to the project root and normalizes both projections. The AST
+contains no generator version. `baselineStorage` selects one-hop foreign key
+storage (`legacy`, default) or transitive UUID inheritance (`current`) for
+both baseline columns and reader comparisons. Always extract the new schema
+with current validation. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
 matches absolute table IDs and member names, including resolved column types,
 foreign keys and composite key order. Reuse the snapshot renderer for each
 DDL fragment. For new SQL features, test both additions and unsafe changes
@@ -92,9 +95,12 @@ All files go through the same relative path and collision checks as snapshots.
 
 ## Query renderers
 
-The [Python query planner](../../rust/generator/src/sql_repo/query.rs) reads
-the projected traits to build statements, bind order and row metadata for
-derived insert, select-one, update and delete operations. It requires
+The [Python query planner](../../rust/generator/src/sql_repo/query.rs) uses
+the validated SQL IR to build statements and row metadata for derived
+insert, select-one, update and delete operations. Both protocols and drivers
+use `Query::Insert.returning`: scalar outputs select the first matching key
+in declaration order, even when `@sqlColumnIndex` changes binding order.
+Single-member structures still return a model. The IR requires
 `DerivedStruct` inputs for these operations. The query IR can validate
 `@sqlDeriveSelect`, but the Python implementation rejects it. Test both
 layers when extending derived queries.

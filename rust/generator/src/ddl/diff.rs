@@ -16,6 +16,8 @@ const DIALECTS: [(&str, Dialect); 2] =
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Config {
     baseline: String,
+    #[serde(default)]
+    baseline_storage: super::schema::Revision,
     version: i32,
     output_directory: String,
 }
@@ -90,8 +92,8 @@ impl Schema<'_> {
             )
         };
         let baseline = config.load(root).map_err(baseline_error)?;
-        let old = Schema::extract_for(&baseline, super::schema::Revision::Baseline)
-            .map_err(baseline_error)?;
+        let old =
+            Schema::extract_for(&baseline, config.baseline_storage).map_err(baseline_error)?;
         let changes = Changes::compare(
             &old.tables,
             &self.tables,

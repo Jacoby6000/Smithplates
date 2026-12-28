@@ -13,7 +13,7 @@ mod shapes;
 mod tests;
 
 use operations::Operation;
-pub(crate) use operations::joined_field;
+pub(crate) use operations::{joined_field, response_type};
 use shapes::{Closure, ModelUse, Shapes, members};
 pub(crate) use shapes::{
     Projections, annotation, input_type, json_epoch_seconds, member_optional, uuid_key, uuid_type,
@@ -450,7 +450,7 @@ impl<'a> Cache<'a> {
                 let mut operations = Vec::new();
                 for id in ops {
                     let (operation, result) =
-                        operations::derive(v, id, sql.select_one_joins(id), &projections)?;
+                        operations::derive(v, id, sql.queries.get(id), &projections)?;
                     operations.push(operation);
                     results.extend(result);
                 }

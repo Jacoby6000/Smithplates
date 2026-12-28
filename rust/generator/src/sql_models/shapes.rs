@@ -484,10 +484,13 @@ pub(super) fn projections<'a>(
                 bind(input, key, Some((table, key)), false)?;
             }
         }
-        if let Some(Query::Insert { table, .. }) = sql.queries.get(id) {
+        if let Some(Query::Insert {
+            table, returning, ..
+        }) = sql.queries.get(id)
+        {
             let output = target(&op["output"])?;
             if shapes[output]["type"] == "structure" {
-                for (key, _) in members(&shapes[output]) {
+                for key in returning {
                     bind(output, key, Some((table, key)), true)?;
                 }
             }

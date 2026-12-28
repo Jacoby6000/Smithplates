@@ -77,8 +77,8 @@ impl<'a> Schema<'a> {
     }
 
     fn extract_for(model: &'a Value, revision: schema::Revision) -> Result<Self, String> {
-        let mut sources = UuidSources::default();
-        let tables = schema::extract(model, &mut sources, revision)
+        let mut sources = UuidSources::new(revision);
+        let tables = schema::extract(model, &mut sources)
             .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))?;
         Ok(Self {
             tables,
