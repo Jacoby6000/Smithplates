@@ -88,7 +88,7 @@ fn epoch_json_dump_uses_local_timezone_with_an_enum_of_the_same_name() {
     for postgres in [false, true] {
         let repo = generate(&model, &Value::Null, postgres).unwrap();
         assert!(repo.contains("from custom.store.timezone import timezone"));
-        assert!(repo.contains("def _json_dump_epoch_seconds(value: float) -> str:\n    from datetime import datetime, timezone"));
+        assert!(repo.contains("def _json_dump_epoch_seconds(value: float | datetime) -> str:\n    from datetime import datetime, timezone"));
         assert!(repo.contains("def _dump_json_epoch_seconds(value: json_epoch_seconds)"));
         assert!(repo.contains("_json_dump_epoch_seconds(value.until)"));
         assert!(!repo.contains("\nfrom datetime import datetime, timezone"));

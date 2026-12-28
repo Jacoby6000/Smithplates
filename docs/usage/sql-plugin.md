@@ -449,9 +449,11 @@ Additional unknown keys are ignored. As in repository reads, supply all
 structure fields, using `None` for nulls. Scalar constraints are unchecked.
 For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
 Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
-If a payload also serves as an operation input or output, its scalar
-`epoch-seconds` fields use `float`. The reader accepts numeric seconds
-and ISO timestamps; repository writes use UTC ISO timestamps.
+For operation inputs and outputs, JSON readers convert scalar `epoch-seconds`
+fields from numbers or ISO timestamps to `float`. A derived SQL select returns
+those columns as `datetime`. You can put that row directly into a union:
+repository JSON writes accept both representations and store UTC ISO timestamps.
+Naive datetimes are treated as UTC.
 Generation rejects model names that shadow validators or their dependencies.
 Each service package includes the enums needed by its union validators,
 including those declared in other namespaces. Enum modules named `models`
