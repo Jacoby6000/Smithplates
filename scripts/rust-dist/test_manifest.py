@@ -71,16 +71,38 @@ class ManifestTests(unittest.TestCase):
         assets.verify(dist, VERSION, TARGET)
         self.assertFalse((dist / assets.MANIFEST).exists())
 
-    def test_only_inventory_files_are_declared(self):
+    def test_discovery_metadata(self):
         document = self.verify()
+        self.assertEqual(document["languages"], ["java", "python", "rust", "typescript"])
+        self.assertEqual(document["keywords"], ["http", "jpa", "sql"])
+        self.assertEqual(
+            document["documentation"],
+            "https://github.com/Jacoby6000/Smithplates/blob/main/docs/usage/README.md",
+        )
+        self.assertIn("JPA entities", document["description"])
+
+    def test_release_and_plugin_contract(self):
+        document = self.verify()
+        self.assertEqual(document["schemaVersion"], 1)
+        self.assertEqual(document["version"], VERSION)
+        self.assertEqual([model["asset"] for model in document["models"]], [
+            "smithplates.codegen.http.client-bindings.smithy",
+            "smithplates.codegen.http.model-policies.smithy",
+            "smithplates.codegen.http.smithy",
+            "smithplates.codegen.sql.service.smithy",
+            "smithplates.codegen.sql.smithy",
+        ])
         plugin, = document["plugins"]
+        self.assertEqual(plugin["name"], "smithplates")
         self.assertEqual(plugin["protocol"], "smithy-run-v1")
         self.assertEqual(plugin["args"], ["--settings", "{settings}", "--output", "{output}"])
-        self.assertEqual(list(plugin["targets"]), [TARGET])
+        self.assertEqual(list(plugin["targets"]), ["x86_64-unknown-linux-gnu"])
         entries = [*document["models"], plugin["targets"][TARGET]]
-        self.assertCountEqual([entry["asset"] for entry in entries], assets.members(TARGET))
+        self.assertEqual(plugin["targets"][TARGET]["asset"], assets.standalone(TARGET))
+        inventory = assets.read_json(self.inventory)["assets"]
         for entry in entries:
             self.assertEqual(set(entry), {"asset", "sha256"})
+            self.assertEqual(entry["sha256"], inventory[entry["asset"]]["sha256"])
 
     def test_rejects_wrong_release_or_unsupported_target(self):
         with self.assertRaisesRegex(ValueError, "expected Smithplates"):
@@ -118,6 +140,9 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             self.verify()
         for change in (
+            lambda d: d.pop("languages"),
+            lambda d: d.update(keywords=[]),
+            lambda d: d.pop("documentation"),
             lambda d: d.update(version="1.2.4"),
             lambda d: d["models"].pop(),
             lambda d: d["models"][0].update(asset="../model.smithy"),

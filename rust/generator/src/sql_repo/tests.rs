@@ -4,6 +4,19 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, String> {
+    if postgres {
+        generate_template(model, settings, "postgres", "postgres/service_psycopg.ssp")
+    } else {
+        generate_template(model, settings, "sqlite", "sqlite/service_aiosqlite.ssp")
+    }
+}
+
+fn generate_template(
+    model: &Value,
+    settings: &Value,
+    variant: &str,
+    template: &str,
+) -> Result<String, String> {
     let operations = model["shapes"]
         .as_object()
         .unwrap()
@@ -22,22 +35,20 @@ fn generate(model: &Value, settings: &Value, postgres: bool) -> Result<String, S
         role: "sql",
         subject: None,
         tag: None,
-        variant: if postgres { "postgres" } else { "sqlite" },
-        template: if postgres {
-            "postgres/service_psycopg.ssp"
-        } else {
-            "sqlite/service_aiosqlite.ssp"
-        },
+        variant,
+        template,
         id: "",
         package: "custom.store",
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    render(
-        &view,
-        &mut Programs::default(),
-        &crate::sql_ir::extract(model, &[])?,
-    )
+    let sql = crate::sql_ir::extract(model, &[])?;
+    let mut programs = Programs::default();
+    if template == "models/models.ssp" {
+        crate::sql_models::Cache::new(model).render(&view, &mut programs, &sql)
+    } else {
+        render(&view, &mut programs, &sql)
+    }
 }
 
 fn schema() -> Value {
@@ -97,6 +108,69 @@ fn json_insert_wrapper_requires_matching_uuid_fields() {
         let text = generate(&model, &Value::Null, pg).unwrap();
         assert!(text.contains("str(_require_uuid(value.id))"));
         assert!(text.contains("uuid.UUID(cast(str, data[\"id\"]))"));
+    }
+}
+
+#[test]
+fn union_validators_and_repositories_decode_nested_sparse_uuid_members() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["smithy.api#String"] = json!({"type":"string"});
+    shapes["smithy.api#Boolean"] = json!({"type":"boolean"});
+    shapes["sample#Event"]["members"]["data"] = json!({"target":"sample#uuid",
+        "traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    shapes["sample#uuid"] = json!({"type":"union","members":{"ids":{"target":"sample#Groups"}}});
+    shapes["sample#Groups"] = json!({"type":"map","traits":{"smithy.api#sparse":{}},
+        "key":{"target":"smithy.api#String"},"value":{"target":"sample#Ids"}});
+    shapes["sample#Ids"] = json!({"type":"list","member":{"target":"smithy.api#String",
+        "traits":{"smithy.api#sparse":{},"smithplates.codegen.sql#sqlUuid":{}}}});
+
+    let check_decode = |page: &str| {
+        assert!(page.contains("import uuid as uuid_"));
+        assert!(page.contains("uuid_.UUID(cast(str, item)) if item is not None else None"));
+        assert!(page.contains("if mapped_value is not None else None"));
+    };
+    let models = generate_template(&model, &Value::Null, "shared", "models/models.ssp").unwrap();
+    check_decode(&models);
+    assert!(models.contains("ids: dict[str, list[uuid_.UUID | None] | None]"));
+    assert!(models.contains("def validate_uuid("));
+    for forbidden in ["psycopg", "sqlite", "_require_uuid", "_dump_"] {
+        assert!(!models.contains(forbidden));
+    }
+    for postgres in [false, true] {
+        let repo = generate(&model, &Value::Null, postgres).unwrap();
+        check_decode(&repo);
+        assert!(repo.contains("str(_require_uuid(item)) if item is not None else None"));
+    }
+}
+
+#[test]
+fn epoch_json_dump_uses_local_timezone_with_an_enum_of_the_same_name() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample#Event"]["members"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == "tenant");
+    shapes["sample#Event"]["members"]["action"] = json!({
+        "target":"sample#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}
+    });
+    shapes["sample#Action"] =
+        json!({"type":"union","members":{"delay":{"target":"sample#json_epoch_seconds"}}});
+    shapes["sample#json_epoch_seconds"] = json!({"type":"structure","members":{
+        "region":{"target":"sample#timezone"},
+        "until":{"target":"sample#Time","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["sample#timezone"] = json!({"type":"enum","members":{"EAST":{}}});
+    shapes["sample#Schedule"] =
+        json!({"type":"operation","input":{"target":"sample#json_epoch_seconds"}});
+    for postgres in [false, true] {
+        let repo = generate(&model, &Value::Null, postgres).unwrap();
+        assert!(repo.contains("from custom.store.timezone import timezone"));
+        assert!(repo.contains("def _json_dump_epoch_seconds(value: float | datetime) -> str:\n    from datetime import datetime, timezone"));
+        assert!(repo.contains("def _dump_json_epoch_seconds(value: json_epoch_seconds)"));
+        assert!(repo.contains("_json_dump_epoch_seconds(value.until)"));
+        assert!(!repo.contains("\nfrom datetime import datetime, timezone"));
     }
 }
 

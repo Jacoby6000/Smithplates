@@ -68,7 +68,8 @@ pub(super) fn columns(shape: &Value) -> Vec<(&str, &Value)> {
 
 pub(super) struct Shapes<'a> {
     pub models: Vec<&'a str>,
-    pub direct: BTreeSet<&'a str>,
+    direct: BTreeSet<&'a str>,
+    payload_tables: BTreeSet<&'a str>,
     pub aliases: BTreeSet<String>,
     pub enums: BTreeSet<&'a str>,
 }
@@ -140,7 +141,31 @@ impl<'a> Closure<'a> {
     }
 }
 
+fn operation_references(op: &Value) -> impl Iterator<Item = &Value> {
+    [op.get("input"), op.get("output")]
+        .into_iter()
+        .flatten()
+        .chain(op["errors"].as_array().into_iter().flatten())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum ModelUse {
+    Row,
+    Operation,
+    OperationAndPayloadTable,
+}
+
 impl<'a> Shapes<'a> {
+    pub fn model_use(&self, id: &str) -> ModelUse {
+        if !self.direct.contains(id) {
+            ModelUse::Row
+        } else if self.payload_tables.contains(id) {
+            ModelUse::OperationAndPayloadTable
+        } else {
+            ModelUse::Operation
+        }
+    }
+
     pub fn collect(
         shapes: &'a Value,
         tables: &mut Option<Closure<'a>>,
@@ -153,11 +178,7 @@ impl<'a> Shapes<'a> {
         // Operation-bound structures and errors precede the sorted table closure.
         for &id in operations {
             let op = &shapes[id];
-            for reference in [op.get("input"), op.get("output")]
-                .into_iter()
-                .flatten()
-                .chain(op["errors"].as_array().into_iter().flatten())
-            {
+            for reference in operation_references(op) {
                 let id = target(reference)?;
                 if matches!(id, UNIT | DERIVED) {
                     continue;
@@ -204,10 +225,22 @@ impl<'a> Shapes<'a> {
             }
         }
         models.extend(all.models.difference(&direct));
-        all.enums.retain(|id| namespace(id) == namespace(service));
+        // The shared table closure can include unions from other services.
+        // Their validators need local enum modules even in a filtered output.
+        let mut payloads = Closure::default();
+        let unions = models
+            .iter()
+            .copied()
+            .filter(|id| shapes[*id]["type"] == "union")
+            .collect();
+        payloads.walk(shapes, unions)?;
+        all.enums
+            .retain(|id| namespace(id) == namespace(service) || payloads.enums.contains(id));
+        payloads.models.retain(|id| has(&shapes[*id], TABLE));
         Ok(Self {
             models,
             direct,
+            payload_tables: payloads.models,
             aliases: all.aliases,
             enums: all.enums,
         })
@@ -234,6 +267,12 @@ pub(crate) fn uuid_type(v: &View<'_>, id: &str, member: &Value) -> Option<String
     })
 }
 
+fn sparse(shape: &Value, member: &Value, slot: &Value) -> bool {
+    [shape, member, slot]
+        .iter()
+        .any(|s| has(s, "smithy.api#sparse"))
+}
+
 // Collection codecs follow the column, including sparse elements. Alias names
 // can differ, but a UUID must occur at the same depth in the same containers.
 fn compatible_projection<'a>(
@@ -245,23 +284,26 @@ fn compatible_projection<'a>(
     loop {
         let (left, right) = (target(column)?, target(field)?);
         let (a, b) = (uuid_member(shapes, column), uuid_member(shapes, field));
-        if a || b || left == right {
+        if a || b {
             return Ok(a == b);
         }
         let (source, output) = (&shapes[left], &shapes[right]);
         let kind = source["type"].as_str();
-        if matches!(kind, Some("list" | "map" | "set"))
-            && kind == output["type"].as_str()
-            && has(source, "smithy.api#sparse") == has(output, "smithy.api#sparse")
-        {
+        let collection = matches!(kind, Some("list" | "map" | "set"));
+        let child = if kind == Some("map") {
+            "value"
+        } else {
+            "member"
+        };
+        let same_sparsity = !collection
+            || sparse(source, column, &source[child]) == sparse(output, field, &output[child]);
+        if left == right && same_sparsity {
+            return Ok(true);
+        }
+        if collection && kind == output["type"].as_str() && same_sparsity {
             if !seen.insert(left) {
                 return Err(format!("recursive SQL collection {left}"));
             }
-            let child = if kind == Some("map") {
-                "value"
-            } else {
-                "member"
-            };
             column = &source[child];
             field = &output[child];
         } else {
@@ -289,7 +331,7 @@ pub(super) fn insert_tables<'a>(
         for (key, member) in members(&shapes[output]) {
             let column = &shapes[table]["members"][key];
             let uuid = uuid_member(shapes, column);
-            if uuid && nullable(column) && !optional_field(&shapes[output], member) {
+            if uuid && nullable(column) && !member_optional(&shapes[output], member) {
                 return Err(format!(
                     "{output}${key}: nullable UUID column {table}${key} requires an optional insert result field"
                 ));
@@ -317,14 +359,22 @@ pub(super) fn insert_tables<'a>(
     Ok(tables)
 }
 
+pub(crate) fn member_optional(shape: &Value, member: &Value) -> bool {
+    if has(shape, TABLE) {
+        nullable(member)
+    } else {
+        shape["type"] != "union" && !required(member)
+    }
+}
+
 pub(super) fn model(
     v: &View<'_>,
     id: &str,
-    direct: bool,
+    usage: ModelUse,
     insert_table: Option<&str>,
 ) -> Result<Model, String> {
     let shape = v.shape(id);
-    let fields = if direct {
+    let fields = if usage != ModelUse::Row {
         members(shape).collect()
     } else {
         columns(shape)
@@ -332,7 +382,7 @@ pub(super) fn model(
     let fields = fields
         .into_iter()
         .map(|(key, member)| {
-            let optional = optional_field(shape, member);
+            let optional = member_optional(shape, member);
             if let Some(source) = insert_table {
                 let column = &v.shape(source)["members"][key];
                 let uuid = uuid_member(&v.model["shapes"], column);
@@ -345,7 +395,7 @@ pub(super) fn model(
                     });
                 }
             }
-            field(v, key, member, optional, direct)
+            field(v, key, member, optional, usage)
         })
         .collect::<Result<_, _>>()?;
     Ok(Model {
@@ -354,20 +404,12 @@ pub(super) fn model(
     })
 }
 
-fn optional_field(shape: &Value, member: &Value) -> bool {
-    if has(shape, TABLE) {
-        nullable(member)
-    } else {
-        shape["type"] != "union" && !required(member)
-    }
-}
-
 fn nullable(member: &Value) -> bool {
     !required(member) && !has(member, PRIMARY) && !generated(member)
 }
 
 pub(super) fn parameter(v: &View<'_>, key: &str, member: &Value) -> Result<Field, String> {
-    field(v, key, member, nullable(member), false)
+    field(v, key, member, nullable(member), ModelUse::Row)
 }
 
 fn field(
@@ -375,9 +417,9 @@ fn field(
     key: &str,
     member: &Value,
     optional: bool,
-    direct: bool,
+    usage: ModelUse,
 ) -> Result<Field, String> {
-    let mut ty = python_type(v, target(member)?, member, direct, &mut Vec::new())?;
+    let mut ty = python_type(v, target(member)?, member, usage, &mut Vec::new())?;
     if optional {
         ty.push_str(" | None");
     }
@@ -393,11 +435,29 @@ pub(crate) fn annotation(
     member: &Value,
     optional: bool,
 ) -> Result<String, String> {
-    let mut ty = python_type(v, id, member, false, &mut Vec::new())?;
+    let mut ty = python_type(v, id, member, ModelUse::Row, &mut Vec::new())?;
     if optional {
         ty.push_str(" | None");
     }
     Ok(ty)
+}
+
+fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
+    member["traits"]
+        .get("smithy.api#timestampFormat")
+        .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
+        .and_then(Value::as_str)
+}
+
+/// Operation-bound dataclasses expose scalar epoch timestamps as floats.
+pub(crate) fn json_epoch_seconds(v: &View<'_>, owner: &str, member: &Value) -> bool {
+    let id = member["target"].as_str().unwrap_or_default();
+    let shape = v.shape(id);
+    (shape["type"] == "timestamp" || id == "smithy.api#Timestamp")
+        && timestamp_format(member, shape) == Some("epoch-seconds")
+        && v.operations
+            .iter()
+            .any(|op| operation_references(v.shape(op)).any(|slot| slot["target"] == owner))
 }
 
 // Direct service models use Smithy timestamp metadata.
@@ -406,12 +466,17 @@ fn python_type<'a>(
     v: &'a View<'_>,
     id: &'a str,
     member: &Value,
-    direct: bool,
+    usage: ModelUse,
     stack: &mut Vec<&'a str>,
 ) -> Result<String, String> {
     let shape = v.shape(id);
     if id == UNIT {
-        return Ok(if direct { "str" } else { "None" }.into());
+        return Ok(if usage == ModelUse::Row {
+            "None"
+        } else {
+            "str"
+        }
+        .into());
     }
     if let Some(ty) = uuid_type(v, id, member) {
         if shape["type"] != "string" {
@@ -420,6 +485,11 @@ fn python_type<'a>(
         return Ok(ty);
     }
     let kind = shape["type"].as_str().unwrap_or("");
+    // SQL declarations and repository imports use the shape name verbatim.
+    // Applying the general Python naming strategy here would turn id into id_.
+    if matches!(kind, "structure" | "union" | "enum" | "intEnum") {
+        return Ok(name(id).to_owned());
+    }
     if matches!(kind, "list" | "set" | "map") {
         if stack.contains(&id) {
             return Err(format!("recursive SQL collection {id}"));
@@ -427,9 +497,9 @@ fn python_type<'a>(
         stack.push(id);
         let map = kind == "map";
         let inner = &shape[if map { "value" } else { "member" }];
-        let mut ty = python_type(v, target(inner)?, inner, direct, stack)?;
+        let mut ty = python_type(v, target(inner)?, inner, usage, stack)?;
         stack.pop();
-        if has(shape, "smithy.api#sparse") {
+        if sparse(shape, member, inner) {
             ty.push_str(" | None");
         }
         return Ok(if map {
@@ -439,12 +509,14 @@ fn python_type<'a>(
         });
     }
     if kind == "timestamp" || id == "smithy.api#Timestamp" {
-        let format = member["traits"]
-            .get("smithy.api#timestampFormat")
-            .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
-            .and_then(Value::as_str);
-        return match format {
-            Some("epoch-seconds") if direct && stack.is_empty() => Ok("float".into()),
+        return match timestamp_format(member, shape) {
+            // SQL selects return datetime; decoded JSON uses numeric epoch seconds.
+            Some("epoch-seconds") if stack.is_empty() => Ok(match usage {
+                ModelUse::Row => "datetime",
+                ModelUse::Operation => "float",
+                ModelUse::OperationAndPayloadTable => "float | datetime",
+            }
+            .into()),
             Some("epoch-seconds" | "date-time") | None => Ok("datetime".into()),
             Some(other) => Err(format!("unsupported SQL timestamp format {other} on {id}")),
         };

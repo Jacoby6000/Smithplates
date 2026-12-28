@@ -243,7 +243,7 @@ impl Imports {
             blocks.insert(format!("{module}_protocol"), format!("(\n    {result},\n)"));
         }
         for class in &self.enums {
-            blocks.insert(v.strategy.member(class), class.clone());
+            blocks.insert(crate::sql_models::enum_module(v, class), class.clone());
         }
         blocks.insert(
             format!("{}.{module}_{implementation}", v.variant),

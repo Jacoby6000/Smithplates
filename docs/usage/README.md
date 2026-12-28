@@ -17,6 +17,7 @@ for complete projects.
 | [Install the CLI](rust-install.md) · [Run the generator](rust-run.md) | Generate from a projection or Java Smithy `run::` |
 | [Embed in Rust](rust-embedding.md) | Generate files in memory |
 | [SQL](sql-plugin.md) | Generate a schema and repositories, then run migrations and transactions |
+| [Java JPA entities](java-jpa.md) | Generate Jakarta Persistence entities from `@sqlTable` structures |
 | [HTTP](http-plugin.md) | Wire a server or client, [split output](http-plugin.md#split-http-output) and handle [WebSockets](http-plugin.md#websockets) |
 | [SQL and HTTP together](integration.md) | Connect generated routes to repositories |
 | [OpenAPI](openapi.md) | Export a staged projection in a [second build](../contributing/rust-openapi.md) |

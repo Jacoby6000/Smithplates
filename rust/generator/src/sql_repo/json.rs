@@ -1,38 +1,68 @@
 use super::{
     Usage,
     readers::row_args,
-    types::{Type, members, required, variant},
+    types::{Type, members, variant},
 };
 use crate::{View, external::Programs, name};
 use askama::Template;
 use std::collections::BTreeSet;
 
-fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
+#[derive(Clone, Copy, PartialEq)]
+enum Conversion {
+    Dump,
+    Read,
+    Validate,
+}
+
+impl Conversion {
+    fn mapper(self, v: &View<'_>, id: &str) -> String {
+        let class = name(id);
+        if self == Self::Validate && v.shape(id)["type"] == "union" {
+            let suffix = v.strategy.member(class);
+            format!("validate_{}", suffix.strip_suffix('_').unwrap_or(&suffix))
+        } else {
+            format!("_map_to_{class}")
+        }
+    }
+}
+
+fn expression(v: &View<'_>, ty: &Type, value: &str, conversion: Conversion) -> String {
+    let dump = conversion == Conversion::Dump;
+    let local = |variable: &str| {
+        if matches!(ty.leaf(), Type::Model(id) if name(id) == variable) {
+            format!("{variable}_")
+        } else {
+            variable.to_owned()
+        }
+    };
     match ty {
         Type::Uuid(_) if dump => format!("str(_require_uuid({value}))"),
         Type::Uuid(_) => format!(
             "{}.UUID(cast(str, {value}))",
             crate::sql_models::uuid_module(v)
         ),
-        Type::Nullable(inner) => {
-            let item = expression(v, inner, value, dump);
+        Type::Optional(inner) => {
+            let item = expression(v, inner, value, conversion);
             format!("({item} if {value} is not None else None)")
         }
         Type::List(inner) => {
-            let item = expression(v, inner, "item", dump);
+            let var = local("item");
+            let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("[{item} for item in {value}]")
+                format!("[{item} for {var} in {value}]")
             } else {
-                format!("[{item} for item in cast(list[object], {value})]")
+                format!("[{item} for {var} in cast(list[object], {value})]")
             }
         }
         Type::Map(inner) => {
-            let item = expression(v, inner, "mapped_value", dump);
+            let key = local("key");
+            let var = local("mapped_value");
+            let item = expression(v, inner, &var, conversion);
             if dump {
-                format!("{{key: {item} for key, mapped_value in {value}.items()}}")
+                format!("{{{key}: {item} for {key}, {var} in {value}.items()}}")
             } else {
                 format!(
-                    "{{str(key): {item} for key, mapped_value in cast(dict[str, object], {value}).items()}}"
+                    "{{str({key}): {item} for {key}, {var} in cast(dict[str, object], {value}).items()}}"
                 )
             }
         }
@@ -41,7 +71,8 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
             match (v.shape(id)["type"].as_str(), dump) {
                 (Some("structure" | "union"), true) => format!("_dump_{class}({value})"),
                 (Some("structure" | "union"), false) => {
-                    format!("_map_to_{class}(cast(dict[str, object], {value}))")
+                    let mapper = conversion.mapper(v, id);
+                    format!("{mapper}(cast(dict[str, object], {value}))")
                 }
                 (Some("enum" | "intEnum"), true) => format!("{value}.value"),
                 (Some("enum" | "intEnum"), false) => format!("{class}({value})"),
@@ -50,6 +81,10 @@ fn expression(v: &View<'_>, ty: &Type, value: &str, dump: bool) -> String {
             }
         }
         Type::Scalar(s) => match (*s, dump) {
+            ("Unit", true) => "{}".into(),
+            ("Unit", false) => "None".into(),
+            ("EpochSeconds", true) => format!("_json_dump_epoch_seconds({value})"),
+            ("EpochSeconds", false) => format!("_map_json_epoch_seconds({value})"),
             ("Timestamp", true) => format!("_dump_json_timestamp({value})"),
             ("Timestamp", false) => format!("_map_json_timestamp({value})"),
             ("Blob", true) => format!("{value}.hex()"),
@@ -99,26 +134,53 @@ struct Member<'a> {
 #[template(path = "sql_repo/json_model.py.askama", escape = "none")]
 struct Model<'a> {
     class: &'a str,
+    mapper: String,
+    parameter: String,
+    discriminator: String,
+    validate: bool,
     union: bool,
     keys: String,
     fields: Vec<Member<'a>>,
 }
 
-crate::expose!(Model<'_> { class, union, keys, fields });
+crate::expose!(Model<'_> { class, mapper, parameter, discriminator, validate, union, keys, fields });
 crate::expose!(Member<'_> { key, variant, map, dump });
 
-fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, String> {
+fn mapper(
+    v: &View<'_>,
+    id: &str,
+    read: Conversion,
+    programs: &mut Programs,
+) -> Result<String, String> {
     let shape = v.shape(id);
     let class = name(id);
     let union = shape["type"] == "union";
+    let typed = members(shape)
+        .map(|(key, member)| Ok((key, member, Type::json_member(v, id, member)?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    // Union aliases appear only in annotations. Structure constructors and
+    // payload types used in casts or enum conversions need a global lookup.
+    let local = |base: &str| {
+        let mut symbol = base.to_owned();
+        while (!union && symbol == class)
+            || typed.iter().any(|(_, _, ty)| {
+                matches!(ty.leaf(), Type::Model(target) if name(target) == symbol
+                    && !matches!(v.shape(target)["type"].as_str(), Some("structure" | "union")))
+            })
+        {
+            symbol.push('_');
+        }
+        symbol
+    };
+    let parameter = local("data");
+    let discriminator = local("present");
     let mut fields = Vec::new();
-    for (key, member) in members(shape) {
-        let ty = Type::member(v, member)?;
-        let convert = |value: String, dump| {
-            let expr = expression(v, &ty, &value, dump);
+    for (key, member, ty) in typed {
+        let convert = |value: String, conversion| {
+            let expr = expression(v, &ty, &value, conversion);
             let indent = if union { 12 } else { 8 };
-            let prefix = key.len() + if dump { 5 } else { 2 };
-            if union || required(member) {
+            let prefix = key.len() + if conversion == Conversion::Dump { 5 } else { 2 };
+            if !crate::sql_models::member_optional(shape, member) {
                 return comprehension(&expr, indent, prefix);
             }
             let single = format!("({expr} if {value} is not None else None)");
@@ -136,8 +198,8 @@ fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, Str
         fields.push(Member {
             key,
             variant: variant(class, key),
-            map: convert(format!("data[\"{key}\"]"), false),
-            dump: convert(format!("value.{key}"), true),
+            map: convert(format!("{parameter}[\"{key}\"]"), read),
+            dump: convert(format!("value.{key}"), Conversion::Dump),
         });
     }
     let keys = fields
@@ -147,6 +209,10 @@ fn mapper(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, Str
         .join(", ");
     let page = Model {
         class,
+        mapper: read.mapper(v, id),
+        parameter,
+        discriminator,
+        validate: read == Conversion::Validate,
         union,
         keys,
         fields,
@@ -183,6 +249,109 @@ fn signature(function: &str, args: &str, result: &str, single: bool) -> String {
     format!("def {function}(\n    {args}{comma}\n) -> {result}:")
 }
 
+/// Model modules need only the read side of the union's transitive JSON codecs.
+pub(crate) fn union_validators(
+    v: &View<'_>,
+    models: &[&str],
+    mut exports: BTreeSet<String>,
+    programs: &mut Programs,
+) -> Result<Vec<String>, String> {
+    let mut usage = Usage::default();
+    for &id in models {
+        if v.shape(id)["type"] == "union" {
+            usage.reference(v, &Type::Model(id.to_owned()), true)?;
+        }
+    }
+    crate::sql_models::validate_json_outputs(v, &usage.closure)?;
+    for id in &usage.closure {
+        let mapper = Conversion::Validate.mapper(v, id);
+        if !exports.insert(mapper.clone()) {
+            return Err(format!("duplicate SQL union validator {mapper}"));
+        }
+    }
+    // Aliases and enum imports can shadow the decorator at import time
+    // as well as names the mappers resolve at call time.
+    let mut dependencies = vec![
+        "dataclass",
+        "_Mapping",
+        "cast",
+        "ValueError",
+        "len",
+        "sorted",
+        "object",
+        "str",
+    ];
+    dependencies.extend(usage.json_symbols.iter().map(String::as_str));
+    if usage.datetime {
+        dependencies.extend(["datetime", "isinstance"]);
+    }
+    if usage.json_timestamp {
+        dependencies.push("_map_json_timestamp");
+    }
+    if usage.json_epoch {
+        dependencies.extend(["_map_json_epoch_seconds", "int"]);
+    }
+    for dependency in dependencies {
+        if exports.contains(dependency) {
+            return Err(format!(
+                "SQL model shadows union validator dependency {dependency}"
+            ));
+        }
+    }
+    let mut helpers = Vec::new();
+    model_mappings(v, &usage, Conversion::Validate, &mut helpers, programs)?;
+    Ok(helpers)
+}
+
+fn model_mappings(
+    v: &View<'_>,
+    usage: &Usage,
+    read: Conversion,
+    helpers: &mut Vec<String>,
+    programs: &mut Programs,
+) -> Result<(), String> {
+    if usage.json_epoch {
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/json_epoch_seconds.py",
+            include_str!("../../templates/sql_repo/json_epoch_seconds.py"),
+        )?);
+        if read == Conversion::Read {
+            // Reserve _dump_<shape> for the generated structure and union dumpers.
+            if usage.models.contains("_json_dump_epoch_seconds")
+                || usage.enums.contains("_json_dump_epoch_seconds")
+            {
+                return Err("SQL repository model shadows _json_dump_epoch_seconds".into());
+            }
+            helpers.push(programs.verbatim(
+                v,
+                "sql_repo/dump_json_epoch_seconds.py",
+                include_str!("../../templates/sql_repo/dump_json_epoch_seconds.py"),
+            )?);
+        }
+    }
+    if usage.json_timestamp {
+        helpers.push(programs.verbatim(
+            v,
+            "sql_repo/json_timestamp.py",
+            include_str!("../../templates/sql_repo/json_timestamp.py"),
+        )?);
+        if read == Conversion::Read {
+            helpers.push(programs.verbatim(
+                v,
+                "sql_repo/dump_json_timestamp.py",
+                include_str!("../../templates/sql_repo/dump_json_timestamp.py"),
+            )?);
+        }
+    }
+    let mut ids = usage.closure.iter().collect::<Vec<_>>();
+    ids.sort_by_key(|id| (v.shape(id)["type"] == "union", name(id)));
+    for id in ids {
+        helpers.push(mapper(v, id, read, programs)?);
+    }
+    Ok(())
+}
+
 pub(super) fn mappings(
     v: &View<'_>,
     usage: &Usage,
@@ -190,18 +359,7 @@ pub(super) fn mappings(
     helpers: &mut Vec<String>,
     programs: &mut Programs,
 ) -> Result<(), String> {
-    if usage.json_timestamp {
-        helpers.push(programs.verbatim(
-            v,
-            "sql_repo/json_timestamp.py",
-            include_str!("../../templates/sql_repo/json_timestamp.py"),
-        )?);
-    }
-    let mut ids = usage.closure.iter().collect::<Vec<_>>();
-    ids.sort_by_key(|id| (v.shape(id)["type"] == "union", name(id)));
-    for id in ids {
-        helpers.push(mapper(v, id, programs)?);
-    }
+    model_mappings(v, usage, Conversion::Read, helpers, programs)?;
     for ty in usage
         .json
         .values()
@@ -214,7 +372,7 @@ pub(super) fn mappings(
         } else {
             ("json.dumps", "str | None")
         };
-        let dumped = expression(v, ty, "value", true);
+        let dumped = expression(v, ty, "value", Conversion::Dump);
         let mut dump = format!("{encoder}({dumped})");
         if dump.len() + 11 > 120 {
             dump = format!(
@@ -243,7 +401,7 @@ pub(super) fn mappings(
             ),
             postgres,
             dump,
-            map: comprehension(&expression(v, ty, "data", false), 4, 7),
+            map: comprehension(&expression(v, ty, "data", Conversion::Read), 4, 7),
         };
         helpers.push(programs.page(v, "sql_repo/json_collection.py.askama", &page)?);
     }

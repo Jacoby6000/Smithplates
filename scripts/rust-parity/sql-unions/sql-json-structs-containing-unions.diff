@@ -1,0 +1,28 @@
+--- scala/src/generated/example/models/shipment_repository_models.py
++++ rust/src/generated/example/models/shipment_repository_models.py
+@@ -4,0 +5 @@
++from collections.abc import Mapping as _Mapping
+@@ -6,0 +8 @@
++from typing import cast
+@@ -39,0 +42,21 @@
++
++
++def _map_json_timestamp(value: object) -> datetime:
++    if isinstance(value, datetime):
++        return value
++    return datetime.fromisoformat(str(value))
++
++
++def validate_delivery_state(data: _Mapping[str, object]) -> DeliveryState:
++    present = [key for key in ["pending", "delivered"] if key in data]
++    if len(present) != 1:
++        raise ValueError(f"unknown DeliveryState discriminator: {sorted(data.keys())}")
++    if "pending" in data:
++        return DeliveryStatePending(
++            pending=cast(str, data["pending"]),
++        )
++    if "delivered" in data:
++        return DeliveryStateDelivered(
++            delivered=_map_json_timestamp(data["delivered"]),
++        )
++    raise ValueError(f"unknown DeliveryState discriminator: {sorted(data.keys())}")

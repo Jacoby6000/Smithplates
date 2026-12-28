@@ -1,6 +1,6 @@
 use super::shapes::{
-    DERIVED, PRIMARY, TABLE, UNIT, annotation, columns, generated, has, managed_timestamp, members,
-    model, parameter, target,
+    DERIVED, ModelUse, PRIMARY, TABLE, UNIT, annotation, columns, generated, has,
+    managed_timestamp, members, model, parameter, target,
 };
 use super::{Field, Model};
 use crate::{
@@ -110,7 +110,7 @@ pub(super) fn derive(
     } else if input == DERIVED || v.shape(input)["type"] != "structure" {
         return Err(format!("{id}: expected structure input, got {input}"));
     } else {
-        model(v, input, false, None)?.fields
+        model(v, input, ModelUse::Row, None)?.fields
     };
 
     let mut responses = Vec::new();
@@ -209,7 +209,7 @@ fn table_ref<'a>(v: &View<'_>, op: &str, reference: &'a Value) -> Result<&'a str
 }
 
 fn joined_result(v: &View<'_>, op: &str, primary: &str, joins: &[Join]) -> Result<Model, String> {
-    let mut result = model(v, primary, false, None)?;
+    let mut result = model(v, primary, ModelUse::Row, None)?;
     result.name = format!("{}Result", name(op));
     for join in joins {
         let (name, ty) = joined_field(v, join)?;

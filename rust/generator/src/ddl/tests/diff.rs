@@ -263,6 +263,32 @@ fn json_reader_changes_require_a_recipe_even_with_unchanged_storage() {
 }
 
 #[test]
+fn union_payloads_preserve_sparse_json_until_a_reviewed_upgrade() {
+    let mut old = baseline();
+    old["shapes"]["app#Item"]["members"]["action"] =
+        json!({"target":"app#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    old["shapes"]["app#Action"] =
+        json!({"type":"union","members":{"schedule":{"target":"app#Times"}}});
+    old["shapes"]["app#Times"] = json!({"type":"list","member":{"target":"smithy.api#Timestamp"}});
+    let mut config = settings();
+    config["python"]["sql"]["migrationEngine"] = json!({"enabled":true});
+    for path in [
+        "/shapes/app#Times",
+        "/shapes/app#Action/members/schedule",
+        "/shapes/app#Times/member",
+    ] {
+        let mut sparse = old.clone();
+        sparse.pointer_mut(path).unwrap()["traits"] = json!({"smithy.api#sparse":{}});
+        assert_eq!(run(&sparse, &sparse, &config).unwrap().artifacts.len(), 2);
+        let err = run(&sparse, &old, &config).unwrap_err();
+        assert!(
+            err.contains("app#Item$action: persisted JSON shape changed"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn reject_chained_foreign_keys_with_incompatible_postgres_storage() {
     let mut old = baseline();
     old["shapes"]["app#Item"]["members"]["id"] = json!({"target":"smithy.api#String","traits":{

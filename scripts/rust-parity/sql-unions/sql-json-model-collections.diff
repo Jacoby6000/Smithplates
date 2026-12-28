@@ -1,0 +1,45 @@
+--- scala/src/generated/example/models/record_repository_models.py
++++ rust/src/generated/example/models/record_repository_models.py
+@@ -4,0 +5 @@
++from collections.abc import Mapping as _Mapping
+@@ -5,0 +7 @@
++from typing import cast
+@@ -45,0 +48,38 @@
++
++
++def _map_to_Branch(data: _Mapping[str, object]) -> Branch:
++    return Branch(
++        count=cast(int, data["count"]),
++    )
++
++
++def _map_to_Leaf(data: _Mapping[str, object]) -> Leaf:
++    return Leaf(
++        text=cast(str, data["text"]),
++    )
++
++
++def validate_choice(data: _Mapping[str, object]) -> Choice:
++    present = [key for key in ["branch", "text"] if key in data]
++    if len(present) != 1:
++        raise ValueError(f"unknown Choice discriminator: {sorted(data.keys())}")
++    if "branch" in data:
++        return ChoiceBranch(
++            branch=_map_to_Branch(cast(dict[str, object], data["branch"])),
++        )
++    if "text" in data:
++        return ChoiceText(
++            text=cast(str, data["text"]),
++        )
++    raise ValueError(f"unknown Choice discriminator: {sorted(data.keys())}")
++
++
++def validate_singleton_choice(data: _Mapping[str, object]) -> SingletonChoice:
++    present = [key for key in ["leaf"] if key in data]
++    if len(present) != 1:
++        raise ValueError(f"unknown SingletonChoice discriminator: {sorted(data.keys())}")
++    if "leaf" in data:
++        return SingletonChoiceLeaf(
++            leaf=_map_to_Leaf(cast(dict[str, object], data["leaf"])),
++        )
++    raise ValueError(f"unknown SingletonChoice discriminator: {sorted(data.keys())}")

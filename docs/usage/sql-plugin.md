@@ -459,3 +459,45 @@ transitive dump/read helpers; nullable members and nullable columns retain `None
 Timestamps use ISO-8601 strings, decimals use exact decimal strings, and blobs use
 hexadecimal strings inside JSON, reconstructed as `datetime`, `Decimal`, and
 `bytes` on reads. Empty collections remain distinct from SQL NULL.
+
+### Decoded union columns
+
+For custom queries, call `validate_<union>` in the generated service models
+module before constructing a row. For example, `JobRepository` with an
+`@sqlJson` column `action: Action` generates `validate_action`:
+
+```python
+import json
+
+from generated.example.models import job_repository_models as models
+from pydantic import TypeAdapter
+
+decoded = json.loads('{"copy": {"source": "input.txt"}}')
+job = models.Job(id="job-1", action=models.validate_action(decoded))
+assert TypeAdapter(models.Job).dump_python(job, mode="json")["action"] == decoded
+```
+
+Pass an already decoded mapping directly. The helper constructs the variant
+and nested dataclasses using the same JSON conversions as SQLite and
+PostgreSQL. It raises `ValueError` unless exactly one known member is present.
+Additional unknown keys are ignored. As in repository reads, supply all
+structure fields, using `None` for nulls. Scalar constraints are unchecked.
+For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
+Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
+For operation inputs and outputs, JSON readers convert scalar `epoch-seconds`
+fields from numbers or ISO timestamps to `float`. A derived SQL select returns
+those columns as `datetime`. Tables used as both operation models and union
+payloads annotate those fields as `float | datetime`. You can put that row directly into a union:
+repository JSON writes accept both representations and store UTC ISO timestamps.
+Naive datetimes are treated as UTC.
+Generation rejects model names that shadow validators or their dependencies.
+Each service package includes the enums needed by its union validators,
+including those declared in other namespaces. Enum modules named `models`
+or matching an enabled dialect (`sqlite` or `postgres`) receive an `_enum`
+suffix to keep those packages importable. Python keywords in module paths receive a trailing
+underscore. Payloads and generated variants must have distinct Python names.
+Sparse lists and maps preserve
+`None` elements and values. When removing `@sparse` from a stored union
+payload, [review the migration](#manual-revisions) and handle existing
+JSON nulls before switching readers.
+The helper itself needs neither Pydantic nor a database driver.

@@ -5,7 +5,7 @@ use crate::sql_ir::{self, Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
     model::Service,
     name,
-    sql_models::{Imports, annotation},
+    sql_models::{Imports, annotation, member_optional},
 };
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -148,7 +148,7 @@ pub(super) fn build(v: &View<'_>) -> Result<Protocol> {
                     let target = m["target"]
                         .as_str()
                         .ok_or_else(|| format!("{}: missing target for {key}", op.id))?;
-                    let optional = m["traits"].get("smithy.api#required").is_none();
+                    let optional = member_optional(v.shape(&op.input), m);
                     Ok(Rc::new(Parameter {
                         name: key.clone(),
                         ty: annotation(v, target, m, optional)?,

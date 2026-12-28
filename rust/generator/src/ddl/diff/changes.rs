@@ -218,9 +218,13 @@ fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
         if before["target"] != after["target"]
             || schema::uuid_member(&old["shapes"], before)
                 != schema::uuid_member(&new["shapes"], after)
-            || ["smithy.api#required", "smithy.api#enumValue"]
-                .iter()
-                .any(|key| before["traits"][key] != after["traits"][key])
+            || [
+                "smithy.api#required",
+                "smithy.api#enumValue",
+                "smithy.api#sparse",
+            ]
+            .iter()
+            .any(|key| before["traits"][key] != after["traits"][key])
         {
             return true;
         }

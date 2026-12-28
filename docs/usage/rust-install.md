@@ -90,6 +90,11 @@ the reviewed run and [verify the manifest](../contributing/rust-distribution.md#
 before use. Each entry has an `asset` filename and `sha256`. Byte sizes
 are in `smithplates-assets.json`. Import all five `models` before projection.
 
+For discovery, `languages` lists the bundled outputs: `java` (JPA entities),
+`python` (SQL, HTTP servers and clients), `rust` and `typescript` (HTTP clients).
+`keywords` lists `http`, `jpa` and `sql`. `documentation` links to the
+[usage guides](README.md). Use `plugins[0].targets` to check host support.
+
 The `smithplates` plugin uses `smithy-run-v1`. Select the executable for
 `x86_64-unknown-linux-gnu` and run it from an empty output directory with
 these arguments:

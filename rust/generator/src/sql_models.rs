@@ -12,8 +12,8 @@ mod tests;
 
 use operations::Operation;
 pub(crate) use operations::joined_field;
-use shapes::{Closure, Shapes, members};
-pub(crate) use shapes::{annotation, uuid_module, uuid_type};
+use shapes::{Closure, ModelUse, Shapes, members};
+pub(crate) use shapes::{annotation, json_epoch_seconds, member_optional, uuid_module, uuid_type};
 
 pub(crate) fn validate_json_outputs(v: &View<'_>, json: &BTreeSet<String>) -> Result<(), String> {
     let shapes = &v.model["shapes"];
@@ -35,12 +35,27 @@ pub(crate) fn validate_json_outputs(v: &View<'_>, json: &BTreeSet<String>) -> Re
     Ok(())
 }
 
+/// A sibling module takes precedence over a Python namespace package.
+pub(crate) fn enum_module(v: &View<'_>, class: &str) -> String {
+    // Resolve Python keywords before adding the extension. Keep id.py:
+    // id is a builtin, so it is legal in an import path.
+    let module = v.strategy.member(class);
+    match module.as_str() {
+        "id_" if class.eq_ignore_ascii_case("id") => "id".into(),
+        "models" => "models_enum".into(),
+        "sqlite" | "postgres" if v.settings["sql"][&module]["enable"] == true => {
+            format!("{module}_enum")
+        }
+        _ => module,
+    }
+}
+
 /// Shared by services in one Python output plan. Package imports and operation
 /// bindings still come from the individual service view.
 pub(crate) struct Cache<'a> {
     shapes: &'a Value,
     tables: Option<Closure<'a>>,
-    definitions: HashMap<(&'a str, bool, Option<&'a str>), Definition>,
+    definitions: HashMap<(&'a str, ModelUse, Option<&'a str>), Definition>,
 }
 
 enum Definition {
@@ -93,6 +108,7 @@ struct Models<'a> {
     aliases: BTreeSet<String>,
     unions: Vec<&'a Union>,
     structures: Vec<&'a Model>,
+    validators: Vec<String>,
 }
 
 #[derive(Template)]
@@ -119,7 +135,7 @@ pub(crate) struct LocalImport {
     pub models: BTreeSet<String>,
 }
 
-crate::expose!(Models<'_> { imports, aliases, unions, structures });
+crate::expose!(Models<'_> { imports, aliases, unions, structures, validators });
 crate::expose!(Protocol<'_> { imports, service, results, operations });
 crate::expose!(Imports {
     uuid,
@@ -168,9 +184,9 @@ impl Imports {
         for &id in &shapes.enums {
             let class = name(id);
             if used.contains(class) {
-                let module = v.strategy.file(class);
+                let module = enum_module(v, class);
                 local.insert(
-                    format!("{}.{}", v.package, module.trim_end_matches(".py")),
+                    format!("{}.{module}", v.package),
                     LocalImport {
                         class: Some(class.to_owned()),
                         models: BTreeSet::new(),
@@ -230,16 +246,16 @@ impl<'a> Cache<'a> {
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v.service, &ops)?;
         let body = match v.template {
             "models/models.ssp" => {
-                // Direct service shapes use declaration order and Smithy timestamp
-                // and collection semantics. Other services can use the same ID as a SQL row.
+                // The same shape can use different timestamp and RETURNING
+                // annotations across services.
                 let returning = shapes::insert_tables(self.shapes, &ops)?;
                 let keys = shapes
                     .models
                     .iter()
-                    .map(|&id| (id, shapes.direct.contains(id), returning.get(id).copied()));
-                for (id, direct, table) in keys.clone() {
-                    if let Entry::Vacant(slot) = self.definitions.entry((id, direct, table)) {
-                        let model = shapes::model(v, id, direct, table)?;
+                    .map(|&id| (id, shapes.model_use(id), returning.get(id).copied()));
+                for (id, usage, table) in keys.clone() {
+                    if let Entry::Vacant(slot) = self.definitions.entry((id, usage, table)) {
+                        let model = shapes::model(v, id, usage, table)?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
                         } else {
@@ -268,8 +284,38 @@ impl<'a> Cache<'a> {
                     !structures.is_empty() || !unions.is_empty(),
                     false,
                 );
+                if imports.dataclass && shapes.aliases.contains("dataclass") {
+                    return Err("SQL UUID alias shadows dataclass decorator".into());
+                }
+                let validators = if unions.is_empty() {
+                    Vec::new()
+                } else {
+                    let names = shapes
+                        .models
+                        .iter()
+                        .chain(&shapes.enums)
+                        .map(|id| name(id))
+                        .chain(shapes.aliases.iter().map(String::as_str))
+                        .chain(
+                            unions
+                                .iter()
+                                .flat_map(|u| &u.variants)
+                                .map(|m| m.name.as_str()),
+                        );
+                    let mut exports = BTreeSet::new();
+                    for symbol in names {
+                        if !exports.insert(symbol.to_owned()) {
+                            return Err(format!(
+                                "duplicate SQL model export {symbol} in {}",
+                                v.service
+                            ));
+                        }
+                    }
+                    crate::sql_repo::union_validators(v, &shapes.models, exports, programs)?
+                };
                 let page = Models {
                     imports,
+                    validators,
                     aliases: shapes.aliases,
                     unions,
                     structures,
@@ -367,6 +413,9 @@ fn enum_artifacts(
     ids.into_iter()
         .map(|id| {
             let shape = v.shape(id);
+            if name(id) != "id" && v.strategy.class(name(id)) != name(id) {
+                return Err(format!("SQL enum {id} uses a reserved Python class name"));
+            }
             let integer = shape["type"] == "intEnum";
             let mut values = BTreeMap::new();
             for (key, member) in members(shape) {
@@ -389,7 +438,7 @@ fn enum_artifacts(
                 values,
             };
             let content = programs.page(v, "sql_models/enum.py.askama", &page)?;
-            let path = format!("{ns}/{}", v.strategy.file(name(id)));
+            let path = format!("{ns}/{}.py", enum_module(v, name(id)));
             Ok((path, format!("{}\n", content.trim_end())))
         })
         .collect()

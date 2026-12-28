@@ -40,12 +40,19 @@ pub(super) enum Type {
     Model(String),
     List(Box<Type>),
     Map(Box<Type>),
-    Nullable(Box<Type>),
+    Optional(Box<Type>),
 }
 
 crate::expose!(self::Type {} computed { python: Text });
 
 impl Type {
+    pub fn json_member(v: &View<'_>, owner: &str, member: &Value) -> Result<Self, String> {
+        if crate::sql_models::json_epoch_seconds(v, owner, member) {
+            return Ok(Self::Scalar("EpochSeconds"));
+        }
+        Self::member(v, member)
+    }
+
     pub fn member(v: &View<'_>, member: &Value) -> Result<Self, String> {
         Self::resolve(v, member, &mut Vec::new())
     }
@@ -56,6 +63,9 @@ impl Type {
         path: &mut Vec<&'a str>,
     ) -> Result<Self, String> {
         let id = target(member)?;
+        if id == "smithy.api#Unit" {
+            return Ok(Self::Scalar("Unit"));
+        }
         let shape = v.shape(id);
         if let Some(ty) = crate::sql_models::uuid_type(v, id, member) {
             return Ok(Self::Uuid(ty));
@@ -79,9 +89,13 @@ impl Type {
                 }
                 path.push(id);
                 let child = if ty == "list" { "member" } else { "value" };
-                let mut inner = Box::new(Self::resolve(v, &shape[child], path)?);
-                if has(shape, "smithy.api#sparse") {
-                    inner = Box::new(Self::Nullable(inner));
+                let slot = &shape[child];
+                let mut inner = Box::new(Self::resolve(v, slot, path)?);
+                if [shape, member, slot]
+                    .iter()
+                    .any(|s| has(s, "smithy.api#sparse"))
+                {
+                    inner = Box::new(Self::Optional(inner));
                 }
                 path.pop();
                 return Ok(if ty == "list" {
@@ -98,7 +112,7 @@ impl Type {
 
     pub fn leaf(&self) -> &Self {
         match self {
-            Self::List(inner) | Self::Map(inner) | Self::Nullable(inner) => inner.leaf(),
+            Self::List(inner) | Self::Map(inner) | Self::Optional(inner) => inner.leaf(),
             _ => self,
         }
     }
@@ -108,17 +122,18 @@ impl Type {
             Self::Uuid(ty) => ty.clone(),
             Self::List(inner) => format!("list[{}]", inner.python()),
             Self::Map(inner) => format!("dict[str, {}]", inner.python()),
-            Self::Nullable(inner) => format!("{} | None", inner.python()),
+            Self::Optional(inner) => format!("{} | None", inner.python()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => match *ty {
                 "String" => "str",
                 "Integer" | "Long" | "BigInteger" => "int",
-                "Float" | "Double" => "float",
+                "Float" | "Double" | "EpochSeconds" => "float",
                 "BigDecimal" => "Decimal",
                 "Blob" => "bytes",
                 "Boolean" => "bool",
                 "Timestamp" => "datetime",
                 "Document" => "object",
+                "Unit" => "None",
                 other => other,
             }
             .into(),
@@ -131,7 +146,7 @@ impl Type {
             Self::Uuid(ty) => format!("Uuid[{ty}]"),
             Self::List(inner) => format!("List[{}]", inner.sql_name()),
             Self::Map(inner) => format!("Map[String, {}]", inner.sql_name()),
-            Self::Nullable(inner) => format!("Nullable[{}]", inner.sql_name()),
+            Self::Optional(inner) => format!("Optional[{}]", inner.sql_name()),
             Self::Model(id) => name(id).into(),
             Self::Scalar(ty) => (*ty).into(),
         }

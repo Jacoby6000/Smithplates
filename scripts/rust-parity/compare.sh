@@ -68,14 +68,32 @@ compare() {
     echo "Formatter failed; see format.log"
     return 1
   }
+  # Require the exact additions to these pinned Scala fixtures, including
+  # their paths. Keep the generated output intact for the language harness.
+  local delta=
+  case "$key" in
+    python/sql-derive-select-one-join-json-columns|python/sql-json-model-collections|\
+    python/sql-json-nested-structure-closure|python/sql-json-structs-containing-unions)
+      delta="scripts/rust-parity/sql-unions/${key#python/}.diff"
+      : > "$run/changes" || return 1
+      ;;
+  esac
   while IFS= read -r path; do
     [[ -f "$actual/$path" ]] || continue
+    if [[ -n "$delta" ]]; then
+      diff -U0 --label "scala/$path" --label "rust/$path" "$expected/$path" "$actual/$path" \
+        >> "$run/changes" || [[ $? == 1 ]] || return 1
+      continue
+    fi
     reference="$expected/$path"
     if [[ -f "$report/reviewed/$reference" ]]; then
       reference="$report/reviewed/$reference"
     fi
     diff -u "$reference" "$actual/$path" || different=1
   done < "$run/expected.paths"
+  if [[ -n "$delta" ]]; then
+    diff -u "$delta" "$run/changes" || different=1
+  fi
   return "$different"
 }
 

@@ -1,16 +1,16 @@
-def _map_to_{{ class }}(data: dict[str, object]) -> {{ class }}:
-{% if union %}    present = [key for key in [{{ keys }}] if key in data]
-    if len(present) != 1:
-        raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
-{% for field in fields %}    if "{{ field.key }}" in data:
+def {{ mapper }}({{ parameter }}: {% if validate %}_Mapping{% else %}dict{% endif %}[str, object]) -> {{ class }}:
+{% if union %}    {{ discriminator }} = [key for key in [{{ keys }}] if key in {{ parameter }}]
+    if len({{ discriminator }}) != 1:
+        raise ValueError(f"unknown {{ class }} discriminator: {sorted({{ parameter }}.keys())}")
+{% for field in fields %}    if "{{ field.key }}" in {{ parameter }}:
         return {{ field.variant }}(
             {{ field.key }}={{ field.map }},
         )
-{% endfor %}    raise ValueError(f"unknown {{ class }} discriminator: {sorted(data.keys())}")
+{% endfor %}    raise ValueError(f"unknown {{ class }} discriminator: {sorted({{ parameter }}.keys())}")
 {% else %}    return {{ class }}(
 {% for field in fields %}        {{ field.key }}={{ field.map }},
 {% endfor %}    )
-{% endif %}
+{% endif %}{% if !validate %}
 
 def _dump_{{ class }}(value: {{ class }}) -> dict[str, object]:
 {% if union %}{% for field in fields %}    if isinstance(value, {{ field.variant }}):
@@ -19,4 +19,4 @@ def _dump_{{ class }}(value: {{ class }}) -> dict[str, object]:
 {% else %}    return {
 {% for field in fields %}        "{{ field.key }}": {{ field.dump }},
 {% endfor %}    }
-{% endif %}
+{% endif %}{% endif %}

@@ -50,6 +50,12 @@ impl Generation {
 
 pub type Inspection<'a> = Option<(&'a str, &'a mut Vec<Value>)>;
 
+#[derive(Default)]
+struct OutputNames {
+    enum_modules: BTreeSet<PathBuf>,
+    java_names: BTreeMap<String, crate::jpa::Names>,
+}
+
 pub fn generate(
     model: &Value,
     config: &Value,
@@ -57,6 +63,7 @@ pub fn generate(
     mut inspect: Inspection<'_>,
 ) -> Result<Generation> {
     let mut result = Generation::default();
+    let mut output_names = OutputNames::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
         // A pre-existing Java HTTP deck owns its conventions independently
@@ -119,7 +126,6 @@ pub fn generate(
             result.warnings.extend(warnings);
             let section = &settings[feature];
             let sql = feature == "sql";
-            let mut java_names = BTreeMap::new();
             for (index, entry) in section["outputs"]
                 .as_array()
                 .ok_or("missing outputs")?
@@ -201,11 +207,28 @@ pub fn generate(
                         sql,
                         &mut inspect,
                         &mut programs,
-                        &mut java_names,
+                        &mut output_names,
                     )
                     .map_err(|e| format!("{language}.{feature}.outputs[{index}] {role}: {e}"))?;
                 }
             }
+        }
+    }
+    // A later output can add a namespace package beside an earlier enum
+    // module, or vice versa. Check the complete tree before publication.
+    for module in output_names.enum_modules {
+        let package = module.with_extension("");
+        if result
+            .artifacts
+            .range(package.clone()..)
+            .take_while(|(path, _)| path.starts_with(&package))
+            .any(|(path, _)| path.extension().is_some_and(|ext| ext == "py"))
+        {
+            return Err(format!(
+                "SQL enum module '{}' shadows package '{}'",
+                module.display(),
+                package.display()
+            ));
         }
     }
     Ok(result)
@@ -253,7 +276,7 @@ impl Plan<'_> {
         sql: bool,
         inspect: &mut Inspection<'_>,
         programs: &mut Programs,
-        java_names: &mut BTreeMap<String, crate::jpa::Names>,
+        output_names: &mut OutputNames,
     ) -> Result<()> {
         let mut paths = BTreeMap::new();
         let mut jobs = vec![];
@@ -289,7 +312,8 @@ impl Plan<'_> {
                         .as_str()
                         .unwrap_or_default()
                         .trim_end_matches('/');
-                    java_names
+                    output_names
+                        .java_names
                         .entry(root.into())
                         .or_default()
                         .register(&entity)?;
@@ -332,6 +356,7 @@ impl Plan<'_> {
                     if paths.contains_key(&path) {
                         return Err(format!("Duplicate resolved output path '{path}'"));
                     }
+                    output_names.enum_modules.insert(PathBuf::from(&path));
                     result.insert(&path, text.into_bytes())?;
                 }
             }
