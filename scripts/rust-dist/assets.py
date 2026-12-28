@@ -8,6 +8,7 @@ from pathlib import Path
 
 INVENTORY = "smithplates-assets.json"
 MANIFEST = "rusty-smithy.json"
+BUNDLED_LANGUAGES = ("java", "python", "rust", "typescript")
 BASELINE = "x86_64-unknown-linux-gnu"
 NATIVE_TARGETS = (
     BASELINE,

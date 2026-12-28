@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enable [ordered Python SQL migrations](docs/usage/sql-plugin.md#ordered-migrations)
   for SQLite and PostgreSQL to track file history and detect schema drift.
 - Linux distribution dry runs stage the [standalone CLI and five trait IDLs](docs/usage/rust-install.md#verify-standalone-files)
-  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest).
+  with SHA-256 digests, byte sizes and a [verified executable manifest](docs/usage/rust-install.md#inspect-the-dry-run-manifest)
+  listing bundled languages, keywords and a link to the usage guides.
 - Python SQL model modules expose [`validate_<union>`](docs/usage/sql-plugin.md#decoded-union-columns)
   for decoded JSON from custom queries.
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
