@@ -2,11 +2,8 @@
 use super::{Context, Data, Result, Term, Type, View, schema};
 use serde_json::{Value, json};
 
-pub fn inspect(v: &View<'_>) -> Result<Value> {
-    let v = &Context {
-        view: v,
-        sql_names: &Default::default(),
-    };
+pub fn inspect(v: &View<'_>, sql: &crate::sql_models::SqlContext<'_>) -> Result<Value> {
+    let v = &Context { view: v, sql };
     let mut types = json!({});
     let mut values = json!({});
     let mut roots = vec![

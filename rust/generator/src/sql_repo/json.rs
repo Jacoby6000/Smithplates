@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{View, external::Programs, name, sql_models::SqlView};
 use askama::Template;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Conversion {
@@ -256,7 +256,7 @@ pub(crate) fn union_validators(
     v: &SqlView<'_>,
     models: &[&str],
     mut exports: BTreeSet<String>,
-    returning: &HashMap<&str, &str>,
+    projections: &crate::sql_models::Projections<'_>,
     programs: &mut Programs,
 ) -> Result<Vec<String>, String> {
     let mut usage = Usage::default();
@@ -265,7 +265,7 @@ pub(crate) fn union_validators(
             usage.reference(v, &Type::Model(id.to_owned()), true)?;
         }
     }
-    crate::sql_models::validate_json_outputs(v, &usage.closure, returning)?;
+    crate::sql_models::validate_json_outputs(&usage.closure, projections)?;
     for id in &usage.closure {
         let mapper = Conversion::Validate.mapper(v, id);
         if !exports.insert(mapper.clone()) {

@@ -247,14 +247,54 @@ fn uuid_keys_follow_renamed_foreign_key_chains_and_stop_at_cycles() {
     assert!(files[1].1.contains("middle_pk UUID NOT NULL"));
     assert_eq!(files[1].1.matches("gen_random_uuid()").count(), 1);
     let shapes = &model["shapes"];
-    assert!(super::uuid_member(
-        shapes,
-        &shapes["app#Child"]["members"]["parent"]
-    ));
-    assert!(!super::uuid_member(
-        shapes,
-        &shapes["app#Cycle"]["members"]["id"]
-    ));
+    let ddl = super::Schema::extract(&model).unwrap();
+    assert!(
+        ddl.sources
+            .uuid_member(shapes, &shapes["app#Child"]["members"]["parent"])
+    );
+    assert!(
+        !ddl.sources
+            .uuid_member(shapes, &shapes["app#Cycle"]["members"]["id"])
+    );
+}
+
+#[test]
+fn ddl_memoizes_positive_and_negative_suffixes_for_python_in_either_order() {
+    const SIZE: usize = 400;
+    for uuid in [false, true] {
+        for reverse in [false, true] {
+            let mut shapes = json!({});
+            for n in 0..SIZE {
+                let i = if reverse { SIZE - n - 1 } else { n };
+                let mut key = if i == 0 {
+                    json!({"target":"smithy.api#String","traits":{}})
+                } else {
+                    fk(&format!("app#Row{}", i - 1))
+                };
+                key["traits"]["smithplates.codegen.sql#sqlPrimaryKey"] = json!({});
+                if i == 0 && uuid {
+                    key["traits"]["smithplates.codegen.sql#sqlUuid"] = json!({});
+                }
+                shapes[format!("app#Row{i}")] = table(&format!("rows{i}"), json!({"id":key}));
+            }
+            let model = model(shapes);
+            let ddl = super::Schema::extract(&model).unwrap();
+            let shapes = &model["shapes"];
+            for i in 1..SIZE {
+                let current = &shapes[format!("app#Row{i}")]["members"]["id"];
+                let prior = &shapes[format!("app#Row{}", i - 1)]["members"]["id"];
+                let (source, uncached) = ddl.sources.resolve(shapes, prior);
+                assert!(uncached.is_empty(), "uncached FK path at {i}");
+                let expected = if uuid {
+                    &shapes["app#Row0"]["members"]["id"]
+                } else {
+                    prior
+                };
+                assert!(std::ptr::eq(source, expected));
+                assert_eq!(ddl.sources.uuid_member(shapes, current), uuid);
+            }
+        }
+    }
 }
 
 #[test]

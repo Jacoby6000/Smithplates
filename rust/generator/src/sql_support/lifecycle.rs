@@ -105,6 +105,9 @@ impl<'a> Operation<'a> {
     fn call(self, v: &View<'_>, args: String) -> Call {
         let output = v.shape(self.output);
         let field = output["members"].as_object().and_then(|members| {
+            if output["type"] != "structure" {
+                return None;
+            }
             if self.kind == Kind::Insert {
                 for key in samples::fields(v.shape(self.table)) {
                     if key.primary() && members.contains_key(key.name) {
@@ -269,9 +272,15 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
         .find(|f| f.primary())
         .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
     let key = primary.name;
-    let uuid = crate::ddl::uuid_member(&v.model["shapes"], primary.member);
+    let uuid = v.uuid_member(primary.member);
+    let enum_key = matches!(
+        v.shape(primary.target())["type"].as_str(),
+        Some("enum" | "intEnum")
+    );
     let key_type = if uuid {
         imports.uuid_type(v)
+    } else if enum_key {
+        name(primary.target()).into()
     } else {
         "str".into()
     };
@@ -283,11 +292,14 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
         class.to_owned()
     };
     let params = insert.parameters(v);
-    let caller_uuid = (uuid && !primary.managed()).then_some(primary).or_else(|| {
-        params.iter().copied().find(|f| {
-            f.unique() && !f.optional() && crate::ddl::uuid_member(&v.model["shapes"], f.member)
-        })
-    });
+    let caller_key = ((uuid || enum_key) && !primary.managed())
+        .then_some(primary)
+        .or_else(|| {
+            params
+                .iter()
+                .copied()
+                .find(|f| f.unique() && !f.optional() && v.uuid_member(f.member))
+        });
     let initial = samples::sample(v, &params, false, &mut imports)?;
     let mut updated_assertions = Vec::new();
     let update = if let Some(op) = find(Kind::Update) {
@@ -331,7 +343,7 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
         migration_class,
         migration_module: format!("{}.{}.{migration_driver}_migrations", v.package, v.variant),
         directory: directory(v),
-        setup: seeds::statements(v, insert.table, caller_uuid)?,
+        setup: seeds::statements(v, insert.table, caller_key)?,
         insert: insert.call(v, initial.arguments.join(", ")),
         key,
         key_type,

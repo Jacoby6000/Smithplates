@@ -4,7 +4,19 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 fn render(v: &View<'_>, root: &Path) -> super::Result<String> {
-    Programs::default().render(v, root)
+    let mut programs = Programs::default();
+    let sql;
+    if v.role == "sql" {
+        let selected = crate::model::Service {
+            id: v.service.into(),
+            operations: v.operations.to_vec(),
+        };
+        let (schema, ddl) = crate::sql_ir::extract_with_ddl(v.model, &[selected])?;
+        sql = schema;
+        programs.sql.schema = Some(&sql);
+        programs.sql.sources = ddl.sources;
+    }
+    programs.render(v, root)
 }
 
 fn example(run: impl FnOnce(View<'_>, &Path)) {
@@ -264,7 +276,7 @@ fn traits_bindings_and_whitespace() {
             "\"greeting\"demo#Itemstructure\n{{ no_interpolation }}\n"
         );
         assert_eq!(
-            inspect(&v).unwrap()["values"]["model"]["fields"][0]["ty"],
+            inspect(&v, &Default::default()).unwrap()["values"]["model"]["fields"][0]["ty"],
             "Option<String>"
         );
         v.subject = Some("demo#GetItem");

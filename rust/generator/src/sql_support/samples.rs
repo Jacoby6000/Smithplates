@@ -131,7 +131,7 @@ pub(super) fn sample(
         let path = format!("{fetched}.{key}");
         let expr = if param.optional() {
             "None".into()
-        } else if crate::ddl::uuid_member(&v.model["shapes"], param.member) {
+        } else if v.uuid_member(param.member) {
             sampler.literal(param.member, param.column())?
         } else {
             sampler.literal(param.member, key)?
@@ -190,7 +190,7 @@ impl Sampler<'_, '_> {
         let suffix = suffix(seed, self.updated);
         let number = if self.updated { "7.0" } else { "3.5" };
         let value = match shape["type"].as_str().unwrap_or_default() {
-            "string" if crate::ddl::uuid_member(&self.v.model["shapes"], member) => {
+            "string" if self.v.uuid_member(member) => {
                 format!(
                     "{}(\"{}\")",
                     self.imports.uuid_type(self.v),
@@ -253,7 +253,7 @@ impl Sampler<'_, '_> {
             }
             "map" => {
                 let inner = self.literal(&shape["value"], seed)?;
-                let key = if crate::ddl::uuid_member(&self.v.model["shapes"], &shape["key"]) {
+                let key = if self.v.uuid_member(&shape["key"]) {
                     self.literal(&shape["key"], "key")?
                 } else {
                     "\"integration-key\"".into()

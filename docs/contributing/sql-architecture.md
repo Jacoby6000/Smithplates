@@ -128,13 +128,15 @@ runners through `templateDirectory`.
 
 ## Change map
 
-`ddl::uuid_member` follows the same foreign-key chain as DDL.
-Use it for Python models, repository bindings and generated test values.
-Insert wrappers also need the source table: a plain `String` result can
-return a UUID column. `insert_tables` checks UUID nullability, collection
-projections and table models. Cache UUID presence by target for each pass;
-check the referring member's UUID and sparsity traits separately. Both
-protocols use the insert projection for concrete inputs. `validate_json_outputs`
+`ddl::UuidSources` caches the terminal UUID source or its absence for
+each foreign-key chain. DDL retains the immediate constraint target and
+one-hop storage for non-UUID columns. Python models, repository bindings,
+generated test values and migration checks share the projection's cache.
+`sql_models::shapes::projections` uses the query IR for structured insert
+results, `@sqlUpdate` inputs and select predicates. Both protocols and
+dataclasses use the same inferred fields. Scalar inserts keep the resolved
+primary key. Check UUID nullability only for returned values. Cache UUID
+presence by target and check member traits separately. `validate_json_outputs`
 uses the same projection as the models to reject an inferred
 UUID when the same field would use a JSON string codec. `Type::sql_name`
 tags UUIDs in map keys and collection values so an alias named `String`

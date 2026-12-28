@@ -134,7 +134,12 @@ impl Usage {
         Ok(())
     }
 
-    fn collect(v: &SqlView<'_>, queries: &[Query], postgres: bool) -> Result<Self, String> {
+    fn collect(
+        v: &SqlView<'_>,
+        queries: &[Query],
+        postgres: bool,
+        sql: &crate::sql_ir::Schema,
+    ) -> Result<Self, String> {
         let mut usage = Self::default();
         for q in queries {
             usage.class |= q.class_row();
@@ -183,7 +188,7 @@ impl Usage {
             }
         }
         if !usage.closure.is_empty() {
-            crate::sql_models::validate_json_outputs(v, &usage.closure, &v.insert_tables()?)?;
+            crate::sql_models::validate_json_outputs(&usage.closure, &v.projections(sql)?)?;
         }
         Ok(usage)
     }
@@ -376,11 +381,11 @@ pub fn render(
         ),
         other => return Err(format!("unsupported SQL repository template: {other}")),
     };
-    let v = &programs.sql_names.view(v);
+    let v = &programs.sql.view(v);
     let service = name(v.service);
     let otel = Telemetry::new(v);
     let queries = query::plan(v, postgres, sql)?;
-    let usage = Usage::collect(v, &queries, postgres)?;
+    let usage = Usage::collect(v, &queries, postgres, sql)?;
     let imports = usage.imports(v, postgres, &otel, !queries.is_empty())?;
     let mut body = format!(
         "{} Generated from {} by sql-service-codegen. Do not edit by hand.\nfrom __future__ import annotations\n\n{imports}\n\nclass {service}{implementation}Service({service}ServiceProtocol[{transaction}]):\n    def __init__(self, connection: {connection}) -> None:\n        super().__init__()\n        self._connection = connection",

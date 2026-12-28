@@ -27,16 +27,16 @@ type Scope = Vec<(String, Type)>;
 /// One language in one generation. The planner groups jobs by artifact,
 /// so keep only the last custom deck program and the fixed set of pages.
 #[derive(Default)]
-pub(crate) struct Programs {
+pub(crate) struct Programs<'a> {
     deck: Option<DeckProgram>,
     pages: HashMap<&'static str, (Type, Block)>,
     protected_http: bool,
-    pub(crate) sql_names: crate::sql_models::ReservedNames,
+    pub(crate) sql: crate::sql_models::SqlContext<'a>,
 }
 
 struct Context<'a> {
     view: &'a View<'a>,
-    sql_names: &'a crate::sql_models::ReservedNames,
+    sql: &'a crate::sql_models::SqlContext<'a>,
 }
 
 impl<'a> std::ops::Deref for Context<'a> {
@@ -76,7 +76,7 @@ pub(crate) fn compare_pages(
     Ok(bundled)
 }
 
-impl Programs {
+impl Programs<'_> {
     pub fn new(protected_http: bool) -> Self {
         Self {
             protected_http,
@@ -112,7 +112,7 @@ impl Programs {
         };
         let ctx = Context {
             view: v,
-            sql_names: &self.sql_names,
+            sql: &self.sql,
         };
         execute(&ctx, &program.block, vec![]).map_err(|e| format!("{}: {e}", v.template))
     }
@@ -146,7 +146,7 @@ impl Programs {
         }
         let ctx = Context {
             view: v,
-            sql_names: &self.sql_names,
+            sql: &self.sql,
         };
         execute(&ctx, block, vec![page.data()]).map_err(|e| format!("{name}: {e}"))
     }

@@ -1,9 +1,8 @@
 //! Python annotation view for service protocols. Parameter order, generated
 //! columns, table relationships and projections come from the SQL extractor.
 use super::{Data, Result, Term, Type, View};
-use crate::sql_ir::{self, Aggregate, Column, Expression, Query, Schema, Select};
+use crate::sql_ir::{Aggregate, Column, Expression, Query, Schema, Select};
 use crate::{
-    model::Service,
     name,
     sql_models::{Imports, SqlView, annotation, input_type, member_optional},
 };
@@ -111,16 +110,16 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
 }
 
 pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
-    let v = &v.sql_names.view(v);
-    let selected = Service {
-        id: v.service.into(),
-        operations: v.operations.to_vec(),
-    };
-    let schema = sql_ir::extract(v.model, &[selected])?;
-    let returning = v.insert_tables()?;
+    let schema = v.sql.schema.ok_or("missing SQL schema for protocol")?;
+    let v = &v.sql.view(v);
+    let projections_by_shape = v.projections(schema)?;
+    let selected = v.operations.iter().collect::<BTreeSet<_>>();
     let mut operations = vec![];
     let mut results = vec![];
     for op in &schema.services[v.service].operations {
+        if !selected.contains(&op.id) {
+            continue;
+        }
         let query = schema.queries.get(&op.id);
         let parameters = match query {
             Some(q) if op.input == "smithplates.codegen.sql#DerivedStruct" => {
@@ -155,7 +154,7 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                             key,
                             m,
                             optional,
-                            returning.get(op.input.as_str()).copied(),
+                            projections_by_shape.get(op.input.as_str()),
                         )?,
                     }))
                 })
@@ -180,7 +179,7 @@ pub(super) fn build(v: &super::Context<'_>) -> Result<Protocol> {
                 }
                 Some(Query::Select(select)) => {
                     response.push(format!("list[{class}]"));
-                    projections(v, &schema, select)?
+                    projections(v, schema, select)?
                 }
                 _ => return Err(format!("{}: no result projection", op.id)),
             };
@@ -264,17 +263,7 @@ fn projections(v: &SqlView<'_>, schema: &Schema, select: &Select) -> Result<Vec<
                 Expression::CountAll | Expression::Aggregate(Aggregate::Count, _) => "int".into(),
                 Expression::Aggregate(Aggregate::Avg, _) => "float | None".into(),
                 Expression::Column(c) | Expression::Aggregate(_, c) => {
-                    let (table, col) = std::iter::once(&select.from)
-                        .chain(select.joins.iter().map(|j| &j.table))
-                        .find(|t| t.alias == c.alias)
-                        .and_then(|t| {
-                            schema.tables[&t.id]
-                                .columns
-                                .iter()
-                                .find(|x| x.name == c.column)
-                                .map(|col| (&t.id, col))
-                        })
-                        .ok_or_else(|| format!("unknown column {}.{}", c.alias, c.column))?;
+                    let (table, col) = select.column(schema, c)?;
                     if matches!(projection.expression, Expression::Aggregate(..)) {
                         annotation(
                             v,

@@ -38,8 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
   Typed JSON maps use UUID objects for UUID keys and raise `ValueError` when
   distinct keys decode to the same UUID. Nullable columns containing
-  UUIDs require optional insert result fields. Avoid UUID aliases that shadow
-  Python keywords, builtins or generated imports such as `Protocol`.
+  UUIDs require optional insert result fields. Concrete `@sqlUpdate` inputs
+  inherit UUIDs from their table. Avoid UUID aliases that shadow Python
+  keywords, builtins, repository methods or generated imports such as `Protocol`.
 - Distribution packaging retains files only on x86-64 Linux with glibc.
   Use [native package dry runs](docs/contributing/rust-distribution.md#native-package-dry-runs)
   to test Linux ARM64, Intel and Apple silicon Macs, and Windows x64.

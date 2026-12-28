@@ -5,6 +5,8 @@ use super::super::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+type Projection<'a> = (&'a Value, &'a schema::UuidSources<'a>);
+
 #[derive(Default)]
 pub(super) struct Changes<'a> {
     pub tables: BTreeSet<&'a str>,
@@ -18,8 +20,8 @@ impl<'a> Changes<'a> {
     pub fn compare(
         old: &'a [Table<'a>],
         current: &'a [Table<'a>],
-        baseline: &Value,
-        model: &Value,
+        baseline: Projection<'_>,
+        model: Projection<'_>,
         postgres: bool,
     ) -> Result<Self, String> {
         validate_names(old, postgres).map_err(|e| format!("migrationDiff baseline: {e}"))?;
@@ -50,8 +52,8 @@ impl<'a> Changes<'a> {
         &mut self,
         before: &Table<'_>,
         table: &'a Table<'a>,
-        baseline: &Value,
-        model: &Value,
+        baseline: Projection<'_>,
+        model: Projection<'_>,
     ) {
         let id = table.id;
         if before.name != table.name {
@@ -208,7 +210,12 @@ impl<'a> Changes<'a> {
 
 // JSON storage and inherited foreign-key types can hide changes to the
 // generated reader. Ignore documentation and member order.
-fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
+fn reader_changed(
+    (old, previous): Projection<'_>,
+    (new, current): Projection<'_>,
+    table: &str,
+    member: &str,
+) -> bool {
     let mut pending = vec![(
         &old["shapes"][table]["members"][member],
         &new["shapes"][table]["members"][member],
@@ -216,8 +223,8 @@ fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
     let mut visited = BTreeSet::new();
     while let Some((before, after)) = pending.pop() {
         if before["target"] != after["target"]
-            || schema::uuid_member(&old["shapes"], before)
-                != schema::uuid_member(&new["shapes"], after)
+            || previous.uuid_member(&old["shapes"], before)
+                != current.uuid_member(&new["shapes"], after)
             || [
                 "smithy.api#required",
                 "smithy.api#enumValue",

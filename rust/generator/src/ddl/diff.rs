@@ -92,10 +92,10 @@ impl Schema<'_> {
         let baseline = config.load(root).map_err(baseline_error)?;
         let old = Schema::extract(&baseline).map_err(baseline_error)?;
         let changes = Changes::compare(
-            &old.0,
-            &self.0,
-            &baseline,
-            model,
+            &old.tables,
+            &self.tables,
+            (&baseline, &old.sources),
+            (model, &self.sources),
             sql["postgres"]["enable"] == true,
         )?;
         let version = config.version;
@@ -133,7 +133,7 @@ impl Schema<'_> {
                 };
                 up.to_owned()
             } else if changes.unsafe_changes.is_empty() {
-                changes.render(dialect, &old.0, &self.0)
+                changes.render(dialect, &old.tables, &self.tables)
             } else {
                 errors.push(format!(
                     "{key}: {}. Add @sqlManualMigration on a structure with version {version}, tables {:?} and {key}: {{up: \"...\"}} or {key}: {{performed: \"...\"}}",

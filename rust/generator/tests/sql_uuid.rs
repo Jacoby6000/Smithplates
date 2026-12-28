@@ -45,6 +45,188 @@ fn text<'a>(output: &'a Generation, path: &str) -> &'a str {
     std::str::from_utf8(&output.artifacts[Path::new(path)]).unwrap()
 }
 
+fn protocol_configs() -> [Value; 2] {
+    let mut external = config();
+    external["python"]["enableExternalTemplates"] = true.into();
+    external["python"]["sql"]["additionalTemplatesDirectory"] =
+        "templates/external/sql-additional-templates-override".into();
+    [config(), external]
+}
+
+#[test]
+fn scalar_enum_returning_uses_the_key_instead_of_enumerating_variants() {
+    for (kind, value, reader) in [("enum", json!("top"), "str"), ("intEnum", json!(1), "int")] {
+        let mut input = model();
+        let shapes = &mut input["shapes"];
+        shapes["example#Level"] = json!({"type":kind,"members":{
+            "TOP":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":value}}
+        }});
+        shapes["example#Entry"]["members"]["id"] = json!({"target":"example#Level","traits":{
+            "smithplates.codegen.sql#sqlPrimaryKey":{}, "smithplates.codegen.sql#sqlColumn":{"name":"pk"}
+        }});
+        shapes["example#Create"]["output"]["target"] = "example#Level".into();
+        for settings in protocol_configs() {
+            let output = generate(&input, &settings, Path::new(".")).unwrap();
+            let protocol = text(&output, "src/generated/example/store_protocol.py");
+            assert!(protocol.contains(") -> Level: ..."));
+            for path in ["sqlite/store_aiosqlite.py", "postgres/store_psycopg.py"] {
+                let repo = text(&output, &format!("src/generated/example/{path}"));
+                assert!(repo.contains("RETURNING pk"));
+                assert!(
+                    repo.contains(&format!("return Level(_read_{reader}(row, 0))")),
+                    "{repo}"
+                );
+                let dialect = path.split('/').next().unwrap();
+                let tests = text(
+                    &output,
+                    &format!("test/example/{dialect}/test_store_derived_sql.py"),
+                );
+                assert!(tests.contains("entity_id = entity_id_result\n"));
+                assert!(tests.contains("isinstance(entity_id, Level)"));
+            }
+        }
+    }
+}
+
+#[test]
+fn update_inputs_project_keys_fields_and_nullable_references_in_both_protocols() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Entry"]["members"]["token"] = json!({"target":"smithy.api#String",
+        "traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    shapes["example#PatchInput"] = json!({"type":"structure",
+    "traits":{"smithplates.codegen.sql#sqlUpdate":{"tableRef":"example#Entry"}},
+    "members":{
+        "id":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}},
+        "token":{"target":"smithy.api#String","traits":{"smithy.api#required":{}}},
+        "parent_id":{"target":"smithy.api#String"},
+        "str":{"target":"smithy.api#String"}
+    }});
+    shapes["example#Patch"] = json!({"type":"operation","input":{"target":"example#PatchInput"}});
+    shapes["example#Store"]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"target":"example#Patch"}));
+    for settings in protocol_configs() {
+        let output = generate(&input, &settings, Path::new(".")).unwrap();
+        let models = text(&output, "src/generated/example/models/store_models.py");
+        let protocol = text(&output, "src/generated/example/store_protocol.py");
+        for block in [
+            models
+                .split("class PatchInput:")
+                .nth(1)
+                .unwrap()
+                .split("\n\n")
+                .next()
+                .unwrap(),
+            protocol
+                .split("async def patch(")
+                .nth(1)
+                .unwrap()
+                .split("*,")
+                .next()
+                .unwrap(),
+        ] {
+            for field in [
+                "id: uuid.UUID",
+                "token: uuid.UUID",
+                "parent_id: uuid.UUID | None",
+                "str: str | None",
+            ] {
+                assert!(block.contains(field), "{block}");
+            }
+        }
+    }
+    let mut incompatible = input.clone();
+    incompatible["shapes"]["example#PatchInput"]["members"]["token"]["target"] =
+        "smithy.api#Integer".into();
+    let error = generate(&incompatible, &config(), Path::new(".")).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("PatchInput$token: incompatible UUID mapping"),
+        "{error}"
+    );
+
+    let shapes = &mut input["shapes"];
+    shapes["example#Other"] = shapes["example#Entry"].clone();
+    shapes["example#Other"]["traits"]["smithplates.codegen.sql#sqlTable"]["name"] = "others".into();
+    shapes["example#Other"]["members"]["token"] = json!({"target":"smithy.api#String"});
+    shapes["example#Create"]["traits"]["smithplates.codegen.sql#sqlDeriveInsert"]["targetTable"] =
+        "example#Other".into();
+    shapes["example#Create"]["output"]["target"] = "example#PatchInput".into();
+    let error = generate(&input, &config(), Path::new(".")).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("PatchInput$token: conflicting UUID columns"),
+        "{error}"
+    );
+}
+
+#[test]
+fn select_inputs_follow_resolved_predicates_including_projection_aliases() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Filter"] = json!({"type":"structure","members":{
+        "lookup":{"target":"smithy.api#String"}, "owner":{"target":"smithy.api#String"}
+    }});
+    shapes["example#Search"] = json!({"type":"operation","input":{"target":"example#Filter"},
+    "output":{"target":"smithplates.codegen.sql#DerivedStruct"},
+    "traits":{"smithplates.codegen.sql#sqlDeriveSelect":{
+        "from":{"table":"example#Entry","alias":"e"},
+        "projections":[{"source":"e.parent_id","alias":"parent"}],
+        "where":[{"left":"e.id","right":"input.lookup"}],
+        "having":[{"left":"input.owner","right":"parent"}]
+    }}});
+    shapes["example#Store"]["operations"] = json!([{"target":"example#Search"}]);
+    let mut settings = protocol_configs()[1].clone();
+    for dialect in ["sqlite", "postgres"] {
+        settings["python"]["sql"][dialect]["enable"] = false.into();
+    }
+    let output = generate(&input, &settings, Path::new(".")).unwrap();
+    for path in ["models/store_models.py", "store_protocol.py"] {
+        let page = text(&output, &format!("src/generated/example/{path}"));
+        for field in ["lookup", "owner"] {
+            assert!(
+                page.contains(&format!("{field}: uuid.UUID | None")),
+                "{page}"
+            );
+        }
+    }
+    input["shapes"]["example#Search"]["traits"]["smithplates.codegen.sql#sqlDeriveSelect"]["where"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"left":"input.lookup","right":"e.str"}));
+    let error = generate(&input, &settings, Path::new(".")).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("Filter$lookup: conflicting UUID columns"),
+        "{error}"
+    );
+}
+
+#[test]
+fn inherited_uuid_alias_cannot_hide_behind_a_selected_method() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#create_entry"] = json!({"type":"string"});
+    shapes["example#Entry"]["members"]["parent_id"]["target"] = "example#create_entry".into();
+    shapes["example#CreateEntry"] = shapes["example#Create"].clone();
+    for settings in protocol_configs() {
+        generate(&input, &settings, Path::new(".")).unwrap();
+        let mut selected = input.clone();
+        selected["shapes"]["example#Store"]["operations"][0]["target"] =
+            "example#CreateEntry".into();
+        let error = generate(&selected, &settings, Path::new(".")).unwrap_err();
+        assert!(
+            error.message.contains("UUID alias create_entry conflicts"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn uuid_associations_require_string_targets_only_for_python_rows() {
     let mut input = model();

@@ -8,7 +8,6 @@ use crate::{
     sql_ir::{Cardinality, Join},
 };
 use serde_json::Value;
-use std::collections::HashMap;
 
 pub(super) struct Operation {
     pub name: String,
@@ -67,7 +66,7 @@ pub(super) fn derive(
     v: &SqlView<'_>,
     id: &str,
     joins: &[Join],
-    returning: &HashMap<&str, &str>,
+    projections: &super::Projections<'_>,
 ) -> Result<(Operation, Option<Model>), String> {
     let op = v.shape(id);
     let input = op["input"]["target"].as_str().unwrap_or(UNIT);
@@ -112,7 +111,7 @@ pub(super) fn derive(
     } else if input == DERIVED || v.shape(input)["type"] != "structure" {
         return Err(format!("{id}: expected structure input, got {input}"));
     } else {
-        model(v, input, ModelUse::Row, returning.get(input).copied())?.fields
+        model(v, input, ModelUse::Row, projections.get(input))?.fields
     };
 
     let mut responses = Vec::new();

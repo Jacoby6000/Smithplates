@@ -5,7 +5,7 @@ use super::{
     samples::{Field, enum_member, fields, suffix},
     uuid,
 };
-use crate::View;
+use crate::{View, sql_models::SqlView};
 use std::collections::BTreeMap;
 
 struct Seed<'a> {
@@ -98,7 +98,7 @@ fn quote(s: &str) -> String {
 }
 
 fn literal(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     field: Field<'_>,
     input: Input<'_>,
     updated: bool,
@@ -122,9 +122,7 @@ fn literal(
                 format!("'{{\"seed\":{index}}}'")
             }
         }
-        "string" if crate::ddl::uuid_member(&v.model["shapes"], field.member) => {
-            quote(&uuid::sample(&suffix))
-        }
+        "string" if v.uuid_member(field.member) => quote(&uuid::sample(&suffix)),
         "string" => quote(&format!("integration-{suffix}")),
         "enum" => {
             let (name, value) = enum_member(shape, index)?;
@@ -158,9 +156,9 @@ fn literal(
 }
 
 pub(super) fn statements(
-    v: &View<'_>,
+    v: &SqlView<'_>,
     table: &str,
-    caller_uuid: Option<Field<'_>>,
+    caller_key: Option<Field<'_>>,
 ) -> Result<Vec<String>, String> {
     let table_name = |id: &str| {
         v.shape(id)["traits"][TABLE]["name"]
@@ -179,7 +177,7 @@ pub(super) fn statements(
     // PostgreSQL scenarios share a disposable database. Reset only the
     // deterministic caller key or unique UUID; its parent rows can be reused.
     if v.variant == "postgres"
-        && let Some(key) = caller_uuid
+        && let Some(key) = caller_key
     {
         let name = table_name(table)?;
         let value = literal(v, key, root.input(key), false, 0)?;

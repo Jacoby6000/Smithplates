@@ -5,6 +5,7 @@ use askama::Template;
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry};
+use std::rc::Rc;
 
 mod operations;
 mod shapes;
@@ -15,12 +16,14 @@ use operations::Operation;
 pub(crate) use operations::joined_field;
 use shapes::{Closure, ModelUse, Shapes, members};
 pub(crate) use shapes::{
-    annotation, input_type, json_epoch_seconds, member_optional, uuid_key, uuid_type,
+    Projections, annotation, input_type, json_epoch_seconds, member_optional, uuid_key, uuid_type,
 };
 
 /// Python SQL bindings shared by annotations and codecs for one render.
 pub(crate) struct SqlView<'a> {
     view: View<'a>,
+    sources: Rc<crate::ddl::UuidSources<'a>>,
+    methods: BTreeSet<String>,
     pub uuid_module: String,
     pub require_uuid: String,
     pub bind_uuid: String,
@@ -38,9 +41,13 @@ impl<'a> std::ops::Deref for SqlView<'a> {
 }
 
 #[derive(Default)]
-pub(crate) struct ReservedNames(OnceCell<BTreeSet<String>>);
+pub(crate) struct SqlContext<'a> {
+    names: OnceCell<BTreeSet<String>>,
+    pub sources: Rc<crate::ddl::UuidSources<'a>>,
+    pub schema: Option<&'a crate::sql_ir::Schema>,
+}
 
-impl ReservedNames {
+impl<'a> SqlContext<'a> {
     fn collect(shapes: &Value) -> BTreeSet<String> {
         let mut reserved = BTreeSet::new();
         for (id, shape) in shapes.as_object().into_iter().flatten() {
@@ -62,8 +69,10 @@ impl ReservedNames {
         reserved
     }
 
-    pub(crate) fn view<'a>(&self, view: &View<'a>) -> SqlView<'a> {
-        let reserved = self.0.get_or_init(|| Self::collect(&view.model["shapes"]));
+    pub(crate) fn view(&self, view: &View<'a>) -> SqlView<'a> {
+        let reserved = self
+            .names
+            .get_or_init(|| Self::collect(&view.model["shapes"]));
         // A method can shadow the module in later annotations in the class.
         let methods = view
             .operations
@@ -80,13 +89,24 @@ impl ReservedNames {
             uuid_keys: fresh("_uuid_keys"),
             read_uuid: fresh("_read_uuid"),
             read_uuid_col: fresh("_read_uuid_col"),
+            sources: self.sources.clone(),
+            methods,
         }
     }
 }
 
 impl<'a> SqlView<'a> {
-    pub fn insert_tables(&self) -> Result<HashMap<&'a str, &'a str>, String> {
-        shapes::insert_tables(&self.view.model["shapes"], &operations::ordered(self))
+    pub(crate) fn uuid_member(&self, member: &Value) -> bool {
+        self.sources.uuid_member(&self.model["shapes"], member)
+    }
+
+    pub fn projections(&self, sql: &crate::sql_ir::Schema) -> Result<Projections<'a>, String> {
+        shapes::projections(
+            self,
+            &self.view.model["shapes"],
+            &operations::ordered(self),
+            sql,
+        )
     }
 
     pub fn reader(&self, reader: &str, named: bool) -> String {
@@ -100,23 +120,17 @@ impl<'a> SqlView<'a> {
 }
 
 pub(crate) fn validate_json_outputs(
-    v: &View<'_>,
     json: &BTreeSet<String>,
-    returning: &HashMap<&str, &str>,
+    projections: &Projections<'_>,
 ) -> Result<(), String> {
-    let shapes = &v.model["shapes"];
     for output in json {
-        let Some(&table) = returning.get(output.as_str()) else {
-            continue;
-        };
-        for (key, member) in members(&shapes[output]) {
-            if crate::ddl::uuid_member(shapes, &shapes[table]["members"][key])
-                && !crate::ddl::uuid_member(shapes, member)
-            {
-                return Err(format!(
-                    "{output}${key}: conflicting UUID mapping for insert output and @sqlJson; declare @sqlUuid or use separate shapes"
-                ));
-            }
+        if let Some(key) = projections
+            .get(output.as_str())
+            .and_then(|fields| fields.first())
+        {
+            return Err(format!(
+                "{output}${key}: conflicting UUID mapping for SQL projection and @sqlJson; declare @sqlUuid or use separate shapes"
+            ));
         }
     }
     Ok(())
@@ -145,7 +159,7 @@ pub(crate) struct Cache<'a> {
     definitions: HashMap<String, Definitions<'a>>,
 }
 
-type Definitions<'a> = HashMap<(&'a str, ModelUse, Option<&'a str>), Definition>;
+type Definitions<'a> = HashMap<(&'a str, ModelUse, Option<shapes::Projection>), Definition>;
 
 enum Definition {
     Structure(Model),
@@ -326,10 +340,10 @@ impl<'a> Cache<'a> {
         programs: &mut Programs,
         sql: &crate::sql_ir::Schema,
     ) -> Result<String, String> {
-        let v = &programs.sql_names.view(v);
+        let v = &programs.sql.view(v);
         let ops = operations::ordered(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &ops)?;
-        let returning = shapes::insert_tables(self.shapes, &ops)?;
+        let projections = shapes::projections(v, self.shapes, &ops, sql)?;
         let body = match v.template {
             "models/models.ssp" => {
                 // Field annotations embed the service's UUID module binding.
@@ -337,10 +351,10 @@ impl<'a> Cache<'a> {
                 let keys = shapes
                     .models
                     .iter()
-                    .map(|&id| (id, shapes.model_use(id), returning.get(id).copied()));
-                for (id, usage, table) in keys.clone() {
-                    if let Entry::Vacant(slot) = definitions.entry((id, usage, table)) {
-                        let model = shapes::model(v, id, usage, table)?;
+                    .map(|&id| (id, shapes.model_use(id), projections.get(id).cloned()));
+                for (id, usage, projection) in keys.clone() {
+                    if let Entry::Vacant(slot) = definitions.entry((id, usage, projection)) {
+                        let model = shapes::model(v, id, usage, slot.key().2.as_ref())?;
                         slot.insert(if v.shape(id)["type"] == "union" {
                             Definition::Union(Union::from_model(model))
                         } else {
@@ -400,7 +414,7 @@ impl<'a> Cache<'a> {
                         v,
                         &shapes.models,
                         exports,
-                        &returning,
+                        &projections,
                         programs,
                     )?
                 };
@@ -421,7 +435,7 @@ impl<'a> Cache<'a> {
                 let mut operations = Vec::new();
                 for id in ops {
                     let (operation, result) =
-                        operations::derive(v, id, sql.select_one_joins(id), &returning)?;
+                        operations::derive(v, id, sql.select_one_joins(id), &projections)?;
                     operations.push(operation);
                     results.extend(result);
                 }
@@ -465,6 +479,7 @@ impl<'a> Cache<'a> {
         v: &View<'_>,
         programs: &mut Programs,
     ) -> Result<Vec<(String, String)>, String> {
+        let v = &programs.sql.view(v);
         let shapes = Shapes::collect(self.shapes, &mut self.tables, v, &operations::ordered(v))?;
         enum_artifacts(v, shapes, programs)
     }

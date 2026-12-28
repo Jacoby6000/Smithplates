@@ -335,7 +335,11 @@ produce `uuid.UUID` values. Named types keep aliases such as
 joined rows and derived insert results, including a `String` field in
 an output structure that returns a UUID column. Reusing that structure as
 an operation input preserves the inferred UUID parameters in the service
-protocol. Other text IDs remain `str` unless they reference a UUID column.
+protocol. `@sqlUpdate` inputs inherit UUIDs from matching table members.
+In `@sqlDeriveSelect` protocols, equality predicates bind input members
+to the referenced columns, even when their names differ. Use separate
+structures if one field would bind to both UUID and text columns.
+Other text IDs remain `str` unless they reference a UUID column.
 Use a string target for a foreign key to a UUID column in Python SQL.
 Java-only [JPA associations](java-jpa.md) can target the entity directly.
 
@@ -343,9 +347,9 @@ Leave an insert result field optional when its UUID column or JSON column
 containing UUIDs is nullable. This rule is independent of `@sparse`.
 Use Python identifiers for UUID aliases. Generation rejects keywords and
 names reserved by generated code, including `str`, `list`, `Protocol` and
-`TypeVar`. Keep module metadata names such as `__name__` and generated
-helper names free. The same restrictions apply to aliases inherited through
-foreign keys. Imported models must leave UUID codec dependencies such as
+`TypeVar`. Keep module metadata names such as `__name__`, generated
+helper names and repository method names free. The same restrictions apply
+to aliases inherited through foreign keys. Imported models must leave UUID codec dependencies such as
 `str` and `isinstance` available.
 
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text

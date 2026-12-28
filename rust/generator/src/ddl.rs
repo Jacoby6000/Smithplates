@@ -3,7 +3,7 @@
 pub(crate) mod diff;
 mod render;
 pub(crate) mod schema;
-pub(crate) use schema::uuid_member;
+pub(crate) use schema::UuidSources;
 #[cfg(test)]
 mod tests;
 
@@ -66,17 +66,24 @@ fn migration_path(sql: &Value, key: &str) -> Result<Option<String>, String> {
 }
 
 /// Physical tables are validated independently of service and dialect selection.
-pub(crate) struct Schema<'a>(Vec<schema::Table<'a>>);
+pub(crate) struct Schema<'a> {
+    tables: Vec<schema::Table<'a>>,
+    pub sources: std::rc::Rc<UuidSources<'a>>,
+}
 
 impl<'a> Schema<'a> {
     pub fn extract(model: &'a Value) -> Result<Self, String> {
-        schema::extract(model)
-            .map(Self)
-            .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))
+        let mut sources = UuidSources::default();
+        let tables = schema::extract(model, &mut sources)
+            .map_err(|e| format!("smithplates plugin failed SQL validation: {e}"))?;
+        Ok(Self {
+            tables,
+            sources: sources.into(),
+        })
     }
 
     pub fn tables(&self) -> &[schema::Table<'a>] {
-        &self.0
+        &self.tables
     }
 
     pub fn migrations(&self, sql: &Value) -> Result<Vec<(String, String)>, String> {

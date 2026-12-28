@@ -123,6 +123,10 @@ pub fn generate(
         }
         let mut programs = Programs::new(protected_http);
         for (feature, marker, available, warnings, schema) in features {
+            if let Some(ddl) = &schema {
+                programs.sql.sources = ddl.sources.clone();
+                programs.sql.schema = Some(&sql_schema);
+            }
             result.warnings.extend(warnings);
             let section = &settings[feature];
             let sql = feature == "sql";
@@ -386,7 +390,7 @@ impl Plan<'_> {
             }
             if let Some((wanted, contexts)) = inspect {
                 if path == *wanted && !matches!(a.source, Source::Copy(_)) {
-                    contexts.push(crate::external::inspect(&v)?);
+                    contexts.push(crate::external::inspect(&v, &programs.sql)?);
                 }
                 continue;
             }
