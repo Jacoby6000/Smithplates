@@ -47,11 +47,11 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
                 files[path.relative_to(RUST).as_posix()] = path.read_bytes()
 
     templates = RUST.parent / "templates"
-    for language in ("java", "python", "rust", "typescript"):
+    for language in assets.BUNDLED_LANGUAGES:
         root = templates / language
-        assets = [root / "base_config.json"]
-        assets.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
-        for path in assets:
+        resources = [root / "base_config.json"]
+        resources.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
+        for path in resources:
             files[f"generator/resources/{path.relative_to(templates).as_posix()}"] = path.read_bytes()
         check_resources(files, language)
     return files
