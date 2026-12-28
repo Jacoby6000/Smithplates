@@ -14,7 +14,7 @@ pub(crate) use json::union_validators;
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-use types::{Type, members};
+use types::{Column, Type, members};
 
 struct Telemetry {
     traces: bool,
@@ -67,7 +67,13 @@ struct Usage {
 }
 
 impl Usage {
-    fn reference(&mut self, v: &SqlView<'_>, ty: &Type, json: bool) -> Result<(), String> {
+    fn reference(
+        &mut self,
+        v: &SqlView<'_>,
+        ty: &Type,
+        json: bool,
+        annotated: bool,
+    ) -> Result<(), String> {
         if json {
             let symbol = match ty {
                 Type::Map(..) => Some("dict".into()),
@@ -79,16 +85,16 @@ impl Usage {
             self.json_symbols.extend(symbol);
         }
         match ty {
-            Type::List(item) | Type::Optional(item) => self.reference(v, item, json)?,
+            Type::List(item) | Type::Optional(item) => self.reference(v, item, json, annotated)?,
             Type::Map(key, item) => {
                 self.uuid_keys |= json && matches!(**key, Type::Uuid(_));
-                self.reference(v, key, json)?;
-                self.reference(v, item, json)?;
+                self.reference(v, key, json, annotated)?;
+                self.reference(v, item, json, annotated)?;
             }
             Type::Uuid(ty) => {
                 self.uuid |= ty.ends_with(".UUID") || json;
                 self.uuid_bind |= json;
-                if !ty.ends_with(".UUID") {
+                if annotated && !ty.ends_with(".UUID") {
                     self.models.insert(ty.clone());
                 }
             }
@@ -124,12 +130,33 @@ impl Usage {
                             {
                                 self.json_symbols.insert("dict".into());
                             }
-                            self.reference(v, &ty, true)?;
+                            self.reference(v, &ty, true, false)?;
                         }
                     }
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn column(
+        &mut self,
+        v: &SqlView<'_>,
+        c: &Column,
+        postgres: bool,
+        signature: bool,
+    ) -> Result<(), String> {
+        // Collection helpers also annotate result-only columns. Model codecs
+        // construct UUIDs directly; their member annotations live in models.
+        self.reference(v, &c.ty, c.json, signature || c.json)?;
+        if c.json {
+            self.json.insert(c.ty.sql_name(), c.ty.clone());
+            // SQLite's document/model helpers delegate to the string
+            // readers even when every physical key is numeric.
+            if !postgres && matches!(c.ty.leaf(), Type::Model(_) | Type::Scalar("Document")) {
+                self.readers.insert("str");
+            }
         }
         Ok(())
     }
@@ -156,21 +183,13 @@ impl Usage {
             for c in &q.params {
                 usage.binds.extend(c.timestamp_bind(postgres));
                 usage.uuid_bind |= c.reader == "uuid";
+                usage.column(v, c, postgres, true)?;
             }
             let explicit = !(postgres && q.class_row());
-            for c in q.params.iter().chain(q.results().filter(|_| explicit)) {
-                usage.reference(v, &c.ty, c.json)?;
-                if c.json {
-                    usage.json.insert(c.ty.sql_name(), c.ty.clone());
-                    // SQLite's document/model helpers delegate to the string
-                    // readers even when every physical key is numeric.
-                    if !postgres && matches!(c.ty.leaf(), Type::Model(_) | Type::Scalar("Document"))
-                    {
-                        usage.readers.insert("str");
-                    }
-                }
-            }
             for c in q.results() {
+                if explicit {
+                    usage.column(v, c, postgres, q.scalar)?;
+                }
                 if c.json {
                     if q.dict {
                         usage.json_columns.insert(c.ty.sql_name());

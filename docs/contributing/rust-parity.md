@@ -58,7 +58,8 @@ harness use the updated trees, including the separate `sql-uuid` fixture.
 The [UUID generator tests](../../rust/generator/tests/sql_uuid.rs) also
 check dataclass bindings against both protocol renderers and inspection,
 verify that unique foreign keys reuse parent rows across columns, and
-check `round` collisions when PostgreSQL binds epoch seconds.
+check that PostgreSQL epoch bindings reject an imported `round` alias
+while allowing one confined to a nested JSON model.
 
 Negative test in a disposable checkout: remove a whole fixture and a shared
 case from the index and disk. Expect a nonzero exit naming both directories.

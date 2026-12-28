@@ -792,6 +792,60 @@ fn inherited_round_alias_conflicts_only_with_postgres_epoch_binds() {
 }
 
 #[test]
+fn drivers_import_uuid_aliases_only_for_method_and_collection_annotations() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    for alias in ["round", "EntryId", "ContactId", "LabelId"] {
+        shapes[format!("example#{alias}")] =
+            json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    }
+    shapes["example#Contacts"] = json!({"type":"structure","members":{
+        "user":{"target":"example#round","traits":{"smithy.api#required":{}}}
+    }});
+    shapes["example#Labels"] = json!({"type":"map","key":{"target":"example#ContactId"},
+        "value":{"target":"example#LabelId"}});
+    shapes["example#ParentId"] = json!({"type":"string"});
+    let entry = &mut shapes["example#Entry"]["members"];
+    entry["id"]["target"] = "example#EntryId".into();
+    entry["parent_id"]["target"] = "example#ParentId".into();
+    entry["contacts"] = json!({"target":"example#Contacts","traits":{
+        "smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}
+    }});
+    entry["labels"] =
+        json!({"target":"example#Labels","traits":{"smithplates.codegen.sql#sqlJson":{}}});
+    entry["created"] = json!({"target":"smithy.api#Timestamp","traits":{
+        "smithy.api#required":{},"smithy.api#timestampFormat":"epoch-seconds"
+    }});
+    shapes["example#Create"]["output"]["target"] = "example#EntryId".into();
+    for operation in ["Create", "Get"] {
+        input["shapes"]["example#Store"]["operations"] =
+            json!([{"target":format!("example#{operation}")}]);
+        let output = generate(&input, &config(), Path::new(".")).unwrap();
+        let models = text(&output, "src/generated/example/models/store_models.py");
+        assert!(models.contains("round = uuid.UUID"));
+        assert!(models.contains("user: round"));
+        for path in ["sqlite/store_aiosqlite.py", "postgres/store_psycopg.py"] {
+            let repo = text(&output, &format!("src/generated/example/{path}"));
+            assert!(!repo.contains("    round,"));
+            assert!(repo.contains("user=uuid.UUID(cast(str, data[\"user\"]))"));
+            for alias in ["EntryId", "ContactId", "LabelId"] {
+                assert!(repo.contains(&format!("    {alias},")), "{repo}");
+            }
+            assert!(repo.contains("dict[ContactId, LabelId]"));
+            assert_eq!(repo.contains("    ParentId,"), operation == "Create");
+            if operation == "Create" {
+                assert!(repo.contains(") -> EntryId:"));
+                if path.starts_with("postgres") {
+                    assert!(repo.contains("round(normalized.timestamp(), 3)"));
+                }
+            } else {
+                assert!(repo.contains("id: EntryId,"));
+            }
+        }
+    }
+}
+
+#[test]
 fn repository_imports_cannot_replace_uuid_codec_dependencies() {
     for class in [
         "str",

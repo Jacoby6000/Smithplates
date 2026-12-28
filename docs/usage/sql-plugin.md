@@ -370,8 +370,10 @@ Use Python identifiers for UUID aliases. Generation rejects keywords and
 names reserved by generated code, including `str`, `list`, `Protocol` and
 `TypeVar`. Keep module metadata names such as `__name__`, generated
 helper names and repository method names free. The same restrictions apply
-to aliases inherited through foreign keys. Imported models must leave UUID
-codec dependencies such as `str` and `isinstance` available. PostgreSQL
+to aliases inherited through foreign keys. Repositories import UUID aliases
+only for method and collection helper annotations. Aliases used only inside
+JSON structures or unions stay in the model module. Imported models must
+leave UUID codec dependencies such as `str` and `isinstance` available. PostgreSQL
 repositories that bind epoch seconds also need `round`. If a union variant
 shares a name with a private UUID helper, the generator appends underscores
 to the helper name until it is unique.

@@ -263,7 +263,7 @@ pub(crate) fn union_validators(
     let mut usage = Usage::default();
     for &id in models {
         if v.shape(id)["type"] == "union" {
-            usage.reference(v, &Type::Model(id.to_owned()), true)?;
+            usage.reference(v, &Type::Model(id.to_owned()), true, false)?;
         }
     }
     crate::sql_models::validate_json_outputs(&usage.closure, projections)?;
