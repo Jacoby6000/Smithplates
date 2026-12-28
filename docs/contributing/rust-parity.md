@@ -120,6 +120,13 @@ outside Scala's variant filters. Missing, extra and changed files fail. No
 matches is an error. A nonzero result for any case fails the run except the
 specific negative case below.
 
+For the four Python SQL fixtures with unions, compare the complete formatted
+diff against the [SQL union additions](../../scripts/rust-parity/sql-unions/).
+Each `changes` file records paths and zero-context hunks. Missing validators,
+extra changes and changes to either repository fail. Keep the Scala files and
+manifest pinned. Review the generated module and `changes` before updating
+the corresponding `.diff`.
+
 * Python: from `language-test-harnesses/python`, run `uv run --locked ruff check --fix --config pyproject.toml "$out"`
   then `uv run --locked ruff format --config pyproject.toml "$out"` with an absolute
   output path (Ruff 0.15.16). A formatter failure fails the case. Inspect raw
@@ -175,7 +182,9 @@ the tests execute generated code and can start containers.
 
 * `python`: Ruff, mypy and pytest on HTTP and both SQL dialects. The runner
   clears validation filters and `SMITHPLATES_TEST_POSTGRES_DSN` so database
-  tests use disposable containers.
+  tests use disposable containers. It stages SQL `fresh/test_*.py` alongside
+  case tests for APIs absent from the pinned fixtures. Use the fresh runner
+  for the warning-as-error union serialization tests.
 * `typescript`: npm installs dependencies in the isolated example directory.
   Run `tsc` and `tsx` on all four fixtures: fetch, fetch authentication,
   Axios and WebSockets. The tests cover the default fetch receiver,

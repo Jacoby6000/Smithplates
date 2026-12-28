@@ -131,7 +131,7 @@ pub(super) fn sample(
         sample.arguments.push(format!("{key}={expr}"));
         if shape["type"] == "structure" {
             for member in fields(shape) {
-                let expected = sampler.member(member)?;
+                let expected = sampler.member(id, member)?;
                 sample
                     .assertions
                     .push(format!("assert {path}.{} == {expected}", member.name));
@@ -153,15 +153,25 @@ struct Sampler<'a, 'b> {
 }
 
 impl Sampler<'_, '_> {
-    fn member(&mut self, field: Field<'_>) -> Result<String, String> {
+    fn member(&mut self, owner: &str, field: Field<'_>) -> Result<String, String> {
         if field.optional() && !self.updated {
             Ok("None".into())
+        } else if crate::sql_models::json_epoch_seconds(self.v, owner, field.member) {
+            Ok(if self.updated {
+                "1704153600.0"
+            } else {
+                "1704067200.0"
+            }
+            .into())
         } else {
             self.literal(field.target(), field.name)
         }
     }
 
     fn literal(&mut self, id: &str, seed: &str) -> Result<String, String> {
+        if id == "smithy.api#Unit" {
+            return Ok("None".into());
+        }
         if self.stack.iter().any(|seen| seen == id) {
             return Err(format!("recursive SQL integration test sample: {id}"));
         }
@@ -205,7 +215,7 @@ impl Sampler<'_, '_> {
                 self.imports.models.insert(class.into());
                 let mut args = Vec::new();
                 for field in fields(shape) {
-                    args.push(format!("{}={}", field.name, self.member(field)?));
+                    args.push(format!("{}={}", field.name, self.member(id, field)?));
                 }
                 format!("{class}({})", args.join(", "))
             }

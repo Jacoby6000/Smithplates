@@ -1,0 +1,69 @@
+--- scala/src/generated/example/models/customer_repository_models.py
++++ rust/src/generated/example/models/customer_repository_models.py
+@@ -3,0 +4 @@
++from collections.abc import Mapping as _Mapping
+@@ -5,0 +7 @@
++from typing import cast
+@@ -78,0 +81,62 @@
++
++
++def _map_json_timestamp(value: object) -> datetime:
++    if isinstance(value, datetime):
++        return value
++    return datetime.fromisoformat(str(value))
++
++
++def _map_to_ContactInfo(data: _Mapping[str, object]) -> ContactInfo:
++    return ContactInfo(
++        email=cast(str, data["email"]),
++        address=_map_to_PostalAddress(cast(dict[str, object], data["address"])),
++    )
++
++
++def _map_to_GeoCoordinates(data: _Mapping[str, object]) -> GeoCoordinates:
++    return GeoCoordinates(
++        lat=cast(float, data["lat"]),
++        lng=cast(float, data["lng"]),
++        recorded_at=_map_json_timestamp(data["recorded_at"]),
++    )
++
++
++def _map_to_PostalAddress(data: _Mapping[str, object]) -> PostalAddress:
++    return PostalAddress(
++        street=cast(str, data["street"]),
++        city=cast(str, data["city"]),
++        coords=_map_to_GeoCoordinates(cast(dict[str, object], data["coords"])),
++    )
++
++
++def validate_inner_choice(data: _Mapping[str, object]) -> InnerChoice:
++    present = [key for key in ["contacts", "timestamp"] if key in data]
++    if len(present) != 1:
++        raise ValueError(f"unknown InnerChoice discriminator: {sorted(data.keys())}")
++    if "contacts" in data:
++        return InnerChoiceContacts(
++            contacts={
++                str(key): _map_to_ContactInfo(cast(dict[str, object], mapped_value))
++                for key, mapped_value in cast(dict[str, object], data["contacts"]).items()
++            },
++        )
++    if "timestamp" in data:
++        return InnerChoiceTimestamp(
++            timestamp=_map_json_timestamp(data["timestamp"]),
++        )
++    raise ValueError(f"unknown InnerChoice discriminator: {sorted(data.keys())}")
++
++
++def validate_nested_choice(data: _Mapping[str, object]) -> NestedChoice:
++    present = [key for key in ["text", "deeper"] if key in data]
++    if len(present) != 1:
++        raise ValueError(f"unknown NestedChoice discriminator: {sorted(data.keys())}")
++    if "text" in data:
++        return NestedChoiceText(
++            text=cast(str, data["text"]),
++        )
++    if "deeper" in data:
++        return NestedChoiceDeeper(
++            deeper=validate_inner_choice(cast(dict[str, object], data["deeper"])),
++        )
++    raise ValueError(f"unknown NestedChoice discriminator: {sorted(data.keys())}")

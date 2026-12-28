@@ -1,8 +1,10 @@
 # Generated from petstore.db#CategoryRepository by sql-service-codegen. Do not edit by hand.
 from __future__ import annotations
 
+from collections.abc import Mapping as _Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 
 from generated.petstore.db.order_priority import OrderPriority
 from generated.petstore.db.order_status import OrderStatus
@@ -114,3 +116,28 @@ class PostalAddress:
 class Store:
     id: str
     name: str
+
+
+def _map_json_timestamp(value: object) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value))
+
+
+def validate_fulfillment_state(data: _Mapping[str, object]) -> FulfillmentState:
+    present = [key for key in ["pending", "shipped", "delivered"] if key in data]
+    if len(present) != 1:
+        raise ValueError(f"unknown FulfillmentState discriminator: {sorted(data.keys())}")
+    if "pending" in data:
+        return FulfillmentStatePending(
+            pending=cast(str, data["pending"]),
+        )
+    if "shipped" in data:
+        return FulfillmentStateShipped(
+            shipped=_map_json_timestamp(data["shipped"]),
+        )
+    if "delivered" in data:
+        return FulfillmentStateDelivered(
+            delivered=_map_json_timestamp(data["delivered"]),
+        )
+    raise ValueError(f"unknown FulfillmentState discriminator: {sorted(data.keys())}")

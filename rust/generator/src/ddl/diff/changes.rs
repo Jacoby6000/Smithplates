@@ -216,9 +216,13 @@ fn reader_changed(old: &Value, new: &Value, table: &str, member: &str) -> bool {
     let mut visited = BTreeSet::new();
     while let Some((before, after)) = pending.pop() {
         if before["target"] != after["target"]
-            || ["smithy.api#required", "smithy.api#enumValue"]
-                .iter()
-                .any(|key| before["traits"][key] != after["traits"][key])
+            || [
+                "smithy.api#required",
+                "smithy.api#enumValue",
+                "smithy.api#sparse",
+            ]
+            .iter()
+            .any(|key| before["traits"][key] != after["traits"][key])
         {
             return true;
         }

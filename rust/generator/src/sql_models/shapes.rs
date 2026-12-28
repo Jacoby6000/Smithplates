@@ -68,7 +68,8 @@ pub(super) fn columns(shape: &Value) -> Vec<(&str, &Value)> {
 
 pub(super) struct Shapes<'a> {
     pub models: Vec<&'a str>,
-    pub direct: BTreeSet<&'a str>,
+    direct: BTreeSet<&'a str>,
+    payload_tables: BTreeSet<&'a str>,
     pub aliases: BTreeSet<String>,
     pub enums: BTreeSet<&'a str>,
 }
@@ -87,12 +88,6 @@ impl<'a> Closure<'a> {
         for (id, shape) in shapes.as_object().into_iter().flatten() {
             if shape["type"] == "structure" && has(shape, TABLE) {
                 pending.push(id.as_str());
-                for (_, member) in members(shape) {
-                    let ty = target(member)?;
-                    if namespace(ty) != "smithy.api" && uuid(&shapes[ty], member) {
-                        tables.aliases.insert(name(ty).to_owned());
-                    }
-                }
             }
         }
         tables.walk(shapes, pending)?;
@@ -106,17 +101,26 @@ impl<'a> Closure<'a> {
                 continue;
             }
             let shape = &shapes[id];
+            let mut visit = |member: &'a Value, traits: &Value| -> Result<(), String> {
+                let ty = target(member)?;
+                if namespace(ty) != "smithy.api" && uuid(&shapes[ty], traits) {
+                    self.aliases.insert(name(ty).to_owned());
+                }
+                pending.push(ty);
+                Ok(())
+            };
             match shape["type"].as_str() {
                 Some("structure" | "union") => {
                     if !self.models.insert(id) {
                         continue;
                     }
                     for (_, member) in members(shape) {
-                        pending.push(target(member)?);
+                        visit(member, member)?;
                     }
                 }
-                Some("list" | "set") => pending.push(target(&shape["member"])?),
-                Some("map") => pending.push(target(&shape["value"])?),
+                // Collection annotations and codecs use the target's UUID traits only.
+                Some("list" | "set") => visit(&shape["member"], &Value::Null)?,
+                Some("map") => visit(&shape["value"], &Value::Null)?,
                 Some("enum" | "intEnum") => {
                     self.enums.insert(id);
                 }
@@ -130,7 +134,31 @@ impl<'a> Closure<'a> {
     }
 }
 
+fn operation_references(op: &Value) -> impl Iterator<Item = &Value> {
+    [op.get("input"), op.get("output")]
+        .into_iter()
+        .flatten()
+        .chain(op["errors"].as_array().into_iter().flatten())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum ModelUse {
+    Row,
+    Operation,
+    OperationAndPayloadTable,
+}
+
 impl<'a> Shapes<'a> {
+    pub fn model_use(&self, id: &str) -> ModelUse {
+        if !self.direct.contains(id) {
+            ModelUse::Row
+        } else if self.payload_tables.contains(id) {
+            ModelUse::OperationAndPayloadTable
+        } else {
+            ModelUse::Operation
+        }
+    }
+
     pub fn collect(
         shapes: &'a Value,
         tables: &mut Option<Closure<'a>>,
@@ -143,11 +171,7 @@ impl<'a> Shapes<'a> {
         // Operation-bound structures and errors precede the sorted table closure.
         for &id in operations {
             let op = &shapes[id];
-            for reference in [op.get("input"), op.get("output")]
-                .into_iter()
-                .flatten()
-                .chain(op["errors"].as_array().into_iter().flatten())
-            {
+            for reference in operation_references(op) {
                 let id = target(reference)?;
                 if matches!(id, UNIT | DERIVED) {
                     continue;
@@ -166,10 +190,22 @@ impl<'a> Shapes<'a> {
         };
         all.walk(shapes, pending)?;
         models.extend(all.models.difference(&direct));
-        all.enums.retain(|id| namespace(id) == namespace(service));
+        // The shared table closure can include unions from other services.
+        // Their validators need local enum modules even in a filtered output.
+        let mut payloads = Closure::default();
+        let unions = models
+            .iter()
+            .copied()
+            .filter(|id| shapes[*id]["type"] == "union")
+            .collect();
+        payloads.walk(shapes, unions)?;
+        all.enums
+            .retain(|id| namespace(id) == namespace(service) || payloads.enums.contains(id));
+        payloads.models.retain(|id| has(&shapes[*id], TABLE));
         Ok(Self {
             models,
             direct,
+            payload_tables: payloads.models,
             aliases: all.aliases,
             enums: all.enums,
         })
@@ -180,26 +216,24 @@ fn uuid(shape: &Value, member: &Value) -> bool {
     has(member, UUID) || has(member, AUTO_UUID) || has(shape, UUID)
 }
 
-pub(super) fn model(v: &View<'_>, id: &str, direct: bool) -> Result<Model, String> {
+pub(crate) fn member_optional(shape: &Value, member: &Value) -> bool {
+    if has(shape, TABLE) {
+        nullable(member)
+    } else {
+        shape["type"] != "union" && !required(member)
+    }
+}
+
+pub(super) fn model(v: &View<'_>, id: &str, usage: ModelUse) -> Result<Model, String> {
     let shape = v.shape(id);
-    let table = has(shape, TABLE);
-    let union = shape["type"] == "union";
-    let fields = if direct {
+    let fields = if usage != ModelUse::Row {
         members(shape).collect()
     } else {
         columns(shape)
     };
     let fields = fields
         .into_iter()
-        .map(|(key, member)| {
-            let optional = !union
-                && if table {
-                    nullable(member)
-                } else {
-                    !required(member)
-                };
-            field(v, key, member, optional, direct)
-        })
+        .map(|(key, member)| field(v, key, member, member_optional(shape, member), usage))
         .collect::<Result<_, _>>()?;
     Ok(Model {
         name: name(id).to_owned(),
@@ -212,7 +246,7 @@ fn nullable(member: &Value) -> bool {
 }
 
 pub(super) fn parameter(v: &View<'_>, key: &str, member: &Value) -> Result<Field, String> {
-    field(v, key, member, nullable(member), false)
+    field(v, key, member, nullable(member), ModelUse::Row)
 }
 
 fn field(
@@ -220,9 +254,9 @@ fn field(
     key: &str,
     member: &Value,
     optional: bool,
-    direct: bool,
+    usage: ModelUse,
 ) -> Result<Field, String> {
-    let mut ty = python_type(v, target(member)?, member, direct, &mut Vec::new())?;
+    let mut ty = python_type(v, target(member)?, member, usage, &mut Vec::new())?;
     if optional {
         ty.push_str(" | None");
     }
@@ -233,26 +267,54 @@ fn field(
 }
 
 pub(super) fn output_type(v: &View<'_>, id: &str) -> Result<String, String> {
-    python_type(v, id, &Value::Null, false, &mut Vec::new())
+    python_type(v, id, &Value::Null, ModelUse::Row, &mut Vec::new())
 }
 
-// Direct service models use Smithy timestamp and sparse collection metadata.
+fn timestamp_format<'a>(member: &'a Value, shape: &'a Value) -> Option<&'a str> {
+    member["traits"]
+        .get("smithy.api#timestampFormat")
+        .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
+        .and_then(Value::as_str)
+}
+
+/// Operation-bound dataclasses expose scalar epoch timestamps as floats.
+pub(crate) fn json_epoch_seconds(v: &View<'_>, owner: &str, member: &Value) -> bool {
+    let id = member["target"].as_str().unwrap_or_default();
+    let shape = v.shape(id);
+    (shape["type"] == "timestamp" || id == "smithy.api#Timestamp")
+        && timestamp_format(member, shape) == Some("epoch-seconds")
+        && v.operations
+            .iter()
+            .any(|op| operation_references(v.shape(op)).any(|slot| slot["target"] == owner))
+}
+
+// Direct service models use Smithy timestamp metadata.
 // Query parameters and synthesized rows use SQL types and datetime timestamps.
 fn python_type<'a>(
     v: &'a View<'_>,
     id: &'a str,
     member: &Value,
-    direct: bool,
+    usage: ModelUse,
     stack: &mut Vec<&'a str>,
 ) -> Result<String, String> {
     let shape = v.shape(id);
     if id == UNIT {
-        return Ok(if direct { "str" } else { "None" }.into());
+        return Ok(if usage == ModelUse::Row {
+            "None"
+        } else {
+            "str"
+        }
+        .into());
     }
     if namespace(id) != "smithy.api" && uuid(shape, member) {
         return Ok(name(id).to_owned());
     }
     let kind = shape["type"].as_str().unwrap_or("");
+    // SQL declarations and repository imports use the shape name verbatim.
+    // Applying the general Python naming strategy here would turn id into id_.
+    if matches!(kind, "structure" | "union" | "enum" | "intEnum") {
+        return Ok(name(id).to_owned());
+    }
     if matches!(kind, "list" | "set" | "map") {
         if stack.contains(&id) {
             return Err(format!("recursive SQL collection {id}"));
@@ -260,13 +322,11 @@ fn python_type<'a>(
         stack.push(id);
         let map = kind == "map";
         let inner = &shape[if map { "value" } else { "member" }];
-        let mut ty = python_type(v, target(inner)?, &Value::Null, direct, stack)?;
+        let mut ty = python_type(v, target(inner)?, &Value::Null, usage, stack)?;
         stack.pop();
-        if direct
-            && !map
-            && [shape, member, inner]
-                .iter()
-                .any(|s| s["traits"].get("smithy.api#sparse").is_some())
+        if [shape, member, inner]
+            .iter()
+            .any(|s| s["traits"].get("smithy.api#sparse").is_some())
         {
             ty.push_str(" | None");
         }
@@ -277,12 +337,14 @@ fn python_type<'a>(
         });
     }
     if kind == "timestamp" || id == "smithy.api#Timestamp" {
-        let format = member["traits"]
-            .get("smithy.api#timestampFormat")
-            .or_else(|| shape["traits"].get("smithy.api#timestampFormat"))
-            .and_then(Value::as_str);
-        return match format {
-            Some("epoch-seconds") if direct && stack.is_empty() => Ok("float".into()),
+        return match timestamp_format(member, shape) {
+            // SQL selects return datetime; decoded JSON uses numeric epoch seconds.
+            Some("epoch-seconds") if stack.is_empty() => Ok(match usage {
+                ModelUse::Row => "datetime",
+                ModelUse::Operation => "float",
+                ModelUse::OperationAndPayloadTable => "float | datetime",
+            }
+            .into()),
             Some("epoch-seconds" | "date-time") | None => Ok("datetime".into()),
             Some(other) => Err(format!("unsupported SQL timestamp format {other} on {id}")),
         };

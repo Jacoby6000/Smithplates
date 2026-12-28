@@ -10,6 +10,7 @@ mod tests;
 mod types;
 
 use crate::{View, external::Programs, name};
+pub(crate) use json::union_validators;
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -53,16 +54,46 @@ struct Usage {
     json: BTreeMap<String, Type>,
     json_columns: BTreeSet<String>,
     closure: BTreeSet<String>,
+    json_builtins: BTreeSet<String>,
     datetime: bool,
     decimal: bool,
     json_timestamp: bool,
+    json_epoch: bool,
     dict: bool,
     class: bool,
 }
 
 impl Usage {
+    fn json_dependencies(&mut self, v: &View<'_>, ty: &Type) {
+        match ty {
+            Type::List(item) | Type::Map(item) => {
+                let builtin = if matches!(ty, Type::List(_)) {
+                    "list"
+                } else {
+                    "dict"
+                };
+                self.json_builtins.insert(builtin.into());
+                self.json_dependencies(v, item);
+            }
+            Type::Optional(item) => self.json_dependencies(v, item),
+            Type::Model(id)
+                if matches!(v.shape(id)["type"].as_str(), Some("union" | "structure")) =>
+            {
+                self.json_builtins.insert("dict".into());
+            }
+            Type::Scalar("Unit") | Type::Model(_) => {}
+            Type::Scalar(_) => {
+                self.json_builtins.insert(ty.python());
+            }
+        }
+    }
+
     fn reference(&mut self, v: &View<'_>, ty: &Type, json: bool) -> Result<(), String> {
         match ty.leaf() {
+            Type::Scalar("EpochSeconds") => {
+                self.datetime = true;
+                self.json_epoch = true;
+            }
             Type::Scalar("Timestamp") => {
                 self.datetime = true;
                 self.json_timestamp |= json;
@@ -83,7 +114,9 @@ impl Usage {
                             if shape["type"] == "union" {
                                 self.models.insert(variant(class, key));
                             }
-                            self.reference(v, &Type::member(v, member)?, true)?;
+                            let ty = Type::json_member(v, id, member)?;
+                            self.json_dependencies(v, &ty);
+                            self.reference(v, &ty, true)?;
                         }
                     }
                 }
@@ -143,7 +176,13 @@ impl Usage {
         Ok(usage)
     }
 
-    fn imports(&self, v: &View<'_>, postgres: bool, otel: &Telemetry, has_sql: bool) -> String {
+    fn imports(
+        &self,
+        v: &View<'_>,
+        postgres: bool,
+        otel: &Telemetry,
+        has_sql: bool,
+    ) -> Result<String, String> {
         let mut text = String::new();
         let mut local = BTreeMap::new();
         let readers = |r| self.readers.contains(r) || self.columns.contains(r);
@@ -169,6 +208,9 @@ impl Usage {
                 || readers("epoch_seconds")
                 || !self.binds.is_empty()
             {
+                if self.enums.contains("timezone") || self.models.contains("timezone") {
+                    return Err("SQL repository model shadows datetime.timezone".into());
+                }
                 text.push_str(", timezone");
             }
             text.push('\n');
@@ -228,11 +270,8 @@ impl Usage {
             );
         }
         for class in &self.enums {
-            let module = v.strategy.file(class);
-            local.insert(
-                format!("{package}.{}", module.trim_end_matches(".py")),
-                class.clone(),
-            );
+            let module = crate::sql_models::enum_module(v, class);
+            local.insert(format!("{package}.{module}"), class.clone());
         }
         if has_sql {
             if otel.enabled() {
@@ -257,7 +296,7 @@ impl Usage {
         for (module, names) in local {
             writeln!(text, "from {module} import {names}").unwrap();
         }
-        text
+        Ok(text)
     }
 }
 
@@ -281,7 +320,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let otel = Telemetry::new(v);
     let queries = query::plan(v, postgres)?;
     let usage = Usage::collect(v, &queries, postgres)?;
-    let imports = usage.imports(v, postgres, &otel, !queries.is_empty());
+    let imports = usage.imports(v, postgres, &otel, !queries.is_empty())?;
     let mut body = format!(
         "{} Generated from {} by sql-service-codegen. Do not edit by hand.\nfrom __future__ import annotations\n\n{imports}\n\nclass {service}{implementation}Service({service}ServiceProtocol[{transaction}]):\n    def __init__(self, connection: {connection}) -> None:\n        super().__init__()\n        self._connection = connection",
         v.strategy.comment_prefix, v.service

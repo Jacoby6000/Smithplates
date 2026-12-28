@@ -25,6 +25,274 @@ fn view<'a>(model: &'a Value, strategy: &'a Strategy, ops: &'a [String]) -> View
 }
 
 #[test]
+fn decoded_union_validators_follow_the_table_without_a_dialect() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "smithy.api#String":{"type":"string"},
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#JobAction","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "smithy.api#Unit":{"type":"structure"},
+        "demo.db#JobId":{"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}},
+        "demo.db#JobAction":{"type":"union","members":{"copy":{"target":"demo.db#CopyAction"},"cancel":{"target":"smithy.api#Unit"}}},
+        "demo.db#CopyAction":{"type":"structure","members":{"source":{"target":"demo.db#JobId","traits":{"smithy.api#required":{}}}}}
+    }});
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &[])
+        };
+        Cache::new(model).render(&v, &mut Programs::default())
+    };
+    let page = render(&model).unwrap();
+    assert!(page.contains("def validate_job_action(data: _Mapping[str, object]) -> JobAction:"));
+    assert!(page.contains("def _map_to_CopyAction("));
+    assert!(page.contains("copy=_map_to_CopyAction("));
+    assert!(page.contains("JobId = str"));
+    assert!(page.contains("source=cast(JobId,"));
+    assert!(page.contains("cancel=None,"));
+    assert!(!page.contains("_map_to_Unit"));
+    assert!(!page.contains("_dump_"));
+    let mut shadow = model.clone();
+    shadow["shapes"]["demo.db#dataclass"] = model["shapes"]["demo.db#JobId"].clone();
+    shadow["shapes"]["demo.db#CopyAction"]["members"]["source"]["target"] =
+        json!("demo.db#dataclass");
+    assert_eq!(
+        render(&shadow).unwrap_err(),
+        "SQL UUID alias shadows dataclass decorator"
+    );
+    shadow["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#Ids");
+    shadow["shapes"]["demo.db#Ids"] = json!({"type":"list","member":{
+        "target":"demo.db#dataclass","traits":{"smithplates.codegen.sql#sqlUuid":{}}
+    }});
+    assert_eq!(
+        render(&shadow).unwrap_err(),
+        "SQL UUID alias shadows dataclass decorator"
+    );
+    shadow["shapes"]["demo.db#dataclass"] = json!({"type":"string"});
+    let page = render(&shadow).unwrap();
+    assert!(!page.contains("dataclass = str"));
+    assert!(page.contains("action: list[str]"));
+    model["shapes"]["demo.db#validate_job_action"] = json!({"type":"structure"});
+    model["shapes"]["demo.db#Job_Action"] = model["shapes"]["demo.db#JobAction"].clone();
+    for id in ["demo.db#validate_job_action", "demo.db#Job_Action"] {
+        model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":id});
+        assert_eq!(
+            render(&model).unwrap_err(),
+            "duplicate SQL union validator validate_job_action"
+        );
+    }
+    for symbol in ["cast", "ValueError", "_map_to_CopyAction"] {
+        let id = format!("demo.db#{symbol}");
+        model["shapes"][&id] = json!({"type":"structure"});
+        model["shapes"]["demo.db#Job"]["members"]["other"] = json!({"target":id});
+        assert!(render(&model).unwrap_err().contains(symbol));
+    }
+    model["shapes"]["demo.db#Job"]["members"]
+        .as_object_mut()
+        .unwrap()
+        .remove("other");
+    model["shapes"]["demo.db#JobActionCopy"] = model["shapes"]["demo.db#CopyAction"].clone();
+    model["shapes"]["demo.db#JobAction"]["members"]["copy"]["target"] =
+        json!("demo.db#JobActionCopy");
+    assert!(
+        render(&model)
+            .unwrap_err()
+            .contains("duplicate SQL model export JobActionCopy")
+    );
+}
+
+#[test]
+fn union_validator_locals_allow_lowercase_model_names() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#data","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#data":{"type":"union","members":{"state":{"target":"demo.db#present"}}},
+        "demo.db#present":{"type":"enum","members":{"PENDING":{}}}
+    }});
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &[])
+        };
+        Cache::new(model)
+            .render(&v, &mut Programs::default())
+            .unwrap()
+    };
+    let page = render(&model);
+    assert!(page.contains("def validate_data(data: _Mapping[str, object]) -> data:"));
+    assert!(page.contains("if len(present_) != 1:"));
+    assert!(page.contains("state=present(data[\"state\"])"));
+    model["shapes"]["demo.db#id"] = model["shapes"]["demo.db#present"].clone();
+    model["shapes"]["demo.db#data"]["members"]["state"]["target"] = json!("demo.db#id");
+    let page = render(&model);
+    assert!(page.contains("from custom.repo.id import id"));
+    assert!(page.contains("state: id\n"));
+    assert!(page.contains("state=id(data[\"state\"])"));
+    model["shapes"]["demo.db#data"]["members"]["state"]["target"] = json!("demo.db#present");
+    model["shapes"]["demo.db#bytes"] = model["shapes"]["demo.db#data"].clone();
+    model["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#bytes");
+    assert!(render(&model).contains("def validate_bytes("));
+    model["shapes"]["demo.db#Job"]["members"]["action"]["target"] = json!("demo.db#Action");
+    model["shapes"]["demo.db#Action"] =
+        json!({"type":"union","members":{"copy":{"target":"demo.db#data"}}});
+    model["shapes"]["demo.db#data"]["type"] = json!("structure");
+    let page = render(&model);
+    assert!(page.contains("def _map_to_data(data_: _Mapping[str, object]) -> data:"));
+    assert!(page.contains("return data("));
+    assert!(page.contains("present(data_[\"state\"])"));
+}
+
+#[test]
+fn union_payloads_keep_sparse_values_and_check_enum_availability() {
+    let strategy = Strategy::new("python").unwrap();
+    let mut model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#Action":{"type":"union","members":{"copy":{"target":"demo.db#item"}}},
+        "demo.db#item":{"type":"structure","members":{
+            "times":{"target":"demo.db#Times","traits":{"smithy.api#required":{}}},
+            "states":{"target":"demo.db#States","traits":{"smithy.api#required":{}}}
+        }},
+        "demo.db#Times":{"type":"list","traits":{"smithy.api#sparse":{}},"member":{"target":"smithy.api#Timestamp"}},
+        "demo.db#States":{"type":"map","traits":{"smithy.api#sparse":{}},"value":{"target":"demo.db#key"}},
+        "demo.db#key":{"type":"enum","members":{"PENDING":{}}},
+        "shared#Status":{"type":"enum","members":{"NEW":{}}},
+        "demo.db#Copy":{"type":"operation","input":{"target":"demo.db#item"}}
+    }});
+    let ops = ["demo.db#Copy".to_owned()];
+    let render = |model: &Value| {
+        let v = View {
+            template: "models/models.ssp",
+            ..view(model, &strategy, &ops)
+        };
+        Cache::new(model).render(&v, &mut Programs::default())
+    };
+    let page = render(&model).unwrap();
+    assert!(page.contains("times: list[datetime | None]"));
+    assert!(page.contains("_map_json_timestamp(item) if item is not None else None"));
+    assert!(page.contains("states: dict[str, key | None]"));
+    assert!(page.contains("key(mapped_value) if mapped_value is not None else None"));
+    assert!(page.contains("for key_, mapped_value in"));
+    model["shapes"]["demo.db#States"]["value"]["target"] = json!("shared#Status");
+    assert!(
+        render(&model)
+            .unwrap()
+            .contains("from custom.repo.status import Status")
+    );
+    let remote = View {
+        service: "other#AccountRepository",
+        package: "custom.other",
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &[])
+    };
+    let mut cache = Cache::new(&model);
+    let mut programs = Programs::default();
+    let page = cache.render(&remote, &mut programs).unwrap();
+    assert!(page.contains("from custom.other.status import Status"));
+    assert!(page.contains("Status(mapped_value)"));
+    assert_eq!(
+        cache.enums(&remote, &mut programs).unwrap()[0].0,
+        "other/status.py"
+    );
+    for (class, module) in [
+        ("Models", "models_enum"),
+        ("Sqlite", "sqlite"),
+        ("Postgres", "postgres"),
+        ("Class", "class_"),
+        ("id", "id"),
+    ] {
+        let id = format!("shared#{class}");
+        model["shapes"][&id] = model["shapes"]["shared#Status"].clone();
+        model["shapes"]["demo.db#States"]["value"]["target"] = json!(id);
+        assert!(
+            render(&model)
+                .unwrap()
+                .contains(&format!("from custom.repo.{module} import {class}"))
+        );
+        let v = view(&model, &strategy, &ops);
+        let files = Cache::new(&model).enums(&v, &mut programs).unwrap();
+        assert_eq!(files[0].0, format!("demo/db/{module}.py"));
+        if matches!(module, "sqlite" | "postgres") {
+            let settings = json!({"sql":{module:{"enable":true}}});
+            let enabled = View {
+                settings: &settings,
+                ..v
+            };
+            let files = Cache::new(&model).enums(&enabled, &mut programs).unwrap();
+            assert_eq!(files[0].0, format!("demo/db/{module}_enum.py"));
+        }
+    }
+}
+
+#[test]
+fn enum_modules_cannot_shadow_packages_from_other_outputs() {
+    let model = json!({"smithy":"2.0","shapes":{
+        "smithplates.codegen.sql#DerivedStruct":{"type":"structure"},
+        "app.db#Item":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"items"}},
+            "members":{
+                "id":{"target":"smithy.api#String","traits":{"smithplates.codegen.sql#sqlPrimaryKey":{}}},
+                "action":{"target":"app.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}
+            }},
+        "app.db#Action":{"type":"union","members":{"place":{"target":"app.db.region#Region"}}},
+        "app.db.region#Region":{"type":"enum","members":{"EAST":{"target":"smithy.api#Unit"}}},
+        "app.db#Get":{"type":"operation","input":{"target":"smithplates.codegen.sql#DerivedStruct"},
+            "output":{"target":"app.db#Item"},"traits":{"smithplates.codegen.sql#sqlDeriveSelectOne":{"targetTable":"app.db#Item"}}},
+        "app.db#Parent":{"type":"service","version":"1","operations":[{"target":"app.db#Get"}],"traits":{"smithplates.codegen.sql#sqlService":{}}},
+        "app.db.region#Child":{"type":"service","version":"1","operations":[{"target":"app.db#Get"}],"traits":{"smithplates.codegen.sql#sqlService":{}}}
+    }});
+    let entry =
+        |service, dir| json!({"services":[service],"sourceOutputDir":dir,"testOutputDir":"tests"});
+    let generate = |outputs| {
+        crate::generate(
+            &model,
+            &json!({"python":{"sql":{"outputs":outputs}}}),
+            Path::new("."),
+        )
+    };
+    let parent = entry("Parent", "src");
+    let child = entry("Child", "src");
+    for entries in [json!([parent, child]), json!([child, parent])] {
+        let error = generate(entries).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("region.py' shadows package 'src/app/db/region'"),
+            "{error}"
+        );
+    }
+    generate(json!([parent, entry("Child", "other")])).unwrap();
+}
+
+#[test]
+fn union_payload_uses_its_service_timestamp_annotation() {
+    let strategy = Strategy::new("python").unwrap();
+    let model = json!({"shapes":{
+        "demo.db#Job":{"type":"structure","traits":{"smithplates.codegen.sql#sqlTable":{"name":"jobs"}},
+            "members":{"action":{"target":"demo.db#Action","traits":{"smithplates.codegen.sql#sqlJson":{}}}}},
+        "demo.db#Action":{"type":"union","members":{"delay":{"target":"demo.db#Delay"}}},
+        "demo.db#Delay":{"type":"structure","members":{"until":{"target":"demo.db#Deadline","traits":{"smithy.api#required":{}}}}},
+        "demo.db#Deadline":{"type":"timestamp","traits":{"smithy.api#timestampFormat":"epoch-seconds"}},
+        "demo.db#Schedule":{"type":"operation","input":{"target":"demo.db#Delay"}}
+    }});
+    let ops = ["demo.db#Schedule".to_owned()];
+    let mut cache = Cache::new(&model);
+    let mut v = View {
+        template: "models/models.ssp",
+        ..view(&model, &strategy, &ops)
+    };
+    let direct = cache.render(&v, &mut Programs::default()).unwrap();
+    assert!(direct.contains("until: float"));
+    assert!(direct.contains("until=_map_json_epoch_seconds("));
+    assert!(direct.contains("from datetime import datetime"));
+    assert!(!direct.contains("_map_json_timestamp"));
+    v.operations = &[];
+    let nested = cache.render(&v, &mut Programs::default()).unwrap();
+    assert!(nested.contains("until: datetime"));
+    assert!(nested.contains("until=_map_json_timestamp("));
+}
+
+#[test]
 fn composite_keys_follow_update_fields_and_auto_columns_skip_insert() {
     let strategy = Strategy::new("python").unwrap();
     let model = json!({"shapes": {

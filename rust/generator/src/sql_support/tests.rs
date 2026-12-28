@@ -144,6 +144,24 @@ fn telemetry_inherits_each_signal_and_uses_root_namespace() {
 }
 
 #[test]
+fn unit_first_union_samples_use_none_in_both_dialects() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["smithy.api#Unit"] = json!({"type":"structure"});
+    shapes["sample.db#Action"] = json!({"type":"union","members":{
+        "cancel":{"target":"smithy.api#Unit"}, "copy":{"target":"smithy.api#String"}
+    }});
+    shapes["sample.db#Record"]["members"]["action"] = json!({"target":"sample.db#Action",
+        "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    for dialect in [SQLITE, POSTGRES] {
+        let text = generate(&model, &Value::Null, dialect);
+        assert!(text.contains("save_record(action=ActionCancel(cancel=None)"));
+        assert!(text.contains("fetched.action == ActionCancel(cancel=None)"));
+        assert!(!text.contains("Unit"));
+    }
+}
+
+#[test]
 fn nested_samples_and_wrapped_outputs() {
     let mut model = schema();
     let shapes = &mut model["shapes"];

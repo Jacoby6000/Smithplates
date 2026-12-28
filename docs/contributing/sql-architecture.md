@@ -107,6 +107,12 @@ implements the methods with `aiosqlite` or `psycopg`. The generated
 checks the live schema before applying pending migrations and records the
 version and schema hash in `_smithplates_migrations`.
 
+For decoded JSON, [the shared mapper](../../rust/generator/src/sql_repo/json.rs)
+renders `validate_<union>` in each service models module. Collect nested
+helpers from the unions themselves so validation works without a configured
+dialect or a derived select. Both drivers use the same discriminator template
+and conversion expressions. Keep binding and dump helpers in the repositories.
+
 `python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
 before override resolution. Its verbatim Python sources replace the two
 default runner entries by ID for enabled variants. The shared module orders
