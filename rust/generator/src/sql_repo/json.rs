@@ -1,7 +1,8 @@
 use super::{
     Usage,
     readers::row_args,
-    types::{Type, members, variant},
+    types::{Type, members},
+    variant,
 };
 use crate::{View, external::Programs, name, sql_models::SqlView};
 use askama::Template;

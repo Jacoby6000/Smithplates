@@ -57,6 +57,7 @@ fn collect<'a>(
     seed: &mut Seed<'a>,
     path: &mut Vec<&'a str>,
     seeds: &mut Vec<Seed<'a>>,
+    by_table: &mut BTreeMap<&'a str, Vec<usize>>,
 ) -> Result<(), String> {
     path.push(seed.table);
     for field in fields(v.shape(seed.table)) {
@@ -74,15 +75,16 @@ fn collect<'a>(
         // at the same row position. Preserve root samples and forwarded keys.
         let input = seed.input(field);
         let reusable = !pinned && input.unique_row.is_some();
-        if let Some(parent) = seeds.iter_mut().find(|s| {
-            s.table == target
-                && s.values.get(key.column()).map_or(
-                    key.member["traits"]["smithplates.codegen.sql#sqlForeignKey"].is_null(),
-                    |&existing| {
-                        existing == input || (reusable && existing.unique_row == input.unique_row)
-                    },
-                )
+        let rows = by_table.entry(target).or_default();
+        if let Some(index) = rows.iter().copied().find(|&i| {
+            seeds[i].values.get(key.column()).map_or(
+                key.member["traits"]["smithplates.codegen.sql#sqlForeignKey"].is_null(),
+                |&existing| {
+                    existing == input || (reusable && existing.unique_row == input.unique_row)
+                },
+            )
         }) {
+            let parent = &mut seeds[index];
             let value = *parent.values.entry(key.column()).or_insert(input);
             if value != input {
                 seed.values.insert(field.column(), value);
@@ -91,9 +93,10 @@ fn collect<'a>(
             let mut parent = Seed {
                 table: target,
                 values: BTreeMap::from([(key.column(), input)]),
-                row: seeds.iter().filter(|s| s.table == target).count(),
+                row: rows.len(),
             };
-            collect(v, &mut parent, path, seeds)?;
+            collect(v, &mut parent, path, seeds, by_table)?;
+            by_table.entry(target).or_default().push(seeds.len());
             seeds.push(parent);
         }
     }
@@ -110,7 +113,6 @@ fn literal(
     field: Field<'_>,
     input: Input<'_>,
     updated: bool,
-    offset: usize,
 ) -> Result<String, String> {
     let source = reference(v, field)?.map_or(field, |(_, key)| key);
     let shape = v.shape(source.target());
@@ -119,7 +121,10 @@ fn literal(
     if let Some(row) = input.unique_row.filter(|&row| row > 0) {
         suffix.push_str(&format!("-{row}"));
     }
-    let index = input.unique_row.map_or(0, |row| row + offset);
+    // A forwarded key can cross tables with different numbers of seed rows.
+    let index = input
+        .unique_row
+        .map_or(0, |row| 2 * row + usize::from(updated));
     let value = match shape["type"].as_str().unwrap_or_default() {
         _ if !traits["smithplates.codegen.sql#sqlJson"].is_null()
             || shape["type"] == "document" =>
@@ -180,7 +185,13 @@ pub(super) fn statements(
         values: BTreeMap::new(),
         row: 0,
     };
-    collect(v, &mut root, &mut Vec::new(), &mut seeds)?;
+    collect(
+        v,
+        &mut root,
+        &mut Vec::new(),
+        &mut seeds,
+        &mut BTreeMap::new(),
+    )?;
     let mut statements = Vec::new();
     // PostgreSQL scenarios share a disposable database. Reset only the
     // deterministic caller key or unique UUID; its parent rows can be reused.
@@ -188,7 +199,7 @@ pub(super) fn statements(
         && let Some(key) = caller_key
     {
         let name = table_name(table)?;
-        let value = literal(v, key, root.input(key), false, 0)?;
+        let value = literal(v, key, root.input(key), false)?;
         statements.push(format!(
             "DELETE FROM {name} WHERE {} = {value};",
             key.column()
@@ -200,11 +211,6 @@ pub(super) fn statements(
             let table = table_name(seed.table)?;
             let mut names = Vec::new();
             let mut values = Vec::new();
-            let offset = if updated {
-                seeds.iter().filter(|s| s.table == seed.table).count()
-            } else {
-                0
-            };
             for field in fields(shape) {
                 if seed.values.contains_key(field.column())
                     || field.primary()
@@ -212,7 +218,7 @@ pub(super) fn statements(
                 {
                     let key = field.column();
                     names.push(key);
-                    values.push(literal(v, field, seed.input(field), updated, offset)?);
+                    values.push(literal(v, field, seed.input(field), updated)?);
                 }
             }
             if !names.is_empty() {

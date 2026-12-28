@@ -9,12 +9,12 @@ mod readers;
 mod tests;
 mod types;
 
-use crate::{View, external::Programs, name, sql_models::SqlView};
+use crate::{View, external::Programs, name, py_models::variant, sql_models::SqlView};
 pub(crate) use json::union_validators;
 use query::Query;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-use types::{Type, members, variant};
+use types::{Type, members};
 
 struct Telemetry {
     traces: bool,

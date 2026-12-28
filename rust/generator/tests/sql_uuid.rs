@@ -420,6 +420,57 @@ fn projected_dataclass_uses_result_field_names_for_uuid_bindings() {
 }
 
 #[test]
+fn shared_integer_keys_match_unique_and_nonunique_references_in_both_phases() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#Team"] = json!({"type":"structure",
+    "traits":{"smithplates.codegen.sql#sqlTable":{"name":"teams"}},
+    "members":{"id":{"target":"smithy.api#Integer","traits":{
+        "smithplates.codegen.sql#sqlPrimaryKey":{}
+    }}}});
+    let id = shapes["example#Entry"]["members"]["id"].clone();
+    for (table, name) in [("Actor", "actors"), ("Builder", "builders")] {
+        shapes[format!("example#{table}")] = json!({"type":"structure",
+        "traits":{"smithplates.codegen.sql#sqlTable":{"name":name}},
+        "members":{"id":id,"team_id":{"target":"smithy.api#Integer","traits":{
+            "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":"example#Team"}
+        }}}});
+    }
+    shapes["example#Actor"]["members"]["team_id"]["traits"]["smithplates.codegen.sql#sqlUniqueIndex"] =
+        json!({});
+    for (field, table) in [
+        ("actor", "Actor"),
+        ("builder", "Builder"),
+        ("other", "Actor"),
+    ] {
+        shapes["example#Entry"]["members"][field] = json!({"target":"smithy.api#String","traits":{
+            "smithy.api#required":{}, "smithplates.codegen.sql#sqlForeignKey":{"references":format!("example#{table}")}
+        }});
+    }
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    for dialect in ["sqlite", "postgres"] {
+        let page = text(
+            &output,
+            &format!("test/example/{dialect}/test_store_derived_sql.py"),
+        );
+        let team_ids = |table| {
+            let insert = format!("INSERT INTO {table} ");
+            page.lines()
+                .filter(|line| line.contains(&insert))
+                .map(|line| {
+                    let values = line.split_once(") ON CONFLICT").unwrap().0;
+                    values.rsplit(['(', ' ']).next().unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        let teams = team_ids("teams");
+        assert_eq!(teams, ["42", "44", "43", "45"]);
+        assert_eq!(team_ids("actors"), teams);
+        assert_eq!(team_ids("builders"), ["42", "42"]);
+    }
+}
+
+#[test]
 fn independent_unique_foreign_keys_seed_two_rows_per_parent_and_phase() {
     for depth in [2, 10] {
         let mut input = model();
@@ -834,6 +885,59 @@ fn uuid_helpers_do_not_replace_model_constructors_or_aliases() {
             assert!(repo.contains("def _bind_uuid_("));
             assert!(repo.contains("return str(_require_uuid_(value))"));
         }
+    }
+}
+
+#[test]
+fn uuid_helpers_leave_union_variants_available_to_codecs_and_validators() {
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["example#ContactId"] =
+        json!({"type":"string","traits":{"smithplates.codegen.sql#sqlUuid":{}}});
+    shapes["example#Labels"] = json!({"type":"map",
+        "key":{"target":"example#ContactId"},"value":{"target":"smithy.api#String"}});
+    for (field, class, member, target) in [
+        ("contact", "_require", "_uuid", "example#ContactId"),
+        ("labels", "_uuid", "_keys", "example#Labels"),
+    ] {
+        shapes[format!("example#{class}")] = json!({"type":"union","members":{
+            (member):{"target":target}, (format!("{member}_")):{"target":target}
+        }});
+        shapes["example#Entry"]["members"][field] = json!({"target":format!("example#{class}"),
+            "traits":{"smithy.api#required":{},"smithplates.codegen.sql#sqlJson":{}}});
+    }
+    let output = generate(&input, &config(), Path::new(".")).unwrap();
+    let models = text(&output, "src/generated/example/models/store_models.py");
+    for (dialect, driver) in [("sqlite", "aiosqlite"), ("postgres", "psycopg")] {
+        let repo = text(
+            &output,
+            &format!("src/generated/example/{dialect}/store_{driver}.py"),
+        );
+        for variant in [
+            "_require_uuid",
+            "_require_uuid_",
+            "_uuid_keys",
+            "_uuid_keys_",
+        ] {
+            assert!(models.contains(&format!("class {variant}:")));
+            assert!(models.contains(&format!("return {variant}(")));
+            assert!(repo.contains(&format!("    {variant},")));
+            assert!(repo.contains(&format!("if isinstance(value, {variant}):")));
+            assert!(repo.contains(&format!("return {variant}(")));
+            assert!(!repo.contains(&format!("def {variant}(")));
+        }
+        for page in [models, repo] {
+            assert!(page.contains("def _uuid_keys__("));
+            assert!(page.contains("in _uuid_keys__(cast("));
+        }
+        assert!(repo.contains("def _require_uuid__(value: object)"));
+        assert!(repo.contains("str(_require_uuid__(value._uuid))"));
+        let tests = text(
+            &output,
+            &format!("test/example/{dialect}/test_store_derived_sql.py"),
+        );
+        assert!(tests.contains("contact=_require_uuid(_uuid=uuid.UUID("));
+        assert!(tests.contains("labels=_uuid_keys(_keys={uuid.UUID("));
     }
 }
 

@@ -371,7 +371,9 @@ names reserved by generated code, including `str`, `list`, `Protocol` and
 `TypeVar`. Keep module metadata names such as `__name__`, generated
 helper names and repository method names free. The same restrictions apply
 to aliases inherited through foreign keys. Imported models must leave UUID codec dependencies such as
-`str` and `isinstance` available.
+`str` and `isinstance` available. If a union variant shares a name with a
+private UUID helper, the generator appends underscores to the helper name
+until it is unique.
 
 Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
 with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated

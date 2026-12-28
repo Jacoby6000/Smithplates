@@ -238,14 +238,11 @@ impl Sampler<'_, '_> {
                     .into_iter()
                     .next()
                     .ok_or_else(|| format!("empty SQL union: {id}"))?;
-                let mut variant = field.name.to_owned();
-                if let Some(first) = variant.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
+                let variant = crate::py_models::variant(class, field.name);
                 self.imports.models.insert(class.into());
-                self.imports.models.insert(format!("{class}{variant}"));
+                self.imports.models.insert(variant.clone());
                 let inner = self.literal(field.member, field.name)?;
-                format!("{class}{variant}({}={inner})", field.name)
+                format!("{variant}({}={inner})", field.name)
             }
             "list" => {
                 let inner = self.literal(&shape["member"], seed)?;

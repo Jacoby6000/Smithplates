@@ -146,8 +146,9 @@ presence by target and check member traits separately. `validate_json_outputs`
 uses the same projection as the models to reject an inferred
 UUID when the same field would use a JSON string codec. `Type::sql_name`
 tags UUIDs in map keys and collection values so an alias named `String`
-keeps a distinct codec. `Programs` caches reserved model and parameter
-names once per generation. `SqlView` also reserves the selected service's
+keeps a distinct codec. `Programs` caches reserved model, union variant and
+parameter names once per generation. Use `py_models::variant` for both
+declarations and references. `SqlView` also reserves the selected service's
 Python method names. Reuse model definitions only when their UUID module
 bindings match.
 Repository readers and union validators share `uuid_keys.py.askama` to
@@ -159,6 +160,9 @@ its hand-written invalid input and storage tests.
 PostgreSQL lifecycle tests share a disposable database. Before each scenario,
 the fixture deletes the row matching the sampled caller-supplied UUID
 primary key or a required unique UUID column. It keeps referenced parents.
+For both drivers, `sql_support::seeds` forwards the sample row through each
+foreign key. Derive unique values from that row and the insert/update phase:
+tables sharing a parent can require different numbers of seed rows.
 
 | Change | Rust source | Fixture to start with |
 | --- | --- | --- |

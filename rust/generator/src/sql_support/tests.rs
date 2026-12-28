@@ -291,12 +291,12 @@ fn distinct_uuid_references_seed_both_rows_and_require_returned_key() {
     }
     for template in [SQLITE, POSTGRES] {
         let text = generate(&model, &Value::Null, template);
-        for (key, suffix, number) in [("source", "", 42), ("destination", "-1", 43)] {
+        for (key, suffix, number) in [("source", "", 42), ("destination", "-1", 44)] {
             let id = uuid::sample(key);
             for updated in [false, true] {
                 let id = uuid::sample(&samples::suffix(key, updated));
                 let code = samples::suffix(&format!("code{suffix}"), updated);
-                let number = if updated { number + 2 } else { number };
+                let number = if updated { number + 1 } else { number };
                 assert!(text.contains(&format!(
                     "INSERT INTO parents (id, code, number) VALUES ('{id}', 'integration-{code}', {number})"
                 )));

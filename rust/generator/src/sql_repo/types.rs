@@ -25,14 +25,6 @@ pub(super) fn required(member: &Value) -> bool {
     !member["traits"]["smithy.api#required"].is_null()
 }
 
-pub(super) fn variant(union: &str, member: &str) -> String {
-    let mut suffix = member.to_owned();
-    if let Some(first) = suffix.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    format!("{union}{suffix}")
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Type {
     Scalar(&'static str),

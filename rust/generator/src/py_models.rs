@@ -139,7 +139,7 @@ fn enumeration(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String
     )
 }
 
-fn variant(class: &str, field: &str) -> String {
+pub(crate) fn variant(class: &str, field: &str) -> String {
     let mut chars = field.chars();
     format!(
         "{class}{}{}",

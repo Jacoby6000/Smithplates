@@ -1,6 +1,6 @@
 //! Python SQL row models, service protocols and standalone enums.
 
-use crate::{View, external::Programs, name, namespace};
+use crate::{View, external::Programs, name, namespace, py_models::variant};
 use askama::Template;
 use serde_json::Value;
 use std::cell::OnceCell;
@@ -52,20 +52,23 @@ impl<'a> SqlContext<'a> {
         let mut reserved = BTreeSet::new();
         for (id, shape) in shapes.as_object().into_iter().flatten() {
             let class = name(id);
-            if (class.starts_with("uuid") || class.starts_with('_')) && shape["type"] != "operation"
-            {
+            let reserve_class = class.starts_with("uuid") || class.starts_with('_');
+            if reserve_class && shape["type"] != "operation" {
                 reserved.insert(class.to_owned());
             }
             // Dataclasses emit member names verbatim. Repository methods also
             // capture table parameters in execute().
             if matches!(shape["type"].as_str(), Some("structure" | "union")) {
                 let table = shapes::has(shape, shapes::TABLE);
-                reserved.extend(
-                    members(shape)
-                        .map(|(key, _)| key)
-                        .filter(|key| key.starts_with("uuid") || (table && key.starts_with('_')))
-                        .map(str::to_owned),
-                );
+                let reserve_variants = reserve_class && shape["type"] == "union";
+                for (key, _) in members(shape) {
+                    if key.starts_with("uuid") || (table && key.starts_with('_')) {
+                        reserved.insert(key.to_owned());
+                    }
+                    if reserve_variants {
+                        reserved.insert(variant(class, key));
+                    }
+                }
             }
         }
         if let Some(schema) = self.schema {
@@ -201,15 +204,9 @@ impl Union {
         let variants = model
             .fields
             .into_iter()
-            .map(|field| {
-                let mut suffix = field.name.clone();
-                if let Some(first) = suffix.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
-                Model {
-                    name: format!("{}{suffix}", model.name),
-                    fields: vec![field],
-                }
+            .map(|field| Model {
+                name: variant(&model.name, &field.name),
+                fields: vec![field],
             })
             .collect();
         Self {
