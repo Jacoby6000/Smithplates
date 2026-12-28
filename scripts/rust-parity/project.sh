@@ -5,7 +5,7 @@ export LC_ALL=C
 
 python3 scripts/rust-parity/audit-baseline.py
 traits=(rust/traits/models/*.smithy)
-fixtures=(templates/{python,rust,typescript}/tests/*/smithy)
+fixtures=(templates/{java,python,rust,typescript}/tests/*/smithy)
 classpath=$(coursier fetch --classpath software.amazon.smithy:smithy-model:1.71.0)
 java -cp "$classpath" scripts/rust-parity/Project.java "${traits[@]}" -- "${fixtures[@]}"
 

@@ -61,7 +61,7 @@ pub(super) fn constraints(table: &Table<'_>) -> Vec<String> {
 }
 
 impl Index<'_> {
-    pub(super) fn name(&self, table: &Table<'_>, column: &Column<'_>) -> String {
+    pub(crate) fn name(&self, table: &Table<'_>, column: &Column<'_>) -> String {
         let prefix = if self.unique { "uidx" } else { "idx" };
         self.name
             .map(str::to_owned)

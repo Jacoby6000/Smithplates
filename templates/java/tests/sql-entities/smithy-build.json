@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "sources": ["smithy"],
+  "plugins": {
+    "smithplates": {
+      "java": {
+        "sql": {
+          "postgres": { "enable": true, "migrationLocation": "db" },
+          "outputs": [{ "sourceOutputDir": "src", "testOutputDir": "test" }]
+        }
+      }
+    }
+  }
+}

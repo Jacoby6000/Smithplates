@@ -5,6 +5,9 @@ and clients for Python and TypeScript. Keep `smithy-build.json`, the models
 and the generator settings in your project. For a smaller example, see
 [Getting started](getting-started.md).
 
+For a Java database layer, add [`java.sql`](java-jpa.md) to the same settings
+and register the generated entities with your Jakarta Persistence provider.
+
 ## Local development
 
 1. [Install the CLI](rust-install.md) or [build it from source](rust-run.md#prepare-the-command-and-settings).

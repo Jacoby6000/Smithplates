@@ -17,15 +17,17 @@ const UUID: &str = "smithplates.codegen.sql#sqlUuid";
 const JSON: &str = "smithplates.codegen.sql#sqlJson";
 const TIMESTAMP_FORMAT: &str = "smithy.api#timestampFormat";
 
-pub(super) struct Table<'a> {
+pub(crate) struct Table<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub columns: Vec<Column<'a>>,
 }
 
-pub(super) struct Column<'a> {
+pub(crate) struct Column<'a> {
     pub member: &'a str,
     pub name: &'a str,
+    /// Keep the effective Smithy target separate from physical type equality.
+    pub type_target: &'a str,
     pub kind: ColumnType<'a>,
     pub nullable: bool,
     pub primary: bool,
@@ -34,27 +36,27 @@ pub(super) struct Column<'a> {
     pub foreign: Option<ForeignKey<'a>>,
 }
 
-pub(super) struct Index<'a> {
+pub(crate) struct Index<'a> {
     pub name: Option<&'a str>,
     pub unique: bool,
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) struct ForeignKey<'a> {
+pub(crate) struct ForeignKey<'a> {
     pub id: &'a str,
     pub table: &'a str,
     pub column: &'a str,
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) enum Generation {
+pub(crate) enum Generation {
     Uuid,
     Increment,
     Timestamp { created: bool, updated: bool },
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) enum ColumnType<'a> {
+pub(crate) enum ColumnType<'a> {
     Text,
     Integer,
     BigInt,
@@ -322,6 +324,7 @@ fn extract_table<'a>(model: &'a Value, id: &'a str, shape: &'a Value) -> Result<
         columns.push(Column {
             member: key,
             name,
+            type_target: type_member["target"].as_str().unwrap_or_default(),
             kind,
             nullable: !primary
                 && traits.get("smithy.api#required").is_none()
