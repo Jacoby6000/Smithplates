@@ -7,7 +7,7 @@ use smithplates.codegen.http#emptySuccess
 @httpService
 service Calendar {
     version: "1"
-    operations: [Search, Summary, ValidateItem, Headers, File, Download, GetColor]
+    operations: [Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata]
 }
 
 @readonly
@@ -39,6 +39,24 @@ operation Search {
 operation Summary {
     output := { @required count: Integer }
 }
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/item")
+operation GetItem {
+    output: get_item_binding
+}
+
+structure get_item_binding { @required count: Integer }
+
+@readonly
+@tags(["metadata"])
+@http(method: "GET", uri: "/metadata")
+operation GetMetadata {
+    output: dataclass
+}
+
+structure dataclass { @required count: Integer }
 
 @error("client")
 @httpError(404)

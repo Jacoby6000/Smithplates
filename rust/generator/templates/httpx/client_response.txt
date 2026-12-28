@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import {{ fw.binding("Callable") }}, {{ fw.binding("Mapping") }}
-from dataclasses import dataclass
+from dataclasses import {{ fw.binding("dataclass") }}
 from typing import {{ fw.binding("Generic") }}, {{ fw.binding("TypeVar") }}
 {% if signed_json %}import math
 from decimal import {{ fw.binding("Decimal") }}
@@ -21,7 +21,7 @@ from {{ common.telemetry.module }} import _otel_http
 {% endif %}
 
 from {{ common.package }}.client.operation_bindings import {{ fw.binding("ClientOperationHttpBinding") }}
-{% if !bindings.is_empty() %}from {{ common.package }}.client.operation_bindings import OPERATION_HTTP_BINDINGS
+{% if !bindings.is_empty() %}from {{ common.package }}.client.operation_bindings import {{ fw.binding("OPERATION_HTTP_BINDINGS") }}
 {% endif %}
 {% for model in models %}from {{ model.module }} import {{ model.class_name }}
 {% endfor %}{% for validator in validators %}{% if let Some(line) = &validator.import %}{{ line }}
@@ -116,14 +116,14 @@ class {{ fw.local("ClientResponseError") }}(Exception):
 
 {{ fw.fresh("_ResponseT") }} = {{ fw.local("TypeVar") }}("{{ fw.fresh("_ResponseT") }}")
 {% if !enums.is_empty() %}
-{% for model in enums %}_validate_{{ model }}_response = {{ fw.local("TypeAdapter") }}[{{ model }}]({{ model }}).validate_python
-{% endfor %}_ENUM_RESPONSES = frozenset((
+{% for model in enums %}{{ common.validator_name(model) }} = {{ fw.local("TypeAdapter") }}[{{ model }}]({{ model }}).validate_python
+{% endfor %}{{ fw.fresh("_ENUM_RESPONSES") }} = (
 {% for model in enums %}    "{{ model }}",
-{% endfor %}))
+{% endfor %})
 {% endif %}
 
 
-@dataclass(frozen=True)
+@{{ fw.local("dataclass") }}(frozen=True)
 class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_ResponseT") }}]):  # noqa: UP046
     operation: {{ fw.local("ClientOperationHttpBinding") }}
     validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]]
@@ -151,7 +151,7 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
             if response.status_code >= 400:
                 response.raise_for_status()
             return validate(None)
-{% if !enums.is_empty() %}        if variant.type_name in _ENUM_RESPONSES:
+{% if !enums.is_empty() %}        if variant.type_name in {{ fw.fresh("_ENUM_RESPONSES") }}:
             response.raise_for_status()
             return validate(response.json())
 {% endif %}
@@ -175,8 +175,8 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
         return validate(payload)
 {% for binding in bindings %}
 
-{{ binding.method }}_binding: {{ fw.local("ResponseBinding") }}[{{ binding.annotation }}] = {{ fw.local("ResponseBinding") }}(
-    OPERATION_HTTP_BINDINGS["{{ binding.method }}"],
+{{ common.binding_name(binding.method) }}: {{ fw.local("ResponseBinding") }}[{{ binding.annotation }}] = {{ fw.local("ResponseBinding") }}(
+    {{ fw.local("OPERATION_HTTP_BINDINGS") }}["{{ binding.method }}"],
     {
 {% for validator in binding.validators %}        "{{ validator.model }}": {{ validator.function }},
 {% endfor %}{% if binding.empty %}        "__empty__": lambda _: None,
@@ -185,7 +185,7 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
 {% endif %})
 {% endfor %}
 
-_VALIDATORS: dict[str, {{ fw.local("Callable") }}[[object], object]] = {
+{{ fw.fresh("_VALIDATORS") }}: dict[str, {{ fw.local("Callable") }}[[object], object]] = {
     "__empty__": lambda _: None,
 {% for validator in validators %}    "{{ validator.model }}": {{ validator.function }},
 {% endfor %}}
@@ -203,7 +203,7 @@ def parse_client_response(
 {% endif %}) -> object:
     """Parse a dynamically selected operation."""
     return {{ fw.local("ResponseBinding") }}[object](
-        binding, _VALIDATORS,
+        binding, {{ fw.fresh("_VALIDATORS") }},
 {% if binary %}        blob=(blob_status, lambda data: data) if blob_status is not None else None,
 {% endif %}    ).parse(response)
 {% if common.telemetry.enabled %}

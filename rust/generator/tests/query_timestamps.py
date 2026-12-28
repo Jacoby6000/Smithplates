@@ -12,6 +12,7 @@ from generated.events.calendar.client.events_sync_client import EventsApiClient 
 from generated.events.calendar.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.events.calendar.model_validation import validate_api_model
 from generated.events.color import Color
+from generated.events.get_item_binding import get_item_binding
 from generated.events.headers_output import HeadersOutput
 from generated.events.item_binding import ItemBinding, validate_item_binding
 from generated.events.missing import Missing
@@ -43,7 +44,7 @@ async def check() -> None:
             return httpx.Response(200)
         if request.url.path in ("/file", "/download"):
             return httpx.Response(200, content=b"raw")
-        if request.url.path == "/summary":
+        if request.url.path in ("/summary", "/item"):
             return httpx.Response(200, json={"count": 2})
         assert request.url.path == "/events"
         if not request.url.params:
@@ -68,6 +69,7 @@ async def check() -> None:
         sync = SyncEvents(client, "https://example.com")
         assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         assert sync.summary() == expected
+        assert sync.get_item() == get_item_binding(count=2)
         with pytest.raises(httpx.HTTPStatusError):
             sync.search()
         assert sync.headers() == HeadersOutput()
@@ -91,6 +93,7 @@ async def check() -> None:
             await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         )
         assert await events.summary() == expected
+        assert await events.get_item() == get_item_binding(count=2)
         with pytest.raises(httpx.HTTPStatusError):
             await events.search()
         assert await events.headers() == HeadersOutput()

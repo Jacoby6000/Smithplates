@@ -50,12 +50,13 @@ struct Common<'a> {
     auth: bool,
     library: &'a str,
     sync: bool,
+    response_names: Framework,
     telemetry: Telemetry,
 }
 
 crate::expose!(Common<'_> {
     package, service, auth, library, telemetry,
-} computed { service_literal: Text });
+} methods { binding_name, validator_name } computed { service_literal: Text });
 
 impl<'a> Common<'a> {
     fn new(v: &'a View<'_>) -> Result<Self, String> {
@@ -93,6 +94,15 @@ impl<'a> Common<'a> {
             auth,
             library,
             sync: v.template.starts_with("httpx/sync_"),
+            // Route pages see one tag, while client_response sees the whole service.
+            // Both receive the same reachable model set.
+            response_names: Framework {
+                reserved: v
+                    .models
+                    .iter()
+                    .map(|id| v.strategy.class(name(id)))
+                    .collect(),
+            },
             telemetry: Telemetry {
                 enabled: traces || metrics,
                 traces,
@@ -104,6 +114,15 @@ impl<'a> Common<'a> {
 
     fn service_literal(&self) -> String {
         literal(self.service)
+    }
+
+    fn binding_name(&self, method: &str) -> String {
+        self.response_names.fresh(&format!("{method}_binding"))
+    }
+
+    fn validator_name(&self, model: &str) -> String {
+        self.response_names
+            .fresh(&format!("_validate_{model}_response"))
     }
 }
 
@@ -316,7 +335,7 @@ crate::expose!(Validator {
 });
 
 impl Validator {
-    fn new(v: &View<'_>, id: &str) -> Self {
+    fn new(v: &View<'_>, common: &Common<'_>, id: &str) -> Self {
         let model = v.strategy.class(name(id));
         let (function, import) = match v.shape(id)["type"].as_str() {
             Some("union") => {
@@ -324,11 +343,11 @@ impl Validator {
                 let suffix = suffix.strip_suffix('_').unwrap_or(&suffix);
                 let module = Import::new(v, id).module;
                 // Operation constants end in _binding, as can union validator names.
-                let alias = format!("_validate_{model}_response");
+                let alias = common.validator_name(&model);
                 let import = format!("from {module} import validate_{suffix} as {alias}");
                 (alias, Some(import))
             }
-            Some("enum" | "intEnum") => (format!("_validate_{model}_response"), None),
+            Some("enum" | "intEnum") => (common.validator_name(&model), None),
             _ => (format!("{model}.model_validate"), None),
         };
         Self {
@@ -356,10 +375,10 @@ crate::expose!(ResponseBinding {
 });
 
 impl ResponseBinding {
-    fn new(v: &View<'_>, op: &Operation<'_>) -> Self {
+    fn new(v: &View<'_>, common: &Common<'_>, op: &Operation<'_>) -> Self {
         let validators: Vec<_> = op
             .response_models()
-            .map(|id| Validator::new(v, id))
+            .map(|id| Validator::new(v, common, id))
             .collect();
         let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
         let empty = op.empty_response();
@@ -408,7 +427,7 @@ impl<'a> Response<'a> {
                     }
                 }
                 if models.insert(model) {
-                    validators.push(Validator::new(v, id));
+                    validators.push(Validator::new(v, common, id));
                 }
             }
         }
@@ -422,7 +441,7 @@ impl<'a> Response<'a> {
         let bindings = rest
             .clone()
             .filter(|op| op.parses_response())
-            .map(|op| ResponseBinding::new(v, op))
+            .map(|op| ResponseBinding::new(v, common, op))
             .collect();
         Ok(Self {
             common,
