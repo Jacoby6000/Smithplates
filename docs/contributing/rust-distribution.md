@@ -103,6 +103,11 @@ uses the [draft v1 schemas](../../scripts/rust-dist/schemas/v1/) pinned at
 `$id` lines. The verifier assigns local file URIs and resolves references
 offline. Update both schemas and the revision together.
 
+The source archive and manifest share `BUNDLED_LANGUAGES` in
+[`assets.py`](../../scripts/rust-dist/assets.py). When adding bundled output,
+update that list, the [discovery metadata](../usage/rust-install.md#inspect-the-dry-run-manifest)
+and the staged manifest tests together.
+
 Both clean builds must produce identical manifests. The verifier checks
 the exact command, version, target and asset declarations, rehashes each
 file and checks its byte size against the inventory. It never runs the CLI.

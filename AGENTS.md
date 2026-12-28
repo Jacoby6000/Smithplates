@@ -1,7 +1,7 @@
 # Smithplates
 
 Rust generator for Smithy SQL schema/migration and HTTP service/client output.
-Bundled templates today: **Python** (SQL + FastAPI server + HTTPX/HTTPX2 client) and
+Bundled templates today: **Java** (JPA entities), **Python** (SQL + FastAPI server + HTTPX/HTTPX2 client),
 **TypeScript** (HTTP client via axios or fetch), plus bounded **Rust** async reqwest JSON clients.
 
 ## Conventions
