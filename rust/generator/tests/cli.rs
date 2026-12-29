@@ -90,6 +90,69 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+#[ignore = "requires uv and both Python harness locks"]
+fn python_model_validation_across_locks() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let settings = json!({"python":{"http":{
+        "client":{"httpLibrary":"httpx"},
+        "outputs":[{"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+    }}});
+    fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+    success(pipe(
+        command(root).args(["--settings", "settings.json", "--output", "out"]),
+        MODEL,
+    ));
+    let src = root.join("out/src");
+    fs::write(
+        src.join("check_validation.py"),
+        include_str!("check_validation.py"),
+    )
+    .unwrap();
+
+    let harnesses = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../language-test-harnesses");
+    let python = |name: &str| {
+        root.join(name).join(if cfg!(windows) {
+            "Scripts/python.exe"
+        } else {
+            "bin/python"
+        })
+    };
+    let run = |name: &str| {
+        let mut cmd = Command::new(python(name));
+        cmd.current_dir(&src)
+            .arg("-B")
+            .env_remove("MYPYPATH")
+            .env_remove("PYTHONPATH")
+            .env("PYTHONOPTIMIZE", "0");
+        cmd
+    };
+    for name in ["python", "python-otel"] {
+        success(
+            Command::new("uv")
+                .current_dir(harnesses.join(name))
+                .env("UV_PROJECT_ENVIRONMENT", root.join(name))
+                .args(["sync", "--locked", "--all-extras"])
+                .output()
+                .unwrap(),
+        );
+        success(
+            run("python")
+                .args(["-m", "mypy", "--explicit-package-bases", "--config-file"])
+                .arg(harnesses.join("python/pyproject.toml"))
+                .arg("--python-executable")
+                .arg(python(name))
+                .arg("--cache-dir")
+                .arg(root.join(format!("mypy-{name}")))
+                .args(["generated", "check_validation.py"])
+                .output()
+                .unwrap(),
+        );
+        success(run(name).arg("check_validation.py").output().unwrap());
+    }
+}
+
+#[test]
 fn inspect_uses_the_planned_view_without_publishing_or_evaluating() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

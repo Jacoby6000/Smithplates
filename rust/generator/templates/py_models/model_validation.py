@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import UnionType
 from typing import cast
 
 from pydantic import BaseModel, TypeAdapter
+
+# DESNOTE(jbarber, 2026-12-28): Mypy 2.1 cannot match UnionType to Pydantic 2.14's TypeForm parameter.
+_model_adapter = cast(Callable[[type[object] | UnionType], TypeAdapter[object]], TypeAdapter)
 
 
 def validate_api_model(model_type: type[object] | UnionType, value: object) -> object:
     """Validate wire JSON or header-derived dicts into generated API models."""
     if isinstance(model_type, type) and issubclass(model_type, BaseModel):
         return model_type.model_validate(value)
-    return TypeAdapter(model_type).validate_python(value)
+    return _model_adapter(model_type).validate_python(value)
 
 
 def dump_api_model(
