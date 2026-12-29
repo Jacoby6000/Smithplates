@@ -3,11 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 export LC_ALL=C
 
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
+# shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+source scripts/lib/resolve-smithy-build-versions.sh "$PWD"
 traits=(rust/traits/models/*.smithy)
 fixtures=(templates/{java,python,rust,typescript}/tests/*/smithy)
-classpath=$(coursier fetch --classpath software.amazon.smithy:smithy-model:1.71.0)
-java -cp "$classpath" scripts/rust-parity/Project.java "${traits[@]}" -- "${fixtures[@]}"
+classpath=$(smithy_classpath smithy-model)
+java -cp "$classpath" scripts/parity/Project.java "${traits[@]}" -- "${fixtures[@]}"
 
 root=rust/target/fixtures
 # Only consumer templates require source migration. Preserve the projected

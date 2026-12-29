@@ -24,7 +24,7 @@ SQL = "smithplates.codegen.sql.smithy"
 MANUAL_MIGRATION_SHA = "5872592d98f35205b4a1b4a7e59e375600a4fb8165ee1de955f9a14f8bd43544"
 PETSTORE_SHA = "9796a77001b27f498cd0b7edfecaf3f1ff88d1783cbb1ff6931fc913a67586f0"
 MAVEN_MODELS_SHA = "92a80282d3b9f81aee34c7325ff05ab79c774fc753de204e8a2006be5b3fd2bd"
-SMITHY = "1.71.0"
+SMITHY = (ROOT / "scripts/lib/smithy-version").read_text().strip()
 MAVEN = {
     "dependencies": ["com.jacoby6000:smithplates-plugin:0.12.1"],
     "repositories": [{"url": "https://repo.maven.apache.org/maven2"}],
@@ -350,7 +350,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--scala-only", action="store_true")
-    mode.add_argument("--archive", type=Path, help="trusted rust-dist release tar.gz")
+    mode.add_argument("--archive", type=Path, help="trusted release tar.gz")
     parser.add_argument("--samples", type=int, default=3)
     args = parser.parse_args()
     if args.samples < 2 or platform.system() != "Linux":
@@ -363,7 +363,7 @@ def main():
     run = Path(tempfile.mkdtemp(dir=TARGET, prefix="run."))
     print(f"Results: {run}", flush=True)
     settings = inputs(run)
-    coursier = shutil.which("cs") or "coursier"
+    coursier = os.getenv("COURSIER") or shutil.which("cs") or "coursier"
     classpath = command(coursier, "fetch", "--classpath", f"software.amazon.smithy:smithy-cli:{SMITHY}")
     java = ["java", "-cp", classpath, "software.amazon.smithy.cli.SmithyCli"]
     env = {

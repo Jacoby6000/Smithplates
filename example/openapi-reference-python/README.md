@@ -27,9 +27,9 @@ Don't patch them by hand. With the [build tools](../README.md#build-tools)
 and `curl`, start from a clean repository root:
 
 ```bash
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
 ./scripts/run-example-build.sh openapi-reference-python
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
 git diff --exit-code -- example/openapi-reference-python
 ```
 

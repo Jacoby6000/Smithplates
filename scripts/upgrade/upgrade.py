@@ -221,12 +221,14 @@ def main(argv=None):
         if not k.startswith(("SMITHY_", "JAVA_TOOL_", "_JAVA_", "JDK_JAVA_", "PYTEST_", "UV_PROJECT_ENVIRONMENT"))
     }
     env.update(SMITHY_MAVEN_CACHE=str(run / "maven"), TMPDIR=str(run))
+    smithy = (ROOT / "scripts/lib/smithy-version").read_text().strip()
+    coursier = os.getenv("COURSIER") or shutil.which("cs") or "coursier"
     cp = subprocess.check_output(
         [
-            shutil.which("cs") or "coursier",
+            ROOT / coursier if "/" in coursier else coursier,
             "fetch",
             "--classpath",
-            "software.amazon.smithy:smithy-cli:1.71.0",
+            f"software.amazon.smithy:smithy-cli:{smithy}",
         ],
         cwd=project,
         env=env,

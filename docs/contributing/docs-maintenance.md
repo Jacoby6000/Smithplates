@@ -35,12 +35,12 @@ to another page, insert these lines once, outside a code fence. Replace
 Regenerate the copies from the repository root:
 
 ```bash
-python3 scripts/sync_reusable_components.py
-python3 scripts/sync_reusable_components.py --check
+python3 scripts/docs/sync_reusable_components.py
+python3 scripts/docs/sync_reusable_components.py --check
 git diff -- docs
 ```
 
-The [sync script](../../scripts/sync_reusable_components.py) replaces the
+The [sync script](../../scripts/docs/sync_reusable_components.py) replaces the
 first marked block per page. A missing or misspelled start marker skips
 the page entirely. Preview the diagram at normal width: `--check` compares
 text but does not render Mermaid.
@@ -50,12 +50,12 @@ text but does not render Mermaid.
 For prose and links, run from the repository root:
 
 ```bash
-python3 scripts/check-doc-links.py
-python3 scripts/sync_reusable_components.py --check
+python3 scripts/docs/check-doc-links.py
+python3 scripts/docs/sync_reusable_components.py --check
 git diff --check
 ```
 
-The [link checker](../../scripts/check-doc-links.py) uses Git to find Markdown,
+The [link checker](../../scripts/docs/check-doc-links.py) uses Git to find Markdown,
 including hand-written READMEs under examples, templates and harnesses.
 It reports the source line and missing local path or heading. Check inbound
 links before renaming a heading. Open external links yourself. The sync
@@ -71,10 +71,10 @@ then return to the checkout in the same shell. Set `SMITHY_BIN` or
 
 ```bash
 (cd rust && cargo build --locked --bin smithplates --target-dir target)
-bash scripts/check-docs.sh
+bash scripts/docs/check-docs.sh
 ```
 
-After checking embeds and links, [tutorials.py](../../scripts/rust-java/tutorials.py)
+After checking embeds and links, [tutorials.py](../../scripts/java/tutorials.py)
 builds fresh projects from the [shared setup](../usage/getting-started.md),
 [HTTP](../tutorials/http.md) and [SQLite](../tutorials/sqlite.md) examples.
 Expect both examples to pass with the Scala 0.12.1 plugin and Rust preview.

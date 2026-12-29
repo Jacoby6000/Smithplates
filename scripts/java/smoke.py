@@ -27,7 +27,7 @@ def settings(fixture):
     if build["sources"] != ["smithy"]:
         raise ValueError("expected one smithy/ fixture source")
     config = build["plugins"]["smithplates"]
-    # Use the same consumer deck ports as scripts/rust-parity/project.sh.
+    # Use the same consumer deck ports as scripts/parity/project.sh.
     python = config.get("python", {})
     for target in (python.get("sql", {}), python.get("http", {}).get("server", {})):
         if "additionalTemplatesDirectory" in target:
@@ -248,8 +248,9 @@ def main():
     if not binary or not smithy:
         parser.error("missing executable; check SMITHPLATES_BIN and SMITHY_BIN")
     version = subprocess.check_output([smithy, "--version"], text=True).strip()
-    if version != "1.71.0":
-        parser.error(f"expected Smithy 1.71.0, found {version}")
+    expected = (ROOT / "scripts/lib/smithy-version").read_text().strip()
+    if version != expected:
+        parser.error(f"expected Smithy {expected}, found {version}")
     invalid = {}
     for line in Path(__file__).with_name("invalid.txt").read_text().splitlines():
         key, validator = line.split()
@@ -271,7 +272,7 @@ def main():
     reviewed = report / "reviewed"
     if not args.variants:
         subprocess.run(
-            ["python3", "scripts/rust-parity/strict-httpx.py", reviewed], check=True
+            ["python3", "scripts/parity/strict-httpx.py", reviewed], check=True
         )
     counts = collections.Counter()
     for key in keys:

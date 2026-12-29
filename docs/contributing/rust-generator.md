@@ -61,7 +61,7 @@ namespace and target selection. For checks across hosts, run from the
 repository root:
 
 ```bash
-./scripts/rust-parity/project.sh
+./scripts/parity/project.sh
 (cd rust && cargo test --locked -p smithplates --test embedding -- --ignored)
 ```
 

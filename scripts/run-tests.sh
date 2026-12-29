@@ -11,7 +11,7 @@ test_generator() (
 )
 
 test_templates() (
-  local target=$1 log report
+  local target=$1 report
   local -a harnesses
   case "$target" in
     all|templates) harnesses=(java python typescript rust python-otel) ;;
@@ -29,16 +29,14 @@ test_templates() (
   esac
 
   mkdir -p rust/target
-  log=$(mktemp rust/target/validate.XXXXXXXX)
-  trap 'rm -f "$log"' EXIT
-  SMITHYSTACHE_VALIDATE_TARGET="$target" ./scripts/run-template-golden-tests.sh | tee "$log"
-  report=$(sed -n 's/^Report: //p' "$log")
+  report=$(mktemp -d "$PWD/rust/target/validate.XXXXXXXX")/report
+  SMITHYSTACHE_VALIDATE_TARGET="$target" ./scripts/run-template-golden-tests.sh --report-dir "$report"
   if [[ ! -d $report ]]; then
     echo "error: missing comparison report" >&2
     exit 1
   fi
   SMITHPLATES_BIN="$PWD/rust/target/debug/smithplates" \
-    ./scripts/rust-parity/run-harnesses.sh "$report" "${harnesses[@]}"
+    ./scripts/parity/run-harnesses.sh "$report" "${harnesses[@]}"
 )
 
 case "${1:-all}" in

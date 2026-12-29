@@ -141,8 +141,9 @@ def main():
     smithy = executable("SMITHY_BIN", "smithy")
     binary = executable("SMITHPLATES_BIN", str(TARGET / "debug/smithplates"))
     version = subprocess.check_output([smithy, "--version"], text=True).strip()
-    if version != "1.71.0":
-        raise SystemExit(f"Expected Smithy 1.71.0, found {version}")
+    expected = (ROOT / "scripts/lib/smithy-version").read_text().strip()
+    if version != expected:
+        raise SystemExit(f"Expected Smithy {expected}, found {version}")
     TARGET.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=TARGET, prefix="tutorials.") as work:
         try:

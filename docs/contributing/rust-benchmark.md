@@ -14,7 +14,7 @@ timings; there is no speed threshold.
 
 ## Reproduce
 
-The [Java benchmark](../../scripts/rust-benchmark/benchmark.py) reads
+The [Java benchmark](../../scripts/benchmark/benchmark.py) reads
 Petstore sources, Python settings, trait IDLs and Ruff configuration from
 [v0.12.1, `e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1`](https://github.com/Jacoby6000/Smithplates/tree/e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1).
 Use Linux with readable `/proc`, Git containing that commit, Python 3.11.4+,
@@ -23,7 +23,7 @@ the root on a quiet machine. Use at least two samples; three rotates each
 paired-build target through every position.
 
 ```sh
-python3 scripts/rust-benchmark/benchmark.py --scala-only --samples 3
+python3 scripts/benchmark/benchmark.py --scala-only --samples 3
 ```
 
 For a paired build, put GNU tar, gzip and Ruff 0.15.16 on `PATH`.
@@ -32,8 +32,8 @@ the driver extracts and executes it. Keep the producing revision with the
 verification record. `results.json` records the driver's checkout.
 
 ```sh
-python3 -B scripts/rust-benchmark/test_benchmark.py
-python3 -B scripts/rust-benchmark/benchmark.py --samples 3 \
+python3 -B scripts/benchmark/test_benchmark.py
+python3 -B scripts/benchmark/benchmark.py --samples 3 \
   --archive rust/target/dist/smithplates-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
@@ -193,14 +193,14 @@ to the absolute path of the older `target/release/smithplates`. From the
 candidate root:
 
 ```sh
-python3 -B scripts/rust-benchmark/test_scale.py
+python3 -B scripts/benchmark/test_scale.py
 for n in 300 600 1000; do
-  python3 scripts/rust-benchmark/scale.py "$BASE" rust/target/release/smithplates \
+  python3 scripts/benchmark/scale.py "$BASE" rust/target/release/smithplates \
     --operations "$n" --groups 12 --samples 5
 done
 ```
 
-[scale.py](../../scripts/rust-benchmark/scale.py) sends projected JSON for
+[scale.py](../../scripts/benchmark/scale.py) sends projected JSON for
 FastAPI and HTTPX, with distinct constrained inputs and responses per POST.
 For a saved projection, replace `--operations` and `--groups` with
 `--model model.json --settings settings.json`. Run where relative template
@@ -220,7 +220,7 @@ Use one release binary and its matching [page sources](../usage/rust-custom-temp
 Choose an available CPU instead of `6` if necessary. From the root:
 
 ```sh
-taskset -c 6 python3 scripts/rust-benchmark/scale.py rust/target/release/smithplates \
+taskset -c 6 python3 scripts/benchmark/scale.py rust/target/release/smithplates \
   --template-sources rust/generator/templates --operations 1000 --groups 12 --samples 16
 ```
 
@@ -229,7 +229,7 @@ failed installation has no `*-rust-1/settings.json`.
 
 ```sh
 for case in http sql combined; do
-  taskset -c 6 python3 scripts/rust-benchmark/scale.py rust/target/release/smithplates \
+  taskset -c 6 python3 scripts/benchmark/scale.py rust/target/release/smithplates \
     --template-sources rust/generator/templates --samples 48 \
     --model "$RUN/$case-host-1/out/source/model/model.json" \
     --settings "$RUN/$case-rust-1/settings.json"

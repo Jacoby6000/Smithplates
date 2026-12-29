@@ -19,11 +19,11 @@ SKIP_DIRS = {
 }
 
 REUSABLE_COMPONENTS_DIR = "docs/reusable-components"
-SCRIPT_NAME = "scripts/sync_reusable_components.py"
+SCRIPT_NAME = "scripts/docs/sync_reusable_components.py"
 
 
 def repo_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[2]
 
 
 def fence_for(path: Path) -> str:

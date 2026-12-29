@@ -18,11 +18,11 @@ See [tool prerequisites](../CONTRIBUTING.md#tools-by-target).
    updating both language lists.
 2. Put the Smithy sources in `smithy/`. Alongside it, `smithy-build.json`
    must have `"sources": ["smithy"]` and a `plugins.smithplates` object.
-   [Project.java](../scripts/rust-parity/Project.java) extracts that value and
+   [Project.java](../scripts/parity/Project.java) extracts that value and
    assembles the fixture with the [trait models](../rust/traits/models/).
    It disables model validation for compatibility. Use the [Java Smithy checks](../docs/contributing/rust-java.md)
    to exercise host validation and `run::` integration.
-3. The wrapper builds the CLI and [projects all cases](../scripts/rust-parity/project.sh)
+3. The wrapper builds the CLI and [projects all cases](../scripts/parity/project.sh)
    before filtering comparisons. Inspect `rust/target/fixtures/<language>/<case>/{model,settings}.json`.
    For each [external deck fixture](../rust/generator/templates/external/),
    the script rewrites the matching Python case's settings to enable filesystem
@@ -30,7 +30,7 @@ See [tool prerequisites](../CONTRIBUTING.md#tools-by-target).
 
 ## Compare and refresh
 
-The [comparator](../scripts/rust-parity/compare.sh) generates each case in a
+The [comparator](../scripts/parity/compare.sh) generates each case in a
 fresh directory. Under the printed `Report:` path, open `<language>/<case>/`:
 
 - `status`, `stdout`, `stderr`: CLI result. `python/http-additional-templates-path-collision`
@@ -53,7 +53,7 @@ the root `testOutputDir/conftest.py` when generated. See the
 ## Execute generated code
 
 [`scripts/run-tests.sh`](../scripts/run-tests.sh) passes complete comparison
-reports to the [isolated harness runner](../scripts/rust-parity/run-harnesses.sh).
+reports to the [isolated harness runner](../scripts/parity/run-harnesses.sh).
 Use `./validate --target templates` for all suites, or select `python`,
 `typescript` or `rust`. Python includes a separate OpenTelemetry build.
 The harness directory's `logs/` contains lint and execution results.

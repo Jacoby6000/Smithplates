@@ -26,9 +26,10 @@ echo "Report: $report"
 mkdir "$work/tmp" "$work/logs" "$work/scripts"
 export UV_LOCKED=1 PYTHONDONTWRITEBYTECODE=1
 export SMITHY_ROOT_DIR="$root"
-export SMITHPLATES_BIN="${SMITHPLATES_BIN:-rust/target/debug/smithplates}"
+# shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+source "$root/scripts/lib/resolve-smithy-build-versions.sh" "$root"
 if [[ $SMITHPLATES_BIN != /* ]]; then
-  SMITHPLATES_BIN="$root/$SMITHPLATES_BIN"
+  SMITHPLATES_BIN=$(command -v "$SMITHPLATES_BIN")
 fi
 unset UV_PROJECT_ENVIRONMENT PYTHONPATH MYPYPATH VIRTUAL_ENV
 unset SMITHYSTACHE_VALIDATE_TARGET SMITHYSTACHE_PYTHON_IMPL SMITHYSTACHE_PYTHON_SERVICE_TYPE
@@ -80,7 +81,7 @@ stage() {
 prepare() {
   case $1 in
     python-otel)
-      cp scripts/rust-parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
+      cp scripts/parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
       ;;
     rust)
       stage rust
