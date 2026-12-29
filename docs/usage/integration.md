@@ -1,35 +1,52 @@
-# Integration
+# Connect HTTP routes to SQL repositories
 
-Use one Smithy projection to generate Python repositories, a FastAPI server
-and clients for Python and TypeScript. Keep `smithy-build.json`, the models
-and the generator settings in your project. For a smaller example, see
-[Getting started](getting-started.md).
+Generate FastAPI routes, HTTP clients and Python repositories from one
+Smithy projection. You implement the service methods and translate between
+HTTP and SQL types. Follow [Petstore](../../example/python/) for a complete
+application, or start with the [single-feature examples](getting-started.md).
 
-For a Java database layer, add [`java.sql`](java-jpa.md) to the same settings
-and register the generated entities with your Jakarta Persistence provider.
+## HTTP and SQL model separation
 
-## Local development
+Use separate namespaces **and separate shapes**. Don't reuse a table as a
+request body or import a database enum into an API model. Otherwise a wire
+change can require a data migration, or an internal column can become public.
 
-1. [Install the CLI](rust-install.md) or [build it from source](rust-run.md#prepare-the-command-and-settings).
-   Copy the binary to `tools/smithplates` and its trait models to `traits/`.
-2. Put application IDL under `model/`. Import the trait models once.
-3. Create the two files below. Run `smithy build --projection source --plugin smithplates`.
-   For an existing projection, use `./tools/smithplates --settings settings.json --output out < model.json`.
+| Contract | Petstore source | What belongs there |
+| --- | --- | --- |
+| HTTP | [`petstore.api`](../../example/petstore-smithy-spec/petstore/api/) | Requests, responses and errors. Mark the service `@httpService` (default `serialization: "json"`), and operations with `@http` and `@tags`. |
+| SQL | [`petstore.db`](../../example/petstore-smithy-spec/petstore/db/) | `@sqlTable` structures, key and column traits, JSON storage, `@sqlService` and its derived operations. |
+| Application | [`server/`](../../example/python/src/server/) | Domain decisions, mappings, transaction boundaries, startup and shutdown. Keep this code outside generated directories. |
 
-Rebuild the binary after changing bundled templates or Rust code. For
-[external templates](rust-custom-templates.md), rerun generation after each edit.
+For example, define `PetStatus` in both namespaces. A request carries a
+text `category_id`; a repository expects `uuid.UUID`. The API can expose
+a list of tags even if storage wraps it in `PetTags`. Keep HTTP-specific
+[problem details, static headers, payloads and WebSockets](http-plugin.md)
+on the API side.
 
-## Version alignment
+<a id="local-development"></a>
+<a id="version-alignment"></a>
+<a id="spi-registration"></a>
+<a id="host-integration"></a>
 
-Pin the executable and [trait definitions](../../rust/traits/models/) to
-the same checkout or archive. Java Smithy CLI 1.71.0 is the tested host.
-If upgrading from the [v0.12.1 plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/integration.md),
-[compare the generated trees](rust-migration.md) before switching.
+## Prepare one application build
+
+Use the **unreleased Rust preview** with Java Smithy CLI 1.71.0. Put the
+[executable](rust-install.md) at `tools/smithplates` and the five matching
+[trait files](../../rust/traits/models/) in `traits/`. Import them once.
+Put application sources under `model/api/` and `model/db/`. For Petstore,
+use the two directories under [the shared specification](../../example/petstore-smithy-spec/petstore/).
+
+The preview uses Java Smithy's built-in `run` plugin, not the
+[v0.12.1 Scala plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/integration.md).
+When [upgrading](rust-migration.md), compare generated trees before switching.
+Alternatively, [embed the Rust library](rust-embedding.md) and register
+its trait definitions with your own assembler.
 
 ## Combined `smithy-build.json` example
 
-In `smithy-build.json`, use `run::smithplates` to send the projected model
-to the CLI. The alias `smithplates` selects the artifact directory.
+Save this as `smithy-build.json` in the project root. Smithy sends the
+projected model on stdin. Omitting `--output` lets the `smithplates` alias
+choose the plugin directory.
 
 ```json
 {
@@ -44,139 +61,120 @@ to the CLI. The alias `smithplates` selects the artifact directory.
 }
 ```
 
-Save the language settings in `settings.json` alongside `smithy-build.json`.
-See [Configuration](configuration.md) for selectors and package overrides.
+Save this separate file as `settings.json` alongside it. Start with
+language names, not `plugins` or `smithplates`. Each feature owns its
+`outputs`; the HTTP server and client share `http.outputs`.
 
 ```json
 {
   "python": {
     "sql": {
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "postgres": { "enable": true, "migrationLocation": "db/migrations/postgres" },
+      "sqlite": {"enable": true, "migrationLocation": "db/migrations/sqlite"},
+      "postgres": {"enable": true, "migrationLocation": "db/migrations/postgres"},
       "rootNamespace": "generated",
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     },
     "http": {
       "rootNamespace": "generated",
-      "server": { "webFramework": "fastapi" },
-      "client": { "httpLibrary": "httpx" },
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
+      "server": {"webFramework": "fastapi"},
+      "client": {"httpLibrary": "httpx"},
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   },
   "typescript": {
     "http": {
       "rootNamespace": "generated",
-      "client": { "httpLibrary": "fetch" },
+      "client": {"httpLibrary": "fetch"},
       "outputs": [
-        { "sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests" }
+        {"sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests"}
       ]
     }
   }
 }
 ```
 
+Run from the project root:
+
+```sh
+smithy build --projection source --plugin smithplates
+```
+
+If you already have the projected `model.json`, use
+`./tools/smithplates --settings settings.json --output out < model.json`
+instead. Use a fresh output root to avoid obsolete files. Rebuild after
+changing Rust code or bundled templates; rerun generation after editing
+[external templates](rust-custom-templates.md).
+
+<a id="plugin-outputs-summary"></a>
+
 ### What this generates
 
-| Concern | Config | Typical output (under `build/smithy/source/smithplates/`) |
-|---------|--------|----------------------------------------------------------|
-| Schema migrations | `python.sql.<dialect>` | Versioned `.sql` files under each `migrationLocation` |
-| Forward migrations | `python.sql.migrationDiff` | `<outputDirectory>/<dialect>/v0000000002_model_diff.sql` for revision 2 |
-| Ordered migrations | `python.sql.migrationEngine.enabled: true` | [Run at startup](sql-plugin.md#ordered-migrations) to check the live schema and file history, then apply pending SQL for the selected dialect. |
-| SQL repositories | `python.sql` | Namespace-aware models, protocol, dialect implementations, migration services, and derived-query tests — see [SQL plugin](sql-plugin.md) |
-| FastAPI server | `python.http.server` | Route groups, protocols, app wiring, optional `websocket_routes.py` |
-| Python HTTP client | `python.http.client` | httpx route-group clients, registry, optional WebSocket client |
-| TypeScript HTTP client | `typescript.http.client` | axios or fetch clients + shared models |
-| Shared HTTP models / `HttpProblem` | `http` (server and/or client) | Per-shape models under the Smithy namespace; shared `HttpProblem` under `<sourceOutputDir>/smithplates/codegen/http/` |
+For Petstore, look under `build/smithy/source/smithplates/` (or `out/`
+for the direct command):
 
-Default Python import packages include the Smithy service namespace (for example `generated.example` for namespace `example`). Explicit `packageName` overrides replace that derived package; filesystem paths still follow the Smithy namespace. See [Configuration — Namespace-aware layout](configuration.md#namespace-aware-layout).
+| Path | What to use |
+| --- | --- |
+| `db/migrations/{sqlite,postgres}/v1_initial_schema.sql` | A full snapshot for each database, not two scripts for one database |
+| `src/generated/petstore/db/` | SQL dataclasses, protocols, driver implementations, transaction helpers and migration services |
+| `tests/conftest.py`, `tests/petstore/db/` | Shared SQL fixtures and generated integration tests. Keep the root fixture; put HTTP fixtures in their own modules. |
+| `src/generated/petstore/api/` | Pydantic models. `petstore/` beneath it holds the FastAPI app factory, protocols, routes, WebSocket handlers and HTTPX client. |
+| `typescript/src/generated/petstore/api/` | TypeScript models and the service's fetch client |
 
-Bundled artifact lists come from each template root's `outputs.json` deck. Users do not list individual artifacts in `smithy-build.json`. To append or override bundled outputs, use `additionalTemplatesDirectory` ([Configuration — Custom codegen outputs](configuration.md#custom-codegen-outputs), [Custom templates](custom-templates.md)).
+Put `src` on Python's import path, not `src/generated`. Preserve each
+generated tree, including shared helpers such as `smithplates/codegen/http/`
+for `HttpProblem`. Python `packageName` overrides change imports, not the
+Smithy namespace directories. Check [configuration](configuration.md)
+before splitting outputs. You can add [Java entities](java-jpa.md) with
+matching dialect paths or a [Rust client](rust-http-client.md) for a
+supported service. Don't list files individually; the bundled `outputs.json`
+decks select them.
 
-Copy or project artifacts from the Smithy build output tree into your repository layout as needed.
+<a id="modeling-reminders"></a>
 
-For [incremental upgrades](sql-plugin.md#forward-migrations), check in the
-previous release's projected JSON model. Set `python.sql.migrationDiff` to
-`{"baseline":"schema/previous.json","version":2,"outputDirectory":"upgrades"}`.
-Keep each dialect's versioned scripts separate from bootstrap snapshots.
-If generation flags an unsafe change, supply the revision's complete SQL
-or document completed work with [`@sqlManualMigration`](sql-plugin.md#manual-revisions).
-To run the scripts at startup, enable `python.sql.migrationEngine.enabled`.
-Package the **original** baseline and all subsequent upgrade files in one
-flat directory per dialect. Keep rebuilt snapshots outside that directory.
+## Wire the application
 
-### Modeling reminders
+1. **Open the database before accepting requests.** Choose one driver,
+   run its [migration service](sql-plugin.md#initialize-a-database) and
+   construct repositories on the connection. Close it on shutdown. See
+   [Petstore's database setup](../../example/python/src/server/database.py).
+   For multiple writes, [pass the same transaction](sql-plugin.md#group-calls-in-one-transaction).
+2. **Translate at the repository boundary.** In
+   [`repository_service.py`](../../example/python/src/server/repository_service.py),
+   `create_pet` converts the status with `DbPetStatus(request.status.value)`,
+   parses UUID references, wraps tags and returns `str(created.id)`.
+   `get_pet` builds a `PetDetail`, not a database row. An invalid reference
+   on create produces HTTP 422; an invalid lookup ID returns `None`.
+3. **Implement the generated route protocols.** In
+   [`api_adapters.py`](../../example/python/src/server/api_adapters.py),
+   `PetsApiService.get_pet` maps `None` to `PetNotFound` and a hit to
+   `GetPetOutput`. Supply those implementations and WebSocket handlers to
+   the generated app as in [`app.py`](../../example/python/src/server/app.py).
+   Don't edit generated routes to import repository classes.
+4. **Verify both sides.** Run the [repository tests](sql-plugin.md#run-the-generated-tests)
+   against disposable databases. Then use an HTTP client to create a pet,
+   read it by its returned ID and check a missing ID returns 404. Compare
+   the [API tests](../../example/python/tests/test_api.py) and
+   [WebSocket tests](../../example/python/tests/test_websocket.py).
 
-Annotate HTTP API services with `@httpService` (`use smithplates.codegen.http#httpService`). The trait accepts an optional `serialization` field (default `"json"`). Operations use Smithy `@http` bindings and `@tags` for route grouping. Output structures may declare a fixed response header with `@httpStaticHeader`. Service error structures with `@error` may use `@httpProblem` for RFC 9457 problem details. Bidirectional endpoints use `@websocket` (see [HTTP plugin — Websockets](http-plugin.md#websockets)). Nested payload flattening uses Smithy `@nestedProperties` on a single `@httpPayload` member (see [HTTP plugin — Nested payload bodies](http-plugin.md#nested-payload-bodies)).
+For upgrades, save the prior projection outside `model/` and configure
+[`python.sql.migrationDiff`](sql-plugin.md#forward-migrations). Handle
+unsafe changes with a [manual revision](sql-plugin.md#manual-revisions).
+If you choose the [ordered runner](sql-plugin.md#ordered-migrations),
+package the original snapshot and subsequent scripts in one flat directory
+per dialect. Keep rebuilt snapshots separate.
 
 ## OpenAPI projection transforms
 
-Generate applications from the original projection. For [OpenAPI](openapi.md),
-stage an API-only projection with `smithplates --openapi`. The command
-adds missing `@httpError` and `@restJson1` traits and removes selected
-codegen traits. It preserves `@websocket`. Sibling plugins still see the
-original model, so run Smithy's OpenAPI plugin in a second build with the
-staged `model.json` as its only source. See the [Petstore commands](../contributing/rust-openapi.md).
+Keep this application build on the original model. For an [OpenAPI export](openapi.md),
+stage **only the API sources** and their imports with `smithplates --openapi`.
+Run Smithy's OpenAPI plugin in a second build against the staged `model.json`
+alone. A sibling plugin in the first build can't see the child's edits.
 
 ### OpenAPI Generator coordination
 
-Smithplates generates FastAPI server wiring and HTTP clients directly from
-Smithy. Configure `<language>.http.client` in `settings.json` for Python,
-TypeScript or [Rust](rust-http-client.md). Use OpenAPI Generator to compare
-clients built from the exported document.
-
-The petstore references use this split:
-
-| Concern | Tool | Output |
-|---------|------|--------|
-| FastAPI server wiring | Smithplates HTTP server codegen | `example/python/src/generated/petstore/api/petstore/` |
-| Shared HTTP models | Smithplates HTTP codegen | `src/generated/petstore/api/` in each project |
-| httpx async HTTP client | Smithplates HTTP client codegen (Python) | `example/python/src/generated/petstore/api/petstore/client/` |
-| fetch HTTP client | Smithplates HTTP client codegen (TypeScript) | `example/typescript/src/generated/petstore/api/petstore/` |
-| OpenAPI document + reference Python client | Smithy OpenAPI plugin + OpenAPI Generator | `example/openapi-reference-python/` |
-
-Keep OpenAPI projections scoped to API Smithy sources only. Do not include SQL Smithy files in the OpenAPI projection, and keep hand-written adapters responsible for mapping generated API models to generated DB models.
-
-## HTTP and SQL model separation
-
-When a project uses both `<language>.http` and `<language>.sql`, **keep HTTP API models and database models in separate Smithy namespaces**.
-
-| Layer | Smithy namespace (example) | Traits | Purpose |
-|-------|----------------------------|--------|---------|
-| HTTP API | `example.api` | `@httpService`, `@http`, `@tags`, optional `@websocket` / `@httpProblem` | Wire contract, request/response shapes, HTTP errors |
-| Database | `example.db` | `@sqlTable`, `@sqlService`, `@sqlDerive*` | Tables, repository operations, column/JSON types |
-
-**Conventions:**
-
-- Do **not** put `@httpService` operations and `@sqlTable` / `@sqlService` shapes in the same namespace, and do **not** reuse the same structure or enum shapes across HTTP and SQL (even when field names match). HTTP payloads and persistence models evolve on different schedules; sharing Smithy shapes ties codegen and migrations to the wire format.
-- Duplicate enums and value types per namespace when both layers need similar concepts (for example `PetStatus` in `example.api` and `example.db`). It is fine for them to differ (API `PetAttributeList` vs DB `PetTags`, and so on).
-- Translate between HTTP and SQL in **hand-written application code** (protocol implementations, repository facades, mappers). Generated HTTP route modules should call into generated repository services through that boundary, not by importing one generated model tree from the other.
-- OpenAPI export projections should list **API sources only** (for example `api-types.smithy`, `api.smithy`, `http-service.smithy`) and target the HTTP service shape id (for example `example.api#ExampleService`). Do not include SQL Smithy files in OpenAPI projections.
-
-The [Python petstore reference](../../example/python/) demonstrates this layout: `petstore.api` for HTTP/OpenAPI codegen and `petstore.db` for schema/repository codegen, with mapping in `src/server/repository_service.py`.
-
-## Plugin outputs summary
-
-Paths below assume the `source` projection and `run::smithplates` alias.
-For direct generation, replace `build/smithy/source/smithplates/` with `--output`'s directory.
-
-| Plugin | Build output directory | Pipeline path | Contents |
-|--------|------------------------|---------------|----------|
-| `smithplates` | `build/smithy/source/smithplates/` | Schema and migrations | Versioned migration `.sql` files under each dialect `migrationLocation` |
-| `smithplates` | `build/smithy/source/smithplates/<sourceOutputDir>` and `.../<testOutputDir>` | SQL database service codegen | Namespace-aware query models, interfaces, dialect implementations, migration services, `conftest.py`, and derived-query integration tests |
-| `smithplates` | `build/smithy/source/smithplates/<sourceOutputDir>` and `.../<testOutputDir>` | HTTP service/client codegen | FastAPI routes/protocols/app wiring/WebSockets (Python); HTTP clients (Python/httpx, TypeScript axios/fetch); shared models and `HttpProblem` helpers per `@httpService` |
-
-The imported models define `@httpService`. Only the OpenAPI example needs AWS protocol traits.
-
-See [Architecture](../contributing/rust-generator.md) for the pipeline and [SQL](sql-plugin.md) / [HTTP](http-plugin.md) for feature behavior.
-
-<a id="spi-registration"></a>
-
-## Host integration
-
-Java Smithy uses its built-in [`run` plugin](rust-run.md#run-with-java-smithy).
-Rust hosts can [embed the generator](rust-embedding.md) and register the
-trait definitions with their own assembler.
+Smithplates clients come directly from the Smithy service. They don't need
+an OpenAPI document. To compare an independent client, run OpenAPI Generator
+on the exported document in a separate package, as in
+[the Python reference project](../../example/openapi-reference-python/).
+Run both clients against the same server. Don't assume a retained HTTP
+path describes WebSocket frames or reproduces Smithplates-specific bindings.

@@ -1,79 +1,38 @@
 # Configuration
 
-The unreleased Rust CLI and library take the same JSON object. Save it as
-`settings.json` for the CLI. Start with a language, then choose `sql`,
-`http` or both. For example, to generate a Python client for your `@httpService` services:
+The Rust preview (`0.1.0`) takes a JSON object keyed by **output language**.
+Use the same object in the CLI and library. The [historical Scala `0.12.1` plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/configuration.md)
+reads inline settings instead.
 
-```json
-{
-  "python": {
-    "http": {
-      "client": {},
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
-    }
-  }
-}
-```
+| Input | Where it belongs |
+| --- | --- |
+| Model sources, trait imports, projections and `run::` commands | The host's build configuration, such as [Java Smithy's `smithy-build.json`](rust-run.md#run-with-java-smithy). Import all five matching IDLs before projection. |
+| Output languages, libraries, filters and paths | `settings.json` for `--settings` or the value passed to [`Generator::new`](rust-embedding.md). When [migrating](rust-migration.md), take the **value** of `plugins.smithplates` without either wrapper. |
+| Projected Smithy 2.0 JSON model | [CLI stdin](rust-run.md#run-directly) or the `generate` argument, not the settings file. |
 
-```sh
-smithplates --settings settings.json --output out < model.json
-```
-
-`model.json` is the projected Smithy 2.0 JSON model. Import the
-[trait definitions](../../rust/traits/models/) when assembling your sources.
-See the [support matrix](support.md) before choosing targets.
-
-[Language options](#language-level-fields) · [Output entries and filters](#output-entry-fields) ·
-[SQL](#sql-settings) · [HTTP](#http-settings) · [Output paths](#output-root)
-
-- **[Rust host](rust-embedding.md):** register `smithplates_traits::MODELS`
-  as imports. Pass the settings value and project root to `Generator::new`,
-  then call `generate` with the projected model.
-- **[Java Smithy](rust-run.md#run-with-java-smithy):** keep sources, imports
-  and the `run::` command in `smithy-build.json`. The command reads the
-  settings file and receives the projection on stdin.
-- **[Migrating from v0.12.1](rust-migration.md):** copy the **value** of
-  `plugins.smithplates` from your [old build](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/configuration.md).
-  Omit both wrappers. Diagnostics still use paths such as `smithplates.python.http`.
-
-For example, with the CLI at `tools/smithplates` and the contents of the
-distribution's `models/` directory in `traits/`, use this **`smithy-build.json`**:
-
-```json
-{
-  "version": "1.0",
-  "sources": ["model"],
-  "imports": ["traits"],
-  "plugins": {
-    "run::smithplates": {
-      "command": ["./tools/smithplates", "--settings", "settings.json"]
-    }
-  }
-}
-```
-
-```sh
-smithy build --projection source --plugin smithplates --output out
-```
-
-The Java example writes under `out/source/smithplates/`. See [Output root](#output-root).
+[Examples](#common-layouts) · [Language](#language-level-fields) · [Outputs and filters](#output-entry-fields) · [SQL](#sql-settings) · [HTTP](#http-settings) · [Telemetry](#python-opentelemetry) · [Templates](#custom-codegen-outputs) · [Paths](#output-root)
 
 ## Common layouts
 
-The examples below are **`settings.json`** files. Each configured language
-needs at least one target. Each `sql` or `http` target needs a nonempty
-`outputs` array. Configure directories **per output entry**.
+Each example here is a complete **`settings.json`**. With a projected
+`model.json`, run it from the project root:
+
+```sh
+./tools/smithplates --settings settings.json --output out < model.json
+```
 
 ### SQL only
 
-Use this when a project only wants database schema, repository protocols, dialect implementations, migration services, and generated DB tests:
+For the [SQL tutorial model](getting-started.md#author-a-sql-model), this
+writes the schema to `out/db/sqlite/v1_initial_schema.sql` and Python code
+under `out/src/generated/example/db/`.
 
 ```json
 {
   "python": {
     "sql": {
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+      "sqlite": {"enable": true, "migrationLocation": "db/sqlite"},
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   }
 }
@@ -81,21 +40,23 @@ Use this when a project only wants database schema, repository protocols, dialec
 
 ### HTTP only
 
-Use this when a project only wants generated FastAPI wiring and/or HTTP clients from `@httpService` models:
+For the [HTTP tutorial model](getting-started.md#author-an-http-model),
+the empty Python side objects request FastAPI and async HTTPX. TypeScript
+requires a client library choice.
 
 ```json
 {
   "python": {
     "http": {
-      "server": { "webFramework": "fastapi" },
-      "client": { "httpLibrary": "httpx" },
-      "outputs": [{ "sourceOutputDir": "python/src/generated", "testOutputDir": "python/tests" }]
+      "server": {},
+      "client": {},
+      "outputs": [{"sourceOutputDir": "python/src/generated", "testOutputDir": "python/tests"}]
     }
   },
   "typescript": {
     "http": {
-      "client": { "httpLibrary": "fetch" },
-      "outputs": [{ "sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests" }]
+      "client": {"httpLibrary": "fetch"},
+      "outputs": [{"sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests"}]
     }
   }
 }
@@ -103,20 +64,20 @@ Use this when a project only wants generated FastAPI wiring and/or HTTP clients 
 
 ### SQL and HTTP together
 
-Use the same language entry with both `sql` and `http`. Keep SQL and HTTP Smithy namespaces separate, then bridge them in hand-written application code. A combined copy/paste example:
+Put both features under one language key. Each has its own `outputs`.
+Use [separate SQL and HTTP shapes](integration.md#http-and-sql-model-separation)
+and map between them in application code.
 
 ```json
 {
   "python": {
     "sql": {
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "rootNamespace": "generated",
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+      "postgres": {"enable": true, "migrationLocation": "db/postgres"},
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     },
     "http": {
-      "rootNamespace": "generated",
-      "server": { "webFramework": "fastapi" },
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
+      "server": {},
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   }
 }
@@ -124,317 +85,294 @@ Use the same language entry with both `sql` and `http`. Keep SQL and HTTP Smithy
 
 ## Language-level fields
 
-The language entry carries shared options plus the `sql` and `http` target
-configs. Use the field names as shown. The generator reports settings errors
-together before loading templates.
+Configure at least one language. Bundled keys are `python`, `java`,
+`typescript` and `rust`. See [supported combinations](support.md). Use the
+exact field names below: some miscapitalized options are ignored, others
+fail validation. Errors use paths such as `smithplates.python.http` even
+though the file starts with `python`.
 
-| Field | Required | Meaning |
-|-------|----------|---------|
-| `enableExternalTemplates` | No; default `false` | Allow filesystem decks and template sources. Use trusted [custom outputs](#custom-codegen-outputs). |
-| `templateSourcesDirectory` | Optional for Python, TypeScript and Rust | Load [renderer sources](rust-custom-templates.md#edit-renderer-sources) from this directory. Requires `enableExternalTemplates: true`. |
-| `openTelemetry` | No; disabled by default | [Python instrumentation defaults](#python-opentelemetry) for SQL, HTTP server and HTTP client targets. |
-
-Do not set `sourceOutputDir` or `testOutputDir` at the language level, under a dialect, or under `http.server`/`http.client`; configure them inside each target's `outputs` array.
-
-## Python OpenTelemetry
-
-Set `python.openTelemetry` for language defaults. Override individual fields
-at `python.http.server.openTelemetry`, `python.http.client.openTelemetry`
-or `python.sql.openTelemetry`.
-
-```json
-{
-  "python": {
-    "openTelemetry": { "enabled": true },
-    "http": {
-      "server": {},
-      "client": { "openTelemetry": { "traces": false } },
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
-    },
-    "sql": {
-      "openTelemetry": { "metrics": false },
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "outputs": [{ "sourceOutputDir": "src/generated", "testOutputDir": "tests" }]
-    }
-  }
-}
-```
-
-All fields are booleans. Defaults: `enabled: false`, `traces: true`, `metrics: true`.
-Each target inherits omitted fields. `enabled: false` or disabling both signals
-generates the original code with no telemetry dependency. Metrics-only targets
-do not extract or inject trace context.
-
-Enabled targets require `opentelemetry-api>=1.30,<2`. Generated code looks up
-application providers and never installs an SDK or exporter. With no providers,
-no telemetry is exported; valid W3C trace context can still propagate, including
-unsampled context. Disable overlapping automatic instrumentation to avoid duplicate
-spans and metrics. See [Python OpenTelemetry](python-opentelemetry.md).
-
-Helpers are shared under `smithplates/codegen/` relative to each `sourceOutputDir`.
-Align that directory with `rootNamespace` for imports (for example `src/generated`
-with the default `generated`, or `src` with `rootNamespace: ""`).
+| Field under the language | Default or requirement | Purpose |
+| --- | --- | --- |
+| `sql` | `sql`, `http` or both required | [Database output](#sql-settings). Bundled for Python and Java. |
+| `http` | `sql`, `http` or both required | [Server and client output](#http-settings). Bundled for Python, TypeScript and Rust. |
+| `enableExternalTemplates` | `false` | Set to `true` to load trusted filesystem decks or renderer sources. |
+| `templateSourcesDirectory` | Omitted: embedded sources | Python, TypeScript and Rust only. Nonempty path to [edited renderer sources](rust-custom-templates.md#edit-renderer-sources). Requires `enableExternalTemplates: true`. |
+| `openTelemetry` | Disabled | Python-only [instrumentation defaults](#python-opentelemetry). |
 
 ## Output entry fields
 
-Set `<language>.sql.outputs` or `<language>.http.outputs` to a nonempty
-array of objects. HTTP server and client share this array. Each entry
-selects its own files and directories relative to the [output root](#output-root).
+Every `sql` and `http` block requires a **nonempty `outputs` array**.
+The HTTP server and client share `http.outputs`. Put directories on each
+entry, not on the language, dialect, server or client.
+
+| Field in `outputs[]` | Default or requirement | Meaning |
+| --- | --- | --- |
+| `sourceOutputDir` | Required string | Source directory relative to the [output root](#output-root). |
+| `testOutputDir` | Required unless HTTP `targets` is explicit; then `tests` | Test directory. Required even for targets without tests, including Java entities. `tags` alone doesn't supply a default. |
+| `services` | All services | Array of absolute service IDs or simple names. Use full IDs to avoid ambiguous names. [Empty values can select everything.](#service-filter-behavior) |
+| `packageName` | Inherit from `sql`, `http.server` or `http.client` | Override the package for this entry. This isn't an output directory or a Rust crate name. |
+| `targets` | All configured HTTP output | Array of `client`, `server`, `models` or `runtime`. `client` requires `http.client`; `server` requires `http.server`. |
+| `tags` | All HTTP route groups | Array of tags. An operation matches if its **first** Smithy tag is listed. |
+| `namespaces` | All reachable HTTP model namespaces | Array of exact namespaces. Requires `targets: ["models"]` with no other target. |
+
+`targets`, `tags` and `namespaces` are HTTP-only. Each must be a nonempty
+array of nonblank strings, with exact key casing. `null` fails. Duplicate
+values count once.
+
+Example **fragment inside `python.http`**: write reachable models and model
+helpers in `example.api` for the tutorial's `system` group. The client is
+configured, but this entry doesn't write the client itself.
 
 ```json
 {
-  "python": {
-    "http": {
-      "client": {},
-      "outputs": [{
-        "sourceOutputDir": "src/generated",
-        "testOutputDir": "tests",
-        "services": ["com.example.inventory#InventoryService"],
-        "packageName": "generated.com.example.inventory"
-      }]
-    }
-  }
+  "client": {},
+  "outputs": [{
+    "sourceOutputDir": "src/generated",
+    "services": ["example.api#WidgetApi"],
+    "tags": ["system"],
+    "targets": ["models"],
+    "namespaces": ["example.api"]
+  }]
 }
 ```
 
-| Field | Required | Meaning |
-|-------|----------|---------|
-| `sourceOutputDir` | Yes; no default | Directory for generated source files. |
-| `testOutputDir` | Unless HTTP `targets` is set | Defaults to `tests` with explicit `targets`. An entry with only `tags` still needs a test directory. |
-| `services` | No; default all | Array of service IDs (`com.example#MyService`) or simple names (`MyService`). See [empty filters](#service-filter-behavior). |
-| `packageName` | No | Overrides `sql.packageName`, `http.server.packageName` or `http.client.packageName` for this entry. Without either override, the package includes the service namespace. |
-| `targets` | HTTP only; default all configured output | Choose `client`, `server`, `models`, `runtime` or a combination. `client` requires `http.client`; `server` requires `http.server`. |
-| `tags` | HTTP only; default all groups | Include operations whose first Smithy tag matches any listed tag. |
-| `namespaces` | HTTP only; default all reachable namespaces | Match exact model namespaces. Requires `"targets": ["models"]` with no other target. |
-
-Use nonempty directory strings with `/` separators. `.` selects the output
-root for source or test files. The generator rejects absolute paths, `..`,
-internal `.` or empty components, backslashes and colons when resolving files.
-
-`targets`, `tags` and `namespaces` require exact key casing and nonempty
-arrays of nonblank strings. `null` and unknown targets fail. Duplicate
-values count once. Filters preserve imports, so include every required
-model namespace and runtime helper. See [Split HTTP output](http-plugin.md#split-http-output).
-
 ### Service filter behavior
 
-- **`"services": [""]` selects all services.** Smithplates removes empty strings.
-  An empty array, `null` or an omitted `services` field also selects all.
-  Non-string array elements fail. Use full IDs to distinguish services with
-  the same name. The [Rust client](rust-http-client.md) needs one service per entry.
-- HTTP applies `tags` within the selected services. Models follow the
-  remaining operations. `namespaces` limits which reachable models and
-  service-level model helpers are written.
-- If a `services` filter alone matches nothing, Smithplates warns and lists
-  available services. A `tags` filter with no matches skips the entry.
-  The CLI fails if the entire invocation produces no files.
-- Service validation precedes filtering. SQL migrations include all modeled
-  tables in the projection, regardless of `services`.
+| Value or condition | Result |
+| --- | --- |
+| Omitted `services`, `null`, `[]` or `[""]` | **All services.** Empty strings are removed. Non-string array items fail. |
+| `["WidgetApi"]` | Every matching simple name, even in different namespaces. |
+| `["example.api#WidgetApi"]` | Just that service. Select exactly one service per [Rust client](rust-http-client.md) entry. |
+| No service matches and no `tags` filter | Warning listing available services. The CLI normally fails if the whole invocation writes nothing. See [empty migration results](rust-run.md#output-and-errors). |
+| No operations match `tags` | Skip the entry. Models follow the remaining operations, then `namespaces` limits model output. |
+
+Filters don't bypass service validation or rewrite imports. When
+[splitting HTTP output](http-plugin.md#split-http-output), provide the
+required models and runtime helpers separately. SQL schema generation
+covers **all projected tables**, regardless of `services`. For Java
+entities, omit `services` on table-only models. A matching service enables
+the full entity set, not a subset of tables.
 
 ### Path collision detection
 
-Within one merged deck, two active outputs resolving to the same path fail
-generation. Across SQL, HTTP server and HTTP client passes and `outputs`
-entries, Smithplates writes identical files once. Different bytes at the
-same path or a file and directory sharing a path fail before publication.
-Use distinct directories or non-overlapping filters. Paths depend on the
-model, so the generator checks them after applying selectors and expanding
-placeholders such as `{{smithyNamespaceDir}}`.
+Smithplates expands placeholders such as `{{smithyNamespaceDir}}` after
+selection. Two active outputs in one merged deck can't resolve to the
+same path. Across entries and generation passes, identical bytes at one
+path are written once. Different bytes at that path, or a path used as
+both a file and a directory, fail before publication. Separate the
+directories or narrow the selectors.
 
 <a id="smithplateslanguagesql"></a>
 
 ## SQL settings
 
-Use `<language>.sql` for Python repositories, [Java entities](java-jpa.md)
-and migrations. Each dialect's
-`migrationLocation` is relative to the [output root](#output-root) and
-independent of `outputs[]`. Use distinct directories for SQLite and
-PostgreSQL. All languages enabling the same dialect must agree on its location.
+Use `python.sql` for [repositories](sql-plugin.md) and `java.sql` for
+[JPA entities](java-jpa.md). Both can emit DDL. The dialect keys are
+`sqlite` and `postgres`, **not** `postgresql`.
+
+| Field under `sql` | Default or requirement | Meaning |
+| --- | --- | --- |
+| `outputs` | Required | [Output entries](#output-entry-fields), even for DDL alone. |
+| `sqlite.enable`, `postgres.enable` | `false` each | Generate the dialect's full schema and, for Python services, driver-specific code. |
+| `sqlite.migrationLocation`, `postgres.migrationLocation` | Required for each enabled dialect | Directory under the output root, independent of `outputs[]`. A path ending in `.sql` fails. |
+| `rootNamespace` | `generated` for bundled Python and Java | Python import or Java package prefix. |
+| `packageName` | Derived from root and namespace | Replace the package for Python services or Java entities. An entry override wins. |
+| `migrationDiff` | Omitted: no forward SQL | Python only. Compare with a [previous projection](#forward-migration-settings). Requires an enabled dialect. |
+| `migrationEngine.enabled` | `false` | Generate [ordered runners](sql-plugin.md#ordered-migrations). Requires bundled Python SQL and an enabled dialect. Independent of `migrationDiff`. |
+| `openTelemetry` | Inherit from `python` | [Python SQL instrumentation](#python-opentelemetry). |
+| `templateDirectory`, `additionalTemplatesDirectory` | Bundled deck, no additions | [Replace or extend SQL output](#custom-codegen-outputs). |
+
+With no enabled dialect, Python can still generate protocols and models;
+Java can generate entities. With tables, each enabled dialect writes
+`<migrationLocation>/v1_initial_schema.sql`. Use different directories
+for SQLite and PostgreSQL. Languages enabling the **same** dialect must
+use the same location.
+
+### Forward migration settings
+
+Example **fragment to merge into `python.sql`** alongside `outputs` and
+an enabled dialect:
 
 ```json
 {
-  "python": {
-    "sql": {
-      "sqlite": {
-        "enable": true,
-        "migrationLocation": "db/migrations/sqlite"
-      },
-      "postgres": {
-        "enable": true,
-        "migrationLocation": "db/migrations/postgres"
-      },
-      "rootNamespace": "generated",
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
+  "migrationDiff": {
+    "baseline": "schema/previous.json",
+    "baselineStorage": "legacy",
+    "version": 2,
+    "outputDirectory": "upgrades"
   }
 }
 ```
 
-| Field | Required | Meaning |
-|-------|----------|---------|
-| `sqlite.enable` / `postgres.enable` | No; default `false` | Enables that dialect's DDL migration files and dialect-specific generated implementation artifacts. |
-| `sqlite.migrationLocation` / `postgres.migrationLocation` | Required when enabled; no default | Relative directory string such as `db/migrations/sqlite`. An enabled dialect rejects paths ending in `.sql`. Disabled dialects emit no migration. |
-| `migrationDiff` | Optional, Python only | [Generate forward migrations](sql-plugin.md#forward-migrations) for enabled dialects. Requires `baseline` (project-relative Smithy JSON AST), `version` (integer ≥ 2) and `outputDirectory` (output-relative directory separate from snapshot locations). |
-| `migrationDiff.baselineStorage` | No; default `legacy` | Use `legacy` for snapshots that inherited foreign key storage from the immediate target. Use `current` for [transitive UUID inheritance](sql-plugin.md#forward-migrations). |
-| `migrationEngine.enabled` | No; default `false` | With the bundled Python SQL deck and at least one enabled dialect, generate [ordered migration runners](sql-plugin.md#ordered-migrations) for each enabled dialect. Works with or without `migrationDiff`. |
-| `rootNamespace` | No; default `generated` for Python and Java | Prefix for Python imports and Java packages. |
-| `packageName` | No | Override the derived package exactly (for example `generated.db`). Defaults use the service namespace for Python and the table namespace for Java. |
-| `templateDirectory` | Required without a bundled SQL deck | Directory containing a complete replacement `outputs.json` deck. See [Custom codegen outputs](#custom-codegen-outputs). |
-| `additionalTemplatesDirectory` | No | Directory with an `outputs.json` deck to append to the SQL deck. |
-| `outputs` | Yes | Array of output tree entries (`sourceOutputDir`, `testOutputDir`, optional `services`, optional `packageName`). See [Output entry fields](#output-entry-fields). |
+| Field under `migrationDiff` | Default or requirement | Meaning |
+| --- | --- | --- |
+| `baseline` | Required | Project-relative path to the old projected Smithy 2.0 JSON file. It must resolve to a regular file under the project root. |
+| `baselineStorage` | `legacy` | `legacy` uses immediate foreign key targets. Choose `current` for a baseline with transitive UUID inheritance. Neither relaxes validation of the new model. |
+| `version` | Required integer, `2`–`2147483647` | Next revision number. The generator doesn't read database history. |
+| `outputDirectory` | Required | Relative to the output root. Can't equal, contain or be inside any enabled snapshot directory. |
 
-Without enabled dialects, Python still generates shared artifacts such as
-models and protocols. No migration location is needed. `outputs` is still
-required. With modeled tables, each enabled dialect produces
-`<migrationLocation>/v1_initial_schema.sql`. See [migration limits](limitations.md#migrations)
-and [repository generation](sql-plugin.md).
+For a supported change with SQLite enabled, the example writes
+`upgrades/sqlite/v0000000002_model_diff.sql`. No schema change means no
+delta. Choose storage based on the **deployed snapshot**: the JSON doesn't
+record its generator version. See [forward migrations](sql-plugin.md#forward-migrations)
+and [runner limits](limitations.md#migrations) before deploying.
 
 <a id="smithplateslanguagehttp"></a>
 
 ## HTTP settings
 
-Use `<language>.http` with `server`, `client` or both, and a shared
-[`outputs` array](#output-entry-fields). An empty side object selects defaults
-where available:
+Configure `server`, `client` or both under `http`. Omit a side to disable
+it. An empty object **enables** that side with its defaults where available.
+
+| Field under `http` | Default or requirement | Meaning |
+| --- | --- | --- |
+| `outputs` | Required | Shared [output entries](#output-entry-fields). |
+| `rootNamespace` | `generated` | Prefix for Python and TypeScript imports. For Rust, a directory under `sourceOutputDir`. |
+| `modelsPackageName` | Derived per shape namespace | Override the model import package for Python or TypeScript. |
+| `namespacePackages` | `false` | Python only. `true` omits the shared namespace initializer for [split distributions](http-plugin.md#split-http-output). Wrong casing and `null` fail. |
+
+| Field under `http.server` | Default | Accepted values for bundled Python |
+| --- | --- | --- |
+| `webFramework` | `fastapi` | `fastapi` |
+| `validation.strict` | `true` | Boolean. Check JSON primitive and `intEnum` types; `false` permits coercion. |
+| `validation.extra_fields` | `ignore` | `ignore`, `allow` or `forbid` unknown fields. Check [per-model policies](python-model-policies.md) too. |
+
+| Bundled `http.client` | `httpLibrary` | `mode` |
+| --- | --- | --- |
+| Python | `httpx` (default) or `httpx2` | `async` (default), `sync` or `both`. WebSockets stay async. |
+| TypeScript | **Required:** `fetch` or `axios` | `async` only (default). Use Fetch for modeled REST authentication. |
+| Rust | `reqwest` (default) | `async` only (default). See [binding limits](rust-http-client.md#supported-subset-and-explicit-exclusions). |
+
+Both `http.server` and `http.client` also accept:
+
+| Field on the side | Default | Meaning |
+| --- | --- | --- |
+| `packageName` | Derived from root and service namespace | Replace the service package. `outputs[].packageName` takes precedence. |
+| `openTelemetry` | Inherit from `python` | [Python instrumentation](#python-opentelemetry) for this side only. |
+| `templateDirectory`, `additionalTemplatesDirectory` | Bundled deck, no additions | [Replace or extend this side](#custom-codegen-outputs). |
+
+## Python OpenTelemetry
+
+Set defaults at `python.openTelemetry`. Override individual booleans at
+`python.sql.openTelemetry`, `python.http.server.openTelemetry` or
+`python.http.client.openTelemetry`, **not** `python.http.openTelemetry`.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Master switch for the target. |
+| `traces` | `true` | Emit tracing code when enabled. Metrics alone don't propagate trace context. |
+| `metrics` | `true` | Emit metrics code when enabled. |
+
+This **fragment inside `python`** enables both signals for the server and
+only metrics for the client:
 
 ```json
 {
-  "python": {
-    "http": {
-      "server": {},
-      "client": {
-        "httpLibrary": "httpx",
-        "mode": "both"
-      },
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
+  "openTelemetry": {"enabled": true},
+  "http": {
+    "server": {},
+    "client": {"openTelemetry": {"traces": false}},
+    "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
   }
 }
 ```
 
-| Field | Required | Meaning |
-|-------|----------|---------|
-| `server.webFramework` | No; default `fastapi` | Select the server deck variant. Python/FastAPI is the bundled server. |
-| `server.validation.strict` | Python only; default `true` | Check JSON primitive and `intEnum` types. Set `false` to permit coercion. |
-| `server.validation.extra_fields` | Python only; default `ignore` | `ignore`, `allow` or `forbid` unknown fields. See [model policies](python-model-policies.md). |
-| `client.httpLibrary` | Required for TypeScript | `fetch` or `axios` for TypeScript; `httpx` (default) or `httpx2` for Python; `reqwest` (default) for [Rust](rust-http-client.md). |
-| `client.mode` | No; default `async` | Python REST clients also accept `sync` or `both`. Generated WebSocket clients remain asynchronous. |
-| `server.packageName` / `client.packageName` | No | Import package for that side. Overridden by `outputs[].packageName`. When both are omitted, packages include the Smithy service namespace. |
-| `rootNamespace` | No; default `generated` for bundled languages | Prefix for Python imports. The Rust client uses it as a directory under `sourceOutputDir`. |
-| `modelsPackageName` | No | Override the derived model import package for Python or TypeScript. By default, per-shape packages follow the Smithy namespace. |
-| `namespacePackages` | No; default `false` | Python HTTP only. Use `true` to omit the shared namespace initializer for [split distributions](http-plugin.md#split-http-output). Wrong casing and `null` fail. |
-| `server.templateDirectory` / `client.templateDirectory` | Required without a bundled deck for that side | Replace the server or client deck. |
-| `server.additionalTemplatesDirectory` / `client.additionalTemplatesDirectory` | No | Append a deck to that side. See [Custom codegen outputs](#custom-codegen-outputs). |
+Omitted fields inherit independently. Disabling the target or both signals
+removes its telemetry dependency. Active targets share helpers under
+`<sourceOutputDir>/smithplates/codegen/` and require `opentelemetry-api>=1.30,<2`.
+Applications configure providers and exporters. Without providers nothing
+is exported, but W3C trace context can still propagate. Avoid overlapping
+automatic instrumentation. See the [instrument catalog](python-opentelemetry.md).
 
 ## Custom codegen outputs
 
-Set `enableExternalTemplates` to `true` on the language to load a filesystem
-directory. Put `outputs.json` beside your templates. Relative paths use the
-project root, just like the settings file. `classpath:` names refer to
-resources embedded in the executable. Move any old classpath extensions
-into your project.
+A deck is an `outputs.json` file describing which files to generate. Set
+`enableExternalTemplates: true` **on the language** for trusted filesystem
+sources. Relative input paths start at the project root. `classpath:`
+refers to embedded resources, not a user JVM classpath.
 
 ### `additionalTemplatesDirectory` (append to bundled outputs)
 
-Use `additionalTemplatesDirectory` on `sql`, `http.server` or `http.client`
-to add files or override individual outputs. For example, to load
-`my-templates/sql/outputs.json` alongside the Python SQL deck:
+Set this directory on `sql`, `http.server` or `http.client` to add a deck.
+For example, merge this **fragment under `python`** with your SQL settings,
+keeping the existing `sql.outputs`:
 
 ```json
 {
-  "python": {
-    "enableExternalTemplates": true,
-    "sql": {
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "additionalTemplatesDirectory": "my-templates/sql",
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
-  }
+  "enableExternalTemplates": true,
+  "sql": {"additionalTemplatesDirectory": "my-templates/sql"}
 }
 ```
 
-Give each deck entry a unique `id`. To replace the repository protocol, add
-`"overrides": "python.sql.db.service_protocol"` to your entry. The
-[example deck](../../rust/generator/templates/external/sql-additional-templates-override/outputs.json)
-keeps the binding and destination. Unknown override targets, multiple overrides of
-the same ID, cycles and [path collisions](#path-collision-detection) fail
-generation. Check [authentication restrictions](http-plugin.md#authentication)
-before replacing HTTP outputs.
+Put `outputs.json` and sources in `my-templates/sql/`. Give each entry a
+unique `id`. Use `overrides` with an existing output ID to replace a file;
+see the [protocol example](../../rust/generator/templates/external/sql-additional-templates-override/outputs.json).
+Unknown IDs, repeated overrides, cycles and [path collisions](#path-collision-detection)
+fail. You can't override `java.sql.entity` this way. Check [HTTP authentication
+restrictions](http-plugin.md#authentication) before replacing HTTP outputs.
 
-The bundled `outputs.json` IDs are unchanged. Look them up under
-[Python](../../templates/python/src/), [TypeScript](../../templates/typescript/src/)
-or [Rust](../../templates/rust/src/). Bundled `.ssp` names identify Rust
-renderers. There are no bundled SSP source files to edit.
-
-External `.askama`, `.j2` and `.txt` templates use a checked subset of
-Askama. [Port SSP expressions](rust-inspect.md) and update the `template`
-filename in your deck. For verbatim bytes, use `"type": "static"` with
-`filePath` and `copyToPath`. Static files can be binary.
+Find bundled IDs in the [Python](../../templates/python/src/),
+[Java](../../templates/java/src/), [TypeScript](../../templates/typescript/src/)
+and [Rust](../../templates/rust/src/) decks. Bundled `.ssp` names identify
+renderers. Consumer `.askama`, `.j2` and `.txt` sources use the
+[checked Askama subset](rust-custom-templates.md). Use a
+[static entry](custom-templates.md#output-objects) for literal bytes.
 
 ### `templateDirectory` (full deck replacement)
 
-For a new language or a complete replacement, set `templateDirectory` on
-`sql`, `http.server` or `http.client`. Provide the whole `outputs.json` deck
-for that block. For a new language, put the same `base_config.json` beside
-each deck to define naming and type conventions. See [Custom templates](rust-custom-templates.md).
+Set this directory on `sql`, `http.server` or `http.client` to supply
+the entire deck for that block. It's required when there's no bundled
+deck. A new language needs the same `base_config.json` beside each
+replacement `outputs.json`. Filesystem Java SQL replacements also use
+their own conventions and require a service. See [custom templates](custom-templates.md).
 
 ## Output root
 
-All artifact paths, including `migrationLocation`, are relative to the
-chosen output root. For `sourceOutputDir: "src/generated"`:
+`sourceOutputDir`, `testOutputDir`, `migrationLocation` and
+`migrationDiff.outputDirectory` start at the output root, **not** beside
+the settings file. For `sourceOutputDir: "src/generated"`:
 
-| Invocation | Generated source directory |
+| Invocation | Source location |
 | --- | --- |
-| `smithplates --settings settings.json --output out` | `out/src/generated/` |
+| `./tools/smithplates --settings settings.json --output out < model.json` | `out/src/generated/` |
 | `smithy build --projection source --plugin smithplates --output out` with `run::smithplates` | `out/source/smithplates/src/generated/` |
-| `smithplates::Generator::generate` | Paths starting with `src/generated/` in `Generation::artifacts`; the host writes the files. |
+| Rust `Generator::generate` | Relative paths starting with `src/generated/` in `Generation::artifacts`. The host chooses where to write. |
 
-The CLI resolves a relative `--output` from the working directory. Omit it
-with `run::` to use `SMITHY_PLUGIN_DIR` relative to `SMITHY_ROOT_DIR`. Without
-a plugin directory the CLI defaults to the working directory. Relative
-settings and template paths start at `SMITHY_ROOT_DIR` or, if unset, the
-working directory. Use regular files and directories. The CLI rejects
-symlinks along settings and output paths. Keep `..` out of artifact paths.
+The CLI resolves an explicit `--output` from the working directory. When
+omitted, it uses `SMITHY_PLUGIN_DIR` relative to `SMITHY_ROOT_DIR`, or
+the working directory if no plugin directory is set. The project root for
+settings and template paths is `SMITHY_ROOT_DIR` or the working directory.
+
+Use nonempty relative artifact paths with `/` separators. Don't use absolute
+paths, `..`, internal `.` or empty components, backslashes or colons.
+`sourceOutputDir` and `testOutputDir` can each be `.` for the output root.
+Avoid symlinks in settings and output paths.
 
 ### Namespace-aware layout
 
-Python SQL service artifacts follow the Smithy namespace:
+Python service files follow their Smithy namespace. For the tutorial's
+`example.db#WidgetRepository` and `example.api#WidgetApi`, using
+`sourceOutputDir: "src/generated"` and `testOutputDir: "tests"`:
 
 ```text
-<sourceOutputDir>/<smithy namespace path>/<artifact file>
-<testOutputDir>/<smithy namespace path>/<artifact file>
+src/generated/example/db/widget_repository_protocol.py
+src/generated/example/api/widget_api/app_factory.py
+src/generated/example/api/health_check_output.py
+tests/conftest.py
 ```
 
-For `com.example.inventory#InventoryRepository`, bundled Python SQL output includes:
-
-```text
-src/generated/com/example/inventory/inventory_repository_protocol.py
-src/generated/com/example/inventory/models/inventory_repository_models.py
-src/generated/com/example/inventory/sqlite/inventory_repository_aiosqlite.py
-```
-
-Default Python import packages mirror the Smithy namespace (for example `generated.com.example.inventory`). Explicit `packageName` overrides use the configured value as-is; filesystem paths still follow the Smithy namespace.
-
-Python HTTP service files get a service subdirectory under the namespace.
-Shared models follow their own shape namespaces. Migration SQL files remain
-under each dialect's `migrationLocation` without a namespace prefix.
+HTTP services have a service subdirectory. Shared models follow their own
+shape namespaces. Python `packageName` changes imports, not those directory
+paths. Match the import prefix to the source tree: use `src/generated` with
+the default `generated`, or `src` with `rootNamespace: ""`. Java entity
+paths follow the Java package. Migration SQL has no namespace prefix.
 
 ## Generated output ownership
 
-Generate into a clean directory. The CLI preserves unrelated files and
-obsolete output in an existing directory. Check the exit status before
-using any files there. Pick an ownership pattern:
-
-- Copy or sync generated files into a committed source tree, as the Python Petstore example does. Include migrations, runtime helpers and the generated SQL `tests/conftest.py`.
-- Leave generated files in the build tree and add the source directory to your tooling paths. For the standalone Python example above, add `out/src` to `PYTHONPATH`.
-- Regenerate in CI and compare against committed output to catch drift.
-
-Whichever pattern you choose, keep hand-written application code outside generated directories.
-
-See [Integration](integration.md) for a combined SQL and HTTP configuration walkthrough.
+Generate into a clean directory and check the [exit status](rust-run.md#output-and-errors).
+The CLI preserves obsolete files in an existing tree. Keep hand-written
+code separate. Either point tooling at the successful build (for the
+combined example, add `out/src` to `PYTHONPATH`) or sync the complete
+result into dedicated directories. Include runtime helpers, migrations
+and the generated SQL `tests/conftest.py`. If you commit output, regenerate
+and compare it in CI.

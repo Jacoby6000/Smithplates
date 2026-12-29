@@ -1,146 +1,352 @@
-# SQL plugin
+# Generate SQL schemas and Python repositories
 
-Generate an initial SQLite or PostgreSQL schema and Python repositories with
-the [unreleased Rust CLI](rust-run.md). Check [drivers and test prerequisites](support.md#sql-and-migrations)
-or run the [SQLite quickstart](getting-started.md#sql-quickstart).
+Use the [unreleased Rust preview](rust-run.md) to generate SQLite or PostgreSQL
+DDL from `@sqlTable` structures. Add `@sqlService` operations for async
+Python repositories. For a first working database, follow the [SQLite quickstart](getting-started.md#sql-quickstart).
+For Java, see [Jakarta Persistence entities](java-jpa.md).
 
-For optional repository and transaction tracing, timings and row counts, see
-[Python OpenTelemetry](python-opentelemetry.md).
+If you use the [v0.12.1 Scala plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/sql-plugin.md),
+follow its versioned instructions. The preview changes UUID strings to
+`uuid.UUID` objects and adds forward diffs and ordered runners. Check
+stored IDs before [switching generators](rust-migration.md).
 
-Python SQL `@sqlJson` columns support lists and string-keyed maps, including
-structure elements and nullable collections. SQLite stores JSON text; PostgreSQL
-binds collections through Psycopg's native `Jsonb` adapter. An absent nullable
-collection remains SQL NULL rather than a JSON `null` document. Generated
-integration tests exercise collection insert/read/update round trips.
+- [Choose outputs](#configuration) · [Model tables](#model-tables-and-keys) · [Choose a query](#choose-a-repository-query)
+- [Map UUIDs](#python-uuid-values) · [Read JSON](#python-json-value-mapping) · [Group calls](#group-calls-in-one-transaction)
+- [Initialize a database](#initialize-a-database) · [Generate upgrades](#forward-migrations) · [Run upgrades](#ordered-migrations) · [Test repositories](#run-the-generated-tests)
 
-PostgreSQL date-time Timestamp members are stored as `TIMESTAMPTZ`: Smithy
-timestamps represent instants, not local wall-clock times. PostgreSQL returns
-timezone-aware datetimes and changes only their displayed offset when a session
-time zone changes. Epoch-seconds storage remains numeric. When upgrading a
-legacy `TIMESTAMP` column, use an explicit conversion with the actual historical
-storage zone (for example `USING occurred_at AT TIME ZONE 'UTC'` only when old
-values were stored in UTC); do not rely on the migration session's default zone.
+<a id="codegen-pipeline"></a>
+<a id="smithplates-sql-outputs"></a>
 
-Generated Python PostgreSQL integration tests can use an existing test server
-through `SMITHPLATES_TEST_POSTGRES_DSN`. The role must be allowed to create and
-drop databases: each test module owns a uniquely named disposable database and
-never migrates the database in the supplied DSN. When the variable is omitted,
-the fixture starts a disposable PostgreSQL Testcontainers server instead. This
-lets CI service containers run tests without requiring access to Docker's
-published host ports. Use a dedicated test server, not a production DSN.
+## Configuration
 
-## Codegen pipeline
+Save this as `settings.json` beside your Smithy build configuration. Import
+the matching [trait models](../../rust/traits/models/) during assembly.
 
-Smithplates reads tables, relationships and derived operations from the
-projected model. It creates schema DDL for enabled dialects, then expands
-the output deck for selected services. Service filters limit repository
-generation; they do not limit the tables in the migration.
-
-| Path | `settings.json` config | Generated artifacts |
-|------|---------------------------|---------------------|
-| **Schema and migrations** | `python.sql.<dialect>` with `enable: true` | `v1_initial_schema.sql` under `migrationLocation` and a migration service for the dialect |
-| **Forward migrations** | `python.sql.migrationDiff` | [One incremental SQL file per enabled dialect](#forward-migrations) when the schema changes |
-| **SQL database service codegen** | `python.sql` | Query models, repository interfaces, dialect-specific implementations and derived-query integration tests |
-| **[Java entities](java-jpa.md)** | `java.sql` | Jakarta Persistence mappings for all modeled tables |
-
-See [generator architecture](../contributing/rust-generator.md) and [configuration](configuration.md).
-
-## Trait cheat sheet
-
-| Trait / shape | Apply to | Purpose |
-|---------------|----------|---------|
-| `@sqlTable` | structure | Marks a persistence table |
-| `@sqlManualMigration` | structure | Supplies a revision's SQL or records completed work per dialect |
-| `@sqlPrimaryKey` | member | Primary key column |
-| `@sqlAutoUuid` | string member | DB-generated UUID PK (omit from inserts) |
-| `@sqlAutoIncrement` | `Integer` member | Serial PK (SQLite `AUTOINCREMENT` / Postgres `IDENTITY`; omit from inserts) |
-| `@sqlForeignKey` | member | FK to another `@sqlTable` |
-| `@sqlIndex` / `@sqlUniqueIndex` | member | Secondary / unique indexes (unique FK → one-to-one) |
-| `@sqlColumn` / `@sqlVarchar` / `@sqlUuid` / `@sqlJson` | member (or type) | Column naming and SQL types |
-| `@sqlCreatedTimestamp` / `@sqlUpdatedTimestamp` | member | Managed timestamps (omit from insert/update inputs) |
-| `DerivedStruct` | operation I/O | Sentinel expanded by derive traits |
-| `@sqlDeriveInsert` / `Update` / `Delete` / `SelectOne` / `Select` | operation | Generate DML from the target table |
-| `@sqlService` | service | Repository service with a flat `operations` list |
-
-Import the archive's `models/` directory when assembling your model.
-See the [schema traits](../../rust/traits/models/smithplates.codegen.sql.smithy)
-and [query and service traits](../../rust/traits/models/smithplates.codegen.sql.service.smithy)
-for selectors and arguments.
-
-## `smithplates` SQL outputs
-
-| Config | Output |
-|--------|--------|
-| Enabled dialects (`sqlite`, `postgres`) | Versioned migration `.sql` files under `migrationLocation` (SQL IR → dialect DDL); initial `v1_initial_schema.sql` contains full schema DDL (`CREATE TABLE`, indexes, enums, foreign-key constraints) |
-| Python `sql` target | Query models and `Protocol` interfaces per `@sqlService`; enabled dialects add implementations and tests for eligible derived queries |
-| Java `sql` target | One Java entity per `@sqlTable`, even without an `@sqlService` or enabled dialect |
-
-## Modeling conventions
-
-- Annotate **structures** with `@sqlTable`; put `@sqlPrimaryKey`, `@sqlForeignKey`, `@sqlIndex`, and column traits on **members**.
-- Use `@sqlAutoIncrement` on an `Integer` primary-key member for database-generated serial columns (`INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite, `GENERATED ALWAYS AS IDENTITY` on Postgres). Auto-increment columns are omitted from derived insert inputs; they must still appear on `@sqlUpdate` structures when they identify the row.
-- Use `@sqlAutoUuid` for database-generated UUID primary keys (implies `@sqlUuid`; same insert/update rules as auto-increment).
-- Use a **dedicated SQL namespace** (for example `example.db`) separate from HTTP API namespaces. Do not share shapes with `@httpService` models; see [Integration — HTTP and SQL model separation](integration.md#http-and-sql-model-separation).
-- Use flat `operations` lists on `@sqlService` services, not Smithy `resources` (resource properties cannot carry SQL member traits).
-- Derive DML with `@sqlDeriveInsert`, `@sqlDeriveUpdate`, `@sqlDeriveDelete`, `@sqlDeriveSelectOne`, or `@sqlDeriveSelect` on operations; use `DerivedStruct` as derive input (and derive-select output). `@sqlDeriveInsert` rejects target tables that participate in a cycle made entirely of `@required` foreign-key members, because safely inserting those rows requires deferred constraint evaluation. Cycles with at least one optional FK remain derivable.
-- `@sqlDeriveSelectOne` accepts optional `joins`; when present, output must be `DerivedStruct` and codegen expands nested joined table structures from `@sqlForeignKey` cardinality (singular member for many-to-one/one-to-one, list member for one-to-many). Each join resolves its `ON` clause from the nearest preceding related table. Singular members are optional for optional foreign keys. In a chain of left joins, a missing parent also makes subsequent joins through that parent optional, even for `@required` foreign keys.
-- Bind repository SQL to service methods by matching operation shape ids on derive traits.
-
-### Quick example
-
-```smithy
-$version: "2.0"
-namespace example
-
-use smithplates.codegen.sql#DerivedStruct
-use smithplates.codegen.sql#sqlDeriveInsert
-use smithplates.codegen.sql#sqlForeignKey
-use smithplates.codegen.sql#sqlPrimaryKey
-use smithplates.codegen.sql#sqlService
-use smithplates.codegen.sql#sqlTable
-
-@sqlTable(name: "bars")
-structure Bar {
-    @required
-    @sqlPrimaryKey
-    id: String
-}
-
-@sqlTable(name: "foos")
-structure Foo {
-    @required
-    @sqlPrimaryKey
-    id: String
-    @sqlForeignKey(references: "example#Bar")
-    bar_id: String
-    name: String
-}
-
-@sqlDeriveInsert(targetTable: "example#Foo")
-operation CreateFoo {
-    input: DerivedStruct
-    output: CreateFooOutput
-}
-
-structure CreateFooOutput {
-    @required
-    id: String
-}
-
-@sqlService
-service FooRepository {
-    version: "1"
-    operations: [CreateFoo]
+```json
+{
+  "python": {
+    "sql": {
+      "sqlite": {"enable": true, "migrationLocation": "db/migrations/sqlite"},
+      "postgres": {"enable": true, "migrationLocation": "db/migrations/postgres"},
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
+    }
+  }
 }
 ```
 
+[Run the CLI](rust-run.md) with your projected Smithy 2.0 JSON model in
+`model.json` and a fresh output directory:
+
+```sh
+smithplates --settings settings.json --output out < model.json
+```
+
+| If you need… | Configure… | Check under `out/` |
+| --- | --- | --- |
+| Schema only | Model tables; no service required. Enable each dialect you need. | `<migrationLocation>/v1_initial_schema.sql` for each enabled dialect |
+| Python types and interfaces only | Keep `outputs` and the services. Omit both dialect blocks. | `src/generated/<namespace>/models/`, enum modules and `*_protocol.py` |
+| Async repositories | Choose `sqlite` (`aiosqlite`), `postgres` (Psycopg 3), or both. | `sqlite/*_aiosqlite.py` or `postgres/*_psycopg.py`, transaction helpers, migration services and eligible tests |
+| Changes since a release | Add [`migrationDiff`](#forward-migrations) to `python.sql`. | One upgrade script per enabled dialect with pending changes, unless marked `performed` |
+| A runner for multiple files | Add [`migrationEngine.enabled`](#ordered-migrations) to `python.sql`. | Replacement runners and `_migration_engine.py`, not additional SQL |
+
+Both dialects default to disabled. Each enabled dialect needs a relative
+`migrationLocation` **directory**, not a `.sql` filename. Use separate
+directories for different dialects. If you also enable the same dialect in
+`java.sql`, use the same path. Keep a nonempty `outputs` array with both
+directories per entry, even for DDL alone.
+
+<a id="sql-database-service-codegen"></a>
+
+### Package selected services
+
+To split the [Petstore repositories](../../example/petstore-smithy-spec/petstore/db/database.smithy),
+merge this settings fragment into `python.sql`, replacing its `outputs` array:
+
+```json
+{
+  "outputs": [
+    {"services": ["petstore.db#PetRepository"], "sourceOutputDir": "pets/src/generated", "testOutputDir": "pets/tests"},
+    {"services": ["petstore.db#OrderRepository"], "sourceOutputDir": "orders/src/generated", "testOutputDir": "orders/tests"}
+  ]
+}
+```
+
+Omit `services` to select all. Filters choose repository code, **not**
+tables. Smithplates validates the projection and generates one full schema
+per dialect before selection. For separate databases, project the tables
+separately. For this split, copy `out/db/migrations/` into each package's
+`db/migrations/` directory so its generated tests find the snapshots.
+
+With the first configuration, import `generated.petstore.db` from `out/src`.
+For example, compare the [order protocol](../../example/python/src/generated/petstore/db/order_repository_protocol.py)
+with its [SQLite](../../example/python/src/generated/petstore/db/sqlite/order_repository_aiosqlite.py)
+and [PostgreSQL](../../example/python/src/generated/petstore/db/postgres/order_repository_psycopg.py)
+implementations. See [SQL settings](configuration.md#sql-settings) for
+package overrides and the [Python SQL deck](../../templates/python/src/db/outputs.json)
+for exact paths. String and integer enum files are generated separately.
+
+<a id="trait-cheat-sheet"></a>
+<a id="modeling-conventions"></a>
+
+## Model tables and keys
+
+Keep [database shapes separate from HTTP shapes](integration.md#http-and-sql-model-separation).
+Give each `@sqlTable` a physical name and at least one `@sqlPrimaryKey`
+member. Mark several members for a composite key. Primary keys, generated
+columns and `@required` members are non-null; other columns allow SQL `NULL`.
+
+<a id="quick-example"></a>
+
+Smithy fragment from [Petstore](../../example/petstore-smithy-spec/petstore/db/database.smithy);
+the namespace, imports and referenced `Store` table are in that file:
+
+```smithy
+@sqlTable(name: "categories")
+structure Category {
+    @sqlPrimaryKey
+    @sqlAutoUuid
+    id: String
+    @required
+    @sqlVarchar(maxLength: 128)
+    name: String
+    @sqlForeignKey(references: "petstore.db#Store")
+    @required
+    store_id: String
+}
+```
+
+Supply `name` and an existing store's UUID on insert. Read the generated
+category UUID from `CreateCategoryRecordOutput.id`. Despite the `String`
+target, `store_id` inherits UUID storage from `Store.id`.
+
+| Task | Member annotation and constraint |
+| --- | --- |
+| Rename a column | `@sqlColumn(name: "account_id")` changes SQL, not the Smithy member used in operations. |
+| Set column order | `@sqlColumnIndex(index: 10)` sets a unique integer weight. Unweighted members come first in declaration order, then weighted members in ascending order. Created and updated timestamps default to weights 2147483646 and 2147483647. |
+| Generate a key | Use `@sqlAutoUuid` on a string or `@sqlAutoIncrement` on a single `Integer` primary key. SQLite uses `INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT`; PostgreSQL uses `GENERATED ALWAYS AS IDENTITY`. |
+| Track writes | Use `@sqlCreatedTimestamp` or `@sqlUpdatedTimestamp` on `Timestamp`. Both default on insert. Generated updates refresh only the latter; hand-written updates must do this themselves. |
+| Index a column | Choose `@sqlIndex` or `@sqlUniqueIndex`, never both. Set `name` to override `idx_<table>_<column>` or `uidx_<table>_<column>`. |
+| Reference a row | Set `@sqlForeignKey(references: "namespace#Table")` for a single primary key. To target a specific unique column, supply `column` with its exact physical spelling. Add `@sqlUniqueIndex` on the referring member for one-to-one storage. |
+
+Use unquoted, nonreserved SQL names starting with an ASCII letter or `_`,
+followed by ASCII letters, digits or `_`. Keep PostgreSQL identifiers and
+enum labels within 63 bytes. Allow space for generated index, constraint
+and identity sequence names. Match non-UUID storage types at **each**
+foreign key link. A case-only column match can retain the source type
+instead of inheriting the target type.
+
+### Choose a column type
+
+| Smithy target or trait | SQLite | PostgreSQL |
+| --- | --- | --- |
+| `String` | `TEXT` | `TEXT` |
+| `@sqlVarchar(maxLength: n)` on string or member | `TEXT` with a length check | `VARCHAR(n)` |
+| `@sqlUuid` or `@sqlAutoUuid` | Canonical UUID text | `UUID` |
+| `Integer`, `Long` | `INTEGER`, `BIGINT` | `INTEGER`, `BIGINT` |
+| `Boolean`, `Blob` | `TEXT`, `BLOB` | `BOOLEAN`, `BYTEA` |
+| `enum`, `intEnum` | `TEXT` or `INTEGER` with a value check | Native string enum or `INTEGER` with a value check |
+| `Timestamp` (default or `date-time`) | `TEXT` | `TIMESTAMPTZ` |
+| `@timestampFormat("epoch-seconds")` | `REAL` | `DECIMAL(13, 3)` |
+| `Document` or `@sqlJson` | JSON text | `JSONB` |
+
+Use named scalar shapes with the same underlying types. Don't use
+`http-date`, direct decimal or floating-point columns, or combine
+`@sqlUuid` with `@sqlVarchar` or `@sqlJson`. For typed collections and
+nested objects, use [JSON columns](#python-json-value-mapping).
+
+Smithy timestamps denote instants. PostgreSQL returns aware datetimes;
+the session time zone changes their displayed offset. Before converting
+an old `TIMESTAMP`, establish the zone used to write it. Use the SQL
+fragment `USING occurred_at AT TIME ZONE 'UTC'` **only** for historical UTC
+values. Never let the migration session choose the zone implicitly.
+
+## Choose a repository query
+
+Give each `@sqlService` a nonempty `version` and at least one operation
+directly in `operations`. Don't use Smithy resources. For the four generated
+Python queries, put one derive trait on the **operation**. Set `targetTable`
+to the table's absolute shape ID and use `input: DerivedStruct`. You pass
+the derived fields as method arguments, including `None` for nulls.
+
+| Task | Operation trait | What you supply and get back |
+| --- | --- | --- |
+| Insert | `@sqlDeriveInsert` | Supply every non-generated column. Name output fields after the table members you want in `RETURNING`. Include the key to read the new row. Neither `Unit` nor `DerivedStruct` is a valid output. |
+| Look up one row | `@sqlDeriveSelectOne` | Supply every primary key member. Set `output` to the table shape, or to `DerivedStruct` **with joins**. A missing row returns `None`. |
+| Replace writable values | `@sqlDeriveUpdate` | Supply every key, including generated keys, and all non-key fields except managed timestamps. You need at least one writable field. Return a structure with one `Boolean` member, false if no row matched. |
+| Delete | `@sqlDeriveDelete` | Supply every key. Return a structure with one `Boolean` member, false if nothing was deleted. |
+
+Use structure outputs with Java Smithy. The Rust generator also understands
+projected scalar insert results matching a key target, and bare `Boolean`
+update/delete results. A scalar insert selects the first matching key in
+Smithy declaration order, independent of `@sqlColumnIndex`. A one-member
+structure still returns a model.
+
+If all foreign keys in a cycle are non-null, Smithplates rejects derived
+inserts into that cycle. Creating the tables doesn't make the first insert
+possible. If the relationship is genuinely optional, insert with `None`
+and link the rows later. Otherwise plan the writes yourself.
+
+### Fetch related rows
+
+Smithy operation fragment from [Petstore](../../example/petstore-smithy-spec/petstore/db/database.smithy):
+
+```smithy
+@sqlDeriveSelectOne(
+    targetTable: "petstore.db#Order",
+    joins: [{table: "petstore.db#OrderLine", tableAlias: "ol"}]
+)
+operation GetOrderRecord {
+    input: DerivedStruct
+    output: DerivedStruct
+}
+```
+
+`OrderLine.order_id` points back to `Order`. The repository uses a left join
+for this reverse relationship, so an order without lines returns
+`order_lines=[]`, not `None`. A reverse join yields a list even when a
+unique index limits it to one row, as with `GetPetRecordResult.pet_profiles`.
+
+- In the forward direction you get a single object. Use `type: "left"` to
+  keep the parent when an optional reference is absent. The default
+  `inner` can filter it out. Missing parents also make later left-joined
+  objects optional, even across required references.
+- Order joins so each table has one unambiguous relationship to the nearest
+  preceding related table. Smithplates derives the `ON` condition. Use
+  distinct `tableAlias` values. You can't repeat the primary table.
+
+### Write a custom query
+
+For a partial update, list, aggregate or paginated search, implement the
+query in application code. Declaring an operation alone gives you a
+protocol method, not executable SQL.
+
+- `@sqlUpdate(tableRef: "...")` validates an input **structure**. Include
+  every key and at least one other table member; omit managed timestamps.
+  This doesn't generate a Python update method body.
+- `@sqlDeriveSelect` uses a bind-parameter structure, `from` and
+  `output: DerivedStruct`. The query validator understands projections,
+  joins, equality predicates, grouping, ordering and limits. **The bundled
+  Python drivers reject this trait.** Don't use it as a list-returning
+  version of `@sqlDeriveSelectOne`.
+
+## Python UUID values
+
+Use `uuid.UUID` for `@sqlUuid` string shapes or members, `@sqlAutoUuid`
+and references to UUID columns. A shape name alone never implies UUID.
+Named UUIDs remain aliases such as `AccountId = uuid.UUID`. Other text IDs
+stay `str`. Use string targets for UUID references in Python; a Java-only
+association can target the entity.
+
+- Generate caller-owned keys with `uuid.uuid4()`. Parse incoming text with
+  `uuid.UUID(text)` and handle `ValueError`. Pass UUID objects, not strings
+  (`TypeError`), or `None` for nullable fields. Omit generated keys on
+  insert. Convert back with `str(value)` at the HTTP boundary.
+- Joined rows, insert results and reused input structures inherit UUID
+  types. `@sqlUpdate` matches table members by name; `@sqlDeriveSelect`
+  equality predicates bind inputs to columns even when names differ. Use
+  separate shapes if a field would need both text and UUID codecs.
+- For `RETURNING`, keep nullable UUID or UUID-containing JSON columns
+  optional. Match collection key and value types, nesting and `@sparse`
+  exactly. Declare matching UUIDs if the result is also a table or JSON
+  payload. Conflicting declarations and inferred types fail generation.
+
+**Before upgrading SQLite**, check every existing UUID column for invalid
+text and keys that collide after `str(uuid.UUID(text))`. SQLite compares
+text literally: even valid uppercase or unhyphenated IDs can miss lookups.
+Resolve collisions, then normalize keys **and all references together** in
+one migration. Use SQL `NULL` for missing IDs, not `""`. See how [Petstore
+handles old empty `owner_id` values](../../example/python/src/server/database.py).
+PostgreSQL uses Psycopg's native UUID adapter.
+
+Use valid Python identifiers for aliases, including inherited ones. Avoid
+keywords, method names, module attributes such as `__name__`, generated
+helpers, `Protocol`, `TypeVar` and built-ins such as `str`, `list` and
+`isinstance`. PostgreSQL epoch bindings also use `round`. Import aliases
+from the models module: aliases used only inside JSON need not appear in
+the repository module.
+
+## Python JSON value mapping
+
+Use `Document` for untyped JSON. Put `@sqlJson` on a table member targeting
+a structure, union, list or string-keyed map for typed values. You can nest
+collections, but don't define recursive collection types. SQLite stores text;
+Psycopg binds JSONB with `Jsonb`.
+
+| Python value | Stored JSON |
+| --- | --- |
+| `datetime`, `Decimal`, `bytes` | ISO-8601, exact decimal and hexadecimal strings, respectively |
+| UUID value or map key | Canonical UUID string. Readers reject distinct keys that decode to the same UUID with `ValueError`. |
+| Empty list or map | `[]` or `{}`. An absent nullable collection stays SQL `NULL`, not a JSON `null` document. |
+| `None` element or map value | JSON `null` in a `@sparse` collection. Handle existing nulls in a [manual revision](#manual-revisions) before removing `@sparse`. |
+
+Named scalars use their primitive codecs. Enums and named UUIDs retain
+their names. In operation inputs and outputs, JSON readers convert scalar
+`epoch-seconds` numbers or ISO timestamps to `float`; derived selects return
+those columns as `datetime`. A table also used as a union payload can expose
+`float | datetime`. JSON writes accept both and store UTC ISO timestamps,
+treating naive datetimes as UTC.
+
+### Decoded union columns
+
+If you read JSON yourself, pass a decoded mapping to `validate_<union>` in
+the service models module. Example using [Petstore's order models](../../example/python/src/generated/petstore/db/models/order_repository_models.py)
+with `example/python/src` on `PYTHONPATH`:
+
+```python
+from generated.petstore.db.models import order_repository_models as models
+
+state = models.validate_fulfillment_state({"pending": "packed"})
+assert isinstance(state, models.FulfillmentStatePending)
+assert state.pending == "packed"
+```
+
+The helper needs neither Pydantic nor a database driver. It constructs
+nested dataclasses and requires exactly one **known** variant, otherwise
+it raises `ValueError`. Extra unknown keys are ignored. Supply all structure
+fields, using `None` for nulls. It doesn't enforce scalar constraints.
+For `cancel: Unit`, `{"cancel": {}}` becomes `cancel=None`. Repository
+writes restore `{}`; Pydantic's default JSON dump emits `null`.
+
+Keep payload, variant and validator names distinct. Each service package
+includes the enums its validators need, even from other namespaces.
+Enum modules named `models` or matching an enabled dialect get `_enum`;
+Python keywords in module paths get a trailing underscore.
+
+## Initialize a database
+
+Use the default runner for a **fresh database with one snapshot**. Review
+`v1_initial_schema.sql` first. SQLite declares foreign keys inside tables.
+PostgreSQL creates enum types, tables and indexes before adding foreign
+keys with `ALTER TABLE`. Enable foreign key enforcement on your SQLite
+application connections.
+
+Pass the directory containing the snapshot to `SqliteMigrationService` or
+`PsycopgMigrationService`. Call `await service.migrate_all()` before repository
+calls and commit the connection. See [SQLite wiring](getting-started.md#minimal-sql-wiring-python).
+The default runner records `v1`, a schema hash and application time in
+`_smithplates_migrations`. It checks for drift on later runs. Rebuilding
+the snapshot or adding `v2` does **not** upgrade that database.
+`migrate_all()` ignores unregistered files; `list_migration_files()`
+rejects unexpected `.sql` files.
+
+If you want the generated runner to apply future files, choose
+[ordered migrations](#ordered-migrations) **before** initializing. Generating
+a diff and running it are independent decisions.
+
 ## Forward migrations
 
-Save the **previous release's projected Smithy 2.0 JSON model** as
-`schema/previous.json` under the project root. For example, take
-`build/smithy/source/model/model.json` from the previous Smithy build.
-Use the same projection and imports for both revisions. Include the old
-model only as a baseline file, outside the current Smithy sources.
+Use `python.sql.migrationDiff` to compare **two projected Smithy models**.
+The generator doesn't inspect your database, read revision history or
+execute SQL. Follow the [three-release example](../../templates/python/tests/sql-migration-engine/test_migrations.py)
+to separate snapshots from upgrades.
+
+1. Save the previous release's projected Smithy 2.0 JSON AST, for example
+   `build/smithy/source/model/model.json`, as `schema/previous.json` under
+   the project root. Keep it outside current sources. Use the same projection
+   and imports for `current.json`.
+2. Match [`baselineStorage`](#identify-the-baseline-storage) to the **deployed schema**, not the generator
+   you're running. The AST contains no generator version. This complete
+   `settings.json` assumes transitive UUID storage:
 
 ```json
 {
@@ -154,276 +360,114 @@ model only as a baseline file, outside the current Smithy sources.
         "version": 2,
         "outputDirectory": "upgrades"
       },
-      "outputs": [{"sourceOutputDir": "src", "testOutputDir": "tests"}]
+      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   }
 }
 ```
 
-Run `smithplates --settings settings.json --output out < current.json`
-with the new projection. Start with a clean output root. Adding an optional
-`label: String` to `@sqlTable(name: "items")` produces
-`ALTER TABLE items ADD COLUMN label TEXT;` in each of:
+3. Run `smithplates --settings settings.json --output out < current.json`
+   with a fresh `out/` directory. Keep `outputDirectory` relative to that root and
+   separate from every snapshot directory. Adding optional `label: String`
+   to `records#Item` produces the SQL fragment
+   `ALTER TABLE items ADD COLUMN label TEXT;` in
+   `out/upgrades/sqlite/v0000000002_model_diff.sql` and
+   `out/upgrades/postgres/v0000000002_model_diff.sql`. An unchanged schema
+   produces no delta. Don't mistake an old file for a new result.
+4. Review each script for locking, data conversion and deployment order.
+   Back up the database and rehearse on a copy. Compare upgraded rows and
+   constraints with a fresh install. **Never apply a rebuilt snapshot and
+   its delta together**: the snapshot already includes the changes.
+5. Keep each dialect's previous revisions intact. After release, save the
+   new projection as the next baseline and increase `version` (integer
+   2–2147483647). Use `current` once the deployed schema uses current storage.
 
-- `out/upgrades/sqlite/v0000000002_model_diff.sql`
-- `out/upgrades/postgres/v0000000002_model_diff.sql`
+### Identify the baseline storage
 
-Review and commit each dialect's flat directory of revisions. Preserve prior
-files. Use increasing integer versions (2 through 2147483647); the generator
-reads no migration history. After release, replace the baseline with the
-new projection and increment `version`. Unchanged SQL schemas emit no delta.
-Use the full `bootstrap/<dialect>/v1_initial_schema.sql` snapshot only for
-fresh databases. Applying this updated snapshot and its delta together
-would duplicate changes. See [runner limits](limitations.md#migrations).
+| `baselineStorage` | How the generator interprets the old projection |
+| --- | --- |
+| `legacy` (default) | Foreign keys inherit the immediate target's declared storage. `@sqlVarchar` precedes `@sqlUuid`; a UUID-marked reference to a text key uses text. |
+| `current` | UUID storage follows the full foreign key chain. Other types still depend on the immediate target. |
 
-The generator matches tables and members by Smithy ID across the two models.
-It creates new tables with indexes and foreign keys, appends nullable columns
-without foreign keys and creates ordinary indexes. Use named column lists:
-appended columns may occupy different positions in a fresh snapshot.
-Reordering existing columns requires a manual revision. A new unique index is
-automatic only on a new table or new nullable column. PostgreSQL creates
-new string enum types once; SQLite uses inline checks. Use unquoted SQL
-identifiers containing ASCII letters, digits and underscores, starting with
-a letter or underscore. Avoid reserved words. With PostgreSQL enabled,
-keep enum labels and names within 63 bytes, including generated names for primary indexes,
-foreign keys and identity sequences. Chained foreign keys inherit UUID
-storage. For other types, match SQL types at each link. Spell an explicit
-foreign key `column` exactly as declared to inherit its SQL type.
+Both modes validate the **new** model strictly. For example, `Leaf.id`
+references `Middle.id`, which references UUID `Root.id`. If `Middle.id`
+declared `@sqlVarchar(maxLength: 32)`, legacy SQLite limited `Leaf.id` to
+32 characters. Rebuild that column for 36-character UUIDs. Legacy PostgreSQL
+would declare `VARCHAR(32)` referencing `UUID`, an invalid pairing. Inspect
+what actually deployed before converting data. Remove conflicting traits and
+supply a manual revision where storage changes. If `Leaf.id` already uses
+UUID storage, dropping the obsolete length alone needs no delta.
 
-A case-only match keeps the source
-member's type for snapshot compatibility. Review locking and deployment
-order before applying SQL.
+### Decide whether to supply SQL
 
-Set `migrationDiff.baselineStorage` to match the **deployed snapshot**.
-The projected JSON does not record which generator produced its DDL.
+Smithplates matches absolute table IDs and member names. It can create
+tables with indexes and foreign keys, append nullable columns without
+foreign keys, and add ordinary indexes. A new unique index is automatic
+only on a new table or new nullable column. PostgreSQL creates each new
+string enum type once; SQLite uses checks. Use named column lists: appended
+columns may have different positions from a fresh install.
 
-- `legacy` (default): foreign keys used the immediate target's declared
-  traits. `@sqlVarchar` took precedence over `@sqlUuid`, and a UUID-marked
-  foreign key to a text key used text storage.
-- `current`: UUID storage follows the foreign key chain. Use this for
-  snapshots generated with transitive UUID inheritance. Switch to `current`
-  when you replace a legacy baseline after upgrading.
-
-For example, suppose `Leaf.id` references `Middle.id`, which references
-`Root.id` marked `@sqlUuid`. If `Middle.id` declared `@sqlVarchar(maxLength: 32)`,
-legacy SQLite checked `length(id) <= 32` on `Leaf`. Rebuild it to accept
-36-character UUIDs. Legacy PostgreSQL emitted `VARCHAR(32)` on `Leaf`, which
-cannot reference `Middle`'s `UUID` column. Check the deployed schema before
-converting values. Remove conflicting traits from the new model and supply
-`@sqlManualMigration` for each enabled dialect. A `current` baseline already
-uses UUID storage on `Leaf`; removing that length trait alone needs no delta.
+Removals, renames, reordering existing columns, adding required columns or
+foreign keys to existing tables, changing types, stored JSON shapes, enum
+values, nullability, generation, keys or existing indexes, and making
+existing data unique need review. An unsafe diff without a matching action
+fails before publication. Read the dialect, table and reason in the diagnostic.
 
 ### Manual revisions
 
-Removals, renames, required column additions, changes to types, stored JSON
-shapes, enum values, nullability, generation, keys or indexes, and unique indexes over existing
-data require review. Generation fails before publishing files. Diagnostics
-identify the dialect, table or member, reason and required annotation.
-For example, to rename `label` to `title`:
+For the next release, set `version` to `3` and use the revision 2 projection
+as your baseline. To rename `label` to `title`, add this Smithy fragment
+to `records` with `smithplates.codegen.sql#sqlManualMigration` imported:
 
 ```smithy
-$version: "2.0"
-namespace inventory
-
-use smithplates.codegen.sql#sqlManualMigration
-
 @sqlManualMigration(
-    version: 2
-    tables: ["inventory#Item"]
+    version: 3
+    tables: ["records#Item"]
     sqlite: {up: "ALTER TABLE items RENAME COLUMN label TO title;"}
-    postgres: {performed: "Renamed items.label to title in all PostgreSQL databases."}
+    postgres: {up: "ALTER TABLE items RENAME COLUMN label TO title;"}
 )
 structure RenameItemLabel {}
 ```
 
-- Put one annotation for this version on a structure in the current
-  projection. A dedicated structure also works when a table has been
-  deleted. List **all** changed table IDs, including additions and removals.
+- Use one annotated structure for the version in the new projection. A
+  dedicated structure survives table deletion. List **all** changed table
+  IDs, including additions and removals. Keep historical annotations at
+  their original versions; don't reuse a version already in the baseline.
 - Supply one action per affected dialect. `up` replaces the **entire**
-  forward script for that dialect, including otherwise automatic changes.
-  Include backfills and dependent objects in execution order. SQL is copied
-  verbatim. Review it as executable code; Smithplates cannot verify its effect.
-- `performed` requires a description and suppresses that dialect's delta.
-  It neither updates migration history nor clears a drift check. Use it
-  only if the change and any history reconciliation are already complete.
-  An omitted dialect still requires a safe automatic plan.
-- Keep historical annotations at their original versions. Split unrelated
-  changes into separate revisions if they need independent rollout.
-
-## SQL database service codegen
-
-The [Python SQL deck](../../templates/python/src/db/outputs.json) combines
-shared entries with the `sqlite` and `postgres` variants enabled in
-`python.sql`. Generated SQL models use dataclasses with explicit JSON mapping
-helpers. [Python HTTP models](http-plugin.md) use Pydantic.
-
-Paths are **namespace-aware**: artifacts land under `<sourceOutputDir>/<smithy namespace path>/…` (and the matching test root). Placeholders such as `{{smithyNamespaceDir}}` and `{{serviceModuleName}}` come from the language naming strategy. See [Configuration — Namespace-aware layout](configuration.md#namespace-aware-layout).
-
-| Artifact (relative to `sourceOutputDir` / `testOutputDir`) | Pipeline stage | Deck id / notes |
-|------------------------------------------------------------|----------------|-----------------|
-| `{{smithyNamespaceDir}}/models/{{serviceModuleName}}_models.py` | Target language query models | `python.sql.db.models` |
-| `{{smithyNamespaceDir}}/<enum_file_name>.py` | Python `StrEnum` / `IntEnum` for referenced Smithy `enum` / `intEnum` shapes | [Bundled enum generation](custom-templates.md#sql-enum-side-path) runs separately from the deck |
-| `{{smithyNamespaceDir}}/{{serviceModuleName}}_protocol.py` | Target language interfaces | `python.sql.db.service_protocol` |
-| `{{smithyNamespaceDir}}/<dialect>/{{serviceModuleName}}_<driver>.py` | Dialect-specific implementations | `python.sql.db.sqlite.service` / `python.sql.db.postgres.service` |
-| `{{smithyNamespaceDir}}/<dialect>/<dialect or driver>_migrations.py` | Creates `_smithplates_migrations`, validates the schema hash and applies the [initial migration](limitations.md#migrations) | `python.sql.db.sqlite.migrations_service` / `python.sql.db.postgres.migrations_service` |
-| `{{smithyNamespaceDir}}/<dialect>/*_transaction_run.py` | Shared transaction helpers | `python.sql.db.sqlite.transaction_run` / `python.sql.db.postgres.transaction_run` |
-| `{{smithyNamespaceDir}}/<dialect>/test_{{serviceModuleName}}_derived_sql.py` | Derived-query integration tests | `python.sql.db.*.integration_tests` under `testOutputDir` |
-| `conftest.py` | Shared pytest bootstrap under `testOutputDir` | `python.sql.db.tests.conftest` |
-| `{{smithyNamespaceDir}}/postgres/stubs/testcontainers/postgres.pyi` | Bundled mypy stubs for `testcontainers.postgres.PostgresContainer` | `python.sql.db.postgres.testcontainers_stub` (add that stubs dir to `mypy_path`) |
-
-Bundled Askama sources: [models and protocols](../../rust/generator/templates/sql_models/),
-[repositories](../../rust/generator/templates/sql_repo/) and
-[migrations, transactions and tests](../../rust/generator/templates/sql_support/).
-Keep the root `tests/conftest.py` when syncing generated tests.
-
-`dialect` selects SQLite (`?` placeholders in generated Python) or Postgres (`%s` placeholders in generated Python service implementations). Build-time migration files contain dialect DDL. Generated column definitions include an `FK -> table (column)` comment for foreign-key columns. Postgres migrations emit foreign-key constraints as trailing `ALTER TABLE ... ADD CONSTRAINT` statements after table and index creation; SQLite migrations keep foreign keys inline in `CREATE TABLE` because SQLite cannot add table constraints after creation.
-
-### Python row mapping (Postgres vs SQLite)
-
-Generated Postgres (`*_psycopg.py`) implementations set **per-cursor** row factories (`class_row`, `dict_row`) on `psycopg.AsyncConnection.cursor(...)`. Each fetch is isolated to that cursor, so concurrent coroutines can share a connection safely.
-
-Generated SQLite (`*_aiosqlite.py`) implementations use **mapper-style** row factories instead of assigning `connection.row_factory`. After `fetchone()` returns the default tuple row, codegen maps rows in-process—for example `_Widget_row_factory(cursor, row)` for scalar `selectOne`, or `_as_sqlite_named_row(cursor, row)` (a column-name `dict`) before column-keyed readers for JSON structures. The dict mapper avoids `sqlite3.Row(cursor, row)`, which requires a stdlib `sqlite3.Cursor` and does not accept `aiosqlite` cursors.
-
-SQLite’s stdlib API only supports `row_factory` on the **connection**. Temporarily swapping it in async code is unsafe when multiple coroutines share one `aiosqlite.Connection`: a task can `await` between `execute` and `fetchone` while another task changes or restores `row_factory`, producing mis-typed rows or clobbering another task’s setting. Mapper-style factories keep the ergonomics of row factories without mutating shared connection state.
-
-### Optional `transaction` parameter
-
-Every generated service method ends with a keyword-only `transaction` parameter (default `None`). The shared `{{serviceModuleName}}_protocol.py` is generic over a type parameter `T` (`class {{serviceClassName}}ServiceProtocol(Protocol[T])`) and declares `transaction: T | None`. Each dialect implementation binds `T` to that backend’s transaction handle type and implements the protocol as `{{serviceClassName}}ServiceProtocol[{{transactionTypeName}}]`:
-
-| Dialect | `T` (transaction handle) | Pass when joining an outer transaction | Auto transaction when `None` |
-|---------|--------------------------|----------------------------------------|------------------------------|
-| Postgres (`*_psycopg.py`) | `psycopg.AsyncTransaction` | `psycopg.AsyncTransaction` from `async with connection.transaction() as tx:` (SQL still runs on `self._connection`; the handle signals an open transaction on that connection) | `psycopg_transaction_run.run` wraps the method `execute` lambda in `self._connection.transaction()` when `transaction` is `None` |
-| SQLite (`*_aiosqlite.py`) | `aiosqlite.Connection` | Pass the connection after `await connection.execute("BEGIN")`; the caller commits or rolls back | `sqlite_transaction_run.run` issues `BEGIN` → `execute(conn)` → `commit` (or `rollback` on error) when `transaction` is `None` |
-
-Pass the same transaction handle into multiple service calls to run them atomically. When `transaction` is omitted, each method still wraps its SQL in a single-operation transaction.
-
-Generated `test_*_derived_sql.py` integration tests exercise this: `test_derived_sql_methods_transaction_commit` runs insert + select-one inside a caller-managed transaction and asserts rows persist after commit; `test_derived_sql_methods_transaction_rollback` asserts a rolled-back insert is not visible.
-
-## Full reference
-
-See the [trait models](../../rust/traits/models/), [Petstore database model](../../example/petstore-smithy-spec/petstore/db/),
-[SQL template context](rust-custom-templates.md#variables-and-fields) and
-[Python test commands](examples.md#typical-workflow).
-
-## Configuration
-
-Save this as `settings.json` and [run the generator](rust-run.md):
-
-```json
-{
-  "python": {
-    "sql": {
-      "sqlite": { "enable": true, "migrationLocation": "db/migrations/sqlite" },
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
-  }
-}
-```
-
-To package `ServerDb` and `RunnerDb` separately, use these
-[output entries](configuration.md#output-entry-fields) under `python.sql`:
-
-```json
-{
-  "outputs": [
-    {
-      "services": ["ServerDb"],
-      "sourceOutputDir": "server/src/generated",
-      "testOutputDir": "server/tests"
-    },
-    {
-      "services": ["RunnerDb"],
-      "sourceOutputDir": "runner/src/generated",
-      "testOutputDir": "runner/tests"
-    }
-  ]
-}
-```
-
-Both repositories share the initial schema. [Run `SqliteMigrationService`](getting-started.md#minimal-sql-wiring-python)
-with the directory containing `v1_initial_schema.sql`.
-The default service applies only the initial migration.
-
-See [SQL settings](configuration.md#sql-settings) or [combine SQL and HTTP](integration.md).
-
-## Python UUID values
-
-`@sqlUuid` on a string shape or member and `@sqlAutoUuid` on a member
-produce `uuid.UUID` values. Named types keep aliases such as
-`AccountId = uuid.UUID`. The same mapping applies to foreign keys,
-joined rows and derived insert results, including a `String` field in
-an output structure that returns a UUID column. Reusing that structure as
-an operation input preserves the inferred UUID parameters in the service
-protocol. `@sqlUpdate` inputs inherit UUIDs from matching table members.
-In `@sqlDeriveSelect` protocols, equality predicates bind input members
-to the referenced columns, even when their names differ. Use separate
-structures if one field would bind to both UUID and text columns.
-Other text IDs remain `str` unless they reference a UUID column.
-Use a string target for a foreign key to a UUID column in Python SQL.
-Java-only [JPA associations](java-jpa.md) can target the entity directly.
-
-Leave an insert result field optional when its UUID column or JSON column
-containing UUIDs is nullable. This rule is independent of `@sparse`.
-Use Python identifiers for UUID aliases. Generation rejects keywords and
-names reserved by generated code, including `str`, `list`, `Protocol` and
-`TypeVar`. Keep module metadata names such as `__name__`, generated
-helper names and repository method names free. The same restrictions apply
-to aliases inherited through foreign keys. Repositories import UUID aliases
-only for method and collection helper annotations. Aliases used only inside
-JSON structures or unions stay in the model module. Imported models must
-leave UUID codec dependencies such as `str` and `isinstance` available. PostgreSQL
-repositories that bind epoch seconds also need `round`. If a union variant
-shares a name with a private UUID helper, the generator appends underscores
-to the helper name until it is unique.
-
-Pass `uuid.uuid4()` to generate a value in Python, or parse incoming text
-with `uuid.UUID(text)` and handle `ValueError`. Omit database-generated
-keys from inserts. Repository methods reject strings for UUID arguments
-with `TypeError`; use `None` for a nullable column. At an HTTP boundary,
-convert the returned UUID to text with `str(value)`.
-
-PostgreSQL uses Psycopg's native UUID adapter. SQLite binds lowercase,
-hyphenated text. SQLite compares TEXT keys literally, so even valid uppercase
-or unhyphenated UUIDs can miss lookups. **Before upgrading**, check existing
-UUID columns for invalid values and for distinct keys that normalize to the
-same `str(uuid.UUID(text))`. Resolve collisions first, then canonicalize keys
-and all dependent references together in one migration. Use SQL `NULL` for
-missing UUIDs. The Python Petstore example converts its old empty `owner_id`
-values to `NULL` on startup.
-
-Typed JSON fields store UUIDs as strings. A map with a UUID key accepts
-`uuid.UUID` keys in Python and stores their canonical text as JSON object
-keys. Repository readers and union validators raise `ValueError` if distinct
-keys decode to the same UUID, for example when only the letter case differs.
-Sparse lists and maps preserve `None` elements and values. A `RETURNING`
-collection must match the column's UUID keys, values, nesting and sparsity.
-When an insert result also serves
-as a table or JSON structure, declare matching UUID fields or use separate
-shapes. Generation rejects conflicting inferred and declared types. Generated
-lifecycle tests require a single primary key returned by the insert.
-Repository methods also support composite keys and other insert projections.
+  script for that dialect, including otherwise automatic changes. Include
+  dependent objects and backfills in execution order. Smithplates copies
+  SQL verbatim and can't verify its effects. Split independent rollouts.
+- Only for work already completed everywhere, you can replace an action
+  with the fragment `postgres: {performed: "Renamed items.label to title."}`.
+  `performed` emits no file, doesn't update history and can't clear drift
+  or replay a change on a fresh install. Reconcile history first. An
+  omitted dialect still needs a safe automatic plan.
 
 ## Ordered migrations
 
-Set `"migrationEngine": {"enabled": true}` under `python.sql` with the bundled
-deck. For each selected `@sqlService` namespace, Smithplates copies
-`_migration_engine.py` and replaces each enabled dialect's runner at its usual
-import path. Keep these files together. The setting leaves generated DDL unchanged.
+Add the settings fragment `"migrationEngine": {"enabled": true}` under
+`python.sql` alongside at least one enabled dialect. Use the bundled SQL
+deck and select an `@sqlService`. Keep the generated
+`_migration_engine.py` beside the dialect packages in each selected service
+namespace. This replaces the runners at the same import paths without
+changing the DDL. You can use it with or without `migrationDiff`.
 
-1. Start with an empty SQLite database or an empty PostgreSQL schema. The
-   default runner's three-column history is incompatible. For an existing
-   installation, keep the default runner or migrate data to a freshly
-   initialized database after testing the transfer.
-2. Copy the first release's `v1_initial_schema.sql` from each
-   `migrationLocation` into a dedicated, version-controlled directory per
-   dialect. Keep that copy unchanged when rebuilding the full schema. Add
-   forward SQL files such as `v2_add_label.sql` and `v10_index_label.sql`,
-   or copy each [model diff](#forward-migrations) from `upgrades/<dialect>/`.
-3. Deploy the entire directory. At startup, before repository calls, pass
-   its path to `migrate_all()` on a dedicated idle connection. For example,
-   with Smithy namespace `records` and the default root:
+1. Start with an empty SQLite database or empty PostgreSQL schema. **The
+   default runner's three-column history is incompatible.** For an existing
+   installation, keep its runner or test a data transfer to a newly
+   initialized database. Don't delete history to bypass a mismatch.
+2. For each dialect, copy the **original** `v1_initial_schema.sql` into a
+   dedicated version-controlled directory, such as `migrations/sqlite/`.
+   Append reviewed upgrades, for example `v0000000002_model_diff.sql` from
+   `out/upgrades/sqlite/`. Never replace that first file with a rebuilt
+   snapshot. Deploy the complete flat directory.
+3. At startup, run `migrate_all()` on a dedicated idle connection with
+   default tuple rows. Use only trusted, transactional UTF-8 SQL. Omit
+   transaction control, session changes and client commands.
+
+Python wiring for the `records` example, with both drivers installed and
+the generated package on `PYTHONPATH`. Call the function for your dialect
+from the directory containing `migrations/`:
 
 ```python
 from pathlib import Path
@@ -444,104 +488,123 @@ async def migrate_postgres(dsn: str) -> None:
         await PsycopgMigrationService(db, Path("migrations/postgres")).migrate_all()
 ```
 
-To use both features, add `"migrationEngine": {"enabled": true}` beside
-`migrationDiff` in the [forward migration example](#forward-migrations).
-For revision 2, deploy `migrations/sqlite/v1_initial_schema.sql` from the
-first release and copy `out/upgrades/sqlite/v0000000002_model_diff.sql`
-into `migrations/sqlite/`. Do the same for PostgreSQL. On a new database,
-the runner executes both files. On a database initialized with the first
-file, it applies only the second. A manual `up` recipe follows the same
-path. `performed` emits no file and cannot authorize a live schema change;
-use `up` for revisions the engine must apply or replay.
+Use `aiosqlite>=0.22` and SQLite 3.33+ for the runner. Check feature
+requirements separately: derived `RETURNING` needs SQLite 3.35+ and managed
+epoch timestamps use `unixepoch('subsec')` (3.42+). The runner uses `main`,
+temporarily enables foreign keys and installs an authorizer. Don't supply a
+connection with another authorizer. For PostgreSQL use Psycopg 3 and PL/pgSQL.
+Keep all DDL in `current_schema()`. Each transaction uses UTC, ISO/MDY dates,
+`postgres` intervals, hex byte strings, `extra_float_digits = 3`, standard
+conforming strings and default identifier quoting to stabilize catalog text.
 
-Use `aiosqlite>=0.22` with SQLite 3.33+ or Psycopg 3 with PL/pgSQL.
-Use default tuple rows. SQLite uses `main`, enables foreign keys during
-migrations and installs a temporary authorizer; use a connection without
-an existing authorizer. PostgreSQL uses `current_schema()` and standard
-conforming strings. Each transaction uses UTC, ISO/MDY dates, `postgres`
-interval style, hex byte strings, `extra_float_digits = 3` and default
-identifier quoting to keep catalog text stable across connections.
-Keep all DDL in that schema. Only deploy trusted, transactional UTF-8 SQL;
-omit transaction commands, session changes and client directives.
+### Check history and recover from failure
 
-`list_migration_files()` selects top-level `.sql` files (extension case
-insensitive), ignoring subdirectories and other extensions. The initial
-schema runs first when present. Remaining names sort case-sensitively with
-digit runs compared numerically and the exact name breaking ties. Empty or
-missing directories fail. `migrate_next()` applies one file and returns
-`True`, or `False` when current.
+`list_migration_files()` selects top-level `.sql` files, extension case
+insensitive. `v1_initial_schema.sql` comes first if present. Remaining names
+sort case-sensitively with numeric digit runs (`v2` before `v10`), then by
+exact name. Migration fails for a missing directory or no SQL files.
+`migrate_next()` applies one file and returns `True`, or `False` when current.
 
-Each step locks out other runners, checks the applied prefix, and compares
-the live schema with the last recorded SHA-256 hash, even on a no-op run.
-The file and its `_smithplates_migrations` row commit together. Rows store
-position, filename (`version`), SHA-256 of the original bytes, resulting
-schema hash and application time. If a step fails, earlier steps stay
-committed. Fix the pending file and retry. Missing, changed or reordered
-applied files and schema drift raise `ValueError`. Restore the original files
-or investigate and reverse the out-of-band DDL before retrying.
+Each step locks out other runners, verifies the applied file prefix and
+checks the live schema against the last recorded hash, even when current.
+The script and its `_smithplates_migrations` row commit together. Check
+`position`, filename (`version`), SHA-256 of original bytes (`file_hash`),
+resulting `schema_hash` and `applied_at`. With the first two files, a new
+database gets two rows; a database at revision 1 gains only the second.
 
-The expected schema comes from executing the baseline and subsequent files.
-The engine hashes sorted catalog records, excluding its history table:
+- A failed step leaves earlier steps committed. Fix only the pending script
+  and retry. Missing, edited or reordered applied files and schema drift
+  raise `ValueError`. Restore the original bytes or investigate and reverse
+  out-of-band DDL before retrying.
+- The hash covers sorted catalog records, excluding history. SQLite checks
+  stored SQL for tables, indexes, views and triggers. PostgreSQL checks
+  relations, partitions, columns, defaults, constraints, indexes, views,
+  triggers, sequence definitions and ownership, and enum labels.
+- Check row data, current sequence values, grants and function bodies
+  separately. Restrict writes to history and prevent concurrent manual
+  DDL. Test database upgrades on a copy: catalog text can change.
 
-- SQLite: stored SQL for tables, indexes, views and triggers.
-- PostgreSQL: relations, partitions, columns, defaults, constraints, indexes, views,
-  triggers, sequence definitions and owning columns, and enum labels in the selected schema.
+<a id="optional-transaction-parameter"></a>
 
-Row data, current sequence values, grants and function bodies are outside
-the check. Restrict writes to history and prevent concurrent manual DDL.
-Catalog text can change across database upgrades; verify on a copy first.
+## Group calls in one transaction
 
-## Python JSON value mapping
+Every repository method takes a keyword-only `transaction: T | None = None`.
+With `None`, the helper wraps **one call**, not a series of calls. To make a
+series atomic, use one connection, pass its handle to every call and let
+exceptions reach the transaction owner.
 
-Named scalars use the same Python types and codecs as their Smithy primitives,
-including inside structures, unions, lists and maps. For example, a constrained
-`string Label` maps to `str`. Enums and named UUID columns retain their names.
+| Backend | With `transaction=None` | With a handle |
+| --- | --- | --- |
+| SQLite | `BEGIN`, execute, commit; roll back on an exception | Pass the `aiosqlite.Connection` after `BEGIN`. SQL runs on that connection. You commit or roll back. |
+| PostgreSQL | Enter `self._connection.transaction()`; this can be a savepoint inside another transaction. | Pass `psycopg.AsyncTransaction` from the repository's connection. It suppresses the wrapper; SQL still runs on `self._connection`. A handle from another connection doesn't redirect it. |
 
-Python SQL `@sqlJson` lists and maps use native Psycopg JSONB values on PostgreSQL
-and JSON text on SQLite. Nested structures, unions, lists, and maps receive
-transitive dump/read helpers; nullable members and nullable columns retain `None`.
-Timestamps use ISO-8601 strings, decimals use exact decimal strings, and blobs use
-hexadecimal strings inside JSON, reconstructed as `datetime`, `Decimal`, and
-`bytes` on reads. Empty collections remain distinct from SQL NULL.
+Python fragments for the [quickstart Widget model](getting-started.md#author-a-sql-model).
+Run each inside an async function with `repo` constructed on the migrated
+`connection` for that dialect and an unused ID.
 
-### Decoded union columns
-
-For custom queries, call `validate_<union>` in the generated service models
-module before constructing a row. For example, `JobRepository` with an
-`@sqlJson` column `action: Action` generates `validate_action`:
+SQLite:
 
 ```python
-import json
-
-from generated.example.models import job_repository_models as models
-from pydantic import TypeAdapter
-
-decoded = json.loads('{"copy": {"source": "input.txt"}}')
-job = models.Job(id="job-1", action=models.validate_action(decoded))
-assert TypeAdapter(models.Job).dump_python(job, mode="json")["action"] == decoded
+await connection.execute("BEGIN")
+try:
+    created = await repo.create_widget(id="w2", name="sample", transaction=connection)
+    if await repo.get_widget(id=created.id, transaction=connection) is None:
+        raise RuntimeError("Missing widget")
+    await connection.commit()
+except BaseException:
+    await connection.rollback()
+    raise
 ```
 
-Pass an already decoded mapping directly. The helper constructs the variant
-and nested dataclasses using the same JSON conversions as SQLite and
-PostgreSQL. It raises `ValueError` unless exactly one known member is present.
-Additional unknown keys are ignored. As in repository reads, supply all
-structure fields, using `None` for nulls. Scalar constraints are unchecked.
-For a `cancel: Unit` variant, `{"cancel": {}}` becomes `cancel=None`.
-Repository writes restore `{}`; Pydantic's default JSON dump emits `null`.
-For operation inputs and outputs, JSON readers convert scalar `epoch-seconds`
-fields from numbers or ISO timestamps to `float`. A derived SQL select returns
-those columns as `datetime`. Tables used as both operation models and union
-payloads annotate those fields as `float | datetime`. You can put that row directly into a union:
-repository JSON writes accept both representations and store UTC ISO timestamps.
-Naive datetimes are treated as UTC.
-Generation rejects model names that shadow validators or their dependencies.
-Each service package includes the enums needed by its union validators,
-including those declared in other namespaces. Enum modules named `models`
-or matching an enabled dialect (`sqlite` or `postgres`) receive an `_enum`
-suffix to keep those packages importable. Python keywords in module paths receive a trailing
-underscore. Payloads and generated variants must have distinct Python names.
-Sparse lists and maps preserve
-`None` elements and values. When removing `@sparse` from a stored union
-payload, [review the migration](#manual-revisions) and handle existing
-JSON nulls before switching readers.
-The helper itself needs neither Pydantic nor a database driver.
+PostgreSQL (enable `postgres` for this variant):
+
+```python
+async with connection.transaction() as tx:
+    created = await repo.create_widget(id="w2", name="sample", transaction=tx)
+    if await repo.get_widget(id=created.id, transaction=tx) is None:
+        raise RuntimeError("Missing widget")
+```
+
+<a id="python-row-mapping-postgres-vs-sqlite"></a>
+
+After commit, read `w2` outside the transaction. Use separate connections
+for independent concurrent transactions. SQLite maps tuple rows after
+fetching without changing `connection.row_factory`; Psycopg can set
+`class_row` or `dict_row` per cursor. Neither isolates transactions on a
+shared connection. See [Python OpenTelemetry](python-opentelemetry.md) for
+grouped transaction tracing and metrics.
+
+<a id="full-reference"></a>
+
+## Run the generated tests
+
+Use Python 3.12+ and the [test dependencies](../../language-test-harnesses/python/pyproject.toml),
+including pytest, pytest-asyncio and both drivers. Keep the generated
+`tests/conftest.py`: it imports Psycopg even for SQLite. Keep your own
+fixtures separate. For strict mypy, add the generated `postgres/stubs`
+directory to `mypy_path` for the Testcontainers stub.
+
+With the first settings and Petstore, run from your project root:
+
+```sh
+PYTHONPATH=out/src python -m pytest out/tests/petstore/db/sqlite
+```
+
+For PostgreSQL, use **only a dedicated test server**. If you set
+`SMITHPLATES_TEST_POSTGRES_DSN`, the role must be able to create and drop
+databases. Each module creates and drops a unique disposable database;
+it never migrates the database named in the DSN. Without the variable,
+install Testcontainers and run Docker for a disposable PostgreSQL server.
+
+```sh
+PYTHONPATH=out/src python -m pytest out/tests/petstore/db/postgres
+```
+
+Look for lifecycle, transaction commit and rollback cases in
+`test_*_derived_sql.py`. Each service needs a selected insert returning
+the single primary key and a select-one for the same table. The suite
+chooses one eligible table per service and exercises update/delete when
+available. Add your own coverage for other tables, composite keys,
+alternate insert projections and custom SQL. Check the [schema traits](../../rust/traits/models/smithplates.codegen.sql.smithy)
+and [operation traits](../../rust/traits/models/smithplates.codegen.sql.service.smithy)
+if the methods or tests you expected are missing.

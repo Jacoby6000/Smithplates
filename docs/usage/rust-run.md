@@ -1,20 +1,27 @@
 # Run the Rust generator
 
-`smithplates` reads one projected Smithy 2.0 JSON AST from stdin. The host
-assembles and projects the model. The command writes generated files under
-the selected output directory and sends diagnostics to stderr.
-Use [`--inspect RELATIVE_PATH`](rust-inspect.md) to print a template context
-to stdout without generating files. Omit `--output` and `--openapi` in that mode.
+Use the same [installed CLI](rust-install.md) and settings in either build:
+
+| Starting point | Who assembles and projects the model? | Command |
+| --- | --- | --- |
+| `.smithy` files | [Java Smithy](#run-with-java-smithy) imports the traits, validates the sources and sends JSON to the CLI. | `smithy build` |
+| Projected `model.json` | Your host has already done that work. [Pipe the result to the CLI](#run-directly). | `./tools/smithplates` |
+
+The CLI reads **one Smithy 2.0 JSON model on stdin**. It doesn't read
+`.smithy` files, resolve Maven dependencies or run Smithy projections.
+For the old `0.12.1` Maven plugin, see [migration](rust-migration.md).
 
 ## Prepare the command and settings
 
-Use the [verified binary archive](rust-install.md). Copy `bin/smithplates`
-to `tools/smithplates` in your project. For Java Smithy, copy the archive's
-`models/` directory to `traits/`. This includes the trait schemas needed
-during assembly. Neither the command nor consumer templates require rustup.
+Run from the project root. Check that `./tools/smithplates --version`
+prints `smithplates 0.1.0` for this preview. If you're following the
+[tutorial](getting-started.md), keep its settings and commands instead.
 
 <details>
-<summary>Build the command from source</summary>
+<summary>Alternative: build the CLI from a source checkout</summary>
+
+This option requires a compiler and the [pinned Rust toolchain](../../rust/rust-toolchain.toml).
+From the Smithplates repository root:
 
 ```sh
 cd rust
@@ -22,12 +29,14 @@ cargo build --locked --release --bin smithplates
 ```
 
 Copy `target/release/smithplates` to `tools/smithplates` in your project.
-For Java Smithy, use `cp -RL` to copy `traits/models/` to `traits/` there.
+Copy the five files from `traits/models/` in the same checkout's `rust/`
+directory to your project's `traits/`. Return to your project root.
 
 </details>
 
-Save the **value** of `plugins.smithplates` as `client.json`. Omit both
-wrappers. For a service `catalog#Catalog` marked with `@httpService`:
+For a TypeScript Fetch client, save this complete **`client.json`**.
+It selects the [tutorial's HTTP service](getting-started.md#author-an-http-model).
+For your own model, substitute the full ID of your `@httpService`.
 
 ```json
 {
@@ -35,7 +44,7 @@ wrappers. For a service `catalog#Catalog` marked with `@httpService`:
     "http": {
       "client": {"httpLibrary": "fetch"},
       "outputs": [{
-        "services": ["catalog#Catalog"],
+        "services": ["example.api#WidgetApi"],
         "sourceOutputDir": "src",
         "testOutputDir": "tests"
       }]
@@ -44,26 +53,15 @@ wrappers. For a service `catalog#Catalog` marked with `@httpService`:
 }
 ```
 
-See [configuration](configuration.md) for language and output settings.
-
-## Run directly
-
-From your project directory, pass the projected JSON model, for example
-`model.json` from Smithy's `model` plugin:
-
-```sh
-./tools/smithplates --settings client.json --output out/client < model.json
-```
-
-Look under `out/client/src/`. Relative `--output` paths start at the working
-directory. Relative settings paths and external template directories start
-at `SMITHY_ROOT_DIR` when set, otherwise at the working directory. Absolute
-paths work for both arguments.
+This is the [generator settings object](configuration.md), not
+`smithy-build.json`. Don't wrap it in `plugins` or `smithplates`.
 
 ## Run with Java Smithy
 
-In `smithy-build.json`, replace the `smithplates` plugin with a named `run`
-entry. Keep your model sources and any other required trait imports:
+Use Java Smithy CLI `1.71.0`. Put your sources in `model/` and the five
+matching IDLs in `traits/`. Save this **`smithy-build.json`** next to
+`client.json`. When adapting an existing build, retain its other imports
+and dependencies.
 
 ```json
 {
@@ -80,40 +78,67 @@ entry. Keep your model sources and any other required trait imports:
 
 ```sh
 smithy build --projection source --plugin client --output out
+ls out/source/client/src/example/api/widgetApi/client/clientRegistry.ts
 ```
 
-Look under `out/source/client/src/`. Smithy runs the command inside the
-artifact directory. When you omit `--output`, the command uses
-`SMITHY_PLUGIN_DIR` relative to `SMITHY_ROOT_DIR`, or the working directory
-if the plugin directory is unset. Leave `sendPrelude` at its default of
-`false` or set it to `true`. The generator accepts either model.
+`source` is the projection and `client` is the alias after `run::`. Smithy
+launches the command in the alias's artifact directory. **Omit `--output`
+from the command array** so Smithy controls that directory. The CLI accepts
+both the default `sendPrelude: false` and `true`.
 
-Give each settings file its own alias, such as `run::client` and
-`run::server`. Omit `--plugin client` to run both. Smithy passes each alias
-the model for its projection and chooses a separate output directory.
-The positional form `["./tools/smithplates", "client.json"]` also works.
+Smithy 1.71.0 can report `0 artifacts` because the external command writes
+the files. Check the exit status and the registry path above.
+
+For two configurations, add another alias such as `run::server` with its
+own settings file. Omit `--plugin client` to run both in separate directories.
+The positional command array `["./tools/smithplates", "client.json"]` also works.
+
+## Run directly
+
+With the same projection saved as `model.json` in the project root, run:
+
+```sh
+./tools/smithplates --settings client.json --output out/client < model.json
+ls out/client/src/example/api/widgetApi/client/clientRegistry.ts
+```
+
+To get the JSON from the Java build above, add `"model": {}` as a sibling
+of `"run::client"` inside `plugins` (a **JSON fragment**). Then run:
+
+```sh
+smithy build --projection source --plugin model --output out
+./tools/smithplates --settings client.json --output out/direct \
+  < out/source/model/model.json
+```
+
+If you also ran `run::client`, `diff -ru out/source/client out/direct`
+should print nothing. Use fresh destinations for this comparison.
 
 ## Output and errors
 
-Use a clean directory per build. Artifact paths must be relative and cannot
-contain `..`. Use real directories and regular settings files; the command
-rejects symbolic links along settings and output paths. On Linux, it uses
-`/proc/self/fd` to keep each checked directory open during publication.
+- A relative `--settings` or template path starts at `SMITHY_ROOT_DIR`,
+  otherwise the working directory. An explicit relative `--output` always
+  starts at the working directory. Without `--output`, the CLI uses
+  `SMITHY_PLUGIN_DIR` (relative to the project root if not absolute), or
+  the working directory if unset. See [output paths](configuration.md#output-root).
+- Use regular settings files and real directories. The CLI rejects
+  symlinks along settings and output paths. On Linux, it holds directories
+  open through `/proc/self/fd`. Generated paths must be relative, without `..`.
+- Prefer a new output directory on each build. The CLI stages all files
+  before publishing a new tree in one rename. In an existing tree it
+  replaces individual files and adds subtrees by rename. **Obsolete and
+  unrelated files remain.** Replacements require hard links for rollback.
+  Avoid concurrent readers and writers. If rollback fails, stderr names
+  the recovery directory.
+- Check the exit status before using any files. Errors and warnings go to
+  stderr. Invalid JSON, bad settings, failed rendering, write errors and
+  an empty selection normally fail. A [migration diff](sql-plugin.md#forward-migrations)
+  with no files and no warnings can succeed, for example after a documented
+  drop of the last table.
 
-The command stages all files before publication. A new output directory
-appears in one rename. In an existing directory the command replaces files
-and adds new subtrees by atomic rename, preserving unrelated and stale
-files. Replacing existing files requires hard link support for rollback.
-Avoid concurrent writers and read the result only after a successful exit.
+Two other modes use the same stdin:
 
-An enabled [migration diff](sql-plugin.md#forward-migrations) may succeed
-with no files, for example after a documented drop of the last table.
-Otherwise malformed input, missing or invalid settings, a selection that generates no
-files, and write failures return a nonzero status. Check stderr and stop the
-build before using any existing output.
-
-For OpenAPI staging, use `--openapi` instead of `--settings client.json`.
-This writes the transformed Smithy AST to `model.json` in the selected
-directory. Load that file in a separate Smithy build to run the OpenAPI
-plugin. Other plugins in the first build still receive the original projection.
-See the [two-build example](../contributing/rust-openapi.md).
+| Mode | Result |
+| --- | --- |
+| [`--settings client.json --inspect RELATIVE_PATH`](rust-inspect.md) | Template bindings on stdout, no files. Omit `--output` and `--openapi`. |
+| [`--openapi --output stage`](openapi.md) | Transformed `stage/model.json` for a **second** Smithy build. Other plugins in the first build still see the original projection. |

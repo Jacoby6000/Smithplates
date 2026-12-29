@@ -21,12 +21,14 @@ your application.
 
 ## Quick start
 
-1. [Verify and unpack the prebuilt CLI](docs/usage/rust-install.md) for
-   **x86-64 Linux with glibc**. Use a successful **Rust generator** CI run
-   for a commit you trust. The current Rust generator is an unreleased preview.
-2. [Build and test the health check](docs/usage/getting-started.md).
-   Java Smithy assembles the model. A Python test calls the generated route
-   in process and checks for HTTP 200 and `{"status": "ok"}`.
+[Build and test the health check](docs/usage/getting-started.md) on **x86-64
+Linux with glibc**. The tutorial walks you through installing the prebuilt
+CLI, assembling the model with Java Smithy and testing the route in Python.
+Expect HTTP 200 and `{"status": "ok"}`.
+
+The Rust generator is an unreleased preview. For an existing project,
+[verify and unpack the CLI](docs/usage/rust-install.md) from a successful
+**Rust generator** CI run for a commit you trust.
 
 ## What you can generate
 

@@ -1,125 +1,136 @@
 # Move a Smithy build to the Rust generator
 
-Keep the existing build and its generated tree while checking the preview.
-Use separate output directories so a failed build cannot replace working
-application code. The Scala reference for this guide is `0.12.1`.
+Use this guide if `smithy-build.json` depends on
+`com.jacoby6000:smithplates-plugin:0.12.1`. That [historical release](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
+runs Scala inside Java Smithy. The Rust preview (`0.1.0`) runs as a
+separate command. **Don't change the Maven version to `0.1.0`.**
+
+Keep the original build, templates, generated tree and deployed database
+schema available for rollback. Compare both generators at the same model
+revision before changing what your application imports.
 
 ## 1. Keep the generation settings
 
-Start with the `plugins.smithplates` value from your current
-`smithy-build.json`. For example:
+Copy **only the value** of `plugins.smithplates` into `settings.json`.
+Keep your service filters, output directories, package overrides and
+library choices. Use one settings file per distinct configuration.
+
+For example, find this **fragment of the old `plugins` object**:
+
+```json
+{
+  "smithplates": {
+    "python": {
+      "http": {
+        "server": {"webFramework": "fastapi"},
+        "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
+      }
+    }
+  }
+}
+```
+
+Save the inner object as the complete **`settings.json`**:
 
 ```json
 {
   "python": {
-    "sql": {
-      "sqlite": {"enable": true, "migrationLocation": "db/migrations/sqlite"},
-      "postgres": {"enable": true, "migrationLocation": "db/migrations/postgres"},
-      "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
-    },
     "http": {
       "server": {"webFramework": "fastapi"},
-      "client": {"httpLibrary": "httpx"},
       "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   }
 }
 ```
 
-Save this object as `settings.json`. Repeat for each alias or projection
-with different settings. Preserve output roots, service selectors, library
-choices and package overrides. [Rust hosts](rust-embedding.md) pass this
-object to the library directly.
+Check [current options and defaults](configuration.md). The `smithplates.`
+prefix in diagnostic paths doesn't belong in the settings file.
 
 ## 2. Replace the JVM plugin
 
-[Unpack the CLI](rust-install.md) into `tools/` and rename the extracted
-directory to `tools/smithplates`. Keep the original `smithy-build.json` for
-rollback. Copy it to `smithy-build-rust.json`, then:
+[Install the preview](rust-install.md#verify-and-unpack) in your project.
+Use Java Smithy CLI `1.71.0`. Copy `smithy-build.json` to
+`smithy-build-rust.json` and edit **only the copy**:
 
-1. Remove `com.jacoby6000:smithplates-plugin:0.12.1` from `maven.dependencies`.
-   Keep unrelated dependencies.
-2. Add `tools/smithplates/models` to `imports`. Load the trait definitions once.
-3. Replace `plugins.smithplates` with the `run::smithplates` entry below.
-   Keeping `smithplates` as the alias preserves the artifact directory.
+1. Remove the Smithplates Maven dependency. Keep other dependencies,
+   sources, imports and projection settings.
+2. Add `traits` to `imports`. Import the five matching definitions once,
+   not alongside the Scala plugin's definitions.
+3. Replace `smithplates` with `run::smithplates`. Reusing the alias keeps
+   the same artifact subdirectory. For other aliases, use `run::` followed
+   by the old alias and pass its own settings file.
+
+A complete **`smithy-build-rust.json`** for the example:
 
 ```json
 {
   "version": "1.0",
   "sources": ["model"],
-  "imports": ["tools/smithplates/models"],
+  "imports": ["traits"],
   "plugins": {
     "run::smithplates": {
-      "command": ["./tools/smithplates/bin/smithplates", "--settings", "settings.json"]
+      "command": ["./tools/smithplates", "--settings", "settings.json"]
     }
   }
 }
 ```
 
-Translate any former Smithplates OpenAPI transforms into a
-[separate staging build](../contributing/rust-openapi.md). Generate application
-code from the original projection before stripping codegen traits.
+Java Smithy assembles and projects the model, then sends the JSON to the
+command. Don't pass `--output` in the command array. Replace former
+Smithplates OpenAPI transforms with a [separate staging build](openapi.md).
+Generate application code **before** stripping codegen traits.
 
 ## 3. Port consumer sources
 
-Move consumer resources from the classpath into a project directory. Set
-`python.enableExternalTemplates` to `true`. For an extra server output set
-`python.http.server.additionalTemplatesDirectory` to `custom`. Use
-`templateDirectory` for a complete replacement. Preserve output IDs and
-bindings and convert each SSP expression to a checked Askama expression.
-Scala snippets cannot run inside the new generator.
-See [Inspect and port a template](rust-inspect.md) for an editable
-fixture, field types, includes and diagnostics.
+Skip this step for bundled output. The Rust generator doesn't execute
+Scala or load user resources from the JVM classpath.
 
-For example, save this as `custom/outputs.json`:
+| Previous customization | Preview equivalent |
+| --- | --- |
+| Added or overridden files | Move the deck into the project. Set `enableExternalTemplates: true` on the language and `additionalTemplatesDirectory` on `sql`, `http.server` or `http.client`. |
+| Replaced the entire output set | Use `templateDirectory` at the same scope. Check [replacement requirements](configuration.md#templatedirectory-full-deck-replacement). |
+| Consumer `.ssp` expressions | Keep output IDs and bindings. Rewrite the source in the [checked Askama subset](rust-custom-templates.md) and update `template` to the new `.askama`, `.j2` or `.txt` filename. Bundled `.ssp` names are renderer identifiers only. |
+| Literal assets | Use a [static entry](custom-templates.md#output-objects) with `filePath` and `copyToPath`, including for binary data. |
 
-```json
-{
-  "shared": [{
-    "id": "custom.operation-list",
-    "artifactKind": "src",
-    "template": "operations.txt",
-    "binding": {"type": "service"},
-    "outputPath": "{{smithyNamespaceDir}}/{{serviceModuleName}}/operations.txt"
-  }]
-}
-```
-
-Put this in `custom/operations.txt`:
-
-```text
-{{ service.id }}
-{% for op in operations %}{{ op.name }}: {{ function(op.name) }}
-{% endfor %}
-```
-
-The same command validates expressions and reads edits on every run. Use
-`type: "static"` with `filePath` and `copyToPath` for literal bytes, including
-text that contains template syntax.
+[Inspect a planned file](rust-inspect.md) to see its available fields.
+Check [authentication restrictions](http-plugin.md#authentication) before
+overriding HTTP outputs.
 
 ## 4. Compare, test and roll back
 
-From the project root, choose two unused output directories:
+From the project root, choose two unused directories. These commands
+assume the `source` projection and `smithplates` alias. Stop if either
+build fails.
 
 ```sh
-smithy build -c smithy-build.json --plugin smithplates --output build/reference
-smithy build -c smithy-build-rust.json --plugin smithplates --output build/candidate
+smithy build -c smithy-build.json --projection source --plugin smithplates --output build/reference
+smithy build -c smithy-build-rust.json --projection source --plugin smithplates --output build/candidate
 diff -ru build/reference/source/smithplates build/candidate/source/smithplates
 ```
 
-Apply your usual formatters to both trees before reviewing differences.
-Expect the new `operations.txt` if you added it in step 3. Check migrations,
-test fixtures, runtime helpers and package imports as well as application
-modules. See the [compatibility checks](../contributing/rust-parity.md).
+No diff means the trees match. With the [tutorial HTTP model](getting-started.md#author-an-http-model)
+and the server settings above, both builds wrote 18 files. Three differed
+before formatting: `model_validation.py`, `operation_bindings.py` and
+`smithplates/codegen/http/bindings.py`. See [Python HTTP typing changes](../contributing/rust-parity.md#python-http-typing-changes).
 
-Run the application's tests against the candidate. For the layout above,
-add `build/candidate/source/smithplates/src` to `PYTHONPATH` and run
-`python -m pytest build/candidate/source/smithplates/tests`. Keep the root
-`tests/conftest.py` when copying generated SQL tests. Switch the application's
-generated-file sync source only after it passes. Existing output directories
-can retain obsolete files, so use a fresh destination for each comparison.
+Apply the same formatters to both trees and review each remaining
+difference. Repeat for every projection and alias.
 
-To roll back, restore the reference sync source and the original build,
-including its Maven dependency and SSP directories. Restore the matching
-generated tree together. Database changes already applied by an application
-require their own rollback plan.
+- **Python HTTP:** check [model imports](http-plugin.md#python-model-imports),
+  especially `__name__`, `__file__` and `__path__`. Retest client response
+  decoding, headers and repeated query parameters.
+- **Python SQL:** expect [UUID objects](sql-plugin.md#python-uuid-values)
+  rather than strings for UUID columns and their references. Review
+  stored values, foreign key types and the [time zone of old PostgreSQL timestamps](sql-plugin.md#choose-a-column-type).
+  For a [forward diff](sql-plugin.md#forward-migrations),
+  choose `baselineStorage` for the **deployed** schema. Don't replace an
+  applied initial migration or switch history formats in place.
+- **Application:** run your tests against the candidate, not the installed
+  reference. For this example put `build/candidate/source/smithplates/src`
+  first on `PYTHONPATH`. Include runtime helpers, migrations and the root
+  `tests/conftest.py` when copying generated SQL tests.
+
+Switch to a fresh copy of the candidate only after the checks pass.
+To roll back, restore the original build, Maven dependency, templates and
+matching generated tree together. Restoring code doesn't reverse database
+changes. Plan and test database recovery separately before applying SQL.
