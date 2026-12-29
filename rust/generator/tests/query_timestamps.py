@@ -7,7 +7,6 @@ from typing import get_type_hints
 
 import pytest
 from generated.events.__empty__ import __empty__ as Empty
-from generated.events.__name__ import Model__name__ as Name
 from generated.events.calendar.client import client_response
 from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
@@ -21,6 +20,8 @@ from generated.events.headers_output import HeadersOutput
 from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding, validate_item_binding
 from generated.events.missing import Missing
+from generated.events.model__name__ import Model__name__ as Name
+from generated.events.model__path__ import Model__path__ as PathModel
 from generated.events.parse_client_response import parse_client_response as ParserModel
 from generated.events.response_binding import ResponseBinding as BindingModel
 from generated.events.summary_output import SummaryOutput
@@ -86,6 +87,7 @@ async def check() -> None:
     named = client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["GetName"])
     assert named == Name(count=2)
     assert OPERATION_HTTP_BINDINGS["GetName"].variant_for(named).type_name == "__name__"
+    assert client_response.get_path_binding.parse(detail) == PathModel(count=2)
     assert OPERATION_HTTP_BINDINGS["__summary__"] is OPERATION_HTTP_BINDINGS["__Summary__"]
     assert client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["__Summary__"]) == ErrorModel(count=2)
     unknown = responses(ResponseVariantBinding("Unknown", 200, "application/json"))

@@ -65,8 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   undergo model validation. Repeated query values preserve encoded path
   labels. Generation rejects ambiguous operation keys across route groups.
   Response models can share names with the parser, binding class, exception
-  and `__empty__` marker. Classes named after implicit Python module attributes
-  gain a `Model` prefix. Identical response contracts share one typed binding.
+  and `__empty__` marker. Models named after implicit Python module attributes
+  gain a `Model` prefix in class and file names. Identical response contracts
+  share one typed binding.
 - TypeScript fetch clients now use the global receiver for native fetch,
   including when callers pass `window.fetch` directly in Firefox.
 

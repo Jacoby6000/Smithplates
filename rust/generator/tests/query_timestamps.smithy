@@ -9,7 +9,7 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, FindItem, CreateItem
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, GetPath, FindItem, CreateItem
     ]
 }
 
@@ -116,6 +116,13 @@ structure dataclass { @required count: Integer }
 operation GetName { output: __name__ }
 
 structure __name__ { @required count: Integer }
+
+@readonly
+@tags(["metadata"])
+@http(method: "GET", uri: "/path")
+operation GetPath { output: __path__ }
+
+structure __path__ { @required count: Integer }
 
 @error("client")
 @httpError(404)

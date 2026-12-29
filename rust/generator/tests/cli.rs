@@ -452,12 +452,12 @@ fn java_query_timestamps_reach_httpx() {
                 r#"from typing import assert_type
 from {library} import Response
 from generated.events.__empty__ import __empty__ as Empty
-from generated.events.__name__ import Model__name__ as Name
 from generated.events.calendar.client import client_response as bindings
 from generated.events.client_response_error import ClientResponseError as ErrorModel
 from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding
 from generated.events.missing import Missing
+from generated.events.model__name__ import Model__name__ as Name
 from generated.events.summary_output import SummaryOutput
 
 def check(response: Response) -> None:

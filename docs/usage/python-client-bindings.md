@@ -32,10 +32,10 @@ the full shape ID for a model named `__empty__` because the short name
 denotes an empty response. `binding.operation.variant_for(value)` distinguishes
 the model from `None` even when the operation allows both.
 
-Python reserves implicit module attributes such as `__name__`. For these
-shapes, import the class with the `Model` prefix, for example
-`from generated.events.__name__ import Model__name__`. The response key
-remains `__name__`.
+For shapes named after implicit Python module attributes, use the `Model`
+prefix in both the class and its snake-case module. For example, import
+`from generated.events.model__name__ import Model__name__`. The response
+key remains `__name__`.
 
 Within each service, the Smithy operation names and generated Python method
 names share one lookup table. If two operations claim the same key, generation

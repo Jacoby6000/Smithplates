@@ -22,8 +22,6 @@ struct Convention {
     style: Style,
     #[serde(default)]
     suffix: String,
-    #[serde(default)]
-    remaps: BTreeMap<String, String>,
 }
 
 fn snake(input: &str) -> String {
@@ -69,7 +67,7 @@ impl Convention {
             }
         };
         out.push_str(&self.suffix);
-        self.remaps.get(&out).cloned().unwrap_or(out)
+        out
     }
 }
 
@@ -87,6 +85,8 @@ struct Naming {
     illegal_char_remaps: BTreeMap<String, String>,
     #[serde(default)]
     reserved_keyword_remaps: BTreeMap<String, String>,
+    #[serde(default)]
+    model_name_remaps: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -207,8 +207,15 @@ impl Strategy {
             .unwrap_or(result)
     }
 
+    fn model_name<'a>(&'a self, input: &'a str) -> &'a str {
+        self.naming_strategy
+            .model_name_remaps
+            .get(input)
+            .map_or(input, String::as_str)
+    }
+
     pub fn class(&self, input: &str) -> String {
-        self.format(&self.naming_strategy.class_names, input)
+        self.format(&self.naming_strategy.class_names, self.model_name(input))
     }
     pub fn member(&self, input: &str) -> String {
         self.format(&self.naming_strategy.value_names, input)
@@ -220,7 +227,7 @@ impl Strategy {
         self.format(&self.naming_strategy.constant_names, input)
     }
     pub fn file(&self, input: &str) -> String {
-        self.format(&self.naming_strategy.file_names, input)
+        self.format(&self.naming_strategy.file_names, self.model_name(input))
     }
     pub fn separator(&self) -> &str {
         &self.naming_strategy.package_separator
@@ -347,7 +354,8 @@ mod tests {
         assert_eq!(py.class("__annotations__"), "Model__annotations__");
         assert_eq!(py.class("__empty__"), "__empty__");
         assert_eq!(py.function("__name__"), "__name__");
-        assert_eq!(py.file("__name__"), "__name__.py");
+        assert_eq!(py.file("__name__"), "model__name__.py");
+        assert_eq!(py.file("__path__"), "model__path__.py");
         assert_eq!(py.function("_HTTP2Request"), "_http2_request");
         assert_eq!(
             Strategy::new("typescript").unwrap().file("HTTPAuth"),

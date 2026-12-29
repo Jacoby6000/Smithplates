@@ -100,9 +100,9 @@ Use `templateDirectory` for a complete replacement deck. For a new language,
 also provide a `base_config.json` next to each replacement deck. The language
 uses one naming and type configuration across targets. See the
 [Rust configuration](../../templates/rust/base_config.json) for the schema.
-An optional `remaps` object under a naming convention replaces individual
-names after casing and suffixes. For example, [Python](../../templates/python/base_config.json)
-remaps implicit module attributes only for class names.
+The optional `namingStrategy.modelNameRemaps` object replaces individual
+names before applying the class and file naming conventions. For example,
+[Python](../../templates/python/base_config.json) protects implicit module attributes.
 
 External `.askama`, `.txt` and `.j2` templates use the same checked syntax.
 The generator preserves literal text, including final newlines, and adds no
