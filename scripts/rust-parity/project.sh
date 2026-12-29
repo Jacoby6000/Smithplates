@@ -4,9 +4,11 @@ cd "$(dirname "$0")/../.."
 export LC_ALL=C
 
 python3 scripts/rust-parity/audit-baseline.py
+# shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+source scripts/lib/resolve-smithy-build-versions.sh "$PWD"
 traits=(rust/traits/models/*.smithy)
 fixtures=(templates/{java,python,rust,typescript}/tests/*/smithy)
-classpath=$(coursier fetch --classpath software.amazon.smithy:smithy-model:1.71.0)
+classpath=$(smithy_classpath smithy-model)
 java -cp "$classpath" scripts/rust-parity/Project.java "${traits[@]}" -- "${fixtures[@]}"
 
 root=rust/target/fixtures
