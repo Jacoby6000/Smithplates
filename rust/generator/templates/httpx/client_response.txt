@@ -110,20 +110,20 @@ def signed_json_bytes(value: object) -> bytes:
     return body_adapter.dump_json(_prepare_signed_json(value), by_alias=True, exclude_unset=True)
 {% endif %}
 
-class {{ fw.local("ClientResponseError") }}(Exception):
+class ClientResponseError(Exception):
     """Raised when an HTTP response cannot be mapped to a generated API model."""
 
 
 {{ fw.fresh("_ResponseT") }} = {{ fw.local("TypeVar") }}("{{ fw.fresh("_ResponseT") }}")
 {% if !enums.is_empty() %}
-{{ fw.fresh("_ENUM_RESPONSES") }} = (
-{% for validator in validators %}{% if validator.is_enum %}    "{{ validator.type_name }}",
-{% endif %}{% endfor %})
+{{ fw.fresh("_ENUM_RESPONSES") }} = {
+{% for name in enums %}    "{{ name }}",
+{% endfor %}}
 {% endif %}
 
 
 @{{ fw.local("dataclass") }}(frozen=True)
-class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_ResponseT") }}]):  # noqa: UP046
+class ResponseBinding({{ fw.local("Generic") }}[{{ fw.fresh("_ResponseT") }}]):  # noqa: UP046
     operation: {{ fw.local("ClientOperationHttpBinding") }}
     validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]]
 {% if binary %}    blob: tuple[int, {{ fw.local("Callable") }}[[bytes], {{ fw.fresh("_ResponseT") }}]] | None = None
@@ -145,7 +145,7 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
 {% endif %}        variant = self.operation.variant_for_status(response.status_code)
         validate = self.validators.get(variant.type_name)
         if validate is None:
-            raise {{ fw.local("ClientResponseError") }}(f"Unknown generated API model type {variant.type_name!r}")
+            raise ClientResponseError(f"Unknown generated API model type {variant.type_name!r}")
         if variant.type_name == "__empty__":
             if response.status_code >= 400:
                 response.raise_for_status()
@@ -178,8 +178,8 @@ def {{ fw.fresh("_bind") }}(  # noqa: UP047
     key: str,
     validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]],
 {% if binary %}    blob: tuple[int, {{ fw.local("Callable") }}[[bytes], {{ fw.fresh("_ResponseT") }}]] | None = None,
-{% endif %}) -> {{ fw.local("ResponseBinding") }}[{{ fw.fresh("_ResponseT") }}]:
-    return {{ fw.local("ResponseBinding") }}({{ fw.local("OPERATION_HTTP_BINDINGS") }}[key], validators{% if binary %}, blob{% endif %})
+{% endif %}) -> ResponseBinding[{{ fw.fresh("_ResponseT") }}]:
+    return ResponseBinding({{ fw.local("OPERATION_HTTP_BINDINGS") }}[key], validators{% if binary %}, blob{% endif %})
 {% endif %}
 
 {{ fw.fresh("_empty") }}: dict[str, {{ fw.local("Callable") }}[[object], None]] = {"__empty__": lambda _: None}
@@ -187,7 +187,7 @@ def {{ fw.fresh("_bind") }}(  # noqa: UP047
 {% endif %}{{ validator.mapping }} = {"{{ validator.type_name }}": {{ validator.function }}}
 {% endfor %}
 {% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
-{% else %}: {{ fw.local("ResponseBinding") }}[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(
+{% else %}: ResponseBinding[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(
     "{{ binding.method }}", {{ binding.mapping }}{% if let Some(status) = &binding.blob_status %}, blob=({{ status }}, lambda data: data){% endif %}
 )
 {% endif %}{% endfor %}
@@ -209,7 +209,7 @@ def parse_client_response(
     blob_status: int | None = None,
 {% endif %}) -> object:
     """Parse a dynamically selected operation."""
-    return {{ fw.local("ResponseBinding") }}[object](
+    return ResponseBinding[object](
         binding, {{ fw.fresh("_VALIDATORS") }},
 {% if binary %}        blob=(blob_status, lambda data: data) if blob_status is not None else None,
 {% endif %}    ).parse(response)

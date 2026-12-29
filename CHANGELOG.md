@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for sync and async methods. Missing headers on header-only responses now
   undergo model validation. Repeated query values preserve encoded path
   labels. Generation rejects ambiguous operation keys across route groups.
+  Response models can share names with the parser, binding class, exception
+  and `__empty__` marker.
 - TypeScript fetch clients now use the global receiver for native fetch,
   including when callers pass `window.fetch` directly in Firefox.
 

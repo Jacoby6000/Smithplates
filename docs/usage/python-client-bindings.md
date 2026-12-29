@@ -25,6 +25,10 @@ missing required headers raise `ValidationError`.
 Regenerate the client modules together. Code that selects operations by name
 can still call `parse_client_response(response, OPERATION_HTTP_BINDINGS[name])`.
 Its static return type is `object` because the operation is chosen at runtime.
+Catch `client_response.ClientResponseError` for unknown model types. A model
+with that name remains available from its own module. Client bindings use
+the full shape ID for a model named `__empty__` because the short name
+denotes an empty response.
 
 Within each service, the Smithy operation names and generated Python method
 names share one lookup table. If two operations claim the same key, generation

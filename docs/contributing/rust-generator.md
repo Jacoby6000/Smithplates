@@ -29,7 +29,10 @@ HTTP failures with sync and async `MockTransport` clients. The operation's `Resp
 uses the same return types as the method, excluding the streaming iterator
 handled by the transport. Each model validator must satisfy that binding's
 return type under strict mypy. Typed and dynamic parsers share one validator
-mapping per model, keyed by the Smithy name.
+mapping per model. `py_bindings::response_key` uses the Smithy name except
+for `__empty__`, which needs its full shape ID to distinguish it from `None`.
+The test checks both statuses on one operation and exercises model names
+that overlap the public parser, binding class and exception.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 

@@ -12,6 +12,16 @@ use response::Variant;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+// The client uses "__empty__" for Unit and @emptySuccess, even alongside a model.
+pub(crate) fn response_key<'a>(v: &View<'_>, id: &'a str) -> &'a str {
+    let key = name(id);
+    if v.role == "client" && key == "__empty__" {
+        id
+    } else {
+        key
+    }
+}
+
 #[derive(Template)]
 #[template(path = "py_bindings/operation_bindings.py", escape = "none")]
 struct Bindings {

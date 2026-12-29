@@ -88,10 +88,23 @@ fn response_models_can_share_names_with_binding_helpers() {
         shapes[id] = json!({"type":"structure", "traits":{"smithy.api#error":"client"}});
     }
     let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
-    assert!(response.contains("class _ClientResponseError(Exception):"));
+    assert!(response.contains("class ClientResponseError(Exception):"));
+    assert!(response.contains("import ClientResponseError as ClientResponseError_"));
+    assert!(response.contains("import ResponseBinding as ResponseBinding_"));
     assert!(response.contains("operation: _ClientOperationHttpBinding"));
-    assert!(response.contains("submit_binding: _ResponseBinding[ResponseBinding | ClientResponseError | ClientOperationHttpBinding]"));
-    assert!(response.contains(r#""ClientResponseError": ClientResponseError.model_validate"#));
+    assert!(response.contains("submit_binding: ResponseBinding[ResponseBinding_ | ClientResponseError_ | ClientOperationHttpBinding]"));
+    assert!(response.contains(r#""ClientResponseError": ClientResponseError_.model_validate"#));
+}
+
+#[test]
+fn framework_aliases_avoid_class_mangling_and_reserved_names() {
+    let fw = Framework {
+        reserved: ["_encoded_item", "__encoded_item__", "Mapping", "_Mapping"]
+            .map(String::from)
+            .into(),
+    };
+    assert_eq!(fw.local("_encoded_item"), "__encoded_item___");
+    assert_eq!(fw.binding("Mapping"), "Mapping as _Mapping_");
 }
 
 #[test]

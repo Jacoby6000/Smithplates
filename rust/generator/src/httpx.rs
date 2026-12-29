@@ -104,7 +104,7 @@ impl<'a> Common<'a> {
     }
 
     fn binding_name(&self, method: &str) -> String {
-        format!("{method}_binding")
+        unmangled(format!("{method}_binding"))
     }
 
     fn validator_name(&self, model: &str) -> String {
@@ -170,6 +170,14 @@ impl Import {
     }
 }
 
+// Python mangles leading double underscores even on qualified attributes in a class.
+fn unmangled(mut symbol: String) -> String {
+    if symbol.starts_with("__") && !symbol.ends_with("__") {
+        symbol.push_str("__");
+    }
+    symbol
+}
+
 #[derive(Default)]
 struct Framework {
     reserved: BTreeSet<String>,
@@ -177,7 +185,7 @@ struct Framework {
 
 impl Framework {
     fn fresh(&self, base: &str) -> String {
-        let mut value = base.to_owned();
+        let mut value = unmangled(base.to_owned());
         while self.reserved.contains(&value) {
             value.push('_');
         }
@@ -355,7 +363,7 @@ impl Validator {
         Self {
             source,
             model,
-            type_name: name(id).to_owned(),
+            type_name: crate::py_bindings::response_key(v, id).to_owned(),
             mapping,
             function,
             import,
@@ -420,11 +428,21 @@ impl Response<'_> {
     ) -> Result<String, String> {
         let rest = ops.iter().filter(|op| !op.ws);
         let parsed = rest.clone().filter(|op| op.parses_response());
-        // Routes use stable names across tags. Alias conflicting imports here.
+        // Keep fixed names in client_response.py free of model and validator aliases.
+        const FIXED: &str = "ClientResponseError ResponseBinding parse_client_response
+            body_adapter dump_members body_exclusions signed_json_bytes
+            _prepare_members _prepare_signed_json _client_call _client_failure
+            _prepare_request _parse_response _otel _otel_http
+            CancelledError Iterator contextmanager nullcontext math
+            Exception ValueError BaseException TimeoutError ConnectionError
+            bool bytes dict enumerate float frozenset getattr int isinstance list object
+            set str tuple type";
         let mut fw = Framework {
-            reserved: parsed
-                .clone()
-                .map(|op| common.binding_name(&op.method))
+            reserved: FIXED
+                .split_ascii_whitespace()
+                .chain([common.library])
+                .map(str::to_owned)
+                .chain(parsed.clone().map(|op| common.binding_name(&op.method)))
                 .collect(),
         };
         let mut enums = BTreeSet::new();
@@ -438,7 +456,7 @@ impl Response<'_> {
                 };
                 let validator = entry.insert(Validator::new(v, common, &mut fw, id));
                 if validator.is_enum {
-                    enums.insert(validator.model.clone());
+                    enums.insert(validator.type_name.clone());
                 }
                 if !op.ws
                     && let Some(root) = json_root(v.shape(id), op.name)?

@@ -1,4 +1,4 @@
-use super::literal;
+use super::{literal, response_key};
 use crate::{View, name};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -145,6 +145,7 @@ fn payload_type(v: &View<'_>, id: &str) -> Result<String, String> {
             None if !target.starts_with("smithy.api#") => {
                 return Err(format!("undefined payload shape '{target}'"));
             }
+            _ if result.is_empty() => return Ok(response_key(v, target).to_owned()),
             _ => {
                 result.push_str(name(target));
                 break;
@@ -213,7 +214,7 @@ fn resolve(
         .map_or(shape, |id| v.shape(id));
     let (model, type_name) = match flattened {
         Some(target) if !error => (target, payload_type(v, target)?),
-        _ => (id, name(id).to_owned()),
+        _ => (id, response_key(v, id).to_owned()),
     };
     Ok(Variant {
         model: (model != UNIT).then(|| model.to_owned()),

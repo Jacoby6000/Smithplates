@@ -86,6 +86,27 @@ fn client_merges_errors_and_adds_only_missing_empty_success() {
 }
 
 #[test]
+fn client_distinguishes_flattened_empty_model_from_empty_success() {
+    let shapes = json!({
+        "test#Api": {"traits": {"smithplates.codegen.http#httpService": {}}},
+        "test#Read": {
+            "type": "operation",
+            "traits": {"smithy.api#http": {}, "smithplates.codegen.http#emptySuccess": {}},
+            "output": {"target": "test#Wrapper"}
+        },
+        "test#Wrapper": {"type": "structure", "members": {
+            "item": {"target": "test#__empty__", "traits": {"smithy.api#httpPayload": {}}}
+        }},
+        "test#__empty__": {"type": "structure"}
+    });
+    let client = bindings("client", &shapes).unwrap();
+    assert!(client.contains(r#""test#__empty__", 200, "application/json""#));
+    assert!(client.contains(r#""__empty__", 204, None"#));
+    let server = bindings("server", &shapes).unwrap();
+    assert!(server.contains(r#""__empty__", 200, "application/json""#));
+}
+
+#[test]
 fn auth_defaults_allow_operation_only_schemes_and_public_websockets() {
     let mut shapes = json!({
         "test#Api": {"traits": {
