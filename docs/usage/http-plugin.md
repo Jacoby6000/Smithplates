@@ -1,344 +1,108 @@
 # HTTP plugin
 
-Use the [unreleased Rust CLI](rust-run.md) to generate a server or client.
-Check [runtime dependencies and target limits](support.md#http-bindings-and-runtime-requirements)
-or start with the [FastAPI quickstart](getting-started.md#http-quickstart).
+Define the wire contract once in Smithy. Generate the routes or clients
+you need, then implement the application code **outside** the output tree.
+For a first build, use the [FastAPI quickstart](getting-started.md#http-quickstart).
+This guide uses the [Rust generator](rust-run.md).
 
-For optional FastAPI, HTTPX/HTTPX2 and WebSocket tracing and metrics, see
-[Python OpenTelemetry](python-opentelemetry.md).
+| To… | Start here | You supply |
+| --- | --- | --- |
+| Serve a REST API | [FastAPI wiring](#application-wiring) | Route-group implementations, dependencies, identity checks and error policy |
+| Call the API from Python | [HTTPX or HTTPX2](#generated-client-output) | A matching transport, its lifetime, the base URL and credentials |
+| Call it from TypeScript | [Fetch or axios](#typescript--fetch-or-axios) | The base URL, HTTP implementation and browser environment for sockets |
+| Call it from Rust | [Async reqwest](rust-http-client.md) | A crate, Tokio runtime and a model within the supported subset |
+| Exchange messages | [WebSockets](#websockets) | Server handlers, client connection management and reconnect policy |
+| Publish separate Python packages | [Split HTTP output](#split-http-output) | Distribution boundaries and dependencies on shared models and runtime |
 
-For Rust clients, see [generate and use a reqwest module](rust-http-client.md).
-
-## Trait cheat sheet
-
-| Trait / shape | Apply to | Purpose |
-|---------------|----------|---------|
-| `@httpService` | service | Select the service for Smithplates HTTP codegen |
-| `@http` | operation | Method, URI, and success status (also required on `@websocket` ops for the path) |
-| `@tags` | operation | Route-group / client module grouping |
-| `@httpProblem` | error structure | RFC 9457 problem details (+ optional implied `@httpError`) |
-| `@httpStaticHeader` | output structure | Fixed response header binding |
-| `@websocket` | operation | Bidirectional WebSocket endpoint (skipped by REST generation) |
-| `@nestedProperties` | `@httpPayload` member | Flatten the payload target as the wire body |
-| Smithy `@auth` / `@optionalAuth` | service / operation | Select ordered authentication alternatives and optional authentication |
-| Smithy `@httpBearerAuth` / `@httpApiKeyAuth` | service | Configure bearer or header/query API-key authentication |
-| `@httpCookieAuth` | service | Configure a named browser or HTTP-client cookie authentication scheme |
-| `@signedBy("memberName")` | required `@httpPayload` input member | Verify the original bytes before decoding a Python request |
-| Smithy `@httpLabel` / `@httpQuery` / `@httpHeader` / `@httpPayload` | members | Standard HTTP binding traits |
-
-Import the [trait models](../../rust/traits/models/) during assembly.
-See [HTTP traits](../../rust/traits/models/smithplates.codegen.http.smithy),
-[client bindings](python-client-bindings.md) and [model policies](python-model-policies.md).
+For an existing service, jump to [wire bindings](#bind-path-query-headers-and-body),
+[validation](#python-request-validation), [authentication](#authentication),
+[signatures](#signed-request-payloads), [streaming](#binary-and-streaming-payloads)
+or [errors](#problem-details).
 
 ## Modeling
 
-Use Smithy HTTP traits for the wire contract and Smithplates HTTP traits for codegen-specific behavior:
-
-- `@httpService` marks the service for Smithplates HTTP codegen.
-- Smithy `@http` declares method, URI, and response code.
-- Smithy `@tags` group operations into generated route modules.
-- `@httpProblem` generates RFC 9457-style problem detail exceptions and response helpers.
-- `@httpStaticHeader` adds fixed response headers for generated response bindings.
-- Smithy `@nestedProperties` on a single `@httpPayload` member flattens that member's target structure as the HTTP request body while the operation input shape is reconstructed for dispatch (see [Nested payload bodies](#nested-payload-bodies)).
-- `@websocket` promotes an operation into a bidirectional WebSocket endpoint (see [WebSockets](#websockets)).
-
-Keep HTTP shapes in a namespace dedicated to the API contract. Do not reuse SQL table shapes as HTTP request or response shapes; map between generated API and database models in hand-written application code.
-
-### Python request validation
-
-FastAPI validates HTTP bodies, path labels, query parameters, headers and WebSocket
-messages before dispatch. Shared Python models and clients skip request constraints
-on responses. Declare bounds on a member or its target:
-
-```smithy
-@range(min: 1, max: 100)
-integer Quantity
-
-structure Order {
-    @required @length(min: 1, max: 32)
-    sku: String
-    quantity: Quantity = 1
-    expedited: Boolean = false
-}
-```
-
-Omitting `quantity` supplies `1`. FastAPI rejects requests with explicit `null`, `0` or `101`.
-`@range` bounds are inclusive. `@length` constrains strings, blobs, lists and maps.
-Either bound may be omitted. Member bounds take precedence over the same trait on the target.
-
-`@pattern` uses Python `re` for lookarounds. `@uniqueItems` rejects duplicates
-without reordering lists. Validation recurses through structures, unions, list
-elements, map keys and values. Sparse HTTP and WebSocket lists preserve `null`
-elements; repeated query parameters require non-null elements.
-
-Defaults under `python.http.server.validation`:
-
-```json
-{"strict": true, "extra_fields": "ignore"}
-```
-
-- `strict` checks JSON primitive and `intEnum` types. An integer accepts `2` but rejects `"2"`.
-  Set it to `false` to permit coercion. Path, query and header values still decode from text.
-- `extra_fields` drops unknown fields by default. Use `"allow"` to retain them or `"forbid"` to reject them.
-
-**Omission and null.** Omitted members receive scalar, enum or empty collection
-defaults, even on `@required` members and WebSocket messages. Collections are fresh
-per instance or frame. Path labels remain mandatory. A whole document may be omitted
-if every member is optional or defaulted. Explicit `null` on a defaulted body returns
-422 through `handle_validation_error`. Optional `@nestedProperties` payloads accept
-both omission and `null` as `None`.
-
-FastAPI service protocols use concrete types for defaulted arguments. Clients
-can still omit them. The generated fallback handler returns a generic 422
-problem without echoing input. Custom handlers receive the original validation
-exception. Invalid JSON or model validation failures on an accepted WebSocket
-close it with code 1008 and no reason.
-
-**Wire format.** With path, header or query bindings, multiple body members form
-one JSON object; a single member stays unwrapped. String payloads accept UTF-8
-`text/plain` or JSON strings. Pass `None` in a generated client to omit a defaulted
-body argument. Generated transports use Smithy wire names and keep response headers
-out of JSON. When dumping models directly, use `model_dump(mode="json", by_alias=True)`.
-
-When packaging combined server and client output, include
-`smithplates/codegen/http/request_validation.py` with the models.
-Only the server needs `body_validation.py` and FastAPI.
-
-### Python binding options
-
-- [Model validation and nullable keys](python-model-policies.md)
-- [Partial route groups and native responses](python-fastapi-routing.md)
-- [Root JSON, multipart files, request presence and alternate 204 responses](python-client-bindings.md)
-
-### Signed request payloads
-
-The bundled Python FastAPI server and HTTPX/HTTPX2 clients support
-`smithplates.codegen.http#signedBy`. Reference the **Smithy member name**,
-not the HTTP wire name. Bind that required string member with `@httpHeader`,
-`@httpQuery` or `@httpLabel`. The signature must be available before reading
-the payload.
-
-Signed operations and operations with blob inputs or outputs reject query
-literals in `@http(uri: ...)`. Use `@httpQuery` members instead. Signed and
-raw blob inputs reserve `Content-Type`, `Content-Length` and `Transfer-Encoding`
-for the transport. Neither input members nor active auth schemes can bind
-these headers, even for optional blobs.
-
-```smithy
-use smithplates.codegen.http#signedBy
-
-structure Notification {
-    @required message: String
-}
-
-structure ReceiveInput {
-    @required @httpHeader("X-Signature") proof: String
-    @required @httpPayload @signedBy("proof") body: Notification
-}
-```
-
-Bundled Python REST targets reject flattened input members that map to the
-same parameter, such as `proofValue` and `proof_value`. Rename one member
-and update any `@signedBy` reference to it. The wire header can stay the same.
-Modeled `request` and `services` parameters keep their handler keywords.
-FastAPI renames its injected arguments when needed.
-
-Pass `signature_verifier=` to `configure_services` or `create_app`. Implement
-`async def verify(self, signature: str, payload: bytes) -> bool`. Ordinary
-authentication runs first. Missing, blank, duplicate or rejected signatures
-and missing verifiers return 401. After verification, the server validates
-the JSON and calls the handler with `proof` and a typed `Notification`.
-Signed `BigDecimal` values, including nested fields, retain decimal precision
-through range validation and dispatch. Numbers in `Document` values and
-retained extra fields (`extra_fields: "allow"`) remain Python `int` or finite
-`float` values and serialize as JSON numbers when forwarded.
-Signed strings accept UTF-8 `text/plain` (quotes are literal) or an
-`application/json` string. Generated clients send JSON. For a defaulted
-JSON payload (including strings and enums), `None` signs and sends zero bytes. FastAPI verifies those bytes
-before validating the default. Generation rejects non-null signed defaults
-that the generator cannot render, including timestamp, document and blob defaults.
-`@default(null)` clears a target default; the signed body remains required.
-Top-level JSON `null` returns 422, even for `Document` and named document shapes.
-The OpenAPI request schema excludes only the root null. Nested document
-values can be null. Signed clients preserve explicit nulls in model fields and
-retained extras. An extra matching a Python field name does not supply its
-wire alias. Clients omit untouched defaults and send explicitly supplied
-defaults, including empty collections. Populating a default list or map in
-place also sends it. An empty `text/plain` body is an empty string. Invalid UTF-8,
-malformed JSON (including bare `NaN`, `Infinity` and `-Infinity` at any depth),
-unpaired Unicode surrogates in JSON strings or keys (including overwritten values),
-floating-point overflow in `Float`, `Double` or `Document`, and constraint
-violations return 422. Finite `BigDecimal` values retain their precision
-even outside the float range. Applications own the algorithm, keys and
-replay policy. Only the body bytes are signed.
-
-Pass `signature_signer=` to a client registry factory or a route-group client
-with signed operations. The registry forwards it only to those groups.
-Implement `def sign(self, payload: bytes) -> str`. The client signs the same
-bytes it sends. Non-finite JSON numbers and unpaired Unicode surrogates raise
-`ValueError` before signing or sending, including in map keys, nested models
-and extras. Without a signer, supply
-the signature member explicitly. An injected signer takes precedence.
-Signed requests require a non-streaming
-payload. Template overrides and unsupported targets fail generation.
-Clients with OpenTelemetry tracing reserve `traceparent` and `tracestate`
-for propagation. Signed and binary operations reject these request headers
-for signatures, other input members and active API keys. Query parameters
-and metrics-only clients are unaffected.
-
-For a single `@httpLabel` segment, use a URL-safe proof alphabet such as
-Base64url. Only greedy labels (`{proof+}`) allow `/` because ASGI decodes
-`%2F` before routing. Clients reject `.` and `..` as whole path segments
-in any label, including upload keys. Pass the original proof without percent-encoding.
-For signed requests and binary transfers, explicit query values override
-same-name client defaults and preserve other query parameters.
-An empty list clears that key; `None` inherits the client default.
-Unmodeled HTTP errors raise the client's `HTTPStatusError` with the response
-attached. For streaming downloads, the exception retains the first 1 MiB of
-the decoded error body. Modeled errors still decode to their generated types.
-
-### Binary and streaming payloads
-
-Use `@httpPayload` on a blob for raw bytes. `@mediaType` sets the content type
-and defaults to `application/octet-stream`. A blob with `@mediaType("application/json")`
-still passes through as bytes, including whitespace. Add `@signedBy` to an
-input blob to verify it without parsing. FastAPI limits buffered blob and
-signed requests to 1 MiB by default. Set `max_body_bytes=` on `create_app` or
-`configure_services` to change it. Oversized requests return 413.
-FastAPI documents the body and required signature parameter in OpenAPI.
-Use `@httpStaticHeader` on the output structure to set a fixed response
-header, including a `Content-Type` override.
-
-For optional blob inputs, pass `None` to omit the body and its `Content-Type`,
-even when the HTTP client has a default content type.
-FastAPI dispatches an empty untyped body as `None`. An explicit empty blob
-includes `Content-Type` and must satisfy `@length` like any other blob.
-When a payload or proof is named `auth`, the handler receives the authentication
-context as `auth_` (with additional underscores if needed). A parameter named
-`self` becomes `self_` in client and handler methods.
-
-```smithy
-@streaming
-@mediaType("application/zip")
-blob Archive
-
-structure UploadInput {
-    @required @httpPayload archive: Archive
-}
-
-structure DownloadOutput {
-    @required @httpPayload archive: Archive
-}
-```
-
-FastAPI handlers consume and return async iterables of bytes. A streaming
-request is read as the handler iterates. Mark streaming members `@required`
-or use `@default("")` for an omissible stream. The handler receives `None`
-for omission and an iterable for an explicitly typed empty stream. Optional
-streams without `Content-Type` read one chunk to detect omission. Use `@length` for byte limits:
-the maximum is checked before each chunk is yielded and the minimum at EOF.
-The buffered request limit does not apply to streams.
-
-Async clients accept async iterables for uploads. Consume downloads inside
-the context manager so early exit closes the response:
-
-```python
-await client.upload(archive=source)
-async with client.download() as chunks:
-    async for chunk in chunks:
-        await sink.write(chunk)
-```
-
-Use `with` and normal iterables for sync clients. For operations with modeled
-errors, check the returned error type before iterating. The bundled Python
-targets support blob responses with static headers, not dynamic response
-header members. The bundled TypeScript and Rust clients reject blob payloads.
-
-### Authentication
-
-Smithplates implements Smithy 2.0 authentication alternatives for generated
-FastAPI servers, Python HTTPX/HTTPX2 REST clients, and TypeScript fetch clients.
-Apply authentication definitions to the service, use `@auth` to select their
-priority, override the selection on individual operations, and use
-`@optionalAuth` when an operation supports both identified and anonymous calls:
-
-```smithy
-use smithplates.codegen.http#httpCookieAuth
-use smithy.api#auth
-use smithy.api#httpBearerAuth
-use smithy.api#optionalAuth
-
-@httpBearerAuth
-@httpCookieAuth(name: "__Host-session")
-@auth([httpBearerAuth, httpCookieAuth])
-service DashboardApi {
-    version: "1"
-    operations: [Profile, PublicStats]
-}
-
-@optionalAuth
-operation Profile { /* ... */ }
-
-@auth([])
-operation PublicStats { /* ... */ }
-```
-
-Supported schemes are Smithy `@httpBearerAuth`, Smithy `@httpApiKeyAuth`, and
-Smithplates `@httpCookieAuth`. Header names are matched case-insensitively;
-query names are case-sensitive. Codegen rejects unsupported auth schemes,
-unconfigured operation references, invalid API-key combinations, and conflicts
-between authentication locations and modeled HTTP input bindings.
-
-Generated FastAPI applications require an `AuthVerifier` when their service
-configures authentication. The verifier receives an `AuthCredential` and
-returns an application-owned identity or `None`. Protected protocol methods
-receive `AuthContext`; optional-auth methods receive `AuthContext | None`.
-Missing or invalid required credentials are rejected before service dispatch,
-and malformed credentials do not silently become anonymous on optional-auth
-operations.
-
-Python client registries accept an optional `AuthProvider` that resolves a
-credential for each modeled scheme in priority order. Required operations fail
-before network I/O when no usable credential exists. TypeScript fetch clients
-use the same provider contract for bearer and API-key auth. Cookie auth remains
-compatible with `HttpOnly`: fetch clients never read or synthesize the cookie
-and instead set `credentials: "include"`; Python clients can provide a cookie
-credential explicitly.
-
-Python [WebSockets](#websockets) support bearer authentication. Other WebSocket
-auth schemes, authenticated TypeScript WebSockets, authenticated axios clients, and custom
-template roots without an explicit Smithplates auth implementation are not yet
-supported. Smithplates rejects those combinations rather than generating an
-unauthenticated transport. Consumer templates that override bundled artifacts
-are also rejected for authenticated services. Mark a WebSocket operation with
-`@auth([])` only when it is intentionally public.
+1. [Import the trait models](rust-run.md#run-with-java-smithy) during Smithy
+   assembly. Add `use` statements for the Smithplates traits you apply.
+2. Put wire models in an API namespace. Keep database tables and domain
+   objects separate; [map between them in your application](integration.md).
+3. Mark a versioned service with `@httpService`. Give every operation a
+   method, URI, success status and route tag. Use structures or `Unit` for
+   REST input and output. You can also attach operations through Smithy
+   resources, including nested resources. Bind resource identifiers to the
+   declared names, for example with `structure GetItemInput for Item`.
 
 ### Route groups
 
-Smithy `@tags` drive generated route modules. For example, operations tagged with `system` render into a system route module:
+The **first** operation tag selects the route group, Python protocol and
+client module. Other tags don't create extra routes. Choose groups you can
+implement and deploy together.
+
+For example, save this as `model/api.smithy` for a project with the trait
+imports above. It matches the `WidgetApi` used in the quickstart.
 
 ```smithy
+$version: "2.0"
+namespace example.api
+
+use smithplates.codegen.http#httpService
+
+@httpService
+service WidgetApi {
+    version: "1"
+    operations: [HealthCheck]
+}
+
+@readonly
 @tags(["system"])
 @http(method: "GET", uri: "/health", code: 200)
 operation HealthCheck {
     output: HealthCheckOutput
 }
+
+structure HealthCheckOutput {
+    status: String
+}
 ```
 
-Group operations around API ownership, not persistence tables. A route group usually maps to a service implementation class in hand-written application code.
+`system` gives you `apis/system_api_base.py` on the server and
+`client/system_client.py` on an async Python client. `HealthCheck` becomes
+`health_check()` in Python and `healthCheck()` in TypeScript. Nothing
+returns `"ok"` until you [implement the method](#application-wiring).
+
+### Trait cheat sheet
+
+Use the [HTTP trait definitions](../../rust/traits/models/smithplates.codegen.http.smithy)
+alongside Smithy HTTP bindings. Don't apply two transport bindings to the
+same member.
+
+| Where | Trait | Effect |
+| --- | --- | --- |
+| Service | `@httpService` | Select HTTP generation. `serialization` defaults to `"json"`, the only supported format. |
+| Operation | `@http`, `@tags` | Set method, absolute path starting with `/`, success status and group. |
+| Input member | `@required @httpLabel` | Substitute the matching `{memberName}` in the path. |
+| Input member | `@httpQuery("name")` | Send a query key. Lists repeat the key. |
+| Input or output member | `@httpHeader("X-Name")` | Move the value to a header instead of the JSON body. |
+| Input or output member | `@httpPayload` | Bind the sole body member. Header siblings are allowed, as are input labels and queries. |
+| Structure payload member | `@nestedProperties` | [Send the target at the document root](#nested-payload-bodies). |
+| Structure or union member | `@jsonName("wire-key")` | Override its JSON name, not its HTTP header name. |
+| Output structure | `@httpStaticHeader(name: "X-Version", value: "1")` | Add a fixed response header. |
+| Error structure | `@error` with `@httpError` or `@httpProblem(code: …)` | [Bind an error status](#problem-details) and optionally send RFC 9457 details. |
+| Service or operation | `@auth`, `@optionalAuth` | [Select authentication alternatives](#authentication) or allow anonymous requests. |
+| Required REST input payload | `@signedBy("proof")` | [Verify the original bytes](#signed-request-payloads) in Python. |
+| Operation | `@websocket` | Use the `@http` path for a [socket](#websockets), not a REST route. |
 
 ## Configuration
 
-To generate a FastAPI server, sync and async Python clients and a
-TypeScript Fetch client, save this as `settings.json` and
-[run the generator](rust-run.md). See [HTTP settings](configuration.md#http-settings)
-for library choices and defaults.
+Choose the [target and runtime dependencies](support.md#http-bindings-and-runtime-requirements).
+For the widget example, save this as `settings.json` to generate a Python
+server, both Python REST modes and a TypeScript fetch client. Omit the
+language or side you don't need. See [HTTP settings](configuration.md#http-settings)
+for defaults, framework names and package overrides.
 
 ```json
 {
   "python": {
     "http": {
-      "rootNamespace": "generated",
       "server": { "webFramework": "fastapi" },
       "client": { "httpLibrary": "httpx", "mode": "both" },
       "outputs": [
@@ -348,7 +112,6 @@ for library choices and defaults.
   },
   "typescript": {
     "http": {
-      "rootNamespace": "generated",
       "client": { "httpLibrary": "fetch" },
       "outputs": [
         { "sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests" }
@@ -358,40 +121,41 @@ for library choices and defaults.
 }
 ```
 
-Look under `src/generated/` for the [FastAPI modules](#generated-server-output)
-and [Python clients](#generated-client-output). Both use the same generated
-models. The TypeScript tree starts at `typescript/src/generated/`.
+[Run the generator](rust-run.md) into a clean directory. Resolve paths
+relative to `--output` or the Smithy alias directory, normally
+`build/smithy/source/smithplates/` for `run::smithplates`. Put `src/`,
+**not** `src/generated/`, on the Python import path. Configure TypeScript
+to resolve imports starting with `generated/` under `typescript/src/`.
 
 ### Output entries
 
-To deploy two services separately, give each its own
-[output entry](configuration.md#output-entry-fields). For example, under `python`:
+Keep one entry if you ship models and services together. Each service gets
+its own directory inside its Smithy namespace; models stay in their defining
+namespace so services can share them. Don't create a `packageName` override
+just to separate services.
+
+To deploy services separately, use one entry per destination. Prefer full
+IDs if simple service names repeat.
+
+**Fragment — replace `python.http.outputs`** for two services:
 
 ```json
-{
-  "http": {
-    "server": { "webFramework": "fastapi" },
-    "outputs": [
-      {
-        "services": ["ServerApi"],
-        "sourceOutputDir": "server/src/generated",
-        "testOutputDir": "server/tests"
-      },
-      {
-        "services": ["RunnerApi"],
-        "sourceOutputDir": "runner/src/generated",
-        "testOutputDir": "runner/tests"
-      }
-    ]
-  }
-}
+[
+  { "services": ["ServerApi"], "sourceOutputDir": "server/src/generated", "testOutputDir": "server/tests" },
+  { "services": ["RunnerApi"], "sourceOutputDir": "runner/src/generated", "testOutputDir": "runner/tests" }
+]
 ```
+
+Each tree now contains the configured sides for its service plus their
+dependencies. To share dependencies between distributions, split by target
+instead. Check the [filter and collision rules](configuration.md#output-entry-fields)
+before combining entries.
 
 ### Split HTTP output
 
-For separate Python distributions, give each target its own source root.
-This example assumes one service, `example.catalog#Catalog`, with all models
-in `example.catalog`.
+For independently installed Python clients and servers, generate separate
+model and runtime distributions too. This `settings.json` assumes one
+service, `example.catalog#Catalog`, with all shapes in `example.catalog`.
 
 ```json
 {
@@ -412,190 +176,610 @@ in `example.catalog`.
 }
 ```
 
-Put `catalog-client` or `catalog-server` on the Python import path alongside
-`catalog-models` and `shared-runtime`. The models tree includes the service's
-`model_validation.py`. The runtime tree contains shared bindings, auth and
-validation helpers, the problem base and enabled telemetry helpers.
-`namespacePackages` preserves the `client/` and `apis/` initializers.
+1. Install `catalog-client` **or** `catalog-server` with `catalog-models`
+   and `shared-runtime`, or put those three roots on the import path.
+   The empty `rootNamespace` means imports start with `example` or
+   `smithplates`. `namespacePackages` omits the shared namespace initializer
+   but keeps the `client/` and `apis/` initializers.
+2. Check that the models include the service's `model_validation.py`.
+   If you reference other namespaces, omit `namespaces` or include every
+   required model namespace **and** the service namespace.
+3. Package shared bindings, auth and validation helpers, `HttpProblem` and
+   enabled [telemetry helpers](python-opentelemetry.md) from the runtime
+   tree. Test each distribution in its own environment: the client should
+   import `example.catalog.catalog.client.client_registry`, the server
+   `example.catalog.catalog.app_factory`.
 
-If models span namespaces, omit `namespaces` or add a models entry for
-each required namespace, including the service's. See
-[output fields and filter rules](configuration.md#output-entry-fields).
+To generate a write-only server, use the following **fragment — one
+`python.http.outputs` entry**:
 
-In an additional deck, put service-bound model helpers under `models/` relative to `additionalTemplatesDirectory`. Overrides inherit the original output’s target through the entire chain.
+```json
+{ "services": ["Catalog"], "tags": ["write"], "targets": ["server"], "sourceOutputDir": "writer" }
+```
 
-For a write-only server, use `{ "services": ["Catalog"], "tags": ["write"], "targets": ["server"], "sourceOutputDir": "writer" }`. The generated factory, service protocol and operation bindings see only matching operations. No match emits no files. Different subsets of the same service still use the same import names; install them in separate environments.
+Only matching operations appear in the factory, protocols and bindings.
+No match emits no files for the entry. Two subsets of one service still
+use the same import paths; install them separately. To choose groups at
+startup instead, use [optional route groups](python-fastapi-routing.md).
+
+For [additional templates](configuration.md#custom-codegen-outputs), put
+service-bound model helpers in `models/` under `additionalTemplatesDirectory`.
+An override keeps the original target even through a chain of overrides.
 
 ### Python model imports
 
-Python uses `__path__` to find subpackages. If a model would produce
-`__path__.py`, Python HTTP now writes `model__path__.py`. Regenerate into
-a clean directory and update direct imports. For `sample#__path__`, use:
+When [migrating](rust-migration.md), regenerate models, runtime, servers
+and clients together in a **clean** tree. Replace the old generated tree
+rather than overlaying it: importing a stale `__path__.py` replaces the
+package search path and can break later submodule imports.
+
+Update direct imports for these Smithy shapes. For namespace `sample` and
+the default import root, the changes are:
+
+| Shape | Previous module and class | New module and class |
+| --- | --- | --- |
+| `sample#__path__` | `__path__.__path__` | `model__path__.__path__` |
+| `sample#__name__` | `__name__.__name__` | `__name__.Model__name__` |
+| `sample#__file__` | `__file__.__file__` | `__file__.Model__file__` |
+
+**Fragment — application imports** when no generated names collide:
 
 ```python
 from generated.sample.model__path__ import __path__ as PathModel
+from generated.sample.__name__ import Model__name__ as Name
+from generated.sample.__file__ import Model__file__ as File
 ```
 
-The class and response key stay `__path__`. If another shape already maps
-to `model__path__.py`, the generator adds underscores before `.py` until
-the filename is free. It checks the full projection before applying output
-filters. Remove any old `__path__.py`; importing it breaks nested imports.
+For `__path__`, only the filename changes. For `__name__` and `__file__`,
+only the class changes so it won't hide a module attribute. Smithplates
+checks class names and file stems across the full projection **before**
+applying output filters. It appends `_` until the new name is free.
 
-For Smithy shapes named `__name__` or `__file__`, regenerate models, clients
-and servers together. Update your imports to use `Model__name__` and
-`Model__file__` so the classes don't shadow Python module attributes.
-Module paths, wire keys, response lookup and SQL output stay unchanged.
-
-Smithplates appends `_` until the class name is free across all model
-namespaces in the projection, before applying output filters. For example,
-if `Model__file__` already exists, use these imports:
+**Fragment — alternate imports** when a separate `Model__file__` already
+exists:
 
 ```python
-from generated.sample.__name__ import Model__name__ as Name
 from generated.sample.__file__ import Model__file___ as File
 from generated.sample.model__file__ import Model__file__
 ```
 
+If `model__path__.py` is taken, look for `model__path___.py` and so on.
+Smithy wire names, response lookup keys and SQL output don't change.
+Run the [standalone type check](python-client-bindings.md#standalone-type-checking)
+and import a nested package to catch stale modules.
+
 ## Generated server output
 
-Paths start at `--output` or the Smithy alias directory (for example
-`build/smithy/source/smithplates/` for `run::smithplates`). FastAPI server
-modules live under each service, while models stay in their namespace:
+For the widget example, open `src/generated/example/api/widget_api/`.
+Start with the protocol, not the generated route function.
 
-```text
-<sourceOutputDir>/<smithy namespace>/<service>/app_factory.py
-<sourceOutputDir>/<smithy namespace>/<service>/app_services.py
-<sourceOutputDir>/<smithy namespace>/<service>/api_response.py
-<sourceOutputDir>/<smithy namespace>/<service>/operation_bindings.py
-<sourceOutputDir>/<smithy namespace>/<service>/apis/<route_group>_api.py
-<sourceOutputDir>/<smithy namespace>/<service>/apis/<route_group>_api_base.py
-<sourceOutputDir>/<smithy namespace>/<service>/websocket_routes.py
-<sourceOutputDir>/<smithy namespace>/<model_shape>.py
-<sourceOutputDir>/smithplates/codegen/http/http_problem.py
-<sourceOutputDir>/smithplates/codegen/http/bindings.py
-<sourceOutputDir>/smithplates/codegen/http/server_auth.py
+| File relative to the service | What to do with it |
+| --- | --- |
+| `apis/system_api_base.py` | Implement `SystemApiServiceProtocol` in your application. |
+| `apis/system_api.py` | Check how FastAPI binds `/health` and dispatches to your method. |
+| `app_services.py`, `app_factory.py` | Build `ApiServices` and configure an existing app or create one. |
+| `operation_bindings.py`, `api_response.py` | Check the status, headers and body selected for a result. |
+| `api_exceptions.py`, `api_exception_handler.py` | Raise service errors and choose your fallback handlers. |
+| `websocket_routes.py` | Register socket handlers separately from REST. |
+
+The shared `HealthCheckOutput` model lives **one level up** in
+`example/api/health_check_output.py`. In combined output, keep `bindings.py`
+and `request_validation.py` under `smithplates/codegen/http/` with the models.
+The server uses `body_validation.py`, `server_auth.py` and FastAPI; the
+client uses `client_auth.py` and doesn't require FastAPI.
+
+## Application wiring
+
+1. Implement each route group's async methods with the parameter names in
+   its `*_api_base.py`. Inject your own repositories, configuration and
+   authorization checks into these implementations.
+2. Pass them to `ApiServices`. Use `create_app` for a new app, or
+   `configure_services` once at startup to mount REST on an existing app.
+3. Install your exception policy. `create_app` takes a fallback handler;
+   `configure_services` alone does **not** install it. On a host app call
+   `configure_fallback_exception_handlers(app, handler)` or register your own
+   handlers, including any [service errors](#problem-details).
+
+For the example above, save this as `app.py` outside `src/generated/`:
+
+```python
+from fastapi import FastAPI
+from generated.example.api.health_check_output import HealthCheckOutput
+from generated.example.api.widget_api.apis.system_api_base import SystemApiServiceProtocol
+from generated.example.api.widget_api.app_factory import configure_services
+from generated.example.api.widget_api.app_services import ApiServices
+
+class SystemApi(SystemApiServiceProtocol):
+    async def health_check(self) -> HealthCheckOutput:
+        return HealthCheckOutput(status="ok")
+
+app = FastAPI()
+configure_services(app, ApiServices(system_api=SystemApi()))
 ```
 
-Use `websocket_routes.py` for `@websocket` operations. The shared `HttpProblem`
-base supports [problem details](#problem-details).
-
-Generated route modules depend on generated protocol base classes. Application code implements those protocols and passes implementations into the generated app factory or service registry.
+The host now serves `GET /health` using FastAPI's own exception handlers.
+Use the following client check to exercise both generated sides in process.
+For files, custom statuses or partial servers, see
+[FastAPI routing](python-fastapi-routing.md).
 
 ## Generated client output
 
 ### Python / HTTPX or HTTPX2
 
-Both bundled Python HTTP libraries use one `client/` package per service:
+Import the registry and route clients from the service's **`client/`**
+package, not from the model namespace. For `mode: "both"` you get both rows:
 
-```text
-<sourceOutputDir>/<smithy namespace>/<service>/client/__init__.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/client_registry.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/sync_client_registry.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/client_response.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/operation_bindings.py
-<sourceOutputDir>/smithplates/codegen/http/client_auth.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_client.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/<route_group>_sync_client.py
-<sourceOutputDir>/<smithy namespace>/<service>/client/websocket_client.py
-<sourceOutputDir>/<smithy namespace>/<model_shape>.py
+| Mode | Registry and factory | Example group module | Transport you open and close |
+| --- | --- | --- | --- |
+| Async | `client_registry.create_api_clients` | `system_client.py` | `AsyncClient` |
+| Sync | `sync_client_registry.create_sync_api_clients` | `system_sync_client.py` | `Client` |
+
+With the generated `src/` on your import path, save this beside `app.py`
+as `check_client.py` and run `python check_client.py`:
+
+```python
+import asyncio
+import httpx
+from app import app
+from generated.example.api.widget_api.client.client_registry import create_api_clients
+
+async def check() -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport) as http:
+        clients = create_api_clients(http, base_url="http://test")
+        result = await clients.system_client.health_check()
+        assert result.status == "ok"
+        print(result.status)
+
+asyncio.run(check())
 ```
 
-When [migrating](rust-migration.md), regenerate into a clean directory.
-Import both the registry and route clients from the service's `client/`
-package, for example `from generated.petstore.api.petstore.client import orders_client`.
+Expect `ok`. The server sent HTTP 200 with `{"status":"ok"}`; the generated
+client returned `HealthCheckOutput`, not a raw response. Against a running
+server, drop the ASGI transport and pass the server URL to the factory.
+For sync calls, use `with`, `Client`, `create_sync_api_clients` and no
+`await`. For HTTPX2, use `httpx2` throughout. Don't mix library clients,
+transports, responses or exceptions.
 
-Package `smithplates/codegen/http/bindings.py` with the generated models and include the corresponding `client_auth.py` or `server_auth.py` with each target. Regenerate models and targets together. Equivalent operations share read-only binding values; both Python and Smithy names remain valid lookup keys.
-
-The async files are emitted for `mode: "async"` or `"both"`; the `_sync_` files are emitted for `mode: "sync"` or `"both"`. Generated client modules serialize request inputs from Smithy HTTP bindings, issue requests through the selected library, and deserialize responses into the shared models at the namespace root.
-
-**REST client wiring (Python):**
-
-1. Create an `httpx.AsyncClient` or `httpx2.AsyncClient` matching `httpLibrary`.
-2. Call `create_api_clients(client, base_url=...)` from the generated client registry.
-3. Invoke generated route-group client methods such as `await clients.health_client.health_check()`.
-
-For authenticated services, also implement the generated `AuthProvider` and
-pass it as `auth_provider=...` to `create_api_clients` or
-`create_sync_api_clients`.
-
-For synchronous wiring, create the matching `httpx.Client` or `httpx2.Client`, call `create_sync_api_clients(client, base_url=...)`, and invoke the same route-group methods without `await`. HTTPX and HTTPX2 types are distinct; do not mix clients, responses, transports, or exceptions between them.
+`client/operation_bindings.py` and `client/client_response.py` map statuses
+to typed values. **Modeled errors can be return values.** Check the
+[response and exception rules](python-client-bindings.md#handle-errors-at-the-call-site)
+before using the result. `client/websocket_client.py` stays async even
+for a sync REST client.
 
 ### TypeScript / fetch or axios
 
-For bundled TypeScript clients (`httpLibrary: "fetch"` or `"axios"`), Smithplates emits camelCase `.ts` modules such as:
+For `WidgetApi`, import `createApiClients` from
+`generated/example/api/widgetApi/client/clientRegistry`. That directory
+also contains `operationBindings.ts` and `clientResponse.ts`. The route
+clients live in **`clients/`** (plural), including `systemClient.ts` and
+`websocketClient.ts`. Models such as `healthCheckOutput.ts` stay in the
+namespace above `widgetApi/`.
 
-```text
-<sourceOutputDir>/<smithy namespace>/<service>/client/clientRegistry.ts
-<sourceOutputDir>/<smithy namespace>/<service>/client/clientResponse.ts
-<sourceOutputDir>/<smithy namespace>/<service>/client/operationBindings.ts
-<sourceOutputDir>/<smithy namespace>/<service>/clients/<routeGroup>Client.ts
-<sourceOutputDir>/<smithy namespace>/<service>/clients/websocketClient.ts
-<sourceOutputDir>/<smithy namespace>/<modelShape>.ts
-<sourceOutputDir>/smithplates/codegen/http/httpProblem.ts
+**Fragment — application module.** Call `checkHealth` with the base URL
+of your running widget service:
+
+```typescript
+import { createApiClients } from "generated/example/api/widgetApi/client/clientRegistry";
+
+export async function checkHealth(baseUrl: string) {
+  const clients = createApiClients(baseUrl);
+  const result = await clients.systemClient.healthCheck();
+  console.log(result.status);
+}
 ```
 
-Use `websocketClient.ts` for [WebSockets](#websockets) and `httpProblem.ts`
-for [problem details](#problem-details).
+Expect `ok`. With fetch, pass a custom implementation as argument two.
+The client binds native fetch to `globalThis` so `window.fetch` also works
+in Firefox. A pre-bound function keeps its receiver. For axios, pass your
+axios instance as argument two or use the default. Choose fetch for
+[modeled auth](#authentication). Treat an empty success as `void`. Fetch
+passes modeled error responses to the generated parser. By default axios
+rejects non-2xx statuses first; configure your instance's `validateStatus`
+to accept the modeled statuses if you want the parser to handle them.
 
-**REST client wiring (TypeScript):** construct the generated client registry with your `baseUrl` (and axios instance when using axios), then call the typed route-group client methods. Authenticated fetch services accept a generated `AuthProvider` as the final `createApiClients` argument.
+## Bind path, query, headers and body
 
-With `httpLibrary: "fetch"`, use `createApiClients(baseUrl)` for native fetch
-or pass a custom implementation as the second argument. The client binds
-fetch to `globalThis`, so `createApiClients(baseUrl, window.fetch)` also works
-in Firefox. A pre-bound implementation keeps its original receiver.
+Declare input headers first, then labels in URI order, then queries to
+avoid an ordering warning. Use a required scalar for every URI label, with
+the exact Smithy name. Use at most one greedy label (`{key+}`), targeting
+a string. Don't reuse a query name or header name on the same input.
+Query keys are case-sensitive; header names are not.
 
-See [`example/typescript/`](../../example/typescript/) for a petstore fetch-client reference.
+**Fragment — add `UpdateShelf` to your Smithy service's operations** and
+define these shapes:
+
+```smithy
+@tags(["warehouse"])
+@http(method: "POST", uri: "/shelves/{shelfId}", code: 200)
+operation UpdateShelf {
+    input := {
+        @required @httpLabel shelfId: String
+        @required @jsonName("item-text") text: String
+        itemCount: Integer = 5
+    }
+    output: ShelfSkuOutput
+}
+
+structure ShelfSkuOutput {
+    @required shelfId: String
+    @required sku: String
+}
+```
+
+For a Python client, `update_shelf("1", "hi", None)` sends:
+
+```http
+POST /shelves/1 HTTP/1.1
+Content-Type: application/json
+
+{"item-text":"hi"}
+```
+
+FastAPI calls `update_shelf(shelf_id="1", text="hi", item_count=5)`.
+Return a `ShelfSkuOutput` from your implementation. The response JSON
+uses `shelfId`, not `shelf_id`.
+
+With path, header or query bindings, Python passes the remaining body
+members as separate method arguments. Multiple members use a single JSON
+object. A single member goes on the wire **unwrapped**: for a string `sku`,
+send `"w"`, not `{"sku":"w"}`. String payloads also accept UTF-8
+`text/plain`. Bound response headers stay out of JSON.
+
+Pass original labels, not percent-encoded strings. Python clients reject
+`.` and `..` as complete segments, including in upload keys. ASGI decodes
+`%2F` before routing; use a greedy label for a value containing `/`.
+If two flattened members such as `proofValue` and `proof_value` map to
+the same Python name, rename one in Smithy. Update references such as
+`@signedBy`, but keep the wire header if needed. Modeled `request` and
+`services` keep their keywords; FastAPI renames its injected arguments.
+`self` becomes `self_`. If `auth` is taken, the auth context uses `auth_`
+with further underscores as needed.
 
 ## Nested payload bodies
 
-When an operation input has a single `@httpPayload` member annotated with Smithy `@nestedProperties`, Smithplates treats the **payload target** as the flattened HTTP request body (OpenAPI-style nested properties) and reconstructs the outer input shape when invoking the service protocol. Path/query/header members may still appear alongside that payload on the input shape.
+To accept a structure at the JSON root but keep an outer operation input
+in your Python service protocol, annotate the sole payload member with
+`@nestedProperties`.
+
+**Fragment — Smithy model** for a `CreateWidget` operation whose input
+is `CreateWidgetInput`:
 
 ```smithy
-use smithy.api#httpPayload
-use smithy.api#nestedProperties
-
 structure CreateWidgetInput {
-    @httpPayload
-    @nestedProperties
-    body: WidgetCreateRequest
+    @required @httpPayload @nestedProperties body: WidgetCreateRequest
 }
 
 structure WidgetCreateRequest {
-    @required
-    name: String
+    @required name: String
 }
 ```
 
-Without `@nestedProperties`, a lone `@httpPayload` member remains a normal document body whose wire type is the payload member itself (wrapped in the input shape as usual).
+| At this point | Value |
+| --- | --- |
+| Python client argument | `body=WidgetCreateRequest(name="lamp")` |
+| HTTP request body | `{"name":"lamp"}` |
+| FastAPI handler argument | `create_widget_input=CreateWidgetInput(body=WidgetCreateRequest(name="lamp"))` |
 
-## Application wiring
+Without `@nestedProperties`, this body-only input uses the outer document,
+`{"body":{"name":"lamp"}}`. If you add label, header or query siblings,
+the payload is still the wire body, but Python dispatches separate
+arguments as in [mixed bindings](#bind-path-query-headers-and-body).
+An optional nested payload accepts omission or JSON `null` as `None`.
 
-The generated HTTP layer owns FastAPI routing and wire conversion. Your application owns business behavior:
+## Python request validation
 
-1. Implement the generated protocol class for each route group.
-2. Construct generated service adapters with your dependencies, such as repositories or configuration.
-3. Pass those implementations to the generated app factory or service registry.
-4. Keep mapping between HTTP models and database models in hand-written code.
+FastAPI checks path labels, headers, queries, bodies and incoming WebSocket
+messages before calling your implementation. Shared models and clients
+don't apply **request-only** constraints when parsing responses.
 
-This keeps generated files replaceable and avoids editing generated route modules.
+**Fragment — Smithy request model:**
+
+```smithy
+@range(min: 1, max: 100)
+integer Quantity
+
+structure Order {
+    @required @length(min: 1, max: 32) sku: String
+    quantity: Quantity = 1
+    expedited: Boolean = false
+}
+```
+
+Send `{"sku":"w"}`. Your handler gets `quantity=1` and `expedited=False`.
+Send `quantity` as `null`, `0`, `101` or, with strict JSON validation,
+`"2"` and expect 422 without dispatch.
+
+| Rule | What FastAPI checks |
+| --- | --- |
+| `@range`, `@length` | Inclusive bounds; either end may be absent. Length covers strings, blobs, lists and maps. A member's trait takes precedence over the same trait on its target. |
+| `@pattern`, `@uniqueItems` | Python `re` supports lookarounds. Duplicate list values fail without reordering the list. |
+| Nested values | Checks descend through structures, unions, list elements and map keys and values. Sparse body and frame lists retain nulls; repeated query values must be non-null. |
+| Omission | Scalar, enum and empty collection defaults apply even to required members. Collections are fresh per instance or frame. A whole document can be absent when every field is optional or defaulted. Path labels stay mandatory. |
+| Explicit null | Does not select a default. A defaulted body sent as null fails. A Python client can pass `None` to omit a defaulted body argument; the protocol sees the concrete value. |
+
+Use [server validation settings](configuration.md#http-settings) to permit
+coercion or change unknown-field handling. Strict mode checks JSON primitives
+and `intEnum`; headers, queries and labels still decode from text. Unknown
+fields are ignored by default; `allow` retains them and `forbid` rejects them.
+The generated fallback `handle_validation_error` returns a generic 422
+problem without echoing input. A custom handler gets the original exception.
+Invalid frames after acceptance close the socket with 1008 and no reason.
+
+### Python binding options
+
+- [Require nullable keys or enforce model policies on both sides](python-model-policies.md).
+- [Handle JSON roots, request presence, multipart files, repeated timestamps and alternate 204 responses](python-client-bindings.md).
+- [Mount selected route groups or return a native FastAPI response](python-fastapi-routing.md).
+
+## Authentication
+
+Define schemes on the service and order the alternatives with `@auth`.
+An operation-level `@auth` replaces the inherited selection. Use
+`@optionalAuth` to accept an absent credential, not to ignore an invalid
+one. Reserve `@auth([])` for deliberately public operations.
+
+**Fragment — Smithy service** with `Profile` and `PublicStats` already
+defined as HTTP operations:
+
+```smithy
+use smithplates.codegen.http#httpService
+use smithplates.codegen.http#httpCookieAuth
+
+@httpService
+@httpBearerAuth
+@httpCookieAuth(name: "__Host-session")
+@auth([httpBearerAuth, httpCookieAuth])
+service DashboardApi {
+    version: "1"
+    operations: [Profile, PublicStats]
+}
+
+apply Profile @optionalAuth
+apply PublicStats @auth([])
+```
+
+| Scheme on the service | Where the credential travels |
+| --- | --- |
+| `@httpBearerAuth` | `Authorization: Bearer …` |
+| `@httpApiKeyAuth(name: "X-Key", in: "header", scheme: "Key")` | `X-Key: Key …`; omit `scheme` for a bare value |
+| `@httpApiKeyAuth(name: "key", in: "query")` | Query parameter `key`; no prefix allowed |
+| `@httpCookieAuth(name: "__Host-session")` | Named cookie. The scheme reserves the `Cookie` header. |
+
+Generation rejects unsupported schemes, references to unconfigured
+schemes and collisions with modeled input bindings. Two schemes can share
+a header only with distinct nonempty prefixes. Don't override bundled
+artifacts or replace the template root for authenticated operations.
+Authenticated axios calls and authenticated TypeScript WebSockets are
+unsupported. For Rust use [reqwest credentials](rust-http-client.md#credentials).
+
+### Verify callers on FastAPI
+
+Pass `auth_verifier=` to `create_app` or `configure_services` for a
+service that defines auth. Implement the generated `AuthVerifier` protocol:
+`async def verify(self, credential: AuthCredential) -> object | None`.
+Inspect `credential.scheme_id` and
+`credential.value`; return your identity on success or `None` to reject
+that alternative. You decide what that identity may do.
+
+| Test request | Expected dispatch |
+| --- | --- |
+| Valid credential | The first verified alternative supplies `auth: AuthContext` with `scheme_id` and `identity`. |
+| No credential, protected route | 401; no handler call. |
+| No credential, optional `Profile` | Handler receives `auth=None`. |
+| Malformed or rejected credentials with no valid alternative | 401, even on `Profile`. Duplicate values for one credential are ambiguous and rejected. |
+| Public `PublicStats` | No auth argument or verifier call. |
+
+### Supply credentials on clients
+
+- **Python:** pass `auth_provider=` to `create_api_clients` or
+  `create_sync_api_clients`. Implement `resolve_auth(scheme_id)` returning
+  `AuthCredential(scheme_id, value)` or `None`. Use the raw value, not the
+  `Bearer` prefix. The client tries alternatives in order, can supply a
+  cookie explicitly and raises `RuntimeError` before I/O if required auth
+  has no usable credential.
+- **Fetch:** pass `createApiClients(baseUrl, fetch, provider)`. Implement
+  `resolveAuth(schemeId)` returning `{ schemeId, value }`, `null` or
+  `undefined` for bearer or API keys. Cookie auth sets
+  `credentials: "include"` and leaves `HttpOnly` cookies to the browser.
+  The client doesn't read or synthesize them. Without a usable alternative
+  or a browser cookie scheme, required auth fails before sending.
+
+## Signed request payloads
+
+Use `@signedBy` when the Python server must verify the **exact body bytes**
+before decoding them. Only bundled FastAPI and HTTPX/HTTPX2 support it,
+without template overrides. You own the algorithm, keys and replay policy.
+The signature covers neither headers nor the URL.
+
+**Fragment — Smithy REST input** for a `Receive` operation:
+
+```smithy
+use smithplates.codegen.http#signedBy
+
+structure Notification {
+    @required message: String
+}
+
+structure ReceiveInput {
+    @required @httpHeader("X-Signature") proof: String
+    @required @httpPayload @signedBy("proof") body: Notification
+}
+```
+
+1. Reference the **Smithy member name**, `proof`, not `X-Signature`.
+   Use a required string header, query or label sibling and one required,
+   non-streaming payload. Don't reuse a signed input as a response, error
+   or socket message. For a single path segment use a URL-safe proof such
+   as Base64url; only a greedy label allows `/`.
+2. On the client, pass `signature_signer=` to the registry or signed
+   route-group client. Implement `def sign(self, payload: bytes) -> str`.
+   The registry forwards the signer only to groups that need it. An
+   injected signer takes precedence over an explicit `proof`; without
+   one, supply `proof` yourself. The client signs the bytes it sends.
+3. On the server, pass `signature_verifier=` to `configure_services` or
+   `create_app`. Implement the `SignatureVerifier` protocol:
+   `async def verify(self, signature: str, payload: bytes) -> bool`.
+   Ordinary authentication runs first. Missing, blank,
+   duplicate or rejected proofs and a missing verifier return 401.
+4. Verify that a valid signed `{"message":"ready"}` reaches your handler
+   as `proof` and a typed `Notification`. A verified but invalid JSON body
+   returns 422. A buffered request over the [size limit](#binary-and-streaming-payloads)
+   returns 413. FastAPI documents the body and required proof in OpenAPI.
+
+### Preserve signed values
+
+| Input | Wire and validation behavior |
+| --- | --- |
+| JSON model | The client omits untouched defaults, sends explicitly supplied defaults (even empty collections), preserves explicit nulls and retained extras, and sends populated default lists or maps edited in place. An extra named like a Python field doesn't supply its wire alias. |
+| Defaulted payload | Pass `None` to sign and send zero bytes, including for strings and enums. FastAPI verifies those bytes before validating the default. Non-null timestamp, document and blob defaults aren't supported. `@default(null)` clears an inherited default; the payload remains required. |
+| `Document` | Top-level JSON `null` fails with 422, including for named documents. The OpenAPI schema excludes only root null. Nested nulls are allowed. |
+| String | Clients send a JSON string. FastAPI also accepts UTF-8 `text/plain`; quotes are literal and an empty text body is an empty string. |
+| Numbers | Modeled `BigDecimal` retains precision through nested range checks and dispatch, even outside float range. `Document` and retained extra numbers remain Python `int` or finite `float` and serialize as numbers. |
+
+Clients raise `ValueError` before signing or sending non-finite JSON
+numbers or unpaired Unicode surrogates, including keys, nested models and
+extras. FastAPI returns 422 for invalid UTF-8, malformed JSON, bare `NaN`,
+`Infinity` or `-Infinity` at any depth, unpaired surrogates (even in
+overwritten values), overflow in `Float`, `Double` or `Document`, and
+constraint violations.
+
+## Binary and streaming payloads
+
+For raw bytes, bind a blob with `@httpPayload`. Set `@mediaType` on the
+blob or use the default `application/octet-stream`. Even
+`@mediaType("application/json")` preserves bytes and whitespace. Sign a
+buffered input blob with `@signedBy` to verify without parsing. Python
+supports static response headers, including a `Content-Type` override,
+but not dynamic header members alongside a blob response. Bundled
+TypeScript and Rust clients reject blob payloads.
+
+| Task | What to pass or check |
+| --- | --- |
+| Limit buffered inputs | FastAPI limits signed and buffered blob requests to **1 MiB** by default. Pass nonnegative `max_body_bytes=` to `configure_services` or `create_app`. Excess returns 413. |
+| Omit an optional blob | Pass `None`. The client omits the body and removes `Content-Type` even with a client default. FastAPI treats an empty untyped body as `None`. |
+| Send zero bytes deliberately | Pass `b""`. The request includes `Content-Type`; the blob still has to meet `@length`. |
+| Send a file part instead of raw bytes | Use [multipart binding](python-client-bindings.md#multipart-file-upload) on the Python client. |
+
+For **signed or binary operations**, bind queries with `@httpQuery`, not
+URI literals. Explicit values [override client query defaults](python-client-bindings.md#repeated-timestamp-queries).
+For signed or raw blob inputs, leave `Content-Type`, `Content-Length` and
+`Transfer-Encoding` to the transport, even for optional blobs. Don't bind
+them via input members or active auth. With client tracing, `traceparent`
+and `tracestate` are also reserved on signed or binary operations,
+including for proofs and API keys. This restriction doesn't affect query
+keys or metrics-only clients.
+
+### Stream an archive
+
+**Fragment — Smithy model** for `Upload` input and `Download` output:
+
+```smithy
+@streaming
+@mediaType("application/zip")
+blob Archive
+
+structure UploadInput {
+    @required @httpPayload archive: Archive
+}
+
+structure DownloadOutput {
+    @required @httpPayload archive: Archive
+}
+```
+
+FastAPI handlers consume and return async byte iterables. A request stream
+is read as you iterate; the buffered limit doesn't apply. For `@length`,
+the server checks the maximum before yielding each chunk and the minimum
+at EOF. Consume the stream fully to check the minimum.
+
+Mark streams `@required` or use `@default("")` for an omissible input.
+An omitted stream gives the handler `None`; an explicitly typed empty
+stream gives it an iterable. Without `Content-Type`, the server reads one
+chunk to detect omission.
+
+**Fragment — async Python route-group client** with an async byte source
+and sink, no modeled errors and no other parameters:
+
+```python
+await client.upload(archive=source)
+async with client.download() as chunks:
+    async for chunk in chunks:
+        await sink.write(chunk)
+```
+
+Read inside the context manager so early exit closes the response.
+For sync methods, use ordinary iterables, `with` and `for`. For operations
+with modeled errors, [check the returned type](python-client-bindings.md#handle-errors-at-the-call-site)
+before iterating.
+
+## Problem details
+
+Choose **where** to declare an error. Put it in `operation.errors` if one
+method can return it, or `service.errors` if it applies across the service.
+Give each error structure `@error("client")` or `@error("server")` and
+a status. Use `@httpError` for ordinary JSON or `@httpProblem` for
+[RFC 9457](https://datatracker.ietf.org/doc/html/rfc9457).
+
+**Fragment — Smithy error** for `errors: [WidgetNotFound]`:
+
+```smithy
+use smithplates.codegen.http#httpProblem
+
+@error("client")
+@httpProblem(
+    code: 404,
+    type: "https://example.com/problems/widget-not-found",
+    title: "Widget not found",
+    detail: "The requested widget does not exist."
+)
+structure WidgetNotFound {}
+```
+
+`code` supplies the status without `@httpError`. If you provide both,
+they must agree. Without `code`, specify `@httpError`. Give `title` a
+nonempty summary. Use an HTTPS documentation URL for `type`; it defaults
+to `about:blank` and non-HTTPS service problem types trigger a warning.
+
+| Where declared | In a Python FastAPI implementation |
+| --- | --- |
+| Operation | Return the error model in the protocol's result union, for example `return WidgetNotFound(detail="No such widget")`. The response binding picks 404. Don't raise a Pydantic model. |
+| Service | Import `WidgetNotFoundApiError` from the service's `api_exceptions` and `raise WidgetNotFoundApiError(instance="/requests/42")`. Install the [fallback handlers](#application-wiring). You can override `detail` per occurrence. |
+
+For the service example, the default handler returns **404** with
+`Content-Type: application/problem+json` and this body:
+
+```json
+{
+  "type": "https://example.com/problems/widget-not-found",
+  "title": "Widget not found",
+  "status": 404,
+  "detail": "The requested widget does not exist.",
+  "instance": "/requests/42"
+}
+```
+
+The shared `HttpProblem` base lives under `smithplates/codegen/http/`
+as `http_problem.py` or `httpProblem.ts`. An unrelated `Problem` model
+in your namespace doesn't conflict. Python and TypeScript response parsers
+return modeled error values; Rust uses [typed error variants](rust-http-client.md#responses-and-diagnostics).
+
+Before exposing a server, implement `handle_unexpected` to return a
+sanitized 500. The generated `DefaultFallbackApiExceptionHandler` includes
+traceback text in unexpected-error details. Its validation response, in
+contrast, doesn't echo rejected input.
 
 ## WebSockets
 
-Smithplates supports bidirectional WebSocket endpoints on `@httpService` operations via `@websocket`.
-
-| Side | Language | What you get |
-|------|----------|--------------|
-| Server | Python / FastAPI | `websocket_routes.py` — handler protocol + router factory |
-| Client | Python | `client/websocket_client.py` (depends on the `websockets` package) |
-| Client | TypeScript | `clients/websocketClient.ts` (native browser/`WebSocket` API) |
-
-REST route and REST client generation **skip** `@websocket` operations; they are handled only by these WebSocket artifacts.
+Use a separate socket handler and connection for a long-lived exchange.
+The normal HTTP settings generate the socket modules automatically. REST
+routers and REST client methods **skip** these operations.
 
 ### 1. Model the endpoint
 
-Annotate the operation with `@websocket`, an `@http` binding (the `uri` is the WebSocket path), and at least one `@tags` value. The operation **input** describes messages the server receives; the **output** describes messages the client receives. Java Smithy requires structures for operation input and output. Use optional members or a nested union for multiple message types.
-
-Path labels on the input (`@httpLabel`) become path parameters on the WebSocket URI (for example `/streams/{streamId}/events`).
+**Fragment — add `ChatStream` to a `ChatApi` service** in namespace
+`example`. Supply `@http` for the upgrade path and at least one `@tags`
+value. The suppression covers Smithy's GET message-body check.
 
 ```smithy
 use smithplates.codegen.http#websocket
@@ -610,147 +794,123 @@ operation ChatStream {
     output: ServerMessage
 }
 
-structure ClientMessage {
-    join: JoinRoom
-    leave: LeaveRoom
-    ping: Ping
-}
-
-structure ServerMessage {
-    welcome: Welcome
-    roomJoined: RoomJoined
-    pong: Pong
-    error: ServerError
-}
+structure ClientMessage { @required text: String }
+structure ServerMessage { @required reply: String }
 ```
 
-Configure `python.http.server`, `python.http.client` or `typescript.http.client`
-in [settings](configuration.md). No separate WebSocket flag is required.
-The suppression above covers Smithy's HTTP method check for messages on a
-GET upgrade. See the [Petstore example](../../example/petstore-smithy-spec/petstore/api/api.smithy).
+Input describes messages **to** the server, output messages **to** the
+client. Declare at least one direction. With Java Smithy, use structures
+for operation input and output; nest a union or optional members for
+different message kinds. For a route like `/streams/{streamId}/events`,
+bind `streamId` with `@required @httpLabel`. Pass it when connecting, not
+in each frame.
 
 ### Python handshake authentication
 
-Declare `@httpBearerAuth` on the service. WebSocket operations inherit it just
-like REST operations. If the service defines several schemes, select only
-`@auth([httpBearerAuth])` on the socket operation.
+Use `@httpBearerAuth` on the service. If it has other schemes, select
+only `@auth([httpBearerAuth])` on the socket. Other handshake schemes and
+authenticated TypeScript sockets fail generation. Keep operation names
+and their Python aliases distinct across REST and sockets.
 
-| Operation | Handshake | Handler argument |
+| Selection | Opening handshake | Handler |
 | --- | --- | --- |
-| Required bearer | One valid `Authorization: Bearer …` header | `auth: AuthContext` |
-| `@optionalAuth` with bearer | Valid header or no header | `auth: AuthContext \| None` |
-| `@auth([])` | No provider or verifier call | No `auth` argument |
+| Required bearer | One valid `Authorization: Bearer …` | `auth: AuthContext` |
+| Bearer with `@optionalAuth` | Valid header or no header | `auth: AuthContext \| None` |
+| `@auth([])` | No provider or verifier call | No auth parameter |
 
-Pass `auth_provider=provider` to the generated Python WebSocket client. It
-resolves a credential on every connection attempt and fails before network I/O
-if a required credential is unavailable. Use `wss://` for remote connections.
-Sending credentials requires `websockets>=17.4` to strip `Authorization` on
-cross-origin redirects. Older versions can still open anonymous connections.
-Python generation rejects ambiguous auth keys: keep Smithy operation names and
-their snake-case aliases distinct across REST and WebSocket operations.
+Pass `auth_provider=` to the Python socket client. It resolves credentials
+on each connection attempt and fails before I/O if required auth is
+unavailable. Use `wss://` remotely. Sending credentials requires
+`websockets>=17.4` so cross-origin redirects strip `Authorization`.
+Anonymous connections can use `websockets>=15`.
 
-Configure the FastAPI app with the same `AuthVerifier` used for REST through
-`create_app` or `configure_services`. The router verifies once before accepting,
-then passes the resulting context to each handler call. Invalid, duplicate or
-malformed credentials cause a pre-accept close (HTTP 403), even for optional
-auth. Applications own resource authorization and session revocation.
-On authenticated handlers, the `{auth}` path label becomes `auth_label`
-(with trailing underscores as needed). `auth` carries the verified context.
+Configure the same FastAPI `auth_verifier` as for REST. The router verifies
+once before acceptance, then reuses the context for handler calls. A bad
+or duplicate credential causes a pre-accept close (HTTP 403), even on
+optional auth. The `{auth}` label becomes `auth_label` with underscores
+added as necessary. You enforce resource permissions and session revocation.
 
 ### 2. Implement the server (Python / FastAPI)
 
-Smithplates emits `<sourceOutputDir>/<smithy namespace>/<service>/websocket_routes.py` with:
+Implement `WebsocketHandlers` from the service's `websocket_routes.py`.
+Include the router once during app construction, separately from REST.
 
-- a `WebsocketHandlers` protocol — one `async` method per `@websocket` operation;
-- `build_websocket_router(handlers)` — returns a FastAPI `APIRouter` to mount on your app;
-- `send_<operation>_message(websocket, message)` helpers — serialize typed outbound messages.
+**Fragment — host app for the anonymous chat example**, with `app` already
+created and generated imports rooted at `generated`:
 
-Wire it like this:
+```python
+from fastapi import WebSocket
+from generated.example.chat_api.websocket_routes import build_websocket_router
+from generated.example.client_message import ClientMessage
+from generated.example.server_message import ServerMessage
 
-1. Implement `WebsocketHandlers` in hand-written application code.
-2. Call `app.include_router(build_websocket_router(handlers))` when constructing the FastAPI app.
-3. In each handler, read the typed inbound `message`, perform your logic, and call `send_<operation>_message` (or send on the live `WebSocket`) for outbound frames.
+class Chat:
+    async def handle_chat_stream(self, websocket: WebSocket, message: ClientMessage) -> None:
+        reply = ServerMessage(reply=message.text)
+        await websocket.send_text(reply.model_dump_json(by_alias=True))
 
-Handlers receive the FastAPI `WebSocket`, any path-label arguments, and (when the operation has input messages) a validated inbound message. The generated router accepts the connection, loops over inbound frames, and dispatches each one to your handler.
+app.include_router(build_websocket_router(Chat()))
+```
 
-For member messages, use the generated `TypedDict` keys in Python. For example, `id_` and `sent_by` serialize as `id` and `sentBy` for Smithy members `id` and `sentBy`. An explicit `@jsonName("sent-by")` overrides `sentBy` on the wire. The router maps these JSON keys back to Python keys before dispatch. Path labels stay out of the frame.
-With `extra_fields: "allow"`, the router rejects extra keys that would overwrite Python members, even when the corresponding wire key is absent.
+The router accepts the socket and calls your handler for each validated
+input message. With no message input, it calls your handler once with
+the socket and any labels. Send output on the live `WebSocket`; generated
+`send_<operation>_message` functions are local to the router factory,
+not module imports.
 
-Python HTTP structure and union models also honor `@jsonName`, including nested frames. For example, `@jsonName("ping-request") Ping: Ping` uses `"ping-request"` in JSON and `.Ping` in Python. Pass wire keys to `model_validate` and use `model_dump(by_alias=True)` when serializing manually.
-REST bodies with multiple payload members use these JSON keys. Single payloads stay unwrapped. `@httpHeader` sets the HTTP header name independently of the model alias.
+When labels share an input with message members, use the generated
+`TypedDict` keys. Python `id_` and `sent_by` map to JSON `id` and
+`sentBy`. `@jsonName("sent-by")` overrides `sentBy`. With
+`extra_fields: "allow"`, extra frame keys that would overwrite Python
+members are rejected even without the corresponding wire key.
 
-Reference implementation: [`example/python/src/server/`](../../example/python/src/server/) (`PetEventsHandlers` + `build_websocket_router` in `app.py`) against [`PetEvents`](../../example/petstore-smithy-spec/petstore/api/api.smithy) in the petstore Smithy model.
+Nested structures and union variants honor `@jsonName` too: for
+`@jsonName("ping-request") Ping: Ping`, the JSON key is `ping-request`
+and the Python attribute is `.Ping`. Pass wire keys to `model_validate`
+and serialize manually with `model_dump(mode="json", by_alias=True)`.
 
 ### 3. Use a generated client
 
-**Python** — construct `<Service>WebsocketClient(base_url=...)`, then `async with await client.connect_<operation>(...) as conn:` (path labels become method arguments). Use `await conn.send(...)`, `await conn.receive()`, `async for message in conn:`, and `await conn.close()`.
+**Fragment — async Python caller** with `socket_url` set to the running
+server's base WebSocket URL:
 
-**TypeScript** — construct `<Service>WebsocketClient({ baseUrl })`, then `client.connect<Operation>(...)`. The connection exposes `send`, `onMessage`, `onClose`, `onError`, and `close`. `onError` forwards the native browser `Event`; reconnect and close policy remain consumer-owned.
+```python
+from generated.example.chat_api.client.websocket_client import ChatApiWebsocketClient
+from generated.example.client_message import ClientMessage
 
-Message payloads use the same generated models as the rest of the HTTP API (Pydantic in Python, typed models in TypeScript).
+client = ChatApiWebsocketClient(base_url=socket_url)
+async with await client.connect_chat_stream() as conn:
+    await conn.send(ClientMessage(text="hello"))
+    assert (await conn.receive()).reply == "hello"
+```
+
+Expect `{"text":"hello"}` outbound and `{"reply":"hello"}` inbound on
+`/chat`. For multiple replies use `async for message in conn`. Outside a
+context manager, call `await conn.close()`.
+
+For TypeScript, import `ChatApiWebsocketClient` from
+`generated/example/chatApi/clients/websocketClient`. Call
+`new ChatApiWebsocketClient(socketUrl).connectChatStream()` with a URL
+**string**. Register `onMessage`, `onClose` and `onError`; each returns an
+unsubscribe function. `onError` receives the native browser `Event`.
+Use `send` only when the connection is open. Call `close()` when finished.
+Your application decides when to reconnect.
 
 ### Limits and OpenAPI
 
-- Bundled WebSocket **server** generation is Python/FastAPI only.
-- `smithplates --openapi` preserves `@websocket`. Filter those operations before [OpenAPI staging](openapi.md) if needed.
-- Golden coverage: `templates/python/tests/http-*-websocket-*` and `templates/typescript/tests/http-*-websocket-*`.
+Only FastAPI generates a socket server. Invalid JSON or model validation
+failure after acceptance closes the connection with code 1008. For trace
+propagation, distinguish [upgrade and message context](python-opentelemetry.md#websockets).
 
-## Problem details
-
-Use `@httpProblem` on Smithy error structures when generated HTTP code should expose
-[RFC 9457](https://datatracker.ietf.org/doc/html/rfc9457) problem detail responses.
-This is the recommended way to model HTTP errors: you declare a Smithy error structure
-with trait defaults, and smithplates generates exception classes, Pydantic error
-models, and FastAPI handlers that serialize `application/problem+json`.
-
-Smithplates emits a shared base model **`HttpProblem`** under
-`<sourceOutputDir>/smithplates/codegen/http/` (Smithy namespace `smithplates.codegen.http`,
-aligned with the `@httpProblem` trait):
-
-- Python: `http_problem.py`
-- TypeScript: `httpProblem.ts`
-
-Error structures annotated with `@httpProblem` extend `HttpProblem` in generated code.
-You do **not** need to define your own RFC 9457 base type.
-
-You may still define an ordinary structure named `Problem` (or any other name) in your
-service namespace when it is unrelated to `@httpProblem`; it is generated like any
-other model and does not collide with the bundled `HttpProblem` base.
-
-`@httpProblem` can:
-
-- materialize a matching `@httpError` status code during Smithy model transformation;
-- generate exception classes for application code to raise;
-- emit `application/problem+json` response handling;
-- carry a stable problem `type`, `title`, and optional default `detail`.
-
-Example:
-
-```smithy
-use smithplates.codegen.http#httpProblem
-use smithy.api#error
-
-@error("client")
-@httpProblem(
-    code: 404,
-    type: "https://example.com/problems/widget-not-found",
-    title: "Widget not found"
-)
-structure WidgetNotFound {
-    message: String
-}
-```
-
-Generated `@httpProblem` error models extend `HttpProblem` and inherit RFC 9457
-fields (`type`, `title`, `status`, `detail`, `instance`). Generated application code
-raises the generated exception type; generated FastAPI handlers serialize the problem
-response.
-
-For [OpenAPI export](openapi.md), `smithplates --openapi` fills in missing
-`@httpError` and `@restJson1` traits before removing selected codegen traits.
-Run the OpenAPI plugin in a [second build](../contributing/rust-openapi.md).
+`smithplates --openapi` preserves `@websocket`; filter socket operations
+before [OpenAPI staging](openapi.md) if they shouldn't appear. Staging
+fills missing `@httpError` and `@restJson1` before removing selected
+codegen traits. Run the OpenAPI plugin in a second build.
 
 ## Reference example
 
-- [Python petstore](../../example/python/) — SQL + FastAPI server + httpx client + adapters, including the `@websocket` `PetEvents` endpoint.
-- [TypeScript petstore client](../../example/typescript/) — fetch client against the shared petstore Smithy model (includes the generated WebSocket client module when present).
+- [Python Petstore](../../example/python/src/server/) wires repositories,
+  REST groups and `PetEventsHandlers` to the generated socket router.
+- [TypeScript Petstore](../../example/typescript/) calls the same
+  [Smithy API](../../example/petstore-smithy-spec/petstore/api/api.smithy)
+  from a fetch client.

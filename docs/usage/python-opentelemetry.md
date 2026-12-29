@@ -1,14 +1,22 @@
 # Python OpenTelemetry
 
-Enable tracing and metrics at generation time. The application owns collection
-and export. [Run the two-service example](../../example/python-otel/) to follow
-a request through handwritten code, async HTTPX and SQLite.
+Choose which generated calls to observe, then configure your application
+to record and export the data. To check an existing deployment, go to the
+[instrument catalog](#instrument-catalog) or compare a request with the
+[two-service example](../../example/python-otel/).
 
 ## Enable or migrate
 
-Merge this fragment into `python` in [settings.json](configuration.md),
-keeping your existing targets and output paths. [Rerun the generator](rust-run.md)
-to update the helpers and call sites together.
+1. Choose traces, metrics or both for each Python target. To follow one
+   request from a FastAPI handler through an HTTP client to SQL, enable
+   traces at **every** step. WebSockets follow the HTTP target on their side.
+2. Set `python.openTelemetry` in `settings.json`. Override only the fields
+   that differ on the server, client or SQL target. See
+   [configuration](configuration.md#python-opentelemetry) for defaults and
+   precedence.
+
+**Fragment — merge into the existing `python` object** without removing
+your targets' libraries, dialects or outputs:
 
 ```json
 {
@@ -21,92 +29,108 @@ to update the helpers and call sites together.
 }
 ```
 
-Here the server is metrics-only, the client traces-only and SQL disabled.
-Remove those three overrides for both signals everywhere. WebSockets follow
-their respective HTTP target. Each boolean resolves independently: target →
-Python → defaults (`enabled: false`, `traces: true`, `metrics: true`).
-`enabled` gates both signals. A target may enable itself when Python is off.
-Disabling both signals also disables generation. These settings apply only
-to Python.
+| Target in this example | Generated spans and W3C propagation | Generated metrics |
+| --- | --- | --- |
+| FastAPI server | No | Yes, even for unsampled requests |
+| HTTPX or HTTPX2 client | Yes | No |
+| SQL repositories | No | No |
 
-| Effective mode | Generated spans and W3C propagation | Generated metrics |
-|---|---|---|
-| Both | Yes | Yes |
-| Traces only | Yes | No |
-| Metrics only | No | Yes, regardless of ambient sampling |
-| Disabled | No | No |
+The server here won't establish a trace parent for the client. Remove
+all three target overrides for both signals everywhere. A target can also
+enable itself when the Python default is off. `enabled: false` or turning
+off both signals disables instrumentation for that target.
 
-The switches do not control handwritten instrumentation. For example, a
-metrics-only server does not establish a parent for a traces-only client.
+3. [Regenerate](rust-run.md) into clean output directories. Package the
+   new call sites and the `_otel*.py` helpers under `smithplates/codegen/`
+   together. With [split HTTP output](http-plugin.md#split-http-output),
+   include the runtime distribution. Your handlers, verifiers and
+   repository methods need no extra telemetry arguments.
+4. Add `opentelemetry-api>=1.30,<2` to the application's normal
+   [HTTP](support.md#http-bindings-and-runtime-requirements) or
+   [SQL](sql-plugin.md) dependencies. For Python WebSocket clients use
+   `websockets>=15` for anonymous connections and `>=17.4` for bearer auth.
+   [Check the client package](python-client-bindings.md#standalone-type-checking)
+   with the same lock you use for plain clients. The generated helpers
+   export the tracing API explicitly and type WebSocket frames and receives.
 
-Regenerate into clean output directories, including when rolling back. With
-all targets disabled, existing applications need no OpenTelemetry packages.
-Enabled generated code requires `opentelemetry-api>=1.30,<2` in addition to
-the [HTTP](http-plugin.md) or [SQL](sql-plugin.md) dependencies. Use
-`websockets>=15` for anonymous WebSockets and `websockets>=17.4` for bearer
-credentials. The
-[example lock](../../example/python-otel/uv.lock) uses Python 3.12+, FastAPI
-0.168.1, HTTPX 0.29.0, aiosqlite 0.22.1 and OpenTelemetry 1.46.1. The
-[integration lock](../../language-test-harnesses/python-otel/uv.lock) also
-covers HTTPX2 2.18.1, psycopg 3.3.10 and websockets 17.4.
-Handler, verifier and repository calls need no new arguments.
+To roll back, disable all targets and regenerate into a fresh directory.
+Generated code then needs no OpenTelemetry installation. Keep dependencies
+used by your own instrumentation.
 
 ## Runtime ownership
 
-- Generated code looks up tracers and meters through the API. Without
-  providers, calls still work but no data is recorded or exported. A valid
-  propagated context can survive a non-recording span; the API alone does
-  not mint fresh trace IDs. Providers without exporters do not send data.
-- Install providers once per process before serving requests. The
-  [example](../../example/python-otel/demo.py) uses `opentelemetry-sdk>=1.30,<2`
-  and `opentelemetry-exporter-otlp-proto-http>=1.30,<2` with matching versions,
-  distinct `service.name` resources and shutdown on lifespan exit. Applications
-  choose samplers, readers, processors and destinations. Metrics do not depend
-  on the trace sampling decision.
-- If a distribution already installs providers, reuse them. Disable overlapping
-  FastAPI/ASGI, HTTPX and DB driver instrumentation or disable the corresponding
-  generated target. Otherwise a call can produce extra spans, duplicate
-  measurements, competing header injection or driver SQL capture.
+Install providers once per process **before** serving requests. Reuse
+providers your distribution already installs. Generated modules use the
+API; they never install a provider, sampler, reader, processor or exporter.
 
-With either generated signal enabled, the generated `create_app` disables
-FastAPI native tracing, metrics, logs and automatic configuration. When
-mounting routers yourself, including via `configure_services`, make the same
-choice on the host app as in the FastAPI 0.168.1 demo:
+| If you have… | Expect… |
+| --- | --- |
+| API only | Calls still work. A valid parent can propagate through a non-recording span, but the API alone won't create fresh trace IDs or export data. |
+| Providers without exporters | No delivery to a collector. Configure a span processor and a metric reader with the relevant exporters. |
+| Overlapping FastAPI, ASGI, HTTP client or driver instrumentation | Possible duplicate spans, double counting, competing trace headers or driver SQL capture. Disable the overlap or the generated target. |
+
+For OTLP over HTTP, follow [the example's provider setup](../../example/python-otel/demo.py).
+It uses matching `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`
+versions in `>=1.30,<2`, distinct `service.name` resources and provider
+shutdown on lifespan exit. You choose sampling and destinations. Sampling
+out a trace does not suppress metrics.
+
+When either server signal is on, `create_app` disables FastAPI's native
+tracing, metrics, logs and automatic configuration. If you call
+`configure_services` or include routers yourself, make the same choice.
+
+**Fragment — host app using FastAPI 0.168.1:**
 
 ```python
+from fastapi import FastAPI
+
 app = FastAPI(telemetry={
     "tracing": False, "metrics": False, "logs": False, "auto_configure": False,
 })
 ```
 
+### Verify a complete trace
+
+Run the [local example](../../example/python-otel/) in a clean test
+environment. Use its collector, gateway and backend, then send the two
+sample requests. Both should return `{"value":"sample"}`.
+
+- After the export interval, follow gateway SERVER → handler → `lookup` →
+  HTTP CLIENT → backend SERVER → handler → SQLite CLIENT. The first
+  request inherits the supplied parent; the second starts a new trace.
+- For two calls, expect six HTTP observations (four server, two client),
+  two database reads and two commits. If counts double, check for overlapping
+  instrumentation. If no data arrives, check providers, exporters and endpoints
+  before changing the model.
+- Repeat with an unsampled parent. With the example's parent-based sampler,
+  you should see three more HTTP observations and one read but no new
+  sampled spans.
+
+For compatible versions, compare the [example lock](../../example/python-otel/uv.lock)
+(Python 3.12+, FastAPI 0.168.1, HTTPX 0.29.0, aiosqlite 0.22.1,
+OpenTelemetry 1.46.1) and the [integration lock](../../language-test-harnesses/python-otel/uv.lock)
+(also HTTPX2 2.18.1, psycopg 3.3.10 and websockets 17.4).
+
 ## Context and trust
 
-With tracing enabled, matched FastAPI routes (factory or included router)
-extract W3C `traceparent` and `tracestate` into a clean context before
-validation and authentication. A valid parent continues its trace. Missing
-or malformed parents start independent roots with an SDK. The SERVER span
-covers the route; an INTERNAL span is current during handler execution.
-Context is restored on exit, including cancellation. Unmatched requests and
-rejections before routing are outside this boundary. A response sent by an
-outer exception handler after the route exits cannot supply a status or
-body size to that observation. An escaping exception still counts as a
-server fault even if that handler later maps it to another status.
+Treat incoming trace IDs, sampling flags and vendor state as untrusted.
+Strip external context at ingress if callers must not choose parents or
+influence sampling. Don't propagate context to an untrusted destination.
 
-Sync and async HTTPX/HTTPX2 clients start a CLIENT span from current context
-or a new root. Generated injection removes stale tracing headers case-insensitively
-on a request-local copy and writes the current W3C fields, even when unsampled.
-Caller defaults are not mutated. Metrics-only and disabled targets do no
-generated extraction or injection; manually supplied headers may still travel.
+| Boundary with tracing enabled | Which context is current? |
+| --- | --- |
+| Matched FastAPI route | The SERVER span extracts only W3C `traceparent` and `tracestate` into a clean context before validation and auth. With an SDK, missing, duplicate or malformed parents start new traces. |
+| Handler | An INTERNAL span covers the implementation. Awaited work inherits it. The route restores the previous context on exit, even on cancellation. |
+| Sync or async HTTPX/HTTPX2 | A CLIENT span uses the current parent or starts a root. Injection removes stale W3C headers case-insensitively on the request copy and writes current context, even when unsampled. Client defaults don't change. |
 
-Treat trace IDs, sampling flags and vendor state as untrusted. Strip external
-context at ingress if callers must not choose parents or influence sampling.
-Generated propagation excludes baggage. Avoid sending trace context across
-untrusted egress boundaries. Generated telemetry uses modeled names and
-route templates, not raw paths, credentials, header values, message bodies,
-SQL, bind values, DSNs, records or exception text. Review application spans,
-SDK resources, logs and other instrumentations separately.
+Metrics-only and disabled targets neither extract nor inject context.
+Manually supplied headers can still travel. Generated propagation excludes
+baggage. Generated spans and metrics use modeled names and route templates,
+not raw paths, credentials, header values, bodies, SQL, binds, DSNs, records
+or exception text. Review your own spans, resources, logs and other
+instrumentation separately.
 
-Regular awaited work inherits the active span. For example, inside a handler:
+**Fragment — inside an async handler** with a generated `client` and `id_`:
 
 ```python
 from opentelemetry import trace
@@ -117,8 +141,11 @@ with trace.get_tracer("app").start_as_current_span(
     return await client.get_record(id_)
 ```
 
-For an in-process queue, capture at submission and restore the worker's
-previous context even when work fails:
+The outgoing CLIENT span now belongs to `lookup`. For work handed to an
+in-process queue, capture context at submission and restore the worker's
+previous context in `finally`.
+
+**Fragment — synchronous queue and callable jobs:**
 
 ```python
 from opentelemetry import context
@@ -136,16 +163,20 @@ def run_one(queue):
         queue.task_done()
 ```
 
-Across processes, use a protocol-defined W3C carrier instead of serializing
-the local context.
+Across processes, send W3C fields in the protocol's metadata instead of
+serializing the local context.
 
 ### Repository transactions
 
-PostgreSQL and SQLite operations create CLIENT spans under current work, or
-roots when standalone. By default each method runs its own transaction and
-records the transaction outcome on the operation span. To group operations
-under a transaction CLIENT span, use the enabled output's `transaction`
-helper and a repository bound to the same application-owned connection:
+A PostgreSQL or SQLite repository call creates a CLIENT span under current
+work, or a root if called alone. By default each method runs its own
+transaction and records the transaction outcome on the operation span.
+
+To group calls, use the generated `transaction` helper. Bind the repository
+to the **same connection** and pass `transaction=tx` on every call.
+
+**Fragment — async code using the example's SQLite repository** and an
+application-owned test connection. This inserts a row.
 
 ```python
 from generated.fixture.db.sqlite.sqlite_transaction_run import transaction
@@ -155,156 +186,159 @@ async with transaction(connection) as tx:
     row = await repo.read_record(created.id, transaction=tx)
 ```
 
-For PostgreSQL import `transaction` from the generated
-`postgres.psycopg_transaction_run` module. Pass `transaction=tx` on **every**
-call to reuse the scope. Supplied transactions skip the per-method runner;
-each operation still contributes its own timing when metrics are enabled.
-The application closes the connection.
+For PostgreSQL, import `transaction` from `postgres.psycopg_transaction_run`
+under the same generated database namespace. Expect one transaction CLIENT
+span with two operation children. Each call skips its own transaction runner
+but still contributes operation timing. You close the connection.
 
 ### WebSockets
 
-Handshake spans end at upgrade or rejection. The generated Python client can
-send W3C handshake headers; peers without header support may start independent
-traces. Reconnects are new attempts. The endpoint observes its own upgrade.
-To include pre-route denials, install the generated `websocket_routes`
-middleware **after** other middleware, before startup, with the same prefix:
+Each connection attempt has its own HTTP upgrade observation. Handshake
+spans end at acceptance or rejection, not when the socket closes. The
+Python client can send W3C handshake headers; peers without header support
+may start separate traces.
+
+The [generated endpoint](http-plugin.md#websockets) observes its own upgrade.
+To include denials before routing, install the service's `websocket_routes`
+middleware **after** other middleware, before startup, with the router's prefix.
+
+**Fragment — app startup** with both functions imported from `websocket_routes`:
 
 ```python
-app.include_router(build_websocket_router(handlers, carrier=codec), prefix="/v1")
+app.include_router(build_websocket_router(handlers), prefix="/v1")
 install_websocket_telemetry(app, prefix="/v1")
 ```
 
-Frames are unchanged by default. A connection does not make every message
-part of the handshake trace. Omit `carrier` unless the protocol reserves
-metadata. For per-message propagation, enable
-tracing on both sides and pass `carrier=codec` to `build_websocket_router`
-and the generated WebSocket client constructor. Implement:
+Frames stay unchanged by default. Incoming messages use a clean context
+when tracing, not the handshake's context. To propagate a trace **per
+message**, reserve metadata in your protocol, enable tracing at both ends
+and pass `carrier=codec` to both `build_websocket_router` and the generated
+WebSocket client. Agree on the envelope and validate metadata at both ends.
 
-- `encode(frame: Frame, headers: dict[str, str]) -> Frame` wraps payload and W3C fields.
-- `decode(frame: Frame) -> tuple[Frame, dict[str, str]]` unwraps that message only.
+| Implement for `Frame` = `str \| bytes` | Effect |
+| --- | --- |
+| `encode(frame: Frame, headers: dict[str, str]) -> Frame` | Wrap the payload and W3C fields on send (PRODUCER span). |
+| `decode(frame: Frame) -> tuple[Frame, dict[str, str]]` | Unwrap one payload and its parent on receive (CONSUMER span). |
 
-`Frame` is `str | bytes`. Agree on framing and validate metadata at both ends.
-Metrics-only adapters ignore the codec. With tracing, a codec creates
-PRODUCER send and CONSUMER receive spans. Without one, generated incoming
-message scopes use a clean context. The server runs its modeled message
-handler inside the receive scope. On the client, `await connection.receive()`
-and iteration leave that scope before returning. To parent application work
-to the received message, use:
+Metrics-only adapters ignore the codec. The server dispatches inside the
+receive scope. On the client, `receive()` and iteration leave that scope
+before you get the message. To parent your work to it, use the scoped API.
+
+**Fragment — inside an open Python connection** with a modeled output:
 
 ```python
 async with connection.receive_scoped() as message:
     await process(message)
 ```
 
-Close connections explicitly or use their async context manager.
+The message retains its generated output type. Close the connection
+explicitly or use its async context manager.
 
 ## Instrument catalog
 
-Names and units below precede exporter translation. Scopes:
-`smithplates.http.server`, `smithplates.http.client`, `smithplates.db` and
-`smithplates.websocket`. Durations are seconds (`s`), sizes bytes (`By`).
+Use these names **before** exporter translation. Durations are seconds
+(`s`); sizes are bytes (`By`). Filter by scope and side before aggregating.
 
 ### HTTP
 
-Labels: `smithplates.http.side` (`server` or `client`), `smithplates.service`,
-`smithplates.operation`, `http.route`, `http.request.method`. Completed
-observations add `http.response.status_code` when known. Server sizes count
-completed ASGI body streams; client sizes use available request and response
-content. These are not wire byte counts. Missing samples do not imply empty
-bodies. Client observation spans request construction through response
-parsing, after modeled header, path and query preparation.
+Scopes: `smithplates.http.server`, `smithplates.http.client`. Each series
+has `smithplates.http.side` (`server` or `client`), `smithplates.service`,
+`smithplates.operation`, `http.route` and `http.request.method`. Completed
+observations add `http.response.status_code` when known.
 
 | Instrument | Kind | Unit |
-|---|---|---|
-| `http.server.request.duration`, `http.client.request.duration` | histogram | `s` |
-| `http.server.active_requests` | up/down counter | `{request}` |
-| `http.server.request.body.size`, `http.client.request.body.size` | histogram | `By` |
-| `http.server.response.body.size`, `http.client.response.body.size` | histogram | `By` |
-| `smithplates.http.requests` | counter | `{request}` |
+| --- | --- | --- |
+| `smithplates.http.requests` | Counter | `{request}` |
+| `http.server.active_requests` | Up/down counter | `{request}` |
+| `http.server.request.duration`, `http.client.request.duration` | Histogram | `s` |
+| `http.server.request.body.size`, `http.client.request.body.size` | Histogram | `By` |
+| `http.server.response.body.size`, `http.client.response.body.size` | Histogram | `By` |
 
-Each failed observation (including upgrade attempts) increments **one**
-counter below, unit `{request}`. Apply the first matching rule. A caller
-and receiver observe separate boundaries and may know different causes.
+Server measurements cover matched routes, not unmatched requests or
+rejections before routing. Sizes count completed ASGI body streams. If an
+outer handler sends a response after the route exits, the route can't
+record that status or size. An escaping exception still counts as a
+server fault. The client observes request construction through parsing
+after preparing modeled headers, path and query. It measures available
+content. Neither side counts network bytes; a missing size isn't a zero.
 
-| Counter | Condition |
-|---|---|
-| `smithplates.http.failures.cancelled` | Cancellation |
-| `smithplates.http.failures.transport` | Client network failure or timeout |
-| `smithplates.http.failures.server` | Unexpected server or verifier fault, server transport fault, or 5xx |
-| `smithplates.http.failures.auth` | Explicit authentication rejection |
-| `smithplates.http.failures.validation` | Explicit input validation failure |
-| `smithplates.http.failures.auth` | Otherwise 401 or 403 |
-| `smithplates.http.failures.validation` | Otherwise 422 |
-| `smithplates.http.failures.client` | Other client errors or 4xx |
-| `smithplates.http.failures.decode` | Client parsing failure after a 2xx response |
+For each failed observation, including an upgrade, read the **first**
+matching counter below. Each uses `{request}`. Mapping an exception to
+a response doesn't increment a second counter.
 
-Modeled 404 and 503 responses count as `client` and `server` respectively,
-even when returned as values. A timeout receiving a response differs from
-receiving a 504 (`server`). Mapping an exception to a response does not
-increment a second counter. HTTP CLIENT spans mark classified failures as
-errors. HTTP SERVER spans mark server faults and cancellations as errors;
-ordinary 4xx responses still increment the corresponding failure counter.
+| In priority order | Counter |
+| --- | --- |
+| Cancellation | `smithplates.http.failures.cancelled` |
+| Client timeout or network failure | `smithplates.http.failures.transport` |
+| Server or verifier fault, server transport failure or 5xx | `smithplates.http.failures.server` |
+| Explicit auth rejection | `smithplates.http.failures.auth` |
+| Explicit input validation failure | `smithplates.http.failures.validation` |
+| Otherwise 401 or 403 | `smithplates.http.failures.auth` |
+| Otherwise 422 | `smithplates.http.failures.validation` |
+| Other client errors or 4xx | `smithplates.http.failures.client` |
+| Client parse failure after 2xx | `smithplates.http.failures.decode` |
+
+A returned 404 model still counts as `client`; a returned 503 or 504
+counts as `server`, unlike a local timeout. CLIENT spans mark classified
+failures as errors. HTTP SERVER spans mark server faults and cancellations
+as errors, not ordinary 4xx responses. The two sides can see different causes.
 
 ### SQL
 
-All series use `db.system.name` (`postgresql` or `sqlite`) and `smithplates.outcome`. Operations,
-including row histograms, also use `smithplates.repository` and
-`smithplates.operation`.
+Scope: `smithplates.db`. Filter by `db.system.name` (`postgresql` or
+`sqlite`) and `smithplates.outcome`. Operations and row histograms also
+carry `smithplates.repository` and `smithplates.operation`.
 
 | Instrument | Kind | Unit |
-|---|---|---|
-| `db.client.operation.duration` | histogram | `s` |
-| `smithplates.db.operations` | counter | `{operation}` |
-| `smithplates.db.errors` | counter | `{error}` |
-| `smithplates.db.rows.returned`, `smithplates.db.rows.affected` | histogram | `{row}` |
-| `smithplates.db.transaction.duration` | histogram | `s` |
-| `smithplates.db.transaction.commits`, `smithplates.db.transaction.rollbacks` | counter | `{transaction}` |
+| --- | --- | --- |
+| `smithplates.db.operations` | Counter | `{operation}` |
+| `db.client.operation.duration` | Histogram | `s` |
+| `smithplates.db.errors` | Counter | `{error}` |
+| `smithplates.db.rows.returned`, `smithplates.db.rows.affected` | Histogram | `{row}` |
+| `smithplates.db.transaction.duration` | Histogram | `s` |
+| `smithplates.db.transaction.commits`, `smithplates.db.transaction.rollbacks` | Counter | `{transaction}` |
 
-Each logical operation contributes one count and duration (`success`, `error`
-or `cancelled`); only `error` increments errors. Returned counts use observed
-fetches (zero or one for a single fetch, materialized row count where
-available). Affected counts use nonnegative mutation cursor row counts.
-A write with `RETURNING` can record both. A known empty read records zero;
-an unknown count is absent. No extra query or iterator consumption is needed.
-Row evidence can survive a later commit failure; it does not prove persistence.
-
-Transaction counters require confirmed actions. A failed SQLite commit
-followed by successful rollback can increment rollbacks with `commit_failed`;
-failed rollback does not count as success. Check duration outcomes for
-`begin_failed`, `commit_failed`, `rollback_failed`, `committed`, `rolled_back`,
-`savepoint` and `unknown`. PostgreSQL savepoints and uncertain transitions
-do not increment outer commit or rollback counts.
+- Count each logical operation once, with one duration and outcome
+  `success`, `error` or `cancelled`. Only `error` increments errors.
+- Returned rows come from observed fetches: zero or one for a single fetch,
+  otherwise the available materialized count. Affected rows use nonnegative
+  mutation cursor counts. A `RETURNING` write can contribute both. Unknown
+  counts are absent; helpers don't query again or consume an iterator.
+  A row sample can precede a commit failure and doesn't prove persistence.
+- Count only confirmed commits and rollbacks. For example, a failed SQLite
+  commit followed by a successful rollback increments rollbacks with
+  `commit_failed`. A failed rollback doesn't. Inspect duration outcomes:
+  `begin_failed`, `commit_failed`, `rollback_failed`, `committed`,
+  `rolled_back`, `savepoint` and `unknown`. PostgreSQL savepoints and
+  uncertain transitions don't count as outer commits or rollbacks.
 
 ### WebSockets
 
-Base labels: `smithplates.websocket.side`, `smithplates.service`,
-`smithplates.operation`. Upgrades use HTTP metrics; connection metrics begin
-on acceptance. No connection IDs, close reasons or frame contents are labels.
+Scope: `smithplates.websocket`. Every series uses `smithplates.websocket.side`,
+`smithplates.service` and `smithplates.operation`. Connection measurements
+start at acceptance. Look under HTTP for upgrades. You won't find connection
+IDs, close reasons or frame contents in the labels.
 
-| Instrument | Kind | Unit | Extra label |
-|---|---|---|---|
-| `smithplates.websocket.active_connections` | up/down counter | `{connection}` | — |
-| `smithplates.websocket.connection.duration` | histogram | `s` | `smithplates.websocket.outcome` |
-| `smithplates.websocket.messages` | counter | `{message}` | `smithplates.websocket.direction` |
-| `smithplates.websocket.message.size` | histogram | `By` | `smithplates.websocket.direction` |
-| `smithplates.websocket.errors` | counter | `{error}` | `smithplates.websocket.outcome` |
+| Instrument | Kind | Unit | Additional label |
+| --- | --- | --- | --- |
+| `smithplates.websocket.active_connections` | Up/down counter | `{connection}` | None |
+| `smithplates.websocket.connection.duration` | Histogram | `s` | `smithplates.websocket.outcome` |
+| `smithplates.websocket.errors` | Counter | `{error}` | `smithplates.websocket.outcome` |
+| `smithplates.websocket.messages` | Counter | `{message}` | `smithplates.websocket.direction` |
+| `smithplates.websocket.message.size` | Histogram | `By` | `smithplates.websocket.direction` |
 
-Directions are `send` and `receive`. Sizes include any carrier envelope and
-use UTF-8 bytes for text. Close codes 1000, 1001 and 1005 count as `closed`
+Directions are `send` and `receive`. Sizes include the carrier envelope
+and count UTF-8 bytes for text. Codes 1000, 1001 and 1005 count as `closed`
 without an error. Other outcomes include `disconnect`, `decode`, `transport`,
-`error` and `cancelled`. Client I/O or decode errors can increment errors
-without ending the session, so errors are not a count of failed connections.
+`error` and `cancelled`. Client I/O or decoding errors can increment errors
+without ending a session. Don't use errors as a failed-connection count.
 
 ### Aggregation examples
 
-- For server failure fraction, filter both numerator and denominator to
-  `smithplates.http.side=server` and the same operation. Divide the sum of
-  interval increases across all seven failure counters by the increase in
-  `smithplates.http.requests`. For server faults alone use only `.server`.
-  Skip empty windows. Do not add client and server series for one request.
-- For p95 latency merge same-unit histogram buckets across instances before
-  computing the percentile. For mean known rows per read, divide the increase
-  in the returned-row histogram sum by its count increase, not total reads.
-- Sum current active values across replicas, not across time. For received
-  bytes sum message-size histogram sum deltas on one side with direction
-  `receive`. Account for resets when differencing cumulative exports.
+| Question | Calculation |
+| --- | --- |
+| What fraction of server calls failed? | Filter both sides of the ratio to `smithplates.http.side=server` and one operation. Divide the sum of increases across the seven distinct failure counters by the increase in `smithplates.http.requests`. For server faults use only `.server`. Skip empty windows. |
+| What's p95 latency? | Merge same-unit histogram buckets across replicas **before** computing the percentile. |
+| How many known rows per read? | Divide the returned-row histogram sum increase by its count increase, not all reads. |
+| How many connections are active? | Sum current values across replicas, not over time. |
+| How many bytes arrived? | On one side, sum message-size histogram sum deltas for `receive`. Account for resets when differencing cumulative exports. |
