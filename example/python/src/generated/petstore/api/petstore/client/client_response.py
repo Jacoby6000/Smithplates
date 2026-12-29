@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Generic, TypeVar
 
 import httpx
 from pydantic import BaseModel, TypeAdapter
@@ -17,8 +19,10 @@ from generated.petstore.api.order_not_found import OrderNotFound
 from generated.petstore.api.pet_events_output import PetEventsOutput
 from generated.petstore.api.pet_location_redirect import PetLocationRedirect
 from generated.petstore.api.pet_not_found import PetNotFound
-from generated.petstore.api.petstore.client.operation_bindings import ClientOperationHttpBinding
-from generated.petstore.api.petstore.model_validation import validate_api_model
+from generated.petstore.api.petstore.client.operation_bindings import (
+    OPERATION_HTTP_BINDINGS,
+    ClientOperationHttpBinding,
+)
 from generated.petstore.api.place_order_output import PlaceOrderOutput
 from generated.petstore.api.update_pet_output import UpdatePetOutput
 from generated.petstore.api.validation_error import ValidationError
@@ -59,66 +63,112 @@ class ClientResponseError(Exception):
     """Raised when an HTTP response cannot be mapped to a generated API model."""
 
 
-_MODEL_TYPES: dict[str, type[object]] = {
-    "CategoryNotFound": CategoryNotFound,
-    "CreatePetOutput": CreatePetOutput,
-    "GetCategoryOutput": GetCategoryOutput,
-    "GetOrderOutput": GetOrderOutput,
-    "GetPetOutput": GetPetOutput,
-    "HealthCheckOutput": HealthCheckOutput,
-    "OrderNotFound": OrderNotFound,
-    "PetEventsOutput": PetEventsOutput,
-    "PetLocationRedirect": PetLocationRedirect,
-    "PetNotFound": PetNotFound,
-    "PlaceOrderOutput": PlaceOrderOutput,
-    "UpdatePetOutput": UpdatePetOutput,
-    "ValidationError": ValidationError,
+_ResponseT = TypeVar("_ResponseT")
+
+
+@dataclass(frozen=True)
+class ResponseBinding(Generic[_ResponseT]):  # noqa: UP046
+    operation: ClientOperationHttpBinding
+    validators: Mapping[str, Callable[[object], _ResponseT]]
+
+    def parse(
+        self,
+        response: httpx.Response,
+    ) -> _ResponseT:
+        if response.status_code not in self.operation.variants_by_status:
+            response.raise_for_status()
+        variant = self.operation.variant_for_status(response.status_code)
+        validate = self.validators.get(variant.type_name)
+        if validate is None:
+            raise ClientResponseError(f"Unknown generated API model type {variant.type_name!r}")
+        if variant.type_name == "__empty__":
+            if response.status_code >= 400:
+                response.raise_for_status()
+            return validate(None)
+
+        payload: dict[str, object] = {}
+        if variant.media_type is not None and response.content:
+            body = response.json()
+            if isinstance(body, dict):
+                payload = dict(body)
+        for member_name, header_name in variant.header_bindings:
+            if header_name in response.headers:
+                payload[member_name] = response.headers[header_name]
+
+        if response.status_code < 400:
+            response.raise_for_status()
+        return validate(payload)
+
+
+def _bind(  # noqa: UP047
+    key: str,
+    validators: Mapping[str, Callable[[object], _ResponseT]],
+) -> ResponseBinding[_ResponseT]:
+    return ResponseBinding(OPERATION_HTTP_BINDINGS[key], validators)
+
+
+_empty: dict[str, Callable[[object], None]] = {"__empty__": lambda _: None}
+_v_CategoryNotFound = {"CategoryNotFound": CategoryNotFound.model_validate}
+_v_CreatePetOutput = {"CreatePetOutput": CreatePetOutput.model_validate}
+_v_GetCategoryOutput = {"GetCategoryOutput": GetCategoryOutput.model_validate}
+_v_GetOrderOutput = {"GetOrderOutput": GetOrderOutput.model_validate}
+_v_GetPetOutput = {"GetPetOutput": GetPetOutput.model_validate}
+_v_HealthCheckOutput = {"HealthCheckOutput": HealthCheckOutput.model_validate}
+_v_OrderNotFound = {"OrderNotFound": OrderNotFound.model_validate}
+_v_PetEventsOutput = {"PetEventsOutput": PetEventsOutput.model_validate}
+_v_PetLocationRedirect = {"PetLocationRedirect": PetLocationRedirect.model_validate}
+_v_PetNotFound = {"PetNotFound": PetNotFound.model_validate}
+_v_PlaceOrderOutput = {"PlaceOrderOutput": PlaceOrderOutput.model_validate}
+_v_UpdatePetOutput = {"UpdatePetOutput": UpdatePetOutput.model_validate}
+_v_ValidationError = {"ValidationError": ValidationError.model_validate}
+
+get_category_binding: ResponseBinding[GetCategoryOutput | CategoryNotFound] = _bind(
+    "get_category", {**_v_GetCategoryOutput, **_v_CategoryNotFound}
+)
+health_check_binding = _bind("health_check", _v_HealthCheckOutput)
+get_order_binding: ResponseBinding[GetOrderOutput | OrderNotFound] = _bind(
+    "get_order", {**_v_GetOrderOutput, **_v_OrderNotFound}
+)
+place_order_binding: ResponseBinding[PlaceOrderOutput | ValidationError] = _bind(
+    "place_order", {**_v_PlaceOrderOutput, **_v_ValidationError}
+)
+create_pet_binding: ResponseBinding[CreatePetOutput | ValidationError] = _bind(
+    "create_pet", {**_v_CreatePetOutput, **_v_ValidationError}
+)
+delete_pet_binding: ResponseBinding[PetNotFound | None] = _bind("delete_pet", {**_v_PetNotFound, **_empty})
+get_pet_binding: ResponseBinding[GetPetOutput | PetNotFound] = _bind("get_pet", {**_v_GetPetOutput, **_v_PetNotFound})
+resolve_pet_location_binding: ResponseBinding[PetLocationRedirect | PetNotFound] = _bind(
+    "resolve_pet_location", {**_v_PetLocationRedirect, **_v_PetNotFound}
+)
+update_pet_binding: ResponseBinding[UpdatePetOutput | PetNotFound | ValidationError] = _bind(
+    "update_pet", {**_v_UpdatePetOutput, **_v_PetNotFound, **_v_ValidationError}
+)
+
+
+_VALIDATORS: dict[str, Callable[[object], object]] = {
+    **_empty,
+    **_v_CategoryNotFound,
+    **_v_CreatePetOutput,
+    **_v_GetCategoryOutput,
+    **_v_GetOrderOutput,
+    **_v_GetPetOutput,
+    **_v_HealthCheckOutput,
+    **_v_OrderNotFound,
+    **_v_PetEventsOutput,
+    **_v_PetLocationRedirect,
+    **_v_PetNotFound,
+    **_v_PlaceOrderOutput,
+    **_v_UpdatePetOutput,
+    **_v_ValidationError,
 }
 
 
 def parse_client_response(
     response: httpx.Response,
     binding: ClientOperationHttpBinding,
-) -> BaseModel | object | None:
-    """Map an HTTP response to a generated API model using Smithy-derived bindings."""
-    if response.status_code not in binding.variants_by_status:
-        response.raise_for_status()
-    if binding.variants_by_status.get(response.status_code) == "__empty__":
-        if response.status_code >= 400:
-            response.raise_for_status()
-        return None
-
-    variant = binding.variant_for_status(response.status_code)
-    type_name = binding.type_name_for_status(response.status_code)
-    model_type = _resolve_model_type(type_name)
-
-    payload: dict[str, object] = {}
-    if variant.media_type is not None and response.content:
-        body = response.json()
-        if isinstance(body, dict):
-            payload = dict(body)
-
-    for member_name, header_name in variant.header_bindings:
-        if header_name in response.headers:
-            payload[member_name] = response.headers[header_name]
-
-    if variant.media_type is None and not variant.header_bindings:
-        if response.status_code >= 400:
-            response.raise_for_status()
-        return None
-
-    if response.status_code >= 400:
-        return validate_api_model(model_type, payload)
-
-    response.raise_for_status()
-    if not payload and variant.media_type is None:
-        return None
-    return validate_api_model(model_type, payload)
-
-
-def _resolve_model_type(type_name: str) -> type[object]:
-    model_type = _MODEL_TYPES.get(type_name)
-    if model_type is None:
-        msg = f"Unknown generated API model type {type_name!r}"
-        raise ClientResponseError(msg)
-    return model_type
+) -> object:
+    """Parse a dynamically selected operation."""
+    return ResponseBinding[object](
+        binding,
+        _VALIDATORS,
+    ).parse(response)

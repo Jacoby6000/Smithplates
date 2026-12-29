@@ -23,6 +23,8 @@ class OperationHttpBinding:
 
     def variant_for(self, response: object) -> ResponseVariantBinding:
         name = "__empty__" if response is None else type(response).__name__
+        if response is not None and name == "__empty__":
+            name = next((key for key in self.variants_by_type_name if key.endswith("#__empty__")), name)
         variant = self.variants_by_type_name.get(name)
         if variant is None:
             shared = vars(type(response)).get("__smithplates_response_type__")

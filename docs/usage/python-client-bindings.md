@@ -15,6 +15,28 @@ client dependencies installed. The namespace packages need no extra
 Modeled responses retain their declared types, including any modeled errors.
 The client still parses the response and checks its status in both cases.
 
+Sync and async clients share a typed binding for each operation. Operations
+with identical response contracts share the same binding object. For example,
+`get_item_binding.parse(response)` selects the validator by HTTP status and
+returns the declared output or modeled error. A blob returns Python `bytes`
+even when a model is also named `bytes`. A streaming success yields a byte
+iterator directly. Header-only responses go through model validation
+even when all bound headers are absent: optional fields receive defaults and
+missing required headers raise `ValidationError`.
+
+Regenerate the client modules together. Code that selects operations by name
+can still call `parse_client_response(response, OPERATION_HTTP_BINDINGS[name])`.
+Its static return type is `object` because the operation is chosen at runtime.
+Catch `client_response.ClientResponseError` for unknown model types. A model
+with that name remains available from its own module. Client bindings use
+the full shape ID for a model named `__empty__` because the short name
+denotes an empty response. `binding.operation.variant_for(value)` distinguishes
+the model from `None` even when the operation allows both.
+
+Within each service, the Smithy operation names and generated Python method
+names share one lookup table. If two operations claim the same key, generation
+reports both IDs. Rename one operation even if the tags differ.
+
 ## JSON responses and empty success
 
 Use `@httpPayload` for a structure returned directly as JSON. The client

@@ -86,7 +86,13 @@ compare() {
       continue
     fi
     reference="$expected/$path"
-    if [[ -f "$report/reviewed/$reference" ]]; then
+    if [[ -f "$report/reviewed/$reference.sha256" ]]; then
+      local digest
+      digest=$(sha256sum "$actual/$path") || return 1
+      [[ ${digest%% *} == "$(< "$report/reviewed/$reference.sha256")" ]] && continue
+      echo "Changed typed client: $path"
+      different=1
+    elif [[ -f "$report/reviewed/$reference" ]]; then
       reference="$report/reviewed/$reference"
     fi
     diff -u "$reference" "$actual/$path" || different=1

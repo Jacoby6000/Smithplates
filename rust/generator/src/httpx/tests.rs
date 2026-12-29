@@ -4,14 +4,32 @@ use serde_json::json;
 use std::path::Path;
 
 fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
+    with_view(shapes, settings, template, |view| {
+        crate::external::compare_pages(view, render)
+    })
+}
+
+fn with_view<T>(
+    shapes: &Value,
+    settings: &Value,
+    template: &str,
+    check: impl FnOnce(View<'_>) -> Result<T, String>,
+) -> Result<T, String> {
     let model = model::normalize(&json!({"smithy":"2.0", "shapes": shapes}))?;
+    let operations: Vec<_> = shapes
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, shape)| shape["type"] == "operation")
+        .map(|(id, _)| id.clone())
+        .collect();
     let view = View {
         model: &model,
         language: "python",
         settings,
         output: &Value::Null,
         service: "example#Api",
-        operations: &["example#Submit".into()],
+        operations: &operations,
         models: &[],
         subject: None,
         tag: Some("file-items"),
@@ -23,7 +41,7 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, 
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    render(&view, &mut Programs::default())
+    check(view)
 }
 
 fn shapes() -> Value {
@@ -51,14 +69,16 @@ fn model_and_runtime_imports_are_independent_of_service_package() {
     let route = generate(&shapes, &settings, "httpx/sync_route_group_client.ssp").unwrap();
     assert!(route.contains("from app.v1.example.result import Result"));
     assert!(route.contains("from app.v1.other.entry import Entry"));
-    assert!(
-        route.contains("from my.sdk.api.client.operation_bindings import OPERATION_HTTP_BINDINGS")
-    );
+    assert!(route.contains("from my.sdk.api.client import client_response as _responses"));
+    assert!(route.contains("return _responses.submit_binding.parse(response, _observation)"));
+    assert!(!route.contains("cast("));
     assert!(route.contains("client: httpx2.Client"));
     settings["http"]["modelsPackageName"] = json!("shared.types");
     settings["http"]["client"]["openTelemetry"] = json!({"traces":false});
     let response = generate(&shapes, &settings, "client_response.ssp").unwrap();
     assert!(response.contains("from shared.types.result import Result"));
+    assert!(response.contains(r#"submit_binding = _bind("submit", _v_Result)"#));
+    assert_eq!(response.matches("Result.model_validate").count(), 1);
     assert!(response.contains("from app.v1.smithplates.codegen import _otel_http"));
     assert!(response.contains("with nullcontext():"));
     assert!(!response.contains("_otel.inject"));
@@ -71,6 +91,172 @@ fn model_and_runtime_imports_are_independent_of_service_package() {
 }
 
 #[test]
+fn response_models_can_share_names_with_binding_helpers() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"]["target"] = json!("example#ResponseBinding");
+    shapes["example#ResponseBinding"] = json!({"type":"structure"});
+    shapes["example#Submit"]["errors"] = json!([
+        {"target":"example#ClientResponseError"},
+        {"target":"example#ClientOperationHttpBinding"}
+    ]);
+    for (id, status) in [
+        ("example#ClientResponseError", 400),
+        ("example#ClientOperationHttpBinding", 409),
+    ] {
+        shapes[id] = json!({"type":"structure", "traits":{"smithy.api#error":"client", "smithy.api#httpError":status}});
+    }
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains("class ClientResponseError(Exception):"));
+    assert!(response.contains("import ClientResponseError as ClientResponseError_"));
+    assert!(response.contains("import ResponseBinding as ResponseBinding_"));
+    assert!(response.contains("operation: _ClientOperationHttpBinding"));
+    assert!(response.contains("submit_binding: ResponseBinding[ResponseBinding_ | ClientResponseError_ | ClientOperationHttpBinding]"));
+    assert!(response.contains(r#""ClientResponseError": ClientResponseError_.model_validate"#));
+}
+
+#[test]
+fn distinct_contracts_share_only_ordered_error_sets() {
+    let mut shapes = shapes();
+    shapes["example#Api"]["errors"] =
+        json!([{"target":"example#Missing"},{"target":"example#Busy"}]);
+    for (id, kind, status) in [
+        ("example#Missing", "client", 404),
+        ("example#Busy", "server", 503),
+    ] {
+        shapes[id] = json!({"type":"structure","traits":{"smithy.api#error":kind,"smithy.api#httpError":status}});
+    }
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    let render = |shapes: &Value| generate(shapes, &json!({}), "client_response.ssp").unwrap();
+    let aliases = render(&shapes);
+    assert!(aliases.contains("upload_binding = submit_binding"));
+    assert!(!aliases.contains("_Errors0"));
+
+    shapes["example#Create"] = shapes["example#Submit"].clone();
+    shapes["example#Create"]["output"]["target"] = json!("example#_Errors0");
+    shapes["example#_Errors0"] = json!({"type":"structure"});
+    shapes["example#Create"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
+    shapes["example#Read"] = shapes["example#Submit"].clone();
+    shapes["example#Read"]["errors"] = json!([{"target":"example#Busy"}]);
+    let response = render(&shapes);
+    assert!(response.contains("_Errors0_ = (\n    Missing\n    | Busy\n)"));
+    assert!(response.contains("_errors0: dict[str, Callable[[object], _Errors0_]]"));
+    assert!(response.contains("create_binding: ResponseBinding[_Errors0 | _Errors0_ | None]"));
+    assert!(response.contains("{**_v__Errors0, **_errors0, **_empty}"));
+    assert!(response.contains("submit_binding: ResponseBinding[Result | _Errors0_]"));
+    assert!(response.contains("{**_v_Result, **_errors0}"));
+    assert!(response.contains("read_binding: ResponseBinding[Result | Busy | Missing]"));
+    assert!(response.contains("{**_v_Result, **_v_Busy, **_v_Missing}"));
+    assert!(response.contains("upload_binding = submit_binding"));
+}
+
+#[test]
+fn framework_locals_preserve_trailing_underscores_and_avoid_reserved_names() {
+    let fw = Framework {
+        reserved: ["_encoded_item", "_encoded_item__", "Mapping", "_Mapping"]
+            .map(String::from)
+            .into(),
+    };
+    assert_eq!(fw.local("_encoded_item"), "__encoded_item");
+    assert_eq!(fw.local("_encoded_item__"), "__encoded_item__");
+    assert_eq!(fw.binding("Mapping"), "Mapping as _Mapping_");
+}
+
+#[test]
+fn external_response_models_and_validators_share_import_order() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"]["target"] = json!("example#__path__");
+    shapes["example#__path__"] = json!({"type":"structure"});
+    shapes["example#Read"] = shapes["example#Submit"].clone();
+    shapes["example#Read"]["output"]["target"] = json!("example.details#Result");
+    shapes["example.details#Result"] = json!({"type":"structure"});
+
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("httpx")).unwrap();
+    std::fs::write(
+        root.path().join("httpx/client_response.txt"),
+        "{% for m in models %}{{ m.class_name }}\n{% endfor %}\
+         {% for v in validators %}{{ v.source.class_name }}\n{% endfor %}",
+    )
+    .unwrap();
+    let settings = json!({"enableExternalTemplates":true,"templateSourcesDirectory":root.path()});
+    let page = with_view(&shapes, &settings, "client_response.ssp", |view| {
+        render(&view, &mut Programs::default())
+    })
+    .unwrap();
+    assert_eq!(page, "Result\n__path__\nResult\n__path__\n");
+}
+
+#[test]
+fn aliases_share_decoder_fields_with_external_pages() -> Result<(), String> {
+    use crate::external::record::{Access, Data};
+
+    let mut shapes = shapes();
+    shapes["example#Api"]["errors"] = json!([{"target":"example#Missing"}]);
+    shapes["example#Missing"] = json!({"type":"structure","traits":{
+        "smithy.api#error":"client","smithy.api#httpError":404
+    }});
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    shapes["example#Upload"]["traits"]["smithy.api#http"]["uri"] = json!("/upload/{itemId}");
+    with_view(&shapes, &json!({}), "client_response.ssp", |v| {
+        let common = Common::new(&v)?;
+        let mut fw = Framework::default();
+        let validators = ["example#Result", "example#Missing"]
+            .map(|id| (id, Validator::new(&v, &common, &mut fw, id)))
+            .into();
+        let ops = v
+            .operations
+            .iter()
+            .map(|id| Operation::new(&v, id, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (bindings, groups) = response_bindings(&v, ops.iter(), &validators, &fw)?;
+        assert!(groups.is_empty());
+        let alias = &bindings[1];
+        assert_eq!(alias.alias, Some("submit"));
+        assert!(Rc::ptr_eq(&bindings[0].decoder, &alias.decoder));
+        assert_eq!(alias.field("annotation").as_str(), "Result | Missing");
+        assert_eq!(
+            alias.field("mapping").as_str(),
+            "{**_v_Result, **_v_Missing}"
+        );
+        assert!(matches!(alias.field("validators"), Data::List(values) if values.len() == 2));
+        Ok(())
+    })
+}
+
+#[test]
+fn unit_bindings_distinguish_an_extra_204() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"] = json!({"target":"smithy.api#Unit"});
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    shapes["example#Upload"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains(r#"submit_binding = _bind("submit", _empty)"#));
+    assert!(response.contains(r#"upload_binding = _bind("upload", _empty)"#));
+}
+
+#[test]
+fn typed_blob_aliases_require_matching_static_headers() {
+    let mut shapes = shapes();
+    shapes["example#Result"] = json!({"type":"structure", "members":{
+        "body":{"target":"smithy.api#Blob", "traits":{"smithy.api#httpPayload":{}}}
+    }});
+    for op in ["Upload", "UploadWithHeader"] {
+        let id = format!("example#{op}");
+        shapes[&id] = shapes["example#Submit"].clone();
+        shapes[&id]["traits"]["smithy.api#http"]["uri"] = json!(format!("/{op}"));
+    }
+    shapes["example#Tagged"] = shapes["example#Result"].clone();
+    shapes["example#Tagged"]["traits"] = json!({
+        "smithplates.codegen.http#httpStaticHeader":{"name":"X-Version","value":"2"}
+    });
+    shapes["example#UploadWithHeader"]["output"]["target"] = json!("example#Tagged");
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains("upload_binding = submit_binding"));
+    assert!(response.contains("upload_with_header_binding: ResponseBinding[bytes] = _bind("));
+    assert_eq!(response.matches("blob=(201, lambda data: data)").count(), 2);
+}
+
+#[test]
 fn recursive_input_preserves_explicit_null_and_response_root_alias() {
     let mut shapes = shapes();
     shapes["other#Entry"]["members"]["value"] = json!({
@@ -78,16 +264,18 @@ fn recursive_input_preserves_explicit_null_and_response_root_alias() {
     });
     shapes["example#Submit"]["traits"]["smithplates.codegen.http#omitUnset"] = json!({});
     shapes["example#Submit"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
-    shapes["example#Result"]["members"] = json!({
+    shapes["example#Submit"]["output"]["target"] = json!("example#id");
+    shapes["example#id"] = json!({"type":"structure","members":{
         "items":{"target":"other#Entry","traits":{"smithplates.codegen.http#jsonRoot":{},"smithy.api#jsonName":"item-list"}},
         "etag":{"target":"smithy.api#String","traits":{"smithy.api#httpHeader":"ETag"}}
-    });
+    }});
     let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
     assert!(route.contains("exclude=_body_exclusions(payload), exclude_unset=True"));
-    assert!(route.contains(") -> Result | None:"));
+    assert!(route.contains(") -> id_ | None:"));
     let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
-    assert!(response.contains(r#""Result": "item-list""#));
-    shapes["example#Result"]["members"]["extra"] = json!({"target":"smithy.api#Integer"});
+    assert!(response.contains(r#""id": "item-list""#));
+    assert!(response.contains(r#""id": id_.model_validate"#));
+    shapes["example#id"]["members"]["extra"] = json!({"target":"smithy.api#Integer"});
     assert!(
         generate(&shapes, &json!({}), "client_response.ssp")
             .unwrap_err()
@@ -110,7 +298,7 @@ fn blob_request_query_uses_timestamp_element_format_for_type_and_values() {
     let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
     assert!(route.contains("times: list[float] | None"));
     assert!(route.contains(
-        r#"_serialize_query_value(epoch_value, timestamp_format="epoch-seconds") for epoch_value in times"#
+        r#"_serialize_query_value(value, timestamp_format="epoch-seconds") for value in times"#
     ));
 }
 

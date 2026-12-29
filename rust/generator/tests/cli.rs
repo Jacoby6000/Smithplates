@@ -432,42 +432,116 @@ fn java_query_timestamps_reach_httpx() {
         .args(["ast", "--no-config"])
         .arg(generator.join("../traits/models"))
         .arg(generator.join("tests/query_timestamps.smithy"))
+        .arg(generator.join("tests/paths.smithy"))
+        .arg(generator.join("tests/path_details.smithy"))
+        .arg(generator.join("tests/module_names.smithy"))
+        .arg(generator.join("tests/module_query.smithy"))
         .output()
         .unwrap();
     assert!(model.status.success(), "{model:?}");
     for library in ["httpx", "httpx2"] {
-        let settings = json!({"python":{"http":{
+        let mut settings = json!({"python":{"http":{
             "client":{"mode":"both","httpLibrary":library},
-            "outputs":[{"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+            "outputs":[{"services":["Calendar","Choices"],"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
         }}});
-        fs::write(root.join("settings.json"), settings.to_string()).unwrap();
-        success(pipe(
-            command(root).args(["--settings", "settings.json", "--output", library]),
-            std::str::from_utf8(&model.stdout).unwrap(),
-        ));
-        let src = root.join(library).join("src");
+        let generate = |settings: &Value, output: &str| {
+            fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+            success(pipe(
+                command(root).args(["--settings", "settings.json", "--output", output]),
+                std::str::from_utf8(&model.stdout).unwrap(),
+            ));
+            root.join(output).join("src")
+        };
+        let src = generate(&settings, library);
+        fs::write(
+            src.join("response_types.py"),
+            format!(
+                r#"from collections.abc import AsyncIterator, Iterator
+from typing import assert_type
+from {library} import Response
+from generated.events.__empty__ import __empty__ as Empty
+from generated.events.busy import Busy
+from generated.events.bytes import bytes as BytesModel
+from generated.events.calendar.client import client_response as bindings
+from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
+from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
+from generated.events.client_response_error import ClientResponseError as ErrorModel
+from generated.events.dataclass import dataclass as Metadata
+from generated.events.headers_output import HeadersOutput
+from generated.events.id import id_ as Color
+from generated.events.item_binding import ItemBinding
+from generated.events.missing import Missing
+from generated.events.summary_output import SummaryOutput
+from generated.sample.choices.client import client_response as choices
+from generated.sample.id import id_ as Choice
+
+def check(response: Response) -> None:
+    assert_type(bindings.__summary___binding__.parse(response), ErrorModel)
+    assert_type(bindings.get_empty_binding.parse(response), Empty | None)
+    assert_type(bindings.read_empty_binding.parse(response), Empty)
+    assert_type(bindings.get_metadata_binding.parse(response), Metadata)
+    assert_type(choices.get_choice_binding.parse(response), Choice)
+    assert_type(bindings.summary_binding.parse(response), SummaryOutput)
+    assert_type(bindings.filter_items_binding.parse(response), SummaryOutput)
+    assert_type(bindings.search_binding.parse(response), None)
+    assert_type(bindings.validate_item_binding.parse(response), ItemBinding | Missing | None)
+    assert_type(bindings.find_item_binding.parse(response), ItemBinding | Missing | None)
+    assert_type(bindings.get_color_binding.parse(response), Color)
+    assert_type(bindings.read_bytes_binding.parse(response), BytesModel)
+    assert_type(bindings.headers_binding.parse(response), HeadersOutput | Missing | Busy)
+    assert_type(bindings.file_binding.parse(response), bytes | Missing | Busy)
+    assert_type(bindings.download_binding.parse(response), Missing | Busy)
+
+async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
+    assert_type(sync.read_bytes(), BytesModel)
+    assert_type(await events.read_bytes(), BytesModel)
+    assert_type(sync.file(), bytes | Missing | Busy)
+    assert_type(await events.file(), bytes | Missing | Busy)
+    with sync.download() as chunks:
+        assert_type(chunks, Iterator[bytes] | Missing | Busy)
+    async with events.download() as stream:
+        assert_type(stream, AsyncIterator[bytes] | Missing | Busy)
+"#
+            ),
+        )
+        .unwrap();
         let harness = generator.join("../../language-test-harnesses/python");
-        let uv = || {
+        let uv = |src: &Path| {
             let mut cmd = Command::new("uv");
-            cmd.current_dir(&src)
+            cmd.current_dir(src)
                 .args(["run", "--locked", "--project"])
                 .arg(&harness)
                 .env("UV_PROJECT_ENVIRONMENT", root.join("venv"))
                 .env_remove("MYPYPATH")
-                .env("PYTHONPATH", &src)
+                .env("PYTHONPATH", src)
                 .env("PYTHONOPTIMIZE", "0");
             cmd
         };
         success(
-            uv().args(["mypy", "--explicit-package-bases", "--config-file"])
+            uv(&src)
+                .args(["mypy", "--explicit-package-bases", "--config-file"])
                 .arg(harness.join("pyproject.toml"))
-                .arg("generated")
+                .args(["generated", "response_types.py"])
                 .output()
                 .unwrap(),
         );
         success(
-            uv().arg("python")
+            uv(&src)
+                .arg("python")
                 .arg(generator.join("tests/query_timestamps.py"))
+                .arg(library)
+                .output()
+                .unwrap(),
+        );
+
+        // Mypy predefines __name__ and __file__ in the model modules themselves.
+        settings["python"]["http"]["server"] = json!({});
+        settings["python"]["http"]["outputs"][0]["services"] = json!(["Files", "Search"]);
+        let combined = generate(&settings, &format!("{library}-combined"));
+        success(
+            uv(&combined)
+                .arg("python")
+                .arg(generator.join("tests/module_names.py"))
                 .arg(library)
                 .output()
                 .unwrap(),

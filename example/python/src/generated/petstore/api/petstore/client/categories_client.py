@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -10,8 +9,7 @@ from pydantic import Field  # noqa: F401
 
 from generated.petstore.api.category_not_found import CategoryNotFound
 from generated.petstore.api.get_category_output import GetCategoryOutput
-from generated.petstore.api.petstore.client.client_response import parse_client_response
-from generated.petstore.api.petstore.client.operation_bindings import OPERATION_HTTP_BINDINGS
+from generated.petstore.api.petstore.client import client_response as _responses
 
 
 def _encode_path_label(value: object, *, greedy: bool = False) -> str:
@@ -30,18 +28,10 @@ class CategoriesApiClient:
         self,
         category_id: str,
     ) -> GetCategoryOutput | CategoryNotFound:
-        headers: dict[str, str] | None = None
         _encoded_category_id = _encode_path_label(category_id)
         request_url = f"{self._base_url}/categories/{_encoded_category_id}"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
-        return cast(
-            GetCategoryOutput | CategoryNotFound,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["get_category"],
-            ),
-        )
+        return _responses.get_category_binding.parse(response)

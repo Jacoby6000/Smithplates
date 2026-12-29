@@ -1,4 +1,4 @@
-use super::literal;
+use super::{literal, response_key};
 use crate::{View, name};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -9,7 +9,7 @@ const STATIC_HEADER: &str = "smithplates.codegen.http#httpStaticHeader";
 type Headers = Vec<(String, String)>;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Variant {
+pub(crate) struct Variant {
     // Equal wire type names can refer to different shapes (e.g. blob aliases).
     model: Option<String>,
     type_name: String,
@@ -145,6 +145,7 @@ fn payload_type(v: &View<'_>, id: &str) -> Result<String, String> {
             None if !target.starts_with("smithy.api#") => {
                 return Err(format!("undefined payload shape '{target}'"));
             }
+            _ if result.is_empty() => return Ok(response_key(v, target).to_owned()),
             _ => {
                 result.push_str(name(target));
                 break;
@@ -213,7 +214,7 @@ fn resolve(
         .map_or(shape, |id| v.shape(id));
     let (model, type_name) = match flattened {
         Some(target) if !error => (target, payload_type(v, target)?),
-        _ => (id, name(id).to_owned()),
+        _ => (id, response_key(v, id).to_owned()),
     };
     Ok(Variant {
         model: (model != UNIT).then(|| model.to_owned()),
@@ -254,6 +255,15 @@ pub(super) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String
     Ok(result)
 }
 
+pub(crate) fn success(
+    v: &View<'_>,
+    output: Option<&str>,
+    status: u64,
+    websocket: bool,
+) -> Result<Variant, String> {
+    resolve(v, output.unwrap_or(UNIT), status, false, websocket)
+}
+
 pub(super) fn variants(
     v: &View<'_>,
     id: &str,
@@ -270,8 +280,8 @@ pub(super) fn variants(
             .ok_or_else(|| format!("{id}: invalid HTTP status {code}"))?,
         None => 200,
     };
-    let output = op["output"]["target"].as_str().unwrap_or(UNIT);
-    let mut variants = vec![resolve(v, output, status, false, websocket)?];
+    let output = op["output"]["target"].as_str();
+    let mut variants = vec![success(v, output, status, websocket)?];
     variants.extend(errors(v, op)?);
     if v.role == "client" {
         variants.extend_from_slice(service_errors);

@@ -329,8 +329,8 @@ def verify(language, name, model, generated):
         raise ValueError("expected http-date on TimestampList$member")
     require(
         root / "warehouse_api/client/warehouse_sync_client.py",
-        'for value in windows: query_params.append(("window", '
-        '_serialize_query_value(value, timestamp_format="http-date")))',
+        'query_params.extend( ("window", _serialize_query_value(value, timestamp_format="http-date")) '
+        'for value in windows )',
         '("if-modified-since", _serialize_query_value(modified_since, timestamp_format="http-date"))',
     )
     return "http-date on TimestampList$member and each window query value"

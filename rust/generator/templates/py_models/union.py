@@ -6,7 +6,8 @@ from __future__ import annotations
 {% endfor %}
 
 {% for variant in variants %}class {{ variant.class }}({{ variant.base }}):
-    {{ variant.field }}
+{% if class != type_name %}    __smithplates_response_type__ = "{{ type_name }}"
+{% endif %}    {{ variant.field }}
 
 
 {% endfor %}{{ class }} = {{ shared }}

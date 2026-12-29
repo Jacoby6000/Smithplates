@@ -6,10 +6,11 @@ from __future__ import annotations
 {% endfor %}
 
 class {{ class }}({{ base }}):
-{% for declaration in declarations %}    {{ declaration }}
+{% if class != type_name %}    __smithplates_response_type__ = "{{ type_name }}"
+{% endif %}{% for declaration in declarations %}    {{ declaration }}
 {% endfor %}{% if input %}
 
 class {{ request_name }}({{ request_base }}, defer_build=True):
-    __smithplates_response_type__ = "{{ class }}"
+    __smithplates_response_type__ = "{{ type_name }}"
 {% for declaration in overrides %}    {{ declaration }}
 {% endfor %}{% endif -%}

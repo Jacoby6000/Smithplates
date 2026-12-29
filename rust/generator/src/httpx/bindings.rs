@@ -415,11 +415,40 @@ impl<'a> Operation<'a> {
         })
     }
 
+    pub fn success_model(&self) -> Option<&'a str> {
+        self.success.filter(|_| self.response.is_none())
+    }
+
     pub fn response_models(&self) -> impl Iterator<Item = &'a str> + '_ {
-        self.success
-            .filter(|_| self.response.is_none())
+        self.success_model()
             .into_iter()
             .chain(self.errors.iter().copied())
+    }
+
+    pub fn extra_204(&self) -> bool {
+        self.status != 204 && !self.traits["smithplates.codegen.http#emptySuccess"].is_null()
+    }
+
+    pub fn empty_response(&self) -> bool {
+        self.success.is_none() || self.extra_204()
+    }
+
+    // Streaming successes are yielded directly by the transport context manager.
+    pub fn parses_response(&self) -> bool {
+        !self.download() || !self.errors.is_empty() || self.empty_response()
+    }
+
+    pub fn response_type(&self, types: impl Iterator<Item = String>) -> String {
+        let mut names = Vec::new();
+        for ty in types {
+            if !names.contains(&ty) {
+                names.push(ty);
+            }
+        }
+        if self.empty_response() {
+            names.push("None".into());
+        }
+        names.join(" | ")
     }
 
     pub fn bound(&self, binding: Binding) -> impl Iterator<Item = &Member<'a>> {

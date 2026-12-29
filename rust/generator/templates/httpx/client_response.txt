@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import {{ fw.binding("Callable") }}, {{ fw.binding("Mapping") }}
+from dataclasses import {{ fw.binding("dataclass") }}
+from typing import {{ fw.binding("Generic") }}, {{ fw.binding("TypeVar") }}
 {% if signed_json %}import math
 from decimal import {{ fw.binding("Decimal") }}
 
@@ -14,13 +17,16 @@ from {{ common.telemetry.module }} import _otel_http
 {% endif %}
 {% endif %}import {{ common.library }}
 {% if masked || member_json %}from typing import {{ fw.binding("Any") }}
-{% endif %}from pydantic import {{ fw.binding("BaseModel") }}
+{% endif %}{% if masked || member_json || signed_json %}from pydantic import {{ fw.binding("BaseModel") }}
+{% endif %}
 
-from {{ common.package }}.client.operation_bindings import ClientOperationHttpBinding
-from {{ common.package }}.model_validation import validate_api_model
-{% for model in models %}from {{ model.module }} import {{ model.class_name }}
-{% endfor %}{% if member_json || signed_json %}from pydantic import {{ fw.binding("TypeAdapter") }}
-
+from {{ common.package }}.client.operation_bindings import {{ fw.binding("ClientOperationHttpBinding") }}
+{% if !bindings.is_empty() %}from {{ common.package }}.client.operation_bindings import {{ fw.binding("OPERATION_HTTP_BINDINGS") }}
+{% endif %}
+{% for validator in validators %}from {{ validator.source.module }} import {{ validator.source.class_name }}{% if validator.source.class_name != validator.model %} as {{ validator.model }}{% endif %}
+{% if let Some(line) = &validator.import %}{{ line }}
+{% endif %}{% endfor %}{% if member_json || signed_json || !enums.is_empty() %}from pydantic import {{ fw.binding("TypeAdapter") }}
+{% endif %}{% if member_json || signed_json %}
 body_adapter = {{ fw.local("TypeAdapter") }}(object)
 {% endif %}{% if member_json %}
 
@@ -108,73 +114,114 @@ class ClientResponseError(Exception):
     """Raised when an HTTP response cannot be mapped to a generated API model."""
 
 
-_MODEL_TYPES: dict[str, type[object]] = {
-{% for model in models %}    "{{ model.class_name }}": {{ model.class_name }},
+{{ fw.fresh("_ResponseT") }} = {{ fw.local("TypeVar") }}("{{ fw.fresh("_ResponseT") }}")
+{% if !enums.is_empty() %}
+{{ fw.fresh("_ENUM_RESPONSES") }} = {
+{% for name in enums %}    "{{ name }}",
+{% endfor %}}
+{% endif %}
+
+
+@{{ fw.local("dataclass") }}(frozen=True)
+class ResponseBinding({{ fw.local("Generic") }}[{{ fw.fresh("_ResponseT") }}]):  # noqa: UP046
+    operation: {{ fw.local("ClientOperationHttpBinding") }}
+    validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]]
+{% if binary %}    blob: tuple[int, {{ fw.local("Callable") }}[[bytes], {{ fw.fresh("_ResponseT") }}]] | None = None
+{% endif %}
+    def parse(
+        self,
+        response: {{ common.library }}.Response,
+{% if common.telemetry.enabled %}        observation: _otel_http.Observation | None = None,
+{% endif %}    ) -> {{ fw.fresh("_ResponseT") }}:
+{% if common.telemetry.enabled %}        if observation is not None:
+            observation.status = response.status_code
+            observation.response_bytes = len(response.content)
+{% endif %}{% if binary %}        if self.blob is not None and response.status_code == self.blob[0]:
+            return self.blob[1](response.content)
+{% endif %}        if response.status_code not in self.operation.variants_by_status:
+            response.raise_for_status()
+{% if binary %}            if self.blob is not None:
+                raise ValueError("Unexpected binary response status")
+{% endif %}        variant = self.operation.variant_for_status(response.status_code)
+        validate = self.validators.get(variant.type_name)
+        if validate is None:
+            raise ClientResponseError(f"Unknown generated API model type {variant.type_name!r}")
+        if variant.type_name == "__empty__":
+            if response.status_code >= 400:
+                response.raise_for_status()
+            return validate(None)
+{% if !enums.is_empty() %}        if variant.type_name in {{ fw.fresh("_ENUM_RESPONSES") }}:
+            response.raise_for_status()
+            return validate(response.json())
+{% endif %}
+        payload: dict[str, object] = {}
+        if variant.media_type is not None and response.content:
+            body = response.json()
+{% if !roots.is_empty() %}            if variant.type_name in {{ fw.fresh("_JSON_ROOTS") }}:
+                payload[{{ fw.fresh("_JSON_ROOTS") }}[variant.type_name]] = body
+            elif isinstance(body, dict):
+                payload = dict(body)
+            else:
+                raise ValueError("Expected a response object")
+{% else %}            if isinstance(body, dict):
+                payload = dict(body)
+{% endif %}        for member_name, header_name in variant.header_bindings:
+            if header_name in response.headers:
+                payload[member_name] = response.headers[header_name]
+
+        if response.status_code < 400:
+            response.raise_for_status()
+        return validate(payload)
+{% if !bindings.is_empty() %}
+
+def {{ fw.fresh("_bind") }}(  # noqa: UP047
+    key: str,
+    validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]],
+{% if binary %}    blob: tuple[int, {{ fw.local("Callable") }}[[bytes], {{ fw.fresh("_ResponseT") }}]] | None = None,
+{% endif %}) -> ResponseBinding[{{ fw.fresh("_ResponseT") }}]:
+    return ResponseBinding({{ fw.local("OPERATION_HTTP_BINDINGS") }}[key], validators{% if binary %}, blob{% endif %})
+{% endif %}
+
+{{ fw.fresh("_empty") }}: dict[str, {{ fw.local("Callable") }}[[object], None]] = {"__empty__": lambda _: None}
+{% for validator in validators %}{% if validator.is_enum %}{{ validator.function }} = {{ fw.local("TypeAdapter") }}[{{ validator.model }}]({{ validator.model }}).validate_python
+{% endif %}{{ validator.mapping }} = {"{{ validator.type_name }}": {{ validator.function }}}
+{% endfor %}
+{% for errors in error_sets %}{{ errors.model }} = (
+{% for validator in errors.validators %}    {% if !loop.first %}| {% endif %}{{ validator.model }}
+{% endfor %})
+{{ errors.mapping }}: dict[str, {{ fw.local("Callable") }}[[object], {{ errors.model }}]] = {
+{% for validator in errors.validators %}    **{{ validator.mapping }},
+{% endfor %}}
+
+{% endfor -%}
+{% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if let Some(method) = binding.alias %} = {{ common.binding_name(method) }}
+{% else if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
+{% else %}: ResponseBinding[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(
+    "{{ binding.method }}", {{ binding.mapping }}{% if let Some(status) = &binding.blob_status %}, blob=({{ status }}, lambda data: data){% endif %}
+)
+{% endif %}{% endfor %}
+
+{{ fw.fresh("_VALIDATORS") }}: dict[str, {{ fw.local("Callable") }}[[object], object]] = {
+    **{{ fw.fresh("_empty") }},
+{% for validator in validators %}    **{{ validator.mapping }},
 {% endfor %}}
 {% if !roots.is_empty() %}
-_JSON_ROOTS: dict[str, str] = {
+{{ fw.fresh("_JSON_ROOTS") }}: dict[str, str] = {
 {% for (name, member) in roots %}    {{ name }}: {{ member }},
 {% endfor %}}
 {% endif %}
 
 def parse_client_response(
     response: {{ common.library }}.Response,
-    binding: ClientOperationHttpBinding,
+    binding: {{ fw.local("ClientOperationHttpBinding") }},
 {% if binary %}    *,
     blob_status: int | None = None,
-{% endif %}) -> {{ fw.local("BaseModel") }} | object | None:
-    """Map an HTTP response to a generated API model using Smithy-derived bindings."""
-{% if binary %}    if response.status_code == blob_status:
-        return response.content
-{% endif %}    if response.status_code not in binding.variants_by_status:
-        response.raise_for_status()
-{% if binary %}        if blob_status is not None:
-            raise ValueError("Unexpected binary response status")
-{% endif %}    if binding.variants_by_status.get(response.status_code) == "__empty__":
-        if response.status_code >= 400:
-            response.raise_for_status()
-        return None
-
-    variant = binding.variant_for_status(response.status_code)
-    type_name = binding.type_name_for_status(response.status_code)
-    model_type = _resolve_model_type(type_name)
-
-    payload: dict[str, object] = {}
-    if variant.media_type is not None and response.content:
-        body = response.json()
-{% if !roots.is_empty() %}        if type_name in _JSON_ROOTS:
-            payload[_JSON_ROOTS[type_name]] = body
-        elif isinstance(body, dict):
-            payload = dict(body)
-        else:
-            raise ValueError("Expected a response object")
-{% else %}        if isinstance(body, dict):
-            payload = dict(body)
-{% endif %}
-    for member_name, header_name in variant.header_bindings:
-        if header_name in response.headers:
-            payload[member_name] = response.headers[header_name]
-
-    if variant.media_type is None and not variant.header_bindings:
-        if response.status_code >= 400:
-            response.raise_for_status()
-        return None
-
-    if response.status_code >= 400:
-        return validate_api_model(model_type, payload)
-
-    response.raise_for_status()
-    if not payload and variant.media_type is None:
-        return None
-    return validate_api_model(model_type, payload)
-
-
-def _resolve_model_type(type_name: str) -> type[object]:
-    model_type = _MODEL_TYPES.get(type_name)
-    if model_type is None:
-        msg = f"Unknown generated API model type {type_name!r}"
-        raise ClientResponseError(msg)
-    return model_type
+{% endif %}) -> object:
+    """Parse a dynamically selected operation."""
+    return ResponseBinding[object](
+        binding, {{ fw.fresh("_VALIDATORS") }},
+{% if binary %}        blob=(blob_status, lambda data: data) if blob_status is not None else None,
+{% endif %}    ).parse(response)
 {% if common.telemetry.enabled %}
 
 def _client_failure(exc: BaseException, status: int | None) -> str:
@@ -231,10 +278,10 @@ def _prepare_request(observation: _otel_http.Observation, request: {{ common.lib
 def _parse_response(
     observation: _otel_http.Observation,
     response: {{ common.library }}.Response,
-    binding: ClientOperationHttpBinding,
+    binding: {{ fw.local("ClientOperationHttpBinding") }},
 {% if binary %}    *,
     blob_status: int | None = None,
-{% endif %}) -> {{ fw.local("BaseModel") }} | object | None:
+{% endif %}) -> object:
     observation.status = response.status_code
     observation.response_bytes = len(response.content)
     return parse_client_response(response, binding{% if binary %}, blob_status=blob_status{% endif %})

@@ -23,8 +23,28 @@ The CLI tests also need `uv` for the locked Python harness.
 `java_query_timestamps_reach_httpx` validates a [timestamp query model](../../rust/generator/tests/query_timestamps.smithy)
 with Java Smithy. For HTTPX and HTTPX2 it runs `mypy --explicit-package-bases`
 on the entire fresh package with the locked harness configuration, then
-checks repeated parameters, empty and modeled responses and HTTP failures
-with sync and async `MockTransport` clients.
+checks repeated queries with path labels, remapped enums, unions, modeled
+errors, empty and header-only outputs, binary and streaming responses, and
+HTTP failures with sync and async `MockTransport` clients. The operation's `ResponseBinding`
+uses the same return types as the method, excluding the streaming iterator
+handled by the transport. Each model validator must satisfy that binding's
+return type under strict mypy. Typed and dynamic parsers share one validator
+mapping per model. Operations share a typed binding when the success variant
+(including headers), blob handling, extra 204 and ordered error IDs match.
+Distinct bindings with the same ordered list of multiple errors share a
+type alias and validator map. Each binding keeps its own status lookup.
+Custom response pages that use `binding.annotation` or `binding.mapping`
+must emit `error_sets` before the bindings. `binding.validators` still
+lists individual models in response order.
+The client reuses `py_bindings::response::success` without rebuilding errors.
+`py_bindings::response_key` uses the Smithy name except
+for `__empty__`, which needs its full shape ID to distinguish it from `None`.
+The test checks reverse lookup with and without 204 and exercises names that
+overlap the public parser, binding class and exception. A separate
+[runtime check](../../rust/generator/tests/module_names.py) covers FastAPI,
+OpenAPI and both clients for models named `__name__` and `__file__`. Mypy
+predefines those names in the model modules. `client_response.py` aliases
+the imports locally so the models keep their original names and paths.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 

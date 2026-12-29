@@ -1,7 +1,7 @@
 //! Service-scoped Python HTTP response and authentication tables.
 
 mod auth;
-mod response;
+pub(crate) mod response;
 #[cfg(test)]
 mod tests;
 
@@ -11,6 +11,16 @@ use auth::{Auth, SchemeLiterals, ServiceAuth};
 use response::Variant;
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+// The client uses "__empty__" for Unit and @emptySuccess, even alongside a model.
+pub(crate) fn response_key<'a>(v: &View<'_>, id: &'a str) -> &'a str {
+    let key = name(id);
+    if v.role == "client" && key == "__empty__" {
+        id
+    } else {
+        key
+    }
+}
 
 #[derive(Template)]
 #[template(path = "py_bindings/operation_bindings.py", escape = "none")]
@@ -112,6 +122,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
     let mut websocket_auth = false;
     let mut authentication = BTreeMap::new();
     let mut responses = BTreeMap::new();
+    let mut owners = BTreeMap::new();
 
     // The service view flattens route groups in tag order before grouping aliases.
     let mut operations = v.operations.iter().collect::<Vec<_>>();
@@ -129,6 +140,16 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         let mut keys = vec![v.strategy.function(name(id))];
         if keys[0] != name(id) {
             keys.push(name(id).to_owned());
+        }
+        if client {
+            for key in &keys {
+                if let Some(previous) = owners.insert(key.clone(), id) {
+                    return Err(format!(
+                        "{}: ambiguous Python operation key '{key}' for {previous} and {id}",
+                        v.service
+                    ));
+                }
+            }
         }
         let binding = auth.operation(v, id, op)?;
         if !auth.schemes.is_empty() {

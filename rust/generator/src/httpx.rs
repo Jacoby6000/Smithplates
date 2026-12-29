@@ -1,8 +1,9 @@
 //! Python HTTP clients. The selected deck determines transport and sync mode.
-use crate::{View, external::Programs, name, namespace};
+use crate::{View, external::Programs, name, namespace, py_bindings::response};
 use askama::Template;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::rc::Rc;
 
 mod bindings;
 mod route;
@@ -26,10 +27,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
             let page = Registry::new(v, &common, &operations, signed);
             programs.page(v, "httpx/client_registry.txt", &page)
         }
-        "client_response.ssp" => {
-            let page = Response::new(v, &common, &operations)?;
-            programs.page(v, "httpx/client_response.txt", &page)
-        }
+        "client_response.ssp" => Response::render_page(v, &common, &operations, programs),
         "websocket_client.ssp" => {
             let page = websocket::client(v, &common, &operations);
             programs.page(v, "httpx/websocket_client.txt", &page)
@@ -55,7 +53,7 @@ struct Common<'a> {
 
 crate::expose!(Common<'_> {
     package, service, auth, library, telemetry,
-} computed { service_literal: Text });
+} methods { binding_name, validator_name } computed { service_literal: Text });
 
 impl<'a> Common<'a> {
     fn new(v: &'a View<'_>) -> Result<Self, String> {
@@ -104,6 +102,14 @@ impl<'a> Common<'a> {
 
     fn service_literal(&self) -> String {
         literal(self.service)
+    }
+
+    fn binding_name(&self, method: &str) -> String {
+        unmangled(format!("{method}_binding"))
+    }
+
+    fn validator_name(&self, model: &str) -> String {
+        format!("_validate_{model}_response")
     }
 }
 
@@ -163,6 +169,14 @@ impl Import {
             module: format!("{package}.{}", filename.trim_end_matches(".py")),
         }
     }
+}
+
+// Python mangles leading double underscores even on qualified attributes in a class.
+fn unmangled(mut symbol: String) -> String {
+    if symbol.starts_with("__") && !symbol.ends_with("__") {
+        symbol.push_str("__");
+    }
+    symbol
 }
 
 #[derive(Default)]
@@ -286,7 +300,11 @@ impl<'a> Registry<'a> {
 struct Response<'a> {
     common: &'a Common<'a>,
     fw: Framework,
-    models: BTreeSet<Import>,
+    models: Vec<&'a Import>,
+    validators: Vec<&'a Validator>,
+    enums: BTreeSet<String>,
+    error_sets: Vec<ErrorSet<'a>>,
+    bindings: Vec<ResponseBinding<'a>>,
     roots: BTreeSet<(String, String)>,
     signed_json: bool,
     binary: bool,
@@ -297,52 +315,279 @@ struct Response<'a> {
 }
 
 crate::expose!(Response<'_> {
-    common, fw, models, roots, signed_json, binary, uploads, masked, multipart, member_json,
+    common, fw, models, validators, enums, error_sets, bindings, roots, signed_json, binary, uploads, masked, multipart, member_json,
 });
 
-impl<'a> Response<'a> {
-    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>]) -> Result<Self, String> {
-        let mut models = BTreeSet::new();
-        let mut roots = BTreeSet::new();
-        for op in ops {
-            for id in op.response_models() {
-                let model = Import::new(v, id);
-                if !op.ws {
-                    let body = fields(v.shape(id))
-                        .filter(|(_, f)| f["traits"]["smithy.api#httpHeader"].is_null())
-                        .collect::<Vec<_>>();
-                    for &(key, field) in &body {
-                        let traits = &field["traits"];
-                        if !traits["smithplates.codegen.http#jsonRoot"].is_null()
-                            || !traits["smithy.api#httpPayload"].is_null()
-                        {
-                            if body.len() != 1 {
-                                return Err(format!(
-                                    "{}: a JSON root must be the only response body member",
-                                    op.name
-                                ));
-                            }
-                            roots.insert((
-                                literal(&model.class_name),
-                                literal(json_name(key, field)),
-                            ));
-                        }
-                    }
-                }
-                models.insert(model);
-            }
+struct Validator {
+    source: Import,
+    type_name: String,
+    model: String,
+    mapping: String,
+    function: String,
+    import: Option<String>,
+    is_enum: bool,
+}
+
+crate::expose!(Validator {
+    source,
+    type_name,
+    model,
+    mapping,
+    function,
+    import,
+    is_enum
+});
+
+impl Validator {
+    fn new(v: &View<'_>, common: &Common<'_>, fw: &mut Framework, id: &str) -> Self {
+        let mut reserve = |base: &str| {
+            let symbol = fw.fresh(base);
+            fw.reserved.insert(symbol.clone());
+            symbol
+        };
+        let source = Import::new(v, id);
+        // Keep Python's special module names out of the response module's globals.
+        let model = if source.class_name.starts_with("__") {
+            reserve(&format!("_model{}", source.class_name))
+        } else {
+            reserve(&source.class_name)
+        };
+        let mapping = reserve(&format!("_v_{model}"));
+        let kind = v.shape(id)["type"].as_str();
+        let is_enum = matches!(kind, Some("enum" | "intEnum"));
+        let function = if is_enum || kind == Some("union") {
+            reserve(&common.validator_name(&model))
+        } else {
+            format!("{model}.model_validate")
+        };
+        let import = (kind == Some("union")).then(|| {
+            let suffix = crate::py_models::union_suffix(v, id);
+            format!(
+                "from {} import validate_{suffix} as {function}",
+                source.module
+            )
+        });
+        Self {
+            source,
+            model,
+            type_name: crate::py_bindings::response_key(v, id).to_owned(),
+            mapping,
+            function,
+            import,
+            is_enum,
         }
-        let fw = Framework {
-            reserved: models
-                .iter()
-                .map(|model| model.class_name.clone())
+    }
+}
+
+struct ErrorSet<'a> {
+    model: String,
+    mapping: String,
+    validators: Vec<&'a Validator>,
+}
+
+crate::expose!(ErrorSet<'_> { model, mapping, validators });
+
+struct ResponseBinding<'a> {
+    method: &'a str,
+    alias: Option<&'a str>,
+    decoder: Rc<Decoder<'a>>,
+}
+
+// Keep the decoder fields available directly on each external template binding.
+impl<'a> std::ops::Deref for ResponseBinding<'a> {
+    type Target = Decoder<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.decoder
+    }
+}
+
+struct Decoder<'a> {
+    annotation: String,
+    validators: Vec<&'a Validator>,
+    infer: bool,
+    mapping: String,
+    empty: bool,
+    blob_status: Option<u64>,
+}
+
+crate::expose!(ResponseBinding<'_> {
+    method,
+    alias,
+    annotation,
+    validators,
+    infer,
+    mapping,
+    empty,
+    blob_status
+});
+
+impl<'a> Decoder<'a> {
+    fn new(
+        op: &Operation<'_>,
+        models: &'a BTreeMap<&str, Validator>,
+        empty_map: &str,
+        errors: Option<&ErrorSet<'a>>,
+    ) -> Self {
+        let success = op.success_model().into_iter();
+        let mut validators = Vec::with_capacity(success.len() + op.errors.len());
+        validators.extend(success.map(|id| &models[id]));
+        if errors.is_none() {
+            validators.extend(op.errors.iter().map(|id| &models[*id]));
+        }
+        let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
+        let empty = op.empty_response();
+        let types = blob_status
+            .iter()
+            .map(|_| "bytes".to_owned())
+            .chain(validators.iter().map(|v| v.model.clone()))
+            .chain(errors.map(|e| e.model.clone()));
+        let annotation = op.response_type(types);
+        let entries: Vec<_> = validators
+            .iter()
+            .map(|v| v.mapping.as_str())
+            .chain(errors.map(|e| e.mapping.as_str()))
+            .chain(empty.then_some(empty_map))
+            .collect();
+        let mapping = match entries.as_slice() {
+            [] => "{}".to_owned(),
+            [one] => (*one).to_owned(),
+            _ => format!("{{**{}}}", entries.join(", **")),
+        };
+        // External pages still see every validator, in response order.
+        if let Some(errors) = errors {
+            validators.extend_from_slice(&errors.validators);
+        }
+        Self {
+            annotation,
+            infer: entries.len() == 1 && blob_status.is_none(),
+            mapping,
+            validators,
+            empty,
+            blob_status,
+        }
+    }
+}
+
+fn response_bindings<'a>(
+    v: &View<'_>,
+    parsed: impl Iterator<Item = &'a Operation<'a>>,
+    validators: &'a BTreeMap<&str, Validator>,
+    fw: &Framework,
+) -> Result<(Vec<ResponseBinding<'a>>, Vec<ErrorSet<'a>>), String> {
+    let mut first = BTreeMap::new();
+    let mut contracts = Vec::new();
+    let mut uses = BTreeMap::new();
+    for op in parsed {
+        // Error IDs already include service errors in registry order.
+        let key = (
+            response::success(v, op.output, op.status, op.ws)?,
+            op.response.map(|b| b.streaming),
+            op.extra_204(),
+            &op.errors,
+        );
+        let original = *first.entry(key).or_insert_with(|| {
+            if op.errors.len() > 1 {
+                *uses.entry(&op.errors).or_insert(0) += 1;
+            }
+            contracts.len()
+        });
+        contracts.push((op, original));
+    }
+    let error_sets: BTreeMap<_, _> = uses
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .enumerate()
+        .map(|(index, (ids, _))| {
+            let group = ErrorSet {
+                model: fw.fresh(&format!("_Errors{index}")),
+                mapping: fw.fresh(&format!("_errors{index}")),
+                validators: ids.iter().map(|id| &validators[id]).collect(),
+            };
+            (ids, group)
+        })
+        .collect();
+    let empty_map = fw.fresh("_empty");
+    let mut bindings: Vec<ResponseBinding<'_>> = Vec::with_capacity(contracts.len());
+    for (op, original) in contracts {
+        let (alias, decoder) = if let Some(binding) = bindings.get(original) {
+            (Some(binding.method), Rc::clone(&binding.decoder))
+        } else {
+            let errors = error_sets.get(&op.errors);
+            (
+                None,
+                Rc::new(Decoder::new(op, validators, &empty_map, errors)),
+            )
+        };
+        bindings.push(ResponseBinding {
+            method: &op.method,
+            alias,
+            decoder,
+        });
+    }
+    Ok((bindings, error_sets.into_values().collect()))
+}
+
+impl Response<'_> {
+    fn render_page(
+        v: &View<'_>,
+        common: &Common<'_>,
+        ops: &[Operation<'_>],
+        programs: &mut Programs,
+    ) -> Result<String, String> {
+        let rest = ops.iter().filter(|op| !op.ws);
+        let parsed = rest.clone().filter(|op| op.parses_response());
+        // Keep fixed names in client_response.py free of model and validator aliases.
+        const FIXED: &str = "ClientResponseError ResponseBinding parse_client_response
+            body_adapter dump_members body_exclusions signed_json_bytes
+            _prepare_members _prepare_signed_json _client_call _client_failure
+            _prepare_request _parse_response _otel _otel_http
+            CancelledError Iterator contextmanager nullcontext math
+            Exception ValueError BaseException TimeoutError ConnectionError
+            bool bytes dict enumerate float frozenset getattr int isinstance list object
+            set str tuple type";
+        let mut fw = Framework {
+            reserved: FIXED
+                .split_ascii_whitespace()
+                .chain([common.library])
+                .map(str::to_owned)
+                .chain(parsed.clone().map(|op| common.binding_name(&op.method)))
                 .collect(),
         };
-        let rest = ops.iter().filter(|op| !op.ws);
-        Ok(Self {
+        let mut enums = BTreeSet::new();
+        let mut validators = BTreeMap::new();
+        let mut roots = BTreeSet::new();
+        // A shared REST and WebSocket output needs REST body validation.
+        for op in rest.clone().chain(ops.iter().filter(|op| op.ws)) {
+            for id in op.response_models() {
+                let Entry::Vacant(entry) = validators.entry(id) else {
+                    continue;
+                };
+                let validator = entry.insert(Validator::new(v, common, &mut fw, id));
+                if validator.is_enum {
+                    enums.insert(validator.type_name.clone());
+                }
+                if !op.ws
+                    && let Some(root) = json_root(v.shape(id), op.name)?
+                {
+                    roots.insert((literal(&validator.type_name), literal(root)));
+                }
+            }
+        }
+        let (bindings, error_sets) = response_bindings(v, parsed, &validators, &fw)?;
+        // Match route imports: loading __path__.py can block later subpackage imports.
+        let mut validators: Vec<_> = validators.values().collect();
+        validators.sort_by_key(|validator| &validator.source);
+        let mut models: Vec<_> = validators.iter().map(|v| &v.source).collect();
+        models.dedup();
+        let page = Response {
             common,
             fw,
             models,
+            enums,
+            validators,
+            error_sets,
+            bindings,
             roots,
             signed_json: rest.clone().any(Operation::signed_json),
             binary: rest
@@ -352,6 +597,30 @@ impl<'a> Response<'a> {
             masked: rest.clone().any(|op| op.masked),
             multipart: rest.clone().any(|op| op.multipart.is_some()),
             member_json: rest.clone().any(Operation::member_json),
-        })
+        };
+        programs.page(v, "httpx/client_response.txt", &page)
     }
+}
+
+fn json_root<'a>(shape: &'a Value, operation: &str) -> Result<Option<&'a str>, String> {
+    let mut root = None;
+    let mut members = 0;
+    for (key, field) in fields(shape) {
+        let traits = &field["traits"];
+        if !traits["smithy.api#httpHeader"].is_null() {
+            continue;
+        }
+        members += 1;
+        if !traits["smithplates.codegen.http#jsonRoot"].is_null()
+            || !traits["smithy.api#httpPayload"].is_null()
+        {
+            root = Some(json_name(key, field));
+        }
+    }
+    if root.is_some() && members != 1 {
+        return Err(format!(
+            "{operation}: a JSON root must be the only response body member"
+        ));
+    }
+    Ok(root)
 }

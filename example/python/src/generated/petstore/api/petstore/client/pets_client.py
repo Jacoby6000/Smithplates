@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone  # noqa: F401
-from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -14,9 +13,8 @@ from generated.petstore.api.create_pet_output import CreatePetOutput
 from generated.petstore.api.get_pet_output import GetPetOutput
 from generated.petstore.api.pet_location_redirect import PetLocationRedirect
 from generated.petstore.api.pet_not_found import PetNotFound
+from generated.petstore.api.petstore.client import client_response as _responses
 from generated.petstore.api.petstore.client.client_response import dump_members as _body_adapter
-from generated.petstore.api.petstore.client.client_response import parse_client_response
-from generated.petstore.api.petstore.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.petstore.api.update_pet_body import UpdatePetBody
 from generated.petstore.api.update_pet_output import UpdatePetOutput
 from generated.petstore.api.validation_error import ValidationError
@@ -40,101 +38,61 @@ class PetsApiClient:
     ) -> CreatePetOutput | ValidationError:
         """HTTP-facing petstore contract. Generated FastAPI routes call protocol implementations
         in `src/server` that delegate to generated `@sqlService` repositories."""
-        headers: dict[str, str] | None = None
 
         request_url = f"{self._base_url}/pets"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
             json=create_pet_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
-        return cast(
-            CreatePetOutput | ValidationError,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["create_pet"],
-            ),
-        )
+        return _responses.create_pet_binding.parse(response)
 
     async def delete_pet(
         self,
         pet_id: str,
     ) -> PetNotFound | None:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "DELETE",
             request_url,
-            headers=headers,
         )
-        return cast(
-            PetNotFound | None,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["delete_pet"],
-            ),
-        )
+        return _responses.delete_pet_binding.parse(response)
 
     async def get_pet(
         self,
         pet_id: str,
     ) -> GetPetOutput | PetNotFound:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
-        return cast(
-            GetPetOutput | PetNotFound,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["get_pet"],
-            ),
-        )
+        return _responses.get_pet_binding.parse(response)
 
     async def resolve_pet_location(
         self,
         pet_id: str,
     ) -> PetLocationRedirect | PetNotFound:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}/location"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
-        return cast(
-            PetLocationRedirect | PetNotFound,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["resolve_pet_location"],
-            ),
-        )
+        return _responses.resolve_pet_location_binding.parse(response)
 
     async def update_pet(
         self,
         pet_id: str,
         body: UpdatePetBody,
     ) -> UpdatePetOutput | PetNotFound | ValidationError:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "PUT",
             request_url,
-            headers=headers,
             json=_body_adapter(body, by_alias=True, exclude_none=True),
         )
-        return cast(
-            UpdatePetOutput | PetNotFound | ValidationError,
-            parse_client_response(
-                response,
-                OPERATION_HTTP_BINDINGS["update_pet"],
-            ),
-        )
+        return _responses.update_pet_binding.parse(response)

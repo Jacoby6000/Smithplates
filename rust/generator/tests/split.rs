@@ -214,6 +214,54 @@ fn unmatched_or_secondary_tags_emit_nothing_including_runtime_helpers() {
 }
 
 #[test]
+fn overlapping_client_outputs_keep_service_local_binding_names() {
+    let mut model = catalog();
+    let shapes = &mut model["shapes"];
+    shapes["stock#Archive"] = json!({
+        "type":"service","version":"1","traits":{"smithplates.codegen.http#httpService":{}},
+        "operations":[{"target":"stock#ReadStock"}]
+    });
+    shapes["stock#ReadStock"] = json!({
+        "type":"operation","output":{"target":"stock#list_items_binding"},
+        "traits":{"smithy.api#tags":["read"],"smithy.api#http":{"method":"GET","uri":"/stock"}}
+    });
+    shapes["stock#list_items_binding"] = json!({"type":"structure"});
+    let config = settings(json!([
+        {"targets":["client"],"sourceOutputDir":"out"},
+        {"targets":["client"],"sourceOutputDir":"out","services":["Catalog"]}
+    ]));
+    let files = generate(&model, &config, Path::new(".")).unwrap();
+    for module in ["read_client", "read_sync_client"] {
+        contains(
+            &files,
+            &format!("out/catalog/catalog/client/{module}.py"),
+            "_responses.list_items_binding.parse(",
+        );
+    }
+}
+
+#[test]
+fn client_keys_and_smithy_aliases_must_be_unique_across_tags() {
+    for (first, second, key) in [
+        ("Get_Url", "GetUrl", "get_url"),
+        ("Id", "id_", "id_"),
+        ("GetUrl", "get_url", "get_url"),
+    ] {
+        let mut model = catalog();
+        let shapes = &mut model["shapes"];
+        let (a, b) = (format!("catalog#{first}"), format!("catalog#{second}"));
+        shapes[&a] = shapes["catalog#Put"].clone();
+        shapes[&b] = shapes["catalog#ListItems"].clone();
+        shapes["catalog#Catalog"]["operations"] = json!([{"target":a},{"target":b}]);
+        let config = settings(json!([{"targets":["client"],"sourceOutputDir":"out"}]));
+        let error = generate(&model, &config, Path::new(".")).unwrap_err();
+        for text in [&format!("ambiguous Python operation key '{key}'"), &a, &b] {
+            assert!(error.message.contains(text), "{error}");
+        }
+    }
+}
+
+#[test]
 fn services_and_tags_intersect_before_computing_model_dependencies() {
     let mut model = catalog();
     model["shapes"]["stock#Inventory"] = json!({
@@ -294,7 +342,7 @@ fn package_overrides_are_local_to_the_entry_and_side() {
         contains(
             &files,
             &format!("{dir}/catalog/catalog/client/client_response.py"),
-            &format!("from {package}.catalog.model_validation import"),
+            &format!("from {package}.catalog.client.operation_bindings import"),
         );
     }
     contains(
@@ -311,7 +359,11 @@ fn service_package_override_preserves_model_and_runtime_import_roots() {
     config["python"]["http"]["rootNamespace"] = json!("app.v2");
     let files = render(&config);
     let response = "a/catalog/catalog/client/client_response.py";
-    contains(&files, response, "from sdk.catalog.model_validation import");
+    contains(
+        &files,
+        response,
+        "from sdk.catalog.client.operation_bindings import",
+    );
     contains(
         &files,
         response,

@@ -77,6 +77,7 @@ pub(super) struct Route<'a> {
     signed_json: bool,
     masked: bool,
     member_json: bool,
+    has_bindings: bool,
     cast: bool,
     headers: String,
     url: String,
@@ -88,7 +89,7 @@ pub(super) struct Route<'a> {
 
 crate::expose!(Route<'_> {
     common, mode, fw, models, class_name, methods, uploads, downloads, decimal, datetime, query,
-    encode_query, path_labels, uses_auth, signed, signed_json, masked, member_json, cast, headers,
+    encode_query, path_labels, uses_auth, signed, signed_json, masked, member_json, has_bindings, cast, headers,
     url, content, request, indent, pad,
 });
 
@@ -109,11 +110,13 @@ struct Method {
     omitted: String,
     optional_blob: bool,
     media: Option<String>,
+    needs_headers: bool,
     header_lines: String,
     path_lines: String,
     query_lines: String,
     upload: bool,
     download: bool,
+    parses_response: bool,
     multipart: bool,
     argument: String,
     blob_arg: String,
@@ -137,11 +140,13 @@ crate::expose!(Method {
     omitted,
     optional_blob,
     media,
+    needs_headers,
     header_lines,
     path_lines,
     query_lines,
     upload,
     download,
+    parses_response,
     multipart,
     argument,
     blob_arg,
@@ -203,6 +208,7 @@ pub(super) fn client<'a>(
         signed_json: rest.clone().any(Operation::signed_json),
         masked: rest.clone().any(|op| op.masked),
         member_json: rest.clone().any(Operation::member_json),
+        has_bindings: rest.clone().any(Operation::parses_response),
         cast: !methods.is_empty(),
         headers: fw.local("headers"),
         url: fw.local("request_url"),
@@ -431,27 +437,16 @@ impl Operation<'_> {
             String::new()
         };
         let iterator = fw.local(mode.iterator);
-        let mut results = Vec::new();
-        if let Some(id) = self.success {
-            results.push(match self.response {
-                Some(b) if b.streaming => format!("{iterator}[bytes]"),
-                Some(_) => "bytes".to_owned(),
-                None => v.strategy.class(name(id)),
-            });
-        }
-        for id in &self.errors {
-            let ty = v.strategy.class(name(id));
-            if !results.contains(&ty) {
-                results.push(ty);
+        let blob = self.response.map(|b| {
+            let bytes = fw.local("bytes");
+            if b.streaming {
+                format!("{iterator}[{bytes}]")
+            } else {
+                bytes
             }
-        }
-        if self.success.is_none()
-            || (self.status != 204
-                && !self.traits["smithplates.codegen.http#emptySuccess"].is_null())
-        {
-            results.push("None".into());
-        }
-        let result_type = fw.annotation(&results.join(" | "));
+        });
+        let models = self.response_models().map(|id| v.strategy.class(name(id)));
+        let result_type = self.response_type(blob.into_iter().chain(models));
         let annotation = if self.download() {
             format!("{iterator}[{result_type}]")
         } else {
@@ -479,6 +474,7 @@ impl Operation<'_> {
                 .is_some_and(|s| self.uri.contains(&format!("{{{s}}}"))),
             blob: self.request.is_some(),
             body,
+            needs_headers: self.auth || self.has(Binding::Header) || media.is_some(),
             media,
             omitted: first
                 .filter(|m| m.defaulted)
@@ -490,10 +486,11 @@ impl Operation<'_> {
             query_lines: self.query(v, fw, url_line),
             upload: self.upload(),
             download: self.download(),
+            parses_response: self.parses_response(),
             multipart: self.multipart.is_some(),
             argument,
             blob_arg,
-            // Keep the flag for external pages. The shared parser returns object for every route.
+            // Legacy external pages still use the dynamic parser.
             cast: true,
         })
     }
@@ -609,8 +606,6 @@ impl Operation<'_> {
         }
         let mapping = self.query_mapping();
         let params = fw.local("query_params");
-        let item = fw.local("value");
-        let epoch_item = fw.local("epoch_value");
         let mut lines = vec![if mapping {
             format!("        {params}: dict[str, list[str]] = {{}}")
         } else {
@@ -621,14 +616,7 @@ impl Operation<'_> {
             let param = &m.param;
             let list = v.shape(target(m.field))["type"] == "list";
             let timestamp = m.timestamp(v);
-            // Python loop variables share the method scope. Keep floats separate from datetimes.
-            let value = if !list {
-                param
-            } else if timestamp == Some("epoch-seconds") {
-                &epoch_item
-            } else {
-                &item
-            };
+            let value = if list { "value" } else { param };
             let args = match timestamp {
                 Some(t @ ("epoch-seconds" | "http-date")) => {
                     format!("{value}, timestamp_format=\"{t}\"")
@@ -650,8 +638,9 @@ impl Operation<'_> {
                 };
                 lines.push(format!("{pad}{params}[{key}] = [{values}]"));
             } else if list {
-                lines.push(format!("{pad}for {value} in {param}:"));
-                lines.push(format!("{pad}    {params}.append(({key}, {serialized}))"));
+                lines.push(format!(
+                    "{pad}{params}.extend(\n{pad}    ({key}, {serialized}) for value in {param}\n{pad})"
+                ));
             } else {
                 lines.push(format!(
                     "{pad}{params}.append(\n{pad}    ({key}, {serialized})\n{pad})"
@@ -669,6 +658,7 @@ impl Operation<'_> {
             lines.push(format!("        apply_operation_auth(\n            OPERATION_AUTH_BINDINGS[\"{}\"],\n            self._auth_provider,\n            {},\n            {auth},\n        )", self.method, fw.local("headers")));
             if mapping {
                 let key = fw.local("auth_key");
+                let item = fw.local("value");
                 lines.push(format!("        for {key}, {item} in {auth}:\n            {params}.setdefault({key}, []).append({item})"));
             }
         }
