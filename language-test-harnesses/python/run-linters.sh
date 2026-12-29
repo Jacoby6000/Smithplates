@@ -46,7 +46,7 @@ collect_sql_files() {
     fi
   done
   find "$root" -maxdepth 1 -name '*.py' -type f || return 1
-  find "$test_dir" "$case_dir" -maxdepth 1 -name 'test_*.py' -type f
+  find "$test_dir" "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f
 }
 
 run_variant_linters() {

@@ -28,7 +28,7 @@ expect_failure() {
 
 cat >bin/uv <<'EOF'
 #!/usr/bin/env bash
-if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/$FAIL_CASE/"* ]]; then
+if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/$FAIL_CASE"* ]]; then
   echo "failed: $FAIL_STAGE" >&2
   exit 1
 fi
@@ -88,6 +88,10 @@ expect_failure 'no Python HTTP cases' env SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo 
 export SMITHYSTACHE_PYTHON_SERVICE_TYPE=db
 "$python/run-tests.sh"
 SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+mv "${sql%/expected}" linked-case
+ln -s "$work/linked-case" "${sql%/expected}"
+touch linked-case/test_migrations.py
+expect_failure 'failed: mypy' env FAIL_CASE=test_migrations.py FAIL_STAGE=mypy "$python/run-linters.sh"
 mkdir -p "$sql/src/generated/demo/postgres"
 touch "$sql/src/generated/demo/postgres/unsupported.md"
 expect_failure 'no Python SQL variants for postgres' "$python/run-tests.sh"
