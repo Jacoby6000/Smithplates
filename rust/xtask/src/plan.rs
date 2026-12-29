@@ -58,6 +58,7 @@ pub fn actions(spec: &str) -> Result<Vec<Action>, String> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Task {
+    Docs,
     Generator(Action),
     BuildCli,
     Project,
@@ -151,6 +152,7 @@ impl Plan {
         let mut tools = BTreeSet::from(["cargo", "rustc"]);
         for task in &self.tasks {
             match task {
+                Docs => tools.extend(["java", "smithy", "uv", "python3", "git", "bash"]),
                 Generator(Action::Lint) => tools.extend(["rustfmt", "cargo-clippy"]),
                 Generator(Action::Test) | BuildCli => (),
                 Project => {

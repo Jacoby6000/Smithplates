@@ -26,6 +26,19 @@ For example, `./validate lint --target typescript` checks tracked fixtures;
 The default runs both. [PowerShell](../../validate.ps1) forwards to Bash,
 for example `.\validate.ps1 -Target generator`.
 
+Preview without regenerating files with `./validate --dry-run --target python`.
+From `rust/`, `cargo xtask validate` accepts the same actions and targets.
+Use `cargo xtask doctor --target python` to check the commands on `PATH`.
+The default backend uses local tools. Set `SMITHYSTACHE_VALIDATE_BACKEND`
+to `nix` or `docker` to run `./validate` in that environment. Only database
+and telemetry testing that needs PostgreSQL requests the Docker socket.
+
+From `rust/`, `cargo xtask golden 'python/sql-enums'` compares one fixture.
+`cargo xtask examples build python` regenerates a project; `cargo xtask examples
+check python` also builds the reference client, lints and runs tests. Set
+`SMITHPLATES_BIN` to an absolute executable for `examples` or `docs`.
+`validate` and `golden` always use the checkout's generator.
+
 ## Unit tests
 
 Run one line from `rust/`. Module filters select library tests; `--test`

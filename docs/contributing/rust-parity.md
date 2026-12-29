@@ -164,8 +164,7 @@ example/tests/run-tests.sh openapi-reference-python python
 ```
 
 [CI](../../.github/workflows/rust-generator.yml) selects the packaged CLI,
-runs `scripts/run-example-linters.sh all`, then
-`SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 scripts/run-example-tests.sh all` and
+runs `(cd rust && cargo xtask examples check all)`, then
 `example/tests/run-tests.sh typescript python`. The [Python harness](../../example-harnesses/python/run-tests.sh)
 already exercises both Python clients. Compare fresh exports with
 `openapi/openapi.json`, not the pin's obsolete `out/` export, which lacks
@@ -332,8 +331,7 @@ sbtn smithplatesSqlDdlRendererPostgresIt/test
 ./validate --target rust
 ./language-test-harnesses/python-otel/run-tests.sh
 ./scripts/run-example-build.sh all
-./scripts/run-example-linters.sh all
-SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 ./scripts/run-example-tests.sh all
+(cd rust && cargo xtask examples check all)
 ./example/tests/run-tests.sh typescript python
 ```
 

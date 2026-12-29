@@ -52,7 +52,7 @@ the root `testOutputDir/conftest.py` when generated. See the
 
 ## Execute generated code
 
-[`scripts/run-tests.sh`](../scripts/run-tests.sh) passes complete comparison
+[The task runner](../rust/xtask/) passes complete comparison
 reports to the [isolated harness runner](../scripts/rust-parity/run-harnesses.sh).
 Use `./validate --target templates` for all suites, or select `python`,
 `typescript` or `rust`. Python includes a separate OpenTelemetry build.
