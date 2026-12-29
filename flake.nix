@@ -25,9 +25,10 @@
           exec ${cs}/bin/cs "$@"
         '';
 
+        smithyVersion = pkgs.lib.removeSuffix "\n" (builtins.readFile ./scripts/lib/smithy-version);
         smithy = pkgs.writeShellScriptBin "smithy" ''
           set -euo pipefail
-          classpath=$(${cs}/bin/cs fetch --classpath software.amazon.smithy:smithy-cli:1.71.0)
+          classpath=$(${cs}/bin/cs fetch --classpath software.amazon.smithy:smithy-cli:${smithyVersion})
           exec ${jdk}/bin/java -cp "$classpath" software.amazon.smithy.cli.SmithyCli "$@"
         '';
 
