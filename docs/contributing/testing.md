@@ -114,6 +114,10 @@ any new, changed or missing files rather than accepting regeneration by default.
 
 ## Checks outside the default suite
 
+For validation script changes, run `bash scripts/tests/validation.sh`.
+It uses temporary fixtures and stub tools to check failure handling,
+empty selections and missing example linters.
+
 Run [host comparisons](rust-generator.md#host-checks), [tutorials](docs-maintenance.md#run-the-tutorials)
 and [offline installation](rust-distribution.md) separately. To reproduce
 a packaged CLI failure, use the same executable, inputs and environment
