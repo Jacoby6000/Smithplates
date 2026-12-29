@@ -152,7 +152,7 @@ echo tracked > staged
 touch untracked
 git add staged
 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=init.defaultObjectFormat GIT_CONFIG_VALUE_0=sha256 \
-  GIT_CONFIG_KEY_1=init.defaultRefFormat GIT_CONFIG_VALUE_1=reftable \
+  GIT_CONFIG_KEY_1=init.defaultRefFormat GIT_CONFIG_VALUE_1=reftable GIT_DEFAULT_REF_FORMAT=reftable \
   bash scripts/tests/docker-dev-shell.sh
 snapshot=$(sed -n 's|/\.git:/smithystache-git:ro$||p' "$tmp/run")
 [[ -n "$snapshot" && ! -e "$snapshot" && $(<"$tmp/gitfile") == 'gitdir: /smithystache-git' ]]

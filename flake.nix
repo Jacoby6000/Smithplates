@@ -40,7 +40,7 @@
           export SMITHYSTACHE_VALIDATE_BACKEND=nix
           target="''${1:-all}"
           # The Nix apps have always left Petstore files intact.
-          if [[ $target == all ]]; then target=core; fi
+          if [[ ''${target,,} == all ]]; then target=core; fi
           exec ./validate ${if name == "run-linters" then "lint" else "test"} --target "$target"
         '';
         runners = pkgs.lib.genAttrs [ "run-linters" "run-tests" ] runner;
