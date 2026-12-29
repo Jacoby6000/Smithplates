@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Benchmark and rollback tests read the pinned reference and migration commits.
+          fetch-depth: 0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -30,10 +32,6 @@ jobs:
           node-version: 22
       - name: Install test dependencies
         run: |
-          # Use the verified launcher directly. No app catalog or second launcher.
-          mkdir -p "$RUNNER_TEMP/bin"
-          ln -s "$(command -v cs)" "$RUNNER_TEMP/bin/coursier"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y bubblewrap jq
           if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
@@ -47,64 +45,9 @@ jobs:
       - name: Install the workspace toolchain
         working-directory: rust
         run: rustup toolchain install --no-self-update
-      - name: Check the contributor task runner
+      - name: Verify the generator, fixtures, Java host, installation and examples
         working-directory: rust
-        run: |
-          cargo fmt --manifest-path xtask/Cargo.toml --check
-          cargo clippy --manifest-path xtask/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path xtask/Cargo.toml --locked
-      - name: Check the workspace and all bundled templates
-        working-directory: rust
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo build --locked --bin smithplates
-          cargo run --locked -p smithplates --example embed
-      - name: Audit v0.12.1 references and check native and stdin results against Scala goldens
-        shell: bash
-        run: |
-          bash scripts/tests/preparation.sh
-          python3 -B scripts/benchmark/test_scale.py
-          scripts/parity/project.sh
-          report=$(mktemp -d "$PWD/rust/target/comparison.XXXXXXXX")/report
-          scripts/parity/compare.sh --report-dir "$report"
-          echo "REPORT=$report" >> "$GITHUB_ENV"
-          cd rust
-          cargo test --locked --test embedding -- --ignored
-      - name: Exercise Java Smithy projections and edited overrides
-        working-directory: rust
-        run: |
-          source ../scripts/lib/resolve-smithy-build-versions.sh "$PWD/.."
-          CLASSPATH=$(smithy_classpath smithy-cli)
-          export CLASSPATH
-          export SMITHY_BIN="$PWD/target/smithy-java"
-          cat > "$SMITHY_BIN" <<'SH'
-          #!/bin/sh
-          exec java -cp "$CLASSPATH" software.amazon.smithy.cli.SmithyCli "$@"
-          SH
-          chmod +x "$SMITHY_BIN"
-          cargo test --locked --test cli -- --ignored
-          cd ..
-          scripts/java/smoke.py
-          scripts/java/smoke.py --variants
-          bash scripts/docs/check-docs.sh
-      - name: Execute freshly generated Python, telemetry, TypeScript and Rust
-        run: scripts/parity/run-harnesses.sh "$REPORT"
-      - name: Verify installation, template edits and all projections offline
-        run: |
-          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/test_manifest.py
-          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/package.py --verify --manifest
-          scripts/distribution/check-fixtures.sh
-      - name: Rebuild and test Petstore with the packaged executable and OpenAPI Generator
-        run: |
-          install=$(mktemp -d)
-          tar -xzf rust/target/dist/*-x86_64-unknown-linux-gnu.tar.gz --strip-components=1 -C "$install"
-          export SMITHPLATES_BIN="$install/bin/smithplates"
-          (cd rust && cargo xtask examples check all)
-          python3 scripts/parity/audit-baseline.py
-          git diff --exit-code -- example
-          (cd example/tests && ./run-tests.sh typescript python)
+        run: cargo xtask ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smithplates-linux-x86_64-${{ github.sha }}
