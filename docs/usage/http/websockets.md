@@ -141,13 +141,31 @@ context manager, call `await conn.close()`. Invalid JSON or a failed
 [request check](../http-plugin.md#python-request-validation) after acceptance
 closes the socket with code 1008 and no reason.
 
-For an anonymous [TypeScript client](../typescript.md), import
-`ChatApiWebsocketClient` from `generated/example/chatApi/clients/websocketClient`.
-Call `new ChatApiWebsocketClient(socketUrl).connectChatStream()` with a URL
-**string**. Register `onMessage`, `onClose` and `onError`; each returns an
-unsubscribe function. `onError` receives the native browser `Event`.
-Use `send` only when the connection is open. Call `close()` when finished.
-Your application decides when to reconnect.
+For an anonymous [TypeScript client](../typescript.md), `connectChatStream()`
+returns immediately and doesn't expose the browser's `open` event. To send
+the first message, open a native socket and wrap it in the generated
+connection. Pass the full URL, including `/chat`, to `checkChat`:
+
+```ts
+import { ChatStreamConnection } from "generated/example/chatApi/clients/websocketClient";
+
+export function checkChat(url: string) {
+  const socket = new WebSocket(url);
+  socket.addEventListener("error", console.error);
+  socket.addEventListener("open", () => {
+    const chat = new ChatStreamConnection(socket);
+    chat.onMessage(({ reply }) => {
+      chat.close();
+      console.assert(reply === "hello", reply);
+    });
+    chat.send({ text: "hello" });
+  });
+}
+```
+
+`onMessage`, `onClose` and `onError` each return an unsubscribe function.
+`onError` receives the native browser `Event`. Your application decides
+when to reconnect.
 
 ## Tracing and OpenAPI
 

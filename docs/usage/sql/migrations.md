@@ -23,7 +23,10 @@ For Python, pass the snapshot directory to [SqliteMigrationService](../../tutori
 or `PsycopgMigrationService`. Call `await service.migrate_all()` and commit.
 Check `_smithplates_migrations` for one row with `version = 'v1'`, a schema
 hash and an application time. Later calls check drift but ignore additional
-files. See [default runner limits](../support.md#migrations).
+files. The default PostgreSQL runner checks columns and indexes only in
+`public`. Changes in another schema can go undetected. For a new database
+in a different schema, the [ordered runner](#ordered-migrations) checks
+`current_schema()`. See [default runner limits](../support.md#migrations).
 
 ## Forward migrations
 
