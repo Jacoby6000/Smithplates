@@ -316,7 +316,9 @@ def compare(run, case):
 def summarize(rows):
     hashes = {row["output"].get("sha256") for row in rows}
     logs = {row["log_sha256"] for row in rows}
-    if len(hashes) != 1 or None in hashes or len(logs) != 1 or any(row["exit"] for row in rows):
+    if len(hashes) != 1 or None in hashes or any(row["exit"] for row in rows):
+        return None
+    if len(logs) != 1 or hashlib.sha256(b"").hexdigest() in logs:
         return None
     return {
         key: {"min": min(data), "median": statistics.median(data), "max": max(data)}

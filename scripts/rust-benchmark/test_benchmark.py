@@ -31,6 +31,9 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(bench.summarize([first, second])["ms"], {"min": 1, "median": 2, "max": 3})
         for change in [{"exit": 1}, {"output": {}}, {"output": {"sha256": "two"}}, {"log_sha256": "warning"}]:
             self.assertIsNone(bench.summarize([first, {**second, **change}]))
+        log = self.run_dir / "build.log"
+        log.touch()
+        self.assertIsNone(bench.summarize([{**row, "log_sha256": bench.sha(log)} for row in (first, second)]))
 
     def test_only_reviewed_unused_extension_on_pinned_fixture(self):
         settings = bench.inputs(self.run_dir)
