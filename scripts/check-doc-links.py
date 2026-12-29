@@ -4,6 +4,7 @@
 from functools import cache
 from pathlib import Path
 import re
+import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,8 +45,17 @@ def check(path):
 
 
 if __name__ == "__main__":
-    guides = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "CHANGELOG.md")]
-    guides.extend(sorted((ROOT / "docs").rglob("*.md")))
+    # Limit discovery to project files. Example builds and test runs create
+    # whole dependency trees with their own READMEs.
+    paths = subprocess.check_output(
+        [
+            "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+            "--", "*.md",
+            ":!**/generated/**", ":!**/expected/**", ":!.cursor/**",
+        ],
+        cwd=ROOT,
+    )
+    guides = [ROOT / name for name in paths.decode().split("\0") if name]
     errors = [error for guide in guides for error in check(guide)]
     if errors:
         raise SystemExit("\n".join(errors))
