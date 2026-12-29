@@ -118,7 +118,9 @@ pub fn run(plan: &Plan, installed: Option<OsString>) -> Result {
                     "language-test-harnesses/{name}/{}",
                     runner(action)
                 ));
-                cmd.env_remove("SMITHYSTACHE_PYTHON_SERVICE_TYPE")
+                // Tracked SQL tests invoke the CLI from the harness directory.
+                cmd.env("SMITHPLATES_BIN", root().join(local))
+                    .env_remove("SMITHYSTACHE_PYTHON_SERVICE_TYPE")
                     .env_remove("SMITHYSTACHE_PYTHON_IMPL");
                 if lang == "python/db" {
                     cmd.env("SMITHYSTACHE_PYTHON_SERVICE_TYPE", "db");

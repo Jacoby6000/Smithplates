@@ -126,3 +126,20 @@ status=0
 [[ $(cargo xtask socket test --target python/db/sqlite) == none ]]
 [[ $(cargo xtask socket --dry-run) == none ]]
 echo 'PASS required example linters, nested exit status and socket selection'
+
+# The tracked migration tests invoke the checkout CLI after changing directories.
+mkdir -p ../scripts/parity target/debug
+cp ../bin/pass ../bin/cargo
+cp ../bin/pass ../scripts/parity/project.sh
+cp ../bin/pass ../scripts/parity/compare.sh
+cp ../bin/pass target/debug/smithplates
+cat >../language-test-harnesses/python/run-tests.sh <<'EOF'
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+[[ $SMITHYSTACHE_PYTHON_IMPL == sqlite ]]
+[[ $SMITHPLATES_BIN -ef ../../rust/target/debug/smithplates ]]
+"$SMITHPLATES_BIN" --version
+EOF
+"$CARGO_TARGET_DIR/debug/xtask" validate test --target python/db/sqlite
+echo 'PASS checkout CLI in the tracked SQL harness'
