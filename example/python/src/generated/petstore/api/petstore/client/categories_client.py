@@ -28,12 +28,10 @@ class CategoriesApiClient:
         self,
         category_id: str,
     ) -> GetCategoryOutput | CategoryNotFound:
-        headers: dict[str, str] | None = None
         _encoded_category_id = _encode_path_label(category_id)
         request_url = f"{self._base_url}/categories/{_encoded_category_id}"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
         return _responses.get_category_binding.parse(response)

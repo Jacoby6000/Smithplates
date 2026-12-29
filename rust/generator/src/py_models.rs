@@ -583,7 +583,6 @@ impl<'a> Module<'a> {
             .iter()
             .map(|v| v.field.clone())
             .collect::<Vec<_>>();
-        let suffix = self.v.strategy.member(name(self.id));
         programs
             .page(
                 self.v,
@@ -598,11 +597,19 @@ impl<'a> Module<'a> {
                     request_name: &self.validation.export,
                     request: union_alias(&requests),
                     adapter: self.fw("TypeAdapter"),
-                    suffix: suffix.strip_suffix('_').unwrap_or(&suffix),
+                    suffix: &union_suffix(self.v, self.id),
                 },
             )
             .map(|body| body + "\n")
     }
+}
+
+pub(crate) fn union_suffix(v: &View<'_>, id: &str) -> String {
+    let mut suffix = v.strategy.member(name(id));
+    if suffix.ends_with('_') {
+        suffix.pop();
+    }
+    suffix
 }
 
 fn union_alias(names: &[String]) -> String {

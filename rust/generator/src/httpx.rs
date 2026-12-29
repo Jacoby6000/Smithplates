@@ -2,7 +2,7 @@
 use crate::{View, external::Programs, name, namespace};
 use askama::Template;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 mod bindings;
 mod route;
@@ -26,10 +26,7 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
             let page = Registry::new(v, &common, &operations, signed);
             programs.page(v, "httpx/client_registry.txt", &page)
         }
-        "client_response.ssp" => {
-            let page = Response::new(v, &common, &operations)?;
-            programs.page(v, "httpx/client_response.txt", &page)
-        }
+        "client_response.ssp" => Response::render_page(v, &common, &operations, programs),
         "websocket_client.ssp" => {
             let page = websocket::client(v, &common, &operations);
             programs.page(v, "httpx/websocket_client.txt", &page)
@@ -50,7 +47,6 @@ struct Common<'a> {
     auth: bool,
     library: &'a str,
     sync: bool,
-    response_names: Framework,
     telemetry: Telemetry,
 }
 
@@ -94,15 +90,6 @@ impl<'a> Common<'a> {
             auth,
             library,
             sync: v.template.starts_with("httpx/sync_"),
-            // Route pages see one tag, while client_response sees the whole service.
-            // Both receive the same reachable model set.
-            response_names: Framework {
-                reserved: v
-                    .models
-                    .iter()
-                    .map(|id| v.strategy.class(name(id)))
-                    .collect(),
-            },
             telemetry: Telemetry {
                 enabled: traces || metrics,
                 traces,
@@ -117,12 +104,11 @@ impl<'a> Common<'a> {
     }
 
     fn binding_name(&self, method: &str) -> String {
-        self.response_names.fresh(&format!("{method}_binding"))
+        format!("{method}_binding")
     }
 
     fn validator_name(&self, model: &str) -> String {
-        self.response_names
-            .fresh(&format!("_validate_{model}_response"))
+        format!("_validate_{model}_response")
     }
 }
 
@@ -305,10 +291,10 @@ impl<'a> Registry<'a> {
 struct Response<'a> {
     common: &'a Common<'a>,
     fw: Framework,
-    models: BTreeSet<Import>,
-    validators: Vec<Validator>,
+    models: BTreeSet<&'a Import>,
+    validators: Vec<&'a Validator>,
     enums: BTreeSet<String>,
-    bindings: Vec<ResponseBinding>,
+    bindings: Vec<ResponseBinding<'a>>,
     roots: BTreeSet<(String, String)>,
     signed_json: bool,
     binary: bool,
@@ -323,68 +309,101 @@ crate::expose!(Response<'_> {
 });
 
 struct Validator {
+    source: Import,
+    type_name: String,
     model: String,
+    mapping: String,
     function: String,
     import: Option<String>,
+    is_enum: bool,
 }
 
 crate::expose!(Validator {
+    source,
+    type_name,
     model,
+    mapping,
     function,
-    import
+    import,
+    is_enum
 });
 
 impl Validator {
-    fn new(v: &View<'_>, common: &Common<'_>, id: &str) -> Self {
-        let model = v.strategy.class(name(id));
-        let (function, import) = match v.shape(id)["type"].as_str() {
-            Some("union") => {
-                let suffix = v.strategy.member(name(id));
-                let suffix = suffix.strip_suffix('_').unwrap_or(&suffix);
-                let module = Import::new(v, id).module;
-                // Operation constants end in _binding, as can union validator names.
-                let alias = common.validator_name(&model);
-                let import = format!("from {module} import validate_{suffix} as {alias}");
-                (alias, Some(import))
-            }
-            Some("enum" | "intEnum") => (common.validator_name(&model), None),
-            _ => (format!("{model}.model_validate"), None),
+    fn new(v: &View<'_>, common: &Common<'_>, fw: &mut Framework, id: &str) -> Self {
+        let mut reserve = |base: &str| {
+            let symbol = fw.fresh(base);
+            fw.reserved.insert(symbol.clone());
+            symbol
         };
+        let source = Import::new(v, id);
+        let model = reserve(&source.class_name);
+        let mapping = reserve(&format!("_v_{model}"));
+        let kind = v.shape(id)["type"].as_str();
+        let is_enum = matches!(kind, Some("enum" | "intEnum"));
+        let function = if is_enum || kind == Some("union") {
+            reserve(&common.validator_name(&model))
+        } else {
+            format!("{model}.model_validate")
+        };
+        let import = (kind == Some("union")).then(|| {
+            let suffix = crate::py_models::union_suffix(v, id);
+            format!(
+                "from {} import validate_{suffix} as {function}",
+                source.module
+            )
+        });
         Self {
+            source,
             model,
+            type_name: name(id).to_owned(),
+            mapping,
             function,
             import,
+            is_enum,
         }
     }
 }
 
-struct ResponseBinding {
+struct ResponseBinding<'a> {
     method: String,
     annotation: String,
-    validators: Vec<Validator>,
+    validators: Vec<&'a Validator>,
+    infer: bool,
+    mapping: String,
     empty: bool,
     blob_status: Option<u64>,
 }
 
-crate::expose!(ResponseBinding {
+crate::expose!(ResponseBinding<'_> {
     method,
     annotation,
     validators,
+    infer,
+    mapping,
     empty,
     blob_status
 });
 
-impl ResponseBinding {
-    fn new(v: &View<'_>, common: &Common<'_>, op: &Operation<'_>) -> Self {
-        let validators: Vec<_> = op
-            .response_models()
-            .map(|id| Validator::new(v, common, id))
-            .collect();
+impl<'a> ResponseBinding<'a> {
+    fn new(op: &Operation<'_>, models: &'a BTreeMap<&str, Validator>, empty_map: &str) -> Self {
+        let validators: Vec<_> = op.response_models().map(|id| &models[id]).collect();
         let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
         let empty = op.empty_response();
+        let entries: Vec<_> = validators
+            .iter()
+            .map(|v| v.mapping.as_str())
+            .chain(empty.then_some(empty_map))
+            .collect();
+        let mapping = match entries.as_slice() {
+            [] => "{}".to_owned(),
+            [one] => (*one).to_owned(),
+            _ => format!("{{**{}}}", entries.join(", **")),
+        };
         Self {
             method: op.method.clone(),
-            annotation: op.response_type(v, None),
+            annotation: op.response_type(|id| models[id].model.clone(), None),
+            infer: entries.len() == 1 && blob_status.is_none(),
+            mapping,
             validators,
             empty,
             blob_status,
@@ -392,63 +411,55 @@ impl ResponseBinding {
     }
 }
 
-impl<'a> Response<'a> {
-    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>]) -> Result<Self, String> {
-        let mut models = BTreeSet::new();
+impl Response<'_> {
+    fn render_page(
+        v: &View<'_>,
+        common: &Common<'_>,
+        ops: &[Operation<'_>],
+        programs: &mut Programs,
+    ) -> Result<String, String> {
+        let rest = ops.iter().filter(|op| !op.ws);
+        let parsed = rest.clone().filter(|op| op.parses_response());
+        // Routes use stable names across tags. Alias conflicting imports here.
+        let mut fw = Framework {
+            reserved: parsed
+                .clone()
+                .map(|op| common.binding_name(&op.method))
+                .collect(),
+        };
         let mut enums = BTreeSet::new();
-        let mut validators = Vec::new();
+        let mut validators = BTreeMap::new();
         let mut roots = BTreeSet::new();
-        for op in ops {
+        // A shared REST and WebSocket output needs REST body validation.
+        for op in rest.clone().chain(ops.iter().filter(|op| op.ws)) {
             for id in op.response_models() {
-                let model = Import::new(v, id);
-                if matches!(v.shape(id)["type"].as_str(), Some("enum" | "intEnum")) {
-                    enums.insert(model.class_name.clone());
+                let Entry::Vacant(entry) = validators.entry(id) else {
+                    continue;
+                };
+                let validator = entry.insert(Validator::new(v, common, &mut fw, id));
+                if validator.is_enum {
+                    enums.insert(validator.model.clone());
                 }
-                if !op.ws {
-                    let body = fields(v.shape(id))
-                        .filter(|(_, f)| f["traits"]["smithy.api#httpHeader"].is_null())
-                        .collect::<Vec<_>>();
-                    for &(key, field) in &body {
-                        let traits = &field["traits"];
-                        if !traits["smithplates.codegen.http#jsonRoot"].is_null()
-                            || !traits["smithy.api#httpPayload"].is_null()
-                        {
-                            if body.len() != 1 {
-                                return Err(format!(
-                                    "{}: a JSON root must be the only response body member",
-                                    op.name
-                                ));
-                            }
-                            roots.insert((
-                                literal(&model.class_name),
-                                literal(json_name(key, field)),
-                            ));
-                        }
-                    }
-                }
-                if models.insert(model) {
-                    validators.push(Validator::new(v, common, id));
+                if !op.ws
+                    && let Some(root) = json_root(v.shape(id), op.name)?
+                {
+                    roots.insert((literal(&validator.type_name), literal(root)));
                 }
             }
         }
-        let fw = Framework {
-            reserved: models
-                .iter()
-                .map(|model| model.class_name.clone())
-                .collect(),
-        };
-        let rest = ops.iter().filter(|op| !op.ws);
-        let bindings = rest
-            .clone()
-            .filter(|op| op.parses_response())
-            .map(|op| ResponseBinding::new(v, common, op))
+        let empty_map = fw.fresh("_empty");
+        let bindings = parsed
+            .map(|op| ResponseBinding::new(op, &validators, &empty_map))
             .collect();
-        Ok(Self {
+        let page = Response {
             common,
             fw,
-            models,
+            models: validators
+                .values()
+                .map(|validator| &validator.source)
+                .collect(),
             enums,
-            validators,
+            validators: validators.values().collect(),
             bindings,
             roots,
             signed_json: rest.clone().any(Operation::signed_json),
@@ -459,6 +470,30 @@ impl<'a> Response<'a> {
             masked: rest.clone().any(|op| op.masked),
             multipart: rest.clone().any(|op| op.multipart.is_some()),
             member_json: rest.clone().any(Operation::member_json),
-        })
+        };
+        programs.page(v, "httpx/client_response.txt", &page)
     }
+}
+
+fn json_root<'a>(shape: &'a Value, operation: &str) -> Result<Option<&'a str>, String> {
+    let mut root = None;
+    let mut members = 0;
+    for (key, field) in fields(shape) {
+        let traits = &field["traits"];
+        if !traits["smithy.api#httpHeader"].is_null() {
+            continue;
+        }
+        members += 1;
+        if !traits["smithplates.codegen.http#jsonRoot"].is_null()
+            || !traits["smithy.api#httpPayload"].is_null()
+        {
+            root = Some(json_name(key, field));
+        }
+    }
+    if root.is_some() && members != 1 {
+        return Err(format!(
+            "{operation}: a JSON root must be the only response body member"
+        ));
+    }
+    Ok(root)
 }

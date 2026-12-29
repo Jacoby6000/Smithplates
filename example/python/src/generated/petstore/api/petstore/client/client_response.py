@@ -100,102 +100,66 @@ class ResponseBinding(Generic[_ResponseT]):  # noqa: UP046
         return validate(payload)
 
 
-get_category_binding: ResponseBinding[GetCategoryOutput | CategoryNotFound] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["get_category"],
-    {
-        "GetCategoryOutput": GetCategoryOutput.model_validate,
-        "CategoryNotFound": CategoryNotFound.model_validate,
-    },
+def _bind(  # noqa: UP047
+    key: str,
+    validators: Mapping[str, Callable[[object], _ResponseT]],
+) -> ResponseBinding[_ResponseT]:
+    return ResponseBinding(OPERATION_HTTP_BINDINGS[key], validators)
+
+
+_empty: dict[str, Callable[[object], None]] = {"__empty__": lambda _: None}
+_v_CategoryNotFound = {"CategoryNotFound": CategoryNotFound.model_validate}
+_v_CreatePetOutput = {"CreatePetOutput": CreatePetOutput.model_validate}
+_v_GetCategoryOutput = {"GetCategoryOutput": GetCategoryOutput.model_validate}
+_v_GetOrderOutput = {"GetOrderOutput": GetOrderOutput.model_validate}
+_v_GetPetOutput = {"GetPetOutput": GetPetOutput.model_validate}
+_v_HealthCheckOutput = {"HealthCheckOutput": HealthCheckOutput.model_validate}
+_v_OrderNotFound = {"OrderNotFound": OrderNotFound.model_validate}
+_v_PetEventsOutput = {"PetEventsOutput": PetEventsOutput.model_validate}
+_v_PetLocationRedirect = {"PetLocationRedirect": PetLocationRedirect.model_validate}
+_v_PetNotFound = {"PetNotFound": PetNotFound.model_validate}
+_v_PlaceOrderOutput = {"PlaceOrderOutput": PlaceOrderOutput.model_validate}
+_v_UpdatePetOutput = {"UpdatePetOutput": UpdatePetOutput.model_validate}
+_v_ValidationError = {"ValidationError": ValidationError.model_validate}
+
+get_category_binding: ResponseBinding[GetCategoryOutput | CategoryNotFound] = _bind(
+    "get_category", {**_v_GetCategoryOutput, **_v_CategoryNotFound}
 )
-
-
-health_check_binding: ResponseBinding[HealthCheckOutput] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["health_check"],
-    {
-        "HealthCheckOutput": HealthCheckOutput.model_validate,
-    },
+health_check_binding = _bind("health_check", _v_HealthCheckOutput)
+get_order_binding: ResponseBinding[GetOrderOutput | OrderNotFound] = _bind(
+    "get_order", {**_v_GetOrderOutput, **_v_OrderNotFound}
 )
-
-
-get_order_binding: ResponseBinding[GetOrderOutput | OrderNotFound] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["get_order"],
-    {
-        "GetOrderOutput": GetOrderOutput.model_validate,
-        "OrderNotFound": OrderNotFound.model_validate,
-    },
+place_order_binding: ResponseBinding[PlaceOrderOutput | ValidationError] = _bind(
+    "place_order", {**_v_PlaceOrderOutput, **_v_ValidationError}
 )
-
-
-place_order_binding: ResponseBinding[PlaceOrderOutput | ValidationError] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["place_order"],
-    {
-        "PlaceOrderOutput": PlaceOrderOutput.model_validate,
-        "ValidationError": ValidationError.model_validate,
-    },
+create_pet_binding: ResponseBinding[CreatePetOutput | ValidationError] = _bind(
+    "create_pet", {**_v_CreatePetOutput, **_v_ValidationError}
 )
-
-
-create_pet_binding: ResponseBinding[CreatePetOutput | ValidationError] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["create_pet"],
-    {
-        "CreatePetOutput": CreatePetOutput.model_validate,
-        "ValidationError": ValidationError.model_validate,
-    },
+delete_pet_binding: ResponseBinding[PetNotFound | None] = _bind("delete_pet", {**_v_PetNotFound, **_empty})
+get_pet_binding: ResponseBinding[GetPetOutput | PetNotFound] = _bind("get_pet", {**_v_GetPetOutput, **_v_PetNotFound})
+resolve_pet_location_binding: ResponseBinding[PetLocationRedirect | PetNotFound] = _bind(
+    "resolve_pet_location", {**_v_PetLocationRedirect, **_v_PetNotFound}
 )
-
-
-delete_pet_binding: ResponseBinding[PetNotFound | None] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["delete_pet"],
-    {
-        "PetNotFound": PetNotFound.model_validate,
-        "__empty__": lambda _: None,
-    },
-)
-
-
-get_pet_binding: ResponseBinding[GetPetOutput | PetNotFound] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["get_pet"],
-    {
-        "GetPetOutput": GetPetOutput.model_validate,
-        "PetNotFound": PetNotFound.model_validate,
-    },
-)
-
-
-resolve_pet_location_binding: ResponseBinding[PetLocationRedirect | PetNotFound] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["resolve_pet_location"],
-    {
-        "PetLocationRedirect": PetLocationRedirect.model_validate,
-        "PetNotFound": PetNotFound.model_validate,
-    },
-)
-
-
-update_pet_binding: ResponseBinding[UpdatePetOutput | PetNotFound | ValidationError] = ResponseBinding(
-    OPERATION_HTTP_BINDINGS["update_pet"],
-    {
-        "UpdatePetOutput": UpdatePetOutput.model_validate,
-        "PetNotFound": PetNotFound.model_validate,
-        "ValidationError": ValidationError.model_validate,
-    },
+update_pet_binding: ResponseBinding[UpdatePetOutput | PetNotFound | ValidationError] = _bind(
+    "update_pet", {**_v_UpdatePetOutput, **_v_PetNotFound, **_v_ValidationError}
 )
 
 
 _VALIDATORS: dict[str, Callable[[object], object]] = {
-    "__empty__": lambda _: None,
-    "GetCategoryOutput": GetCategoryOutput.model_validate,
-    "CategoryNotFound": CategoryNotFound.model_validate,
-    "HealthCheckOutput": HealthCheckOutput.model_validate,
-    "GetOrderOutput": GetOrderOutput.model_validate,
-    "OrderNotFound": OrderNotFound.model_validate,
-    "PlaceOrderOutput": PlaceOrderOutput.model_validate,
-    "ValidationError": ValidationError.model_validate,
-    "CreatePetOutput": CreatePetOutput.model_validate,
-    "PetNotFound": PetNotFound.model_validate,
-    "GetPetOutput": GetPetOutput.model_validate,
-    "PetEventsOutput": PetEventsOutput.model_validate,
-    "PetLocationRedirect": PetLocationRedirect.model_validate,
-    "UpdatePetOutput": UpdatePetOutput.model_validate,
+    **_empty,
+    **_v_CategoryNotFound,
+    **_v_CreatePetOutput,
+    **_v_GetCategoryOutput,
+    **_v_GetOrderOutput,
+    **_v_GetPetOutput,
+    **_v_HealthCheckOutput,
+    **_v_OrderNotFound,
+    **_v_PetEventsOutput,
+    **_v_PetLocationRedirect,
+    **_v_PetNotFound,
+    **_v_PlaceOrderOutput,
+    **_v_UpdatePetOutput,
+    **_v_ValidationError,
 }
 
 

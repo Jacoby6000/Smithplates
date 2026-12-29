@@ -433,7 +433,7 @@ impl<'a> Operation<'a> {
         !self.download() || !self.errors.is_empty() || self.empty_response()
     }
 
-    pub fn response_type(&self, v: &View<'_>, stream: Option<String>) -> String {
+    pub fn response_type(&self, model: impl Fn(&str) -> String, stream: Option<String>) -> String {
         let mut types = Vec::new();
         match self.response {
             Some(blob) if blob.streaming => types.extend(stream),
@@ -441,7 +441,7 @@ impl<'a> Operation<'a> {
             None => {}
         }
         for id in self.response_models() {
-            let ty = v.strategy.class(name(id));
+            let ty = model(id);
             if !types.contains(&ty) {
                 types.push(ty);
             }

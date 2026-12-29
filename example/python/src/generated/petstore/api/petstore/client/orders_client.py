@@ -31,13 +31,11 @@ class OrdersApiClient:
         self,
         order_id: str,
     ) -> GetOrderOutput | OrderNotFound:
-        headers: dict[str, str] | None = None
         _encoded_order_id = _encode_path_label(order_id)
         request_url = f"{self._base_url}/orders/{_encoded_order_id}"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
         return _responses.get_order_binding.parse(response)
 
@@ -45,13 +43,11 @@ class OrdersApiClient:
         self,
         place_order_input: PlaceOrderInput,
     ) -> PlaceOrderOutput | ValidationError:
-        headers: dict[str, str] | None = None
 
         request_url = f"{self._base_url}/orders"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
             json=place_order_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return _responses.place_order_binding.parse(response)

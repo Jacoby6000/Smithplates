@@ -162,7 +162,7 @@ each report. The Scala files and manifest stay unchanged.
   `ClientOperationHttpBinding` as an alias of the shared class.
 * Nine `client_response.py` modules bind each operation to its typed
   validators. Sixteen route modules call those bindings, keep streaming
-  successes in the transport and give query loops separate local variables.
+  successes in the transport and scope repeated query values to comprehensions.
   [The digest pairs](../../scripts/rust-parity/python-httpx.sha256) pin
   the original and revised formatted bytes for each path. Review the diff
   against the original before updating a revised digest.

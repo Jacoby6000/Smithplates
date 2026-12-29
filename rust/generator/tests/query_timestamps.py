@@ -11,9 +11,9 @@ from generated.events.calendar.client.events_client import EventsApiClient as As
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
 from generated.events.calendar.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.events.calendar.model_validation import validate_api_model
-from generated.events.color import Color
 from generated.events.get_item_binding import get_item_binding
 from generated.events.headers_output import HeadersOutput
+from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding, validate_item_binding
 from generated.events.missing import Missing
 from generated.events.summary_output import SummaryOutput
@@ -46,6 +46,9 @@ async def check() -> None:
             return httpx.Response(200, content=b"raw")
         if request.url.path in ("/summary", "/item"):
             return httpx.Response(200, json={"count": 2})
+        if request.url.path.startswith("/items/"):
+            assert request.url.raw_path == b"/items/first%20item?item=second&item=third"
+            return httpx.Response(200, json={"count": 2})
         assert request.url.path == "/events"
         if not request.url.params:
             return httpx.Response(500)
@@ -59,6 +62,9 @@ async def check() -> None:
     response = httpx.Response(200, json={"label": "abc"}, request=httpx.Request("GET", "https://example.com"))
     assert client_response.validate_item_binding.operation is OPERATION_HTTP_BINDINGS["ValidateItem"]
     assert client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["validate_item"]) == choice
+    color = httpx.Response(200, json="red", request=response.request)
+    assert client_response.parse_client_response(color, OPERATION_HTTP_BINDINGS["GetColor"]) is Color.RED
+    assert client_response.filter_items_binding.validators is client_response.summary_binding.validators
     assert (
         client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["file"], blob_status=200)
         == response.content
@@ -69,6 +75,7 @@ async def check() -> None:
         sync = SyncEvents(client, "https://example.com")
         assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         assert sync.summary() == expected
+        assert sync.filter_items("first item", ["second", "third"]) == expected
         assert sync.get_item() == get_item_binding(count=2)
         with pytest.raises(httpx.HTTPStatusError):
             sync.search()
@@ -93,6 +100,7 @@ async def check() -> None:
             await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         )
         assert await events.summary() == expected
+        assert await events.filter_items("first item", ["second", "third"]) == expected
         assert await events.get_item() == get_item_binding(count=2)
         with pytest.raises(httpx.HTTPStatusError):
             await events.search()

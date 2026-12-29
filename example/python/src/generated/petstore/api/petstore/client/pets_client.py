@@ -38,13 +38,11 @@ class PetsApiClient:
     ) -> CreatePetOutput | ValidationError:
         """HTTP-facing petstore contract. Generated FastAPI routes call protocol implementations
         in `src/server` that delegate to generated `@sqlService` repositories."""
-        headers: dict[str, str] | None = None
 
         request_url = f"{self._base_url}/pets"
         response = await self._client.request(
             "POST",
             request_url,
-            headers=headers,
             json=create_pet_input.model_dump(mode="json", by_alias=True, exclude_none=True),
         )
         return _responses.create_pet_binding.parse(response)
@@ -53,13 +51,11 @@ class PetsApiClient:
         self,
         pet_id: str,
     ) -> PetNotFound | None:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "DELETE",
             request_url,
-            headers=headers,
         )
         return _responses.delete_pet_binding.parse(response)
 
@@ -67,13 +63,11 @@ class PetsApiClient:
         self,
         pet_id: str,
     ) -> GetPetOutput | PetNotFound:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
         return _responses.get_pet_binding.parse(response)
 
@@ -81,13 +75,11 @@ class PetsApiClient:
         self,
         pet_id: str,
     ) -> PetLocationRedirect | PetNotFound:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}/location"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
         return _responses.resolve_pet_location_binding.parse(response)
 
@@ -96,13 +88,11 @@ class PetsApiClient:
         pet_id: str,
         body: UpdatePetBody,
     ) -> UpdatePetOutput | PetNotFound | ValidationError:
-        headers: dict[str, str] | None = None
         _encoded_pet_id = _encode_path_label(pet_id)
         request_url = f"{self._base_url}/pets/{_encoded_pet_id}"
         response = await self._client.request(
             "PUT",
             request_url,
-            headers=headers,
             json=_body_adapter(body, by_alias=True, exclude_none=True),
         )
         return _responses.update_pet_binding.parse(response)

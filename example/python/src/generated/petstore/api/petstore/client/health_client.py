@@ -17,12 +17,10 @@ class HealthApiClient:
     async def health_check(
         self,
     ) -> HealthCheckOutput:
-        headers: dict[str, str] | None = None
 
         request_url = f"{self._base_url}/health"
         response = await self._client.request(
             "GET",
             request_url,
-            headers=headers,
         )
         return _responses.health_check_binding.parse(response)

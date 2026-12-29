@@ -452,13 +452,15 @@ fn java_query_timestamps_reach_httpx() {
                 r#"from typing import assert_type
 from {library} import Response
 from generated.events.calendar.client import client_response as bindings
-from generated.events.color import Color
+from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding
 from generated.events.missing import Missing
 from generated.events.summary_output import SummaryOutput
 
 def check(response: Response) -> None:
     assert_type(bindings.summary_binding.parse(response), SummaryOutput)
+    assert_type(bindings.filter_items_binding.parse(response), SummaryOutput)
+    assert_type(bindings.search_binding.parse(response), None)
     assert_type(bindings.validate_item_binding.parse(response), ItemBinding | Missing | None)
     assert_type(bindings.get_color_binding.parse(response), Color)
     assert_type(bindings.file_binding.parse(response), bytes | Missing)

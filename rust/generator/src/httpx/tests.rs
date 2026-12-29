@@ -59,7 +59,8 @@ fn model_and_runtime_imports_are_independent_of_service_package() {
     settings["http"]["client"]["openTelemetry"] = json!({"traces":false});
     let response = generate(&shapes, &settings, "client_response.ssp").unwrap();
     assert!(response.contains("from shared.types.result import Result"));
-    assert!(response.contains("submit_binding: ResponseBinding[Result]"));
+    assert!(response.contains(r#"submit_binding = _bind("submit", _v_Result)"#));
+    assert_eq!(response.matches("Result.model_validate").count(), 1);
     assert!(response.contains("from app.v1.smithplates.codegen import _otel_http"));
     assert!(response.contains("with nullcontext():"));
     assert!(!response.contains("_otel.inject"));
@@ -101,16 +102,18 @@ fn recursive_input_preserves_explicit_null_and_response_root_alias() {
     });
     shapes["example#Submit"]["traits"]["smithplates.codegen.http#omitUnset"] = json!({});
     shapes["example#Submit"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
-    shapes["example#Result"]["members"] = json!({
+    shapes["example#Submit"]["output"]["target"] = json!("example#id");
+    shapes["example#id"] = json!({"type":"structure","members":{
         "items":{"target":"other#Entry","traits":{"smithplates.codegen.http#jsonRoot":{},"smithy.api#jsonName":"item-list"}},
         "etag":{"target":"smithy.api#String","traits":{"smithy.api#httpHeader":"ETag"}}
-    });
+    }});
     let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
     assert!(route.contains("exclude=_body_exclusions(payload), exclude_unset=True"));
-    assert!(route.contains(") -> Result | None:"));
+    assert!(route.contains(") -> id_ | None:"));
     let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
-    assert!(response.contains(r#""Result": "item-list""#));
-    shapes["example#Result"]["members"]["extra"] = json!({"target":"smithy.api#Integer"});
+    assert!(response.contains(r#""id": "item-list""#));
+    assert!(response.contains(r#""id": id_.model_validate"#));
+    shapes["example#id"]["members"]["extra"] = json!({"target":"smithy.api#Integer"});
     assert!(
         generate(&shapes, &json!({}), "client_response.ssp")
             .unwrap_err()
@@ -133,7 +136,7 @@ fn blob_request_query_uses_timestamp_element_format_for_type_and_values() {
     let route = generate(&shapes, &json!({}), "httpx/route_group_client.ssp").unwrap();
     assert!(route.contains("times: list[float] | None"));
     assert!(route.contains(
-        r#"_serialize_query_value(_times_value, timestamp_format="epoch-seconds") for _times_value in times"#
+        r#"_serialize_query_value(value, timestamp_format="epoch-seconds") for value in times"#
     ));
 }
 

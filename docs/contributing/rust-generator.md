@@ -23,12 +23,13 @@ The CLI tests also need `uv` for the locked Python harness.
 `java_query_timestamps_reach_httpx` validates a [timestamp query model](../../rust/generator/tests/query_timestamps.smithy)
 with Java Smithy. For HTTPX and HTTPX2 it runs `mypy --explicit-package-bases`
 on the entire fresh package with the locked harness configuration, then
-checks repeated parameters, empty responses, unions, enums, modeled errors,
-header-only outputs, binary and streaming responses and HTTP failures
-with sync and async `MockTransport` clients. The operation's `ResponseBinding`
+checks repeated queries with path labels, remapped enums, unions, modeled
+errors, empty and header-only outputs, binary and streaming responses, and
+HTTP failures with sync and async `MockTransport` clients. The operation's `ResponseBinding`
 uses the same return types as the method, excluding the streaming iterator
 handled by the transport. Each model validator must satisfy that binding's
-return type under strict mypy.
+return type under strict mypy. Typed and dynamic parsers share one validator
+mapping per model, keyed by the Smithy name.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 

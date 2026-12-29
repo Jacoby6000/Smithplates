@@ -7,7 +7,20 @@ use smithplates.codegen.http#emptySuccess
 @httpService
 service Calendar {
     version: "1"
-    operations: [Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata]
+    operations: [Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems]
+}
+
+list Items { member: String }
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/items/{itemValue}")
+operation FilterItems {
+    input := {
+        @required @httpLabel itemValue: String
+        @httpQuery("item") encodedItem: Items
+    }
+    output: SummaryOutput
 }
 
 @readonly
@@ -37,8 +50,10 @@ operation Search {
 @tags(["events"])
 @http(method: "GET", uri: "/summary")
 operation Summary {
-    output := { @required count: Integer }
+    output: SummaryOutput
 }
+
+structure SummaryOutput { @required count: Integer }
 
 @readonly
 @tags(["events"])
@@ -78,7 +93,7 @@ operation ValidateItem {
     errors: [Missing]
 }
 
-enum Color {
+enum id {
     RED = "red"
     BLUE = "blue"
 }
@@ -87,7 +102,7 @@ enum Color {
 @tags(["events"])
 @http(method: "GET", uri: "/color")
 operation GetColor {
-    output := { @required @httpPayload value: Color }
+    output := { @required @httpPayload value: id }
 }
 
 @readonly

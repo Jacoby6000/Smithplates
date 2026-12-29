@@ -94,8 +94,8 @@ class {{ class_name }}:
             raise ValueError("Missing payload signature: provide {{ name }} or a signature_signer")
 {% if op.signature_label %}        if "/" in {{ name }}:
             raise ValueError("Payload signature must be a single path segment; use Base64url")
-{% endif %}{% endfor %}{{ op.header_lines }}
-{% for mime in op.media.iter() %}{% if op.optional_blob %}        if {{ op.body }} is not None:
+{% endif %}{% endfor %}{% if op.needs_headers %}{{ op.header_lines }}
+{% endif %}{% for mime in op.media.iter() %}{% if op.optional_blob %}        if {{ op.body }} is not None:
             {{ headers }} = {**({{ headers }} or {}), "Content-Type": {{ mime }}}
 {% else %}        {{ headers }} = {**({{ headers }} or {}), "Content-Type": {{ mime }}}
 {% endif %}{% endfor %}{{ op.path_lines }}
@@ -103,8 +103,8 @@ class {{ class_name }}:
 {% if common.telemetry.enabled %}        with _client_call({{ op.name_literal }}, {{ op.uri_literal }}, {{ op.verb }}) as _observation:
 {% endif %}{% if common.telemetry.enabled || op.optional_blob %}{{ indent }}{{ request }} = self._client.build_request(
 {{ indent }}    {{ op.verb }},
-{{ indent }}    {{ url }},
-{{ indent }}    headers={{ headers }}{{ op.argument }},
+{{ indent }}    {{ url }}{% if op.needs_headers %},
+{{ indent }}    headers={{ headers }}{% endif %}{{ op.argument }},
 {{ indent }})
 {% if op.optional_blob %}{{ indent }}if {{ op.body }} is None:
 {{ indent }}    {{ request }}.headers.pop("Content-Type", None)
@@ -129,8 +129,8 @@ class {{ class_name }}:
         try:
 {% else %}        {{ mode.prefix }}with self._client.stream(
             {{ op.verb }},
-            {{ url }},
-            headers={{ headers }}{{ op.argument }},
+            {{ url }}{% if op.needs_headers %},
+            headers={{ headers }}{% endif %}{{ op.argument }},
         ) as response:
 {% endif %}            if response.status_code == {{ op.status }}:
                 yield response.{{ mode.iter_bytes }}()
@@ -159,8 +159,8 @@ class {{ class_name }}:
 {% else if op.optional_blob %}        response = {{ mode.wait }}self._client.send({{ request }})
 {% else %}        response = {{ mode.wait }}self._client.request(
             {{ op.verb }},
-            {{ url }},
-            headers={{ headers }}{{ op.argument }},
+            {{ url }}{% if op.needs_headers %},
+            headers={{ headers }}{% endif %}{{ op.argument }},
         )
 {% endif %}{{ indent }}return {{ fw.fresh("_responses") }}.{{ common.binding_name(op.method) }}.parse(response{% if common.telemetry.enabled %}, _observation{% endif %})
 {% endif %}

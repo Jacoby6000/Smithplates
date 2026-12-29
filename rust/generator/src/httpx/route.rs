@@ -110,6 +110,7 @@ struct Method {
     omitted: String,
     optional_blob: bool,
     media: Option<String>,
+    needs_headers: bool,
     header_lines: String,
     path_lines: String,
     query_lines: String,
@@ -139,6 +140,7 @@ crate::expose!(Method {
     omitted,
     optional_blob,
     media,
+    needs_headers,
     header_lines,
     path_lines,
     query_lines,
@@ -436,7 +438,8 @@ impl Operation<'_> {
         };
         let iterator = fw.local(mode.iterator);
         let stream = self.download().then(|| format!("{iterator}[bytes]"));
-        let result_type = fw.annotation(&self.response_type(v, stream));
+        let result_type =
+            fw.annotation(&self.response_type(|id| v.strategy.class(name(id)), stream));
         let annotation = if self.download() {
             format!("{iterator}[{result_type}]")
         } else {
@@ -464,6 +467,7 @@ impl Operation<'_> {
                 .is_some_and(|s| self.uri.contains(&format!("{{{s}}}"))),
             blob: self.request.is_some(),
             body,
+            needs_headers: self.auth || self.has(Binding::Header) || media.is_some(),
             media,
             omitted: first
                 .filter(|m| m.defaulted)
@@ -605,9 +609,7 @@ impl Operation<'_> {
             let param = &m.param;
             let list = v.shape(target(m.field))["type"] == "list";
             let timestamp = m.timestamp(v);
-            // Python loop variables share the method scope across differently typed lists.
-            let item = fw.fresh(&format!("_{param}_value"));
-            let value = if !list { param } else { &item };
+            let value = if list { "value" } else { param };
             let args = match timestamp {
                 Some(t @ ("epoch-seconds" | "http-date")) => {
                     format!("{value}, timestamp_format=\"{t}\"")
@@ -629,8 +631,9 @@ impl Operation<'_> {
                 };
                 lines.push(format!("{pad}{params}[{key}] = [{values}]"));
             } else if list {
-                lines.push(format!("{pad}for {value} in {param}:"));
-                lines.push(format!("{pad}    {params}.append(({key}, {serialized}))"));
+                lines.push(format!(
+                    "{pad}{params}.extend(\n{pad}    ({key}, {serialized}) for value in {param}\n{pad})"
+                ));
             } else {
                 lines.push(format!(
                     "{pad}{params}.append(\n{pad}    ({key}, {serialized})\n{pad})"

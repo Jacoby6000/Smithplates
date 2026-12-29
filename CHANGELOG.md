@@ -62,8 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
 - HTTPX and HTTPX2 clients use [typed response bindings](docs/usage/python-client-bindings.md#standalone-type-checking)
   for sync and async methods. Missing headers on header-only responses now
-  undergo model validation. Repeated query parameters with different element
-  types use separate loop variables for strict mypy.
+  undergo model validation. Repeated query values preserve encoded path
+  labels. Generation rejects ambiguous operation keys across route groups.
 - TypeScript fetch clients now use the global receiver for native fetch,
   including when callers pass `window.fetch` directly in Firefox.
 

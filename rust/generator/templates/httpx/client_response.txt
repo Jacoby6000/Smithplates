@@ -23,8 +23,8 @@ from {{ common.telemetry.module }} import _otel_http
 from {{ common.package }}.client.operation_bindings import {{ fw.binding("ClientOperationHttpBinding") }}
 {% if !bindings.is_empty() %}from {{ common.package }}.client.operation_bindings import {{ fw.binding("OPERATION_HTTP_BINDINGS") }}
 {% endif %}
-{% for model in models %}from {{ model.module }} import {{ model.class_name }}
-{% endfor %}{% for validator in validators %}{% if let Some(line) = &validator.import %}{{ line }}
+{% for validator in validators %}from {{ validator.source.module }} import {{ validator.source.class_name }}{% if validator.source.class_name != validator.model %} as {{ validator.model }}{% endif %}
+{% if let Some(line) = &validator.import %}{{ line }}
 {% endif %}{% endfor %}{% if member_json || signed_json || !enums.is_empty() %}from pydantic import {{ fw.binding("TypeAdapter") }}
 {% endif %}{% if member_json || signed_json %}
 body_adapter = {{ fw.local("TypeAdapter") }}(object)
@@ -116,10 +116,9 @@ class {{ fw.local("ClientResponseError") }}(Exception):
 
 {{ fw.fresh("_ResponseT") }} = {{ fw.local("TypeVar") }}("{{ fw.fresh("_ResponseT") }}")
 {% if !enums.is_empty() %}
-{% for model in enums %}{{ common.validator_name(model) }} = {{ fw.local("TypeAdapter") }}[{{ model }}]({{ model }}).validate_python
-{% endfor %}{{ fw.fresh("_ENUM_RESPONSES") }} = (
-{% for model in enums %}    "{{ model }}",
-{% endfor %})
+{{ fw.fresh("_ENUM_RESPONSES") }} = (
+{% for validator in validators %}{% if validator.is_enum %}    "{{ validator.type_name }}",
+{% endif %}{% endfor %})
 {% endif %}
 
 
@@ -158,8 +157,8 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
         payload: dict[str, object] = {}
         if variant.media_type is not None and response.content:
             body = response.json()
-{% if !roots.is_empty() %}            if variant.type_name in _JSON_ROOTS:
-                payload[_JSON_ROOTS[variant.type_name]] = body
+{% if !roots.is_empty() %}            if variant.type_name in {{ fw.fresh("_JSON_ROOTS") }}:
+                payload[{{ fw.fresh("_JSON_ROOTS") }}[variant.type_name]] = body
             elif isinstance(body, dict):
                 payload = dict(body)
             else:
@@ -173,24 +172,32 @@ class {{ fw.local("ResponseBinding") }}({{ fw.local("Generic") }}[{{ fw.fresh("_
         if response.status_code < 400:
             response.raise_for_status()
         return validate(payload)
-{% for binding in bindings %}
+{% if !bindings.is_empty() %}
 
-{{ common.binding_name(binding.method) }}: {{ fw.local("ResponseBinding") }}[{{ binding.annotation }}] = {{ fw.local("ResponseBinding") }}(
-    {{ fw.local("OPERATION_HTTP_BINDINGS") }}["{{ binding.method }}"],
-    {
-{% for validator in binding.validators %}        "{{ validator.model }}": {{ validator.function }},
-{% endfor %}{% if binding.empty %}        "__empty__": lambda _: None,
-{% endif %}    },
-{% if let Some(status) = &binding.blob_status %}    blob=({{ status }}, lambda data: data),
-{% endif %})
+def {{ fw.fresh("_bind") }}(  # noqa: UP047
+    key: str,
+    validators: {{ fw.local("Mapping") }}[str, {{ fw.local("Callable") }}[[object], {{ fw.fresh("_ResponseT") }}]],
+{% if binary %}    blob: tuple[int, {{ fw.local("Callable") }}[[bytes], {{ fw.fresh("_ResponseT") }}]] | None = None,
+{% endif %}) -> {{ fw.local("ResponseBinding") }}[{{ fw.fresh("_ResponseT") }}]:
+    return {{ fw.local("ResponseBinding") }}({{ fw.local("OPERATION_HTTP_BINDINGS") }}[key], validators{% if binary %}, blob{% endif %})
+{% endif %}
+
+{{ fw.fresh("_empty") }}: dict[str, {{ fw.local("Callable") }}[[object], None]] = {"__empty__": lambda _: None}
+{% for validator in validators %}{% if validator.is_enum %}{{ validator.function }} = {{ fw.local("TypeAdapter") }}[{{ validator.model }}]({{ validator.model }}).validate_python
+{% endif %}{{ validator.mapping }} = {"{{ validator.type_name }}": {{ validator.function }}}
 {% endfor %}
+{% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
+{% else %}: {{ fw.local("ResponseBinding") }}[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(
+    "{{ binding.method }}", {{ binding.mapping }}{% if let Some(status) = &binding.blob_status %}, blob=({{ status }}, lambda data: data){% endif %}
+)
+{% endif %}{% endfor %}
 
 {{ fw.fresh("_VALIDATORS") }}: dict[str, {{ fw.local("Callable") }}[[object], object]] = {
-    "__empty__": lambda _: None,
-{% for validator in validators %}    "{{ validator.model }}": {{ validator.function }},
+    **{{ fw.fresh("_empty") }},
+{% for validator in validators %}    **{{ validator.mapping }},
 {% endfor %}}
 {% if !roots.is_empty() %}
-_JSON_ROOTS: dict[str, str] = {
+{{ fw.fresh("_JSON_ROOTS") }}: dict[str, str] = {
 {% for (name, member) in roots %}    {{ name }}: {{ member }},
 {% endfor %}}
 {% endif %}

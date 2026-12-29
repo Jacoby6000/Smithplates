@@ -26,6 +26,10 @@ Regenerate the client modules together. Code that selects operations by name
 can still call `parse_client_response(response, OPERATION_HTTP_BINDINGS[name])`.
 Its static return type is `object` because the operation is chosen at runtime.
 
+Within each service, the Smithy operation names and generated Python method
+names share one lookup table. If two operations claim the same key, generation
+reports both IDs. Rename one operation even if the tags differ.
+
 ## JSON responses and empty success
 
 Use `@httpPayload` for a structure returned directly as JSON. The client
