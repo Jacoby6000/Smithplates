@@ -43,7 +43,10 @@ requested the render.
    for wire changes. Run `./validate --target rust` from the root. It compares
    output, stages the module, runs rustfmt and Clippy, then checks and tests
    the generated client with the [harness toolchain](../../language-test-harnesses/rust/rust-toolchain.toml).
-   `--target generator` alone does not compile the generated crate.
+   `./validate lint --target rust` checks formatting and Clippy on tracked
+   files. The test runner requires staged output. To reuse a successful
+   comparison, set `REPORT` to the printed `Report:` path and run
+   `scripts/parity/run-harnesses.sh "$REPORT" rust`.
 
 For a binding change, assert the request seen by the server **and** the
 typed response. Reuse a shape for input and output to catch lost static

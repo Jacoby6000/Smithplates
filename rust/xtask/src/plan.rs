@@ -89,22 +89,25 @@ impl Plan {
         self.tasks.push(Task::Compare(pattern.to_owned()));
     }
 
-    pub fn examples(&mut self, project: &'static str, action: Action) {
+    pub fn examples(&mut self, project: &'static str, action: Action, lint_only: bool) {
         self.once(Task::BuildCli);
         self.once(Task::BuildExample(project));
         if project == "python" && action == Action::Test {
             self.once(Task::BuildExample("openapi-reference-python"));
         }
-        for language in ["python", "typescript"] {
-            if project == "all" || language == project {
-                self.tasks.push(Task::Example(action, language));
-            }
+        if matches!(project, "all" | "python") {
+            self.tasks.push(Task::Example(action, "python"));
+        }
+        // The TypeScript test runner calls its linter first.
+        if matches!(project, "all" | "typescript") && (lint_only || action == Action::Test) {
+            self.tasks.push(Task::Example(action, "typescript"));
         }
     }
 
     pub fn validation(target: Target, actions: &[Action]) -> Self {
         use Target::*;
         let mut plan = Self::default();
+        let lint_only = !actions.contains(&Action::Test);
         for &action in actions {
             if matches!(target, All | Core | Generator) {
                 plan.tasks.push(Task::Generator(action));
@@ -126,7 +129,7 @@ impl Plan {
                     continue;
                 }
                 Examples(project) => {
-                    plan.examples(project, action);
+                    plan.examples(project, action, lint_only);
                     continue;
                 }
                 Generator => continue,
@@ -134,7 +137,7 @@ impl Plan {
             if action == Action::Test {
                 plan.golden(pattern);
                 plan.tasks.push(Task::Fresh(languages));
-            } else if !actions.contains(&Action::Test) {
+            } else if lint_only {
                 // The fresh harness already runs lint before testing each generated tree.
                 for &language in languages {
                     if !matches!(language, "java" | "python-otel") {
@@ -143,7 +146,7 @@ impl Plan {
                 }
             }
             if target == All {
-                plan.examples("all", action);
+                plan.examples("all", action, lint_only);
             }
         }
         plan
@@ -188,12 +191,7 @@ impl Plan {
                         tools.insert("curl");
                     }
                 }
-                Example(action, lang) => {
-                    language_tools(&mut tools, lang, *action == Action::Test);
-                    if *lang == "typescript" {
-                        tools.insert("npx");
-                    }
-                }
+                Example(action, lang) => language_tools(&mut tools, lang, *action == Action::Test),
             }
         }
         tools

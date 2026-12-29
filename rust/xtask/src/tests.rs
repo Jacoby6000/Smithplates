@@ -55,33 +55,40 @@ fn nix_default_covers_the_workspace_and_fixtures_without_writing_examples() {
 
 #[test]
 fn full_plan_builds_once_and_runs_lint_on_fresh_files() {
-    let plan = plan("");
     assert_eq!(
-        plan.tasks.iter().filter(|step| **step == BuildCli).count(),
-        1
+        plan("").tasks,
+        [
+            Generator(Lint),
+            BuildCli,
+            BuildExample("all"),
+            Example(Lint, "python"),
+            Generator(Test),
+            Project,
+            Compare("*".into()),
+            Fresh(&["java", "python", "typescript", "rust", "python-otel"]),
+            Example(Test, "python"),
+            Example(Test, "typescript")
+        ]
     );
-    assert!(plan.tasks.contains(&Fresh(&[
-        "java",
-        "python",
-        "typescript",
-        "rust",
-        "python-otel"
-    ])));
-    assert!(!plan.tasks.iter().any(|step| matches!(step, Tracked(..))));
-    assert_eq!(
-        plan.tasks
-            .iter()
-            .filter(|step| matches!(step, BuildExample(_)))
-            .count(),
-        1
-    );
-    assert_eq!(
-        plan.tasks
-            .iter()
-            .filter(|step| matches!(step, Example(..)))
-            .count(),
-        4
-    );
+}
+
+#[test]
+fn typescript_example_tests_include_lint_in_either_order() {
+    for (actions, runner) in [
+        ("lint", Lint),
+        ("test", Test),
+        ("lint,test", Test),
+        ("test,lint", Test),
+    ] {
+        assert_eq!(
+            plan(&format!("{actions} --target examples/typescript")).tasks,
+            [
+                BuildCli,
+                BuildExample("typescript"),
+                Example(runner, "typescript")
+            ]
+        );
+    }
 }
 
 #[test]
@@ -106,10 +113,12 @@ fn sql_filters_compare_every_dialect_then_run_tracked_tests() {
 
 #[test]
 fn check_tools_in_the_selected_project() {
-    let tools = plan("--target typescript").tools();
-    assert!(!tools.contains("npx"));
-    assert!(tools.contains("javac"));
-    assert!(plan("--target examples/typescript").tools().contains("npx"));
+    for target in ["typescript", "examples/typescript"] {
+        let tools = plan(&format!("--target {target}")).tools();
+        assert!(tools.contains("node") && tools.contains("npm"));
+        assert!(!tools.contains("npx"));
+    }
+    assert!(plan("--target typescript").tools().contains("javac"));
     assert!(plan("--target rust").tools().contains("client/rustfmt"));
 }
 
@@ -127,10 +136,12 @@ fn focused_language_selection() {
         plan("--target python").tasks.last(),
         Some(&Fresh(&["python", "python-otel"]))
     );
-    for lang in ["rust", "typescript"] {
+    for languages in [&["rust"], &["typescript"]] {
+        let [lang] = languages;
+        let compare = Compare(format!("{lang}/*"));
         assert_eq!(
-            plan(&format!("--target {lang}")).tasks[2],
-            Compare(format!("{lang}/*"))
+            plan(&format!("--target {lang}")).tasks,
+            [BuildCli, Project, compare, Fresh(languages)]
         );
     }
 }
