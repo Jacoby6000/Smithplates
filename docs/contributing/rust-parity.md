@@ -167,8 +167,7 @@ example/tests/run-tests.sh openapi-reference-python python
 ```
 
 [CI](../../.github/workflows/rust-generator.yml) selects the packaged CLI,
-runs `scripts/run-example-linters.sh all`, then
-`SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 scripts/run-example-tests.sh all` and
+runs `(cd rust && cargo xtask examples check all)`, then
 `example/tests/run-tests.sh typescript python`. The [Python harness](../../example/scripts/python/run-tests.sh)
 already exercises both Python clients. Compare fresh exports with
 `openapi/openapi.json`, not the pin's obsolete `out/` export, which lacks

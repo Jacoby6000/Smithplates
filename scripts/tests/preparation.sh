@@ -90,7 +90,7 @@ grep -q 'No fixtures match' failure.log
 SMITHPLATES_BIN=false reject "$compare" 'java/*'
 grep -q 'Generator exited 1' rust/target/rust-parity/run.*/java/sql-entities/diff
 
-scripts/parity/run-harnesses.sh "$report" python-otel
+SMITHYSTACHE_VALIDATE_TARGET=templates scripts/parity/run-harnesses.sh "$report" python-otel
 staged=(rust/target/rust-parity/harness.*/language-test-harnesses/python-otel)
 for variant in default httpx2 metrics traces; do
   SMITHPLATES_OTEL_VARIANT=$variant scripts/build-python-otel.sh

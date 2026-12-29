@@ -9,6 +9,7 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     All,
+    Core,
     Generator,
     Templates,
     Python,
@@ -22,6 +23,7 @@ impl Target {
     pub fn parse(name: &str) -> Result<Self, String> {
         Ok(match name.to_ascii_lowercase().as_str() {
             "all" => Self::All,
+            "core" => Self::Core,
             "generator" | "plugin" => Self::Generator,
             "templates" => Self::Templates,
             "python" => Self::Python,
@@ -58,6 +60,7 @@ pub fn actions(spec: &str) -> Result<Vec<Action>, String> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Task {
+    Docs,
     Generator(Action),
     BuildCli,
     Project,
@@ -103,11 +106,11 @@ impl Plan {
         use Target::*;
         let mut plan = Self::default();
         for &action in actions {
-            if matches!(target, All | Generator) {
+            if matches!(target, All | Core | Generator) {
                 plan.tasks.push(Task::Generator(action));
             }
             let (pattern, languages): (_, &'static [&str]) = match target {
-                All | Templates => (
+                All | Core | Templates => (
                     "*",
                     &["java", "python", "typescript", "rust", "python-otel"],
                 ),
@@ -151,6 +154,7 @@ impl Plan {
         let mut tools = BTreeSet::from(["cargo", "rustc"]);
         for task in &self.tasks {
             match task {
+                Docs => tools.extend(["java", "smithy", "uv", "python3", "git", "bash"]),
                 Generator(Action::Lint) => tools.extend(["rustfmt", "cargo-clippy"]),
                 Generator(Action::Test) | BuildCli => (),
                 Project => {

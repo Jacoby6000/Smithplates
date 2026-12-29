@@ -5,7 +5,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
-# shellcheck source=scripts/lib/validate-backend.sh
-source "${ROOT}/scripts/lib/validate-backend.sh"
+for option in "$@"; do
+  if [[ $option == -h || $option == --help ]]; then
+    exec cat rust/xtask/usage.txt
+  fi
+done
 
-smithystache_validate_main "$@"
+case "${SMITHYSTACHE_VALIDATE_BACKEND:-local}" in
+  local) ;;
+  nix)
+    if [[ -z ${IN_NIX_SHELL:-} ]]; then
+      exec nix develop "$ROOT" --accept-flake-config --command env \
+        SMITHYSTACHE_VALIDATE_BACKEND=local ./validate "$@"
+    fi
+    ;;
+  docker)
+    source scripts/lib/docker-image.sh
+    # Ask the same planner inside the image so the host needs no Rust installation.
+    socket=$(smithystache_docker_run -- bash -ec 'cd rust; exec cargo xtask socket "$@"' _ "$@")
+    mounts=()
+    case "$socket" in
+      required) mounts=(-v /var/run/docker.sock:/var/run/docker.sock) ;;
+      none) ;;
+      *) echo "Unexpected Docker socket selection: $socket" >&2; exit 1 ;;
+    esac
+    smithystache_docker_run "${mounts[@]}" -- env SMITHYSTACHE_VALIDATE_BACKEND=local ./validate "$@"
+    exit 0
+    ;;
+  *) echo "error: SMITHYSTACHE_VALIDATE_BACKEND must be local, nix or docker" >&2; exit 2 ;;
+esac
+
+cd rust
+exec cargo xtask validate "$@"

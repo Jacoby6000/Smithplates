@@ -1,5 +1,23 @@
+use crate::execute::root;
 use crate::plan::Plan;
-use std::{env, io, path::Path, process::Command};
+use std::{env, io, process::Command};
+
+pub fn coursier() -> String {
+    if let Ok(path) = env::var("COURSIER")
+        && !path.is_empty()
+    {
+        return path;
+    }
+    if env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|p| p.join("cs").is_file()) {
+        "cs".into()
+    } else {
+        "coursier".into()
+    }
+}
+
+pub fn smithy_version() -> &'static str {
+    include_str!("../../../scripts/lib/smithy-version").trim()
+}
 
 fn version(tool: &str, name: &str) -> io::Result<String> {
     let arg = if tool == "coursier" {
@@ -7,11 +25,7 @@ fn version(tool: &str, name: &str) -> io::Result<String> {
     } else {
         "--version"
     };
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
+    let root = root();
     let mut command = if let Some(client) = tool.strip_prefix("client/") {
         let mut cmd = Command::new(client);
         cmd.current_dir(root.join("language-test-harnesses/rust"))
@@ -41,6 +55,9 @@ fn version(tool: &str, name: &str) -> io::Result<String> {
 }
 
 fn check(tool: &str) -> Result<String, String> {
+    if tool == "coursier" {
+        return version(tool, &coursier()).map_err(|e| format!("Coursier (cs or coursier): {e}"));
+    }
     let override_path = env::var("SMITHY_BIN").ok().filter(|s| !s.is_empty());
     let name = if tool == "smithy" {
         override_path.as_deref().unwrap_or(tool)
@@ -54,8 +71,7 @@ fn check(tool: &str) -> Result<String, String> {
                 && override_path.is_none()
                 && err.kind() == io::ErrorKind::NotFound =>
         {
-            version("coursier", "coursier")
-                .map_err(|e| format!("Smithy CLI or Coursier required: {e}"))?;
+            check("coursier")?;
             return Ok("via Coursier".into());
         }
         Err(err) => return Err(format!("{name}: {err}")),
@@ -64,8 +80,11 @@ fn check(tool: &str) -> Result<String, String> {
 }
 
 fn validate_version(tool: &str, found: String) -> Result<String, String> {
-    if tool == "smithy" && found != "1.71.0" {
-        return Err(format!("expected Smithy CLI 1.71.0; found {found}"));
+    if tool == "smithy" && found != smithy_version() {
+        return Err(format!(
+            "expected Smithy CLI {}; found {found}",
+            smithy_version()
+        ));
     }
     let mut parts = found
         .split(|c: char| !c.is_ascii_digit())
@@ -92,7 +111,7 @@ fn check_supported_versions() {
         ("python3", "Python 3.8.10", "Python 3.12.0"),
         ("javac", "javac 11.0.1", "javac 17.0.1"),
         ("node", "v20.0.0", "v22.12.0"),
-        ("smithy", "1.70.0", "1.71.0"),
+        ("smithy", "0.0.0", smithy_version()),
     ] {
         assert!(validate_version(tool, old.into()).is_err());
         assert!(validate_version(tool, supported.into()).is_ok());

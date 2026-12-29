@@ -146,11 +146,6 @@ JSON
 }
 
 main() {
-  if [[ "${SMITHYSTACHE_EXAMPLE_BUILD_DONE:-}" == "1" ]]; then
-    echo "==> example build skipped (already completed)"
-    return 0
-  fi
-
   [[ $# -eq 1 ]] || usage
   case "$1" in
     all|python|python-otel|typescript|openapi-reference-python) ;;
@@ -177,8 +172,6 @@ main() {
       build_openapi_reference_example
       ;;
   esac
-
-  export SMITHYSTACHE_EXAMPLE_BUILD_DONE=1
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

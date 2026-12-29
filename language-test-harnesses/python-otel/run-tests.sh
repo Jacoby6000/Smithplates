@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${SMITHYSTACHE_VALIDATE_TARGET:-all}" in
-  all|python) ;;
-  *) exit 0 ;;
-esac
-
 cd "$(dirname "$0")"
 build=../../scripts/build-python-otel.sh
 export SMITHPLATES_OTEL_VARIANT=default

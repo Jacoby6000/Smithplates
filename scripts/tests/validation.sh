@@ -8,7 +8,8 @@ git init -q "$work"
 python=language-test-harnesses/python
 typescript=language-test-harnesses/typescript
 cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
-  scripts/lib/typescript.sh scripts/run-example-linters.sh "$work"
+  scripts/lib/typescript.sh validate rust/.cargo/config.toml rust/rust-toolchain.toml \
+  scripts/lib/smithy-version rust/xtask/{Cargo.toml,Cargo.lock,usage.txt,src/*.rs} "$work"
 cd "$work"
 mkdir bin
 export PATH="$work/bin:$PATH"
@@ -106,8 +107,39 @@ for project in python typescript; do
   mkdir -p "example/scripts/$project"
   cp bin/pass "example/scripts/$project/run-linters.sh"
 done
-scripts/run-example-linters.sh all
-rm example/scripts/typescript/run-linters.sh
-scripts/run-example-linters.sh python
-expect_failure 'missing example linter script' scripts/run-example-linters.sh all
-echo 'PASS required example linters'
+cp bin/pass scripts/run-example-build.sh
+export SMITHPLATES_BIN="$work/bin/pass" CARGO_TARGET_DIR="$work/target"
+unset SMITHYSTACHE_VALIDATE_BACKEND
+cd rust
+cargo xtask examples lint all
+for project in python typescript; do
+  runner="../example/scripts/$project/run-linters.sh"
+  rm "$runner"
+  expect_failure "example/scripts/$project/run-linters.sh" cargo xtask examples lint all
+  cp ../bin/pass "$runner"
+done
+printf '#!/usr/bin/env bash\nexit 42\n' >../language-test-harnesses/typescript/run-linters.sh
+status=0
+../validate lint --target typescript || status=$?
+[[ $status == 42 ]]
+[[ $(cargo xtask socket test --target python) == required ]]
+[[ $(cargo xtask socket test --target python/db/sqlite) == none ]]
+[[ $(cargo xtask socket --dry-run) == none ]]
+echo 'PASS required example linters, nested exit status and socket selection'
+
+# The tracked migration tests invoke the checkout CLI after changing directories.
+mkdir -p ../scripts/parity target/debug
+cp ../bin/pass ../bin/cargo
+cp ../bin/pass ../scripts/parity/project.sh
+cp ../bin/pass ../scripts/parity/compare.sh
+cp ../bin/pass target/debug/smithplates
+cat >../language-test-harnesses/python/run-tests.sh <<'EOF'
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+[[ $SMITHYSTACHE_PYTHON_IMPL == sqlite ]]
+[[ $SMITHPLATES_BIN -ef ../../rust/target/debug/smithplates ]]
+"$SMITHPLATES_BIN" --version
+EOF
+"$CARGO_TARGET_DIR/debug/xtask" validate test --target python/db/sqlite
+echo 'PASS checkout CLI in the tracked SQL harness'
