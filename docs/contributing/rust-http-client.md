@@ -1,47 +1,53 @@
-# Rust client templates and tests
+# Change the generated Rust client
 
-The bundled Rust target emits an async reqwest JSON client for one selected
-service per output entry. Consumers include `mod.rs` in an existing crate.
-See [Rust async HTTP clients](../usage/rust-http-client.md) for dependencies,
-credentials, wire behavior and exclusions.
+The Rust **target** produces a module for an existing crate, not a Cargo
+project. Keep it async, JSON-only and limited to one selected service per
+output entry. Check the [supported subset](../usage/rust-http-client.md)
+before relaxing a rejection.
 
 ## Renderer
 
-- The [client deck](../../templates/rust/src/http/client/outputs.json) selects
-  `client.rs` per service and copies `mod.rs` and `runtime.rs`. The
-  [models deck](../../templates/rust/src/http/models/outputs.json) groups all
-  models into `models.rs` and copies `http_problem.rs`.
-- [Capability checks](../../rust/generator/src/reqwest/capabilities.rs) walk
-  original references, including collection aliases. Both render paths
-  reject recursion, unsupported traits and collisions after naming. Flat
-  model names must be unique across namespaces.
-- [`reqwest.rs`](../../rust/generator/src/reqwest.rs) and its
-  [client builder](../../rust/generator/src/reqwest/client.rs) supply the
-  [Askama templates](../../rust/generator/templates/reqwest/). Naming and
-  type rules live in [base_config.json](../../templates/rust/base_config.json).
+| Change | Edit | Check |
+| --- | --- | --- |
+| Supported traits, types or references | [capabilities.rs](../../rust/generator/src/reqwest/capabilities.rs) | Walk original references through collection aliases. Reject recursion, unsupported bindings and collisions after naming, including across namespaces. |
+| Method arguments, wire bindings or errors | [client.rs](../../rust/generator/src/reqwest/client.rs) and [auth.rs](../../rust/generator/src/reqwest/auth.rs) | Preserve operation and service errors, response headers and credential alternatives. |
+| Serde models or names | [reqwest.rs](../../rust/generator/src/reqwest.rs), [base configuration](../../templates/rust/base_config.json) and [Askama pages](../../rust/generator/templates/reqwest/) | Keep the grouped model file flat. Check escaped identifiers against wire names. |
+| Runtime or module layout | [Client deck](../../templates/rust/src/http/client/outputs.json) and [models deck](../../templates/rust/src/http/models/outputs.json) | Render `client.rs` per service and `models.rs` per group. Copy `mod.rs`, `runtime.rs` and `http_problem.rs` verbatim. |
+
+Both `client.ssp` and `models/models.ssp` enter `render_checked`. Validate
+and build the client before choosing a page. A models-only job must not
+accept a service the client rejects. If resolved operations use authentication,
+protect HTTP sources before accessing the page cache, even when a SQL deck
+requested the render.
 
 ## Tests
 
-Run `cargo test --locked -p smithplates --lib reqwest::` from `rust/` for
-[renderer tests](../../rust/generator/src/reqwest/tests.rs). From the
-repository root:
+1. Add a small accepted or rejected shape to the
+   [renderer tests](../../rust/generator/src/reqwest/tests.rs). The `reject`
+   helper checks the diagnostic for both pages. Run from `rust/`:
 
-```bash
-./scripts/run-template-golden-tests.sh 'rust/http-json-client-api'
-./validate --target rust
-```
+   ```bash
+   cargo test --locked -p smithplates --lib reqwest::
+   ```
 
-The first command compares only the [client fixture](../../templates/rust/tests/http-json-client-api/).
-The second includes comparison and runs rustfmt, Clippy, locked Cargo
-checks and [Tokio loopback tests](../../language-test-harnesses/rust/tests/client.rs)
-on staged output. The [client toolchain](../../language-test-harnesses/rust/rust-toolchain.toml)
-is pinned separately from the [generator toolchain](../../rust/rust-toolchain.toml).
+2. From the repository root, check the [JSON fixture](../../templates/rust/tests/http-json-client-api/)
+   without running the harness:
 
-For a new binding, add rejection cases and a wire test. Preserve static
-request headers when the input shape also serves as output. Check success
-and error payload wrappers, service-error headers, scalar aliases and
-optional nested bodies. Static response headers require exactly one
-matching value; missing, mismatched, repeated and comma-folded values
-must yield redacted `InvalidBinding` diagnostics.
+   ```bash
+   ./scripts/run-template-golden-tests.sh 'rust/http-json-client-api'
+   ```
 
-For the previous renderer, see [v0.12.1 Rust client tests](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/rust-http-client.md).
+   Review [pinned differences](rust-parity.md) before editing expected output.
+
+3. Add a [Tokio loopback test](../../language-test-harnesses/rust/tests/client.rs)
+   for wire changes. Run `./validate --target rust` from the root. It compares
+   output, stages the module, runs rustfmt and Clippy, then checks and tests
+   the generated client with the [harness toolchain](../../language-test-harnesses/rust/rust-toolchain.toml).
+   `--target generator` alone does not compile the generated crate.
+
+For a binding change, assert the request seen by the server **and** the
+typed response. Reuse a shape for input and output to catch lost static
+request headers. Cover optional nested bodies, success and error payload
+wrappers, scalar aliases and service-error headers. A static response
+header needs exactly one matching value. Missing, wrong, repeated and
+comma-folded values must yield `InvalidBinding` without leaking the value.

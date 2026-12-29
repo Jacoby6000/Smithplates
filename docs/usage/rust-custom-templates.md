@@ -1,42 +1,55 @@
-# Custom templates for the Rust generator
+# Write type-checked templates
 
-Give `smithplates` a directory containing `outputs.json` and UTF-8 template
-sources. The executable parses a subset of Askama, checks each planned
-template against its binding, then interprets the checked expressions. It
-needs no Cargo, rustup, repository checkout or network access. Edit a source
-or include and run the same command again.
+<a id="custom-templates-for-the-rust-generator"></a>
+
+Use the [prebuilt CLI preview](rust-install.md) to generate a Python list
+of operation names for `GET /health`. You'll edit a template, include a
+header and check the result. The CLI reads your files on each run and
+checks expressions against the types in the [template view](#variables-and-fields).
+You need no Rust compiler, checkout or network access to render them.
+
+For a SQLite project, start with the [repository README](custom-templates.md#tutorial-append-a-custom-artifact).
+To change a file the CLI already produces, see [Override or replace](#override-or-replace)
+or [Edit renderer sources](#edit-renderer-sources).
 
 ## Add a file
 
-For a Python HTTP server, save this language configuration in `settings.json`:
+Start in the [HTTP quickstart](getting-started.md#http-quickstart) project
+with the preview CLI and `model/api.smithy`. Run commands from the directory
+containing `smithy-build.json`. Keep your generated server and client.
+
+### Select an additional deck
+
+Replace `settings.json` with this file. The Python setting permits local
+templates. The server setting adds `views/outputs.json` to its output list.
 
 ```json
 {
   "python": {
     "enableExternalTemplates": true,
     "http": {
-      "rootNamespace": "",
       "server": {
         "webFramework": "fastapi",
         "additionalTemplatesDirectory": "views"
       },
+      "client": { "httpLibrary": "httpx" },
       "outputs": [
-        { "sourceOutputDir": "src", "testOutputDir": "tests" }
+        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
       ]
     }
   }
 }
 ```
 
-`rootNamespace: ""` lets Python import the modules directly from `src/`
-when that directory is on `PYTHONPATH`.
-`enableExternalTemplates` opts the language into filesystem directories.
-Set `additionalTemplatesDirectory` on `http.server`, `http.client` or `sql`
-to append a deck. Paths are relative to `SMITHY_ROOT_DIR`, which defaults
-to the working directory. Use trusted sources: templates control the code
-you generate. Review generated files before running them.
+Create the directories:
 
-Create `views/outputs.json`:
+```sh
+mkdir -p views/parts
+```
+
+Save `views/outputs.json`. The `service` binding gives your template the
+service and its list of operations. The [path placeholders](custom-templates.md#output-path-placeholders)
+put one `operation_names.py` in each service's package.
 
 ```json
 {
@@ -52,10 +65,10 @@ Create `views/outputs.json`:
 }
 ```
 
-`outputPath` uses deck placeholders. Inside a source file, `{{ ... }}`
-uses the typed variables and helpers below.
+### Write the module
 
-Create `views/operations.askama`:
+Save `views/operations.askama`. The loop prints a quoted name for each
+operation. `-%}` trims the newline after the include.
 
 ```jinja
 {% include "parts/header.txt" -%}
@@ -64,132 +77,147 @@ OPERATIONS = [
 {% endfor %}]
 ```
 
-Create `views/parts/header.txt` with a final newline:
+### Include the header
+
+Save `views/parts/header.txt` with a newline at the end. This included
+file can use the same variables as the main template.
 
 ```jinja
 # Generated for {{ service.id }}. Do not edit.
 ```
 
-Run the generator with a projected Smithy 2.0 JSON model:
+### Generate and edit
 
 ```sh
-smithplates --settings settings.json --output build < model.json
+smithy build --projection source --plugin smithplates
+cat build/smithy/source/smithplates/src/generated/example/api/widget_api/operation_names.py
 ```
 
-For `example#Catalog`, look in `build/src/example/catalog/operation_names.py`.
-To see the bindings for that file, use the planned path **without** `build/`:
+After a successful build, expect:
 
-```sh
-smithplates --settings settings.json \
-  --inspect src/example/catalog/operation_names.py < model.json
+```python
+# Generated for example.api#WidgetApi. Do not edit.
+OPERATIONS = [
+    "HealthCheck",
+]
 ```
 
-Inspection returns a JSON array of contexts with `types` and `values`.
-It skips template evaluation and writes no generated files. Use it while
-debugging a template that fails to render.
+To list Python method names, change `json_quote(op.name)` to
+`json_quote(function(op.name))` in `views/operations.askama`. Repeat
+the commands. The list should now contain `"health_check"`.
+Run the [HTTP check](getting-started.md#minimal-http-wiring-python)
+again to verify the route still works.
+
+If you need a different field, [inspect the view](rust-inspect.md)
+for `src/generated/example/api/widget_api/operation_names.py`.
 
 ## Override or replace
 
-To replace an artifact, give the new entry its own `id` and add
-`"overrides": "<existing-id>"`. Keep its binding and output path when
-other generated files import it. See the [SQL protocol override](../../rust/generator/templates/external/sql-additional-templates-override/outputs.json)
-and its [source](../../rust/generator/templates/external/sql-additional-templates-override/service_protocol.askama).
-Two active artifacts resolving to the same path fail generation.
+- **One file:** follow the [deck override rules](custom-templates.md#overrides).
+  Keep imports working by preserving the destination and all symbols the
+  rest of the generated code uses. [Try a structure override](rust-inspect.md#try-a-structure-override)
+  in a separate output directory.
+- **A whole target:** use `templateDirectory` with a complete
+  [deck](custom-templates.md#output-deck-outputsjson) and its sources.
+  For a new language, provide the same `base_config.json` in each replacement
+  directory to define naming and type conventions. See the
+  [Rust example](../../templates/rust/base_config.json).
 
-Use `templateDirectory` for a complete replacement deck. For a new language,
-also provide a `base_config.json` next to each replacement deck. The language
-uses one naming and type configuration across targets. See the
-[Rust configuration](../../templates/rust/base_config.json) for the schema.
-
-External `.askama`, `.txt` and `.j2` templates use the same checked syntax.
-The generator preserves literal text, including final newlines, and adds no
-header or escaping. Use `type: "static"` to copy a file verbatim, including
-a `.txt` file. Other template extensions are copied verbatim except `.ssp`,
-which requires migration. Replace Scala declarations, code and `${...}`
-interpolation with typed expressions, loops and includes; update `template`
-in `outputs.json` to the new filename.
+For authentication or `@signedBy`, keep the supported bundled HTTP
+implementation. Smithplates rejects custom HTTP replacements and overrides
+that would bypass it. The [Java SQL entity](java-jpa.md) uses a table
+view and can't be overridden by a service template.
 
 ## Edit renderer sources
 
-To edit an existing page while keeping the bundled output plan,
-copy `generator/templates` from the matching source archive to `pages/`
-in your project. In a checkout the directory is
-[`rust/generator/templates`](../../rust/generator/templates/). Keep the
-subdirectories intact. Set `enableExternalTemplates` and
-`templateSourcesDirectory` for each language you want to customize:
+Use `templateSourcesDirectory` when you want to change the text of a
+bundled file while keeping the same output plan. A renderer source (a
+**page**) gets fields prepared specifically for that file. For example,
+the Python structure page receives the class name as `class`.
 
-```json
-{
-  "python": {
-    "enableExternalTemplates": true,
-    "templateSourcesDirectory": "pages",
-    "http": {
-      "server": { "webFramework": "fastapi" },
-      "outputs": [{ "sourceOutputDir": "src", "testOutputDir": "tests" }]
-    }
-  }
-}
+[Verify the source archive](rust-embedding.md#check-the-source-workspace)
+from the **same build** as your CLI. Stop after the checksum checks, before
+any Cargo commands. For preview `0.1.0`, run from your project root with
+the archive in `download/` and no existing `pages/`:
+
+```sh
+tar -xzf download/smithplates-0.1.0-src.tar.gz -C download
+cp -R download/smithplates-0.1.0-src/generator/templates pages
 ```
 
-For example, add `# Generated structure: {{ class }}` to the first line of
-`pages/py_models/structure.py`. Run the same command again. Every structure
-module now names its generated class in a comment. No Rust tools are needed.
+In a checkout, copy [`rust/generator/templates/`](../../rust/generator/templates/)
+to `pages/` instead. Keep all subdirectories.
 
-| Settings key | Directories under `pages/` |
+### Check a Python structure page
+
+**Fragment:** In the HTTP example's `settings.json`, insert
+`"templateSourcesDirectory": "pages",` after `"enableExternalTemplates": true,`.
+Insert `# Generated structure: {{ class }}` as the first line of
+`pages/py_models/structure.py`. Rebuild and check the output:
+
+```sh
+smithy build --projection source --plugin smithplates
+head -n 1 build/smithy/source/smithplates/src/generated/example/api/health_check_output.py
+```
+
+Expect `# Generated structure: HealthCheckOutput`. Edit the copy under
+`pages/` each time. The next run reloads the files, even when a host
+reuses a `Generator`.
+
+| Language setting | Directories inside `pages/` |
 | --- | --- |
 | `python` | `py_models`, `py_bindings`, `fastapi`, `httpx`, `sql_models`, `sql_repo`, `sql_support` |
-| `typescript` | `ts_models` and `ts_client` for fetch and axios |
+| `typescript` | `ts_models`, `ts_client` for Fetch and Axios |
 | `rust` | `reqwest` for the async client and models |
 
-For TypeScript, try adding `// Generated structure: {{ class }}` to
-`ts_models/structure.ts`. For Rust, add a comment above the generated client
-in `reqwest/client.rs.askama`. Run generation again and check the changed
-files before compiling the client.
+For TypeScript, try `// Generated structure: {{ class }}` in
+`ts_models/structure.ts`. For Rust, add a comment in `reqwest/client.rs.askama`.
+Check the output before compiling it.
 
-- The directory supplies pages, fragments and verbatim helpers. Each selected source
-  must exist. Missing files and type errors stop generation. A new call
-  reloads the sources, including when reusing a `Generator`.
+### Renderer source limits
+
+- Supply every selected page, include and verbatim helper. Missing files
+  and type errors stop generation. Start with the fields and methods in
+  the matching page; they can change between versions. `--inspect` shows
+  the deck view only.
 - If any selected operation uses authentication or `@signedBy`, the HTTP
-  pages, includes and helpers used by that generation must match the
-  bundled sources byte-for-byte. This includes Rust HTTP models supplied by a
-  SQL deck, even when no HTTP output selects the service or its models.
-  You can still edit SQL sources in the same project.
-- Page variables come from the renderer for that file. Start with the fields
-  and methods in the matching version of the page. These can change between
-  versions. `--inspect` describes the neutral deck binding. It does not
-  expose the renderer's internal fields.
-- Page includes start at `pages/`. As in bundled Askama, a single trailing
-  newline is stripped from each parsed file. Verbatim helpers retain it.
-  Pages also support loops over pairs, `optional.iter()` and the
-  methods exposed for their specific types.
-- `ts_models/index.ts` is both the namespace index and a shared header.
-  Use expressions that work without model fields there. The helper
-  `ts_client/model_validation.ts` is copied verbatim. In `reqwest` pages,
-  `rust.quote(text)` produces a Rust string literal with quotes and escapes.
-- The bundled decks, static deck assets, SQL migrations and Rust code that
-  prepares data or assembles fragments stay in the executable. Additional
-  decks and overrides still use their own directories and the variables below.
+  pages, includes and helpers used in that generation must match the bundled
+  bytes exactly. This also covers Rust HTTP models supplied by a SQL deck,
+  even without an HTTP output selecting those services or models. You
+  can still edit SQL pages.
+- Page includes start at `pages/`. Each parsed page or include loses one
+  trailing newline. Verbatim helpers keep it. Pages support loops over
+  pairs and the methods exposed by each page's types.
+- `ts_models/index.ts` doubles as a shared header. Use expressions that
+  work without model fields. `ts_client/model_validation.ts` copies
+  verbatim. In `reqwest` pages, `rust.quote(text)` emits a Rust string literal.
+- Bundled decks, static deck assets, SQL migration generation and the code
+  that prepares data or assembles fragments stay in the executable.
+  Additional decks and overrides use their own sources and the view below.
 
 ## Variables and fields
 
-`Text`, `Bool` and `Int` can be printed. Use `for` to read a `List` and
-`if let Some(...)` to unpack an `Optional`. `Int` is a nonnegative integer.
+In a deck template, `{{ service.name }}` prints text. You can also print
+`Bool` and `Int` (nonnegative integers). Loop over a `List` with `for`.
+Unpack an `Optional` with `if let Some(...)` before using its value.
+For example, `operations` is a list of `Operation` records; `op.name`
+inside the loop is `Text`.
 
 | Variable | Type and availability |
 | --- | --- |
-| `id`, `template` | Output ID and relative source path, both `Text` |
-| `language`, `role`, `variant`, `package` | Selected language, deck role, variant and resolved package, all `Text` |
-| `service` | `Service` for the current output |
-| `operations`, `models` | `List(Operation)` and `List(Model)`; grouping limits the corresponding list |
-| `tag` | `Optional(Text)` for a tag group |
-| `model` or `operation` | Single subject of a `model` or `operation` binding with no grouping; `subject` is an alias |
+| `id`, `template` | `Text`: output ID and relative source path |
+| `language`, `role`, `variant`, `package` | `Text`: language, deck role, variant and resolved package |
+| `service` | `Service` for this file |
+| `operations`, `models` | `List(Operation)`, `List(Model)`; a group narrows the corresponding list |
+| `tag` | `Optional(Text)` with a value for a tag group |
+| `model`, `operation` | `Model` or `Operation` for a single ungrouped subject of that binding type. `subject` aliases it. |
 | `sql_protocol` | `Protocol` for Python SQL outputs |
 
-`Service`, `Operation` and `Model` have `id` (absolute Smithy ID), `name`
-(simple Smithy name), `namespace`, `documentation` (`Optional(Text)`),
-`tags` (`List(Text)`) and `traits` (`List(Trait)`).
+`Service`, `Operation` and `Model` share `id` (absolute Smithy ID),
+`name` (simple name), `namespace`, `documentation: Optional(Text)`,
+`tags: List(Text)` and `traits: List(Trait)`.
 
-| Type | Additional fields |
+| Type | Other fields |
 | --- | --- |
 | `Service` | `version: Optional(Text)`, `operations`, `models`, `errors: List(Model)` |
 | `Operation` | `input`, `output`: `Optional(Model)` (`Unit` is absent); `errors: List(Model)` declared on this operation |
@@ -197,19 +225,15 @@ files before compiling the client.
 | `Field` | `name` (generated identifier), `smithy_name`, `wire`, `target` (absolute ID), `ty` (rendered type), `optional: Bool`, `documentation`, `traits` |
 | `Trait` | `id`, `name`, `namespace`, `value: Node` |
 | `Node` | `json: Text` (serialized trait value) |
-| `Protocol` | `operations: List(Method)`, `results: List(ResultModel)`, `imports: List(Import)`, `datetime`, `decimal` and `uuid` flags. When `uuid` is true, import `uuid` using the binding in `uuid_module: Text` to avoid model name collisions. |
-| `Method` | `name`, `response` (Python annotation), `parameters: List(Parameter)` in binding order |
-| `ResultModel` | `name`, `fields: List(Parameter)` |
-| `Parameter` | `name`, `ty` (Python annotation) |
-| `Import` | `module`, `names: List(Text)`, `grouped: Bool` |
 
 Structure fields use the member naming convention. A member is optional
-when it lacks `@required`, has a default or has `@clientOptional`.
-Union variants and enum values use the class naming convention and are
-never optional. `wire` is the JSON name, enum value or original Smithy
-name. Integer enum values appear as decimal text.
+if it lacks `@required`, has a default or has `@clientOptional`. Union
+variants and enum values use class naming and are never optional. `wire`
+holds the JSON name, enum value or original Smithy name. Integer enum
+values appear as decimal text.
 
-For example, the following fragment works with a single structure binding:
+**Fragment:** In a single-model template for Rust structures, use `wire`
+for the serialized key and `name` for the generated identifier:
 
 ```jinja
 pub struct {{ class(model.name) }} {
@@ -218,69 +242,96 @@ pub struct {{ class(model.name) }} {
 {% endfor %}}
 ```
 
+### Python SQL protocol fields
+
+Use `sql_protocol` for the Python method signatures in a
+[repository protocol](../../rust/generator/templates/external/sql-additional-templates-override/service_protocol.askama).
+
+| Type | Fields |
+| --- | --- |
+| `Protocol` | `operations: List(Method)`, `results: List(ResultModel)`, `imports: List(Import)`, `datetime`, `decimal`, `uuid` flags and `uuid_module: Text` |
+| `Method` | `name`, `response` (Python annotation), `parameters: List(Parameter)` in binding order |
+| `ResultModel` | `name`, `fields: List(Parameter)` |
+| `Parameter` | `name`, `ty` (Python annotation) |
+| `Import` | `module`, `names: List(Text)`, `grouped: Bool` |
+
+When `uuid` is true, import `uuid` using the binding in `uuid_module`
+to avoid collisions with model names.
+
 ## Expressions and control flow
 
-- `{{ expression }}` prints a scalar. Use double-quoted strings with common
-  escapes such as `\"`, `\\`, `\n` and `\t`, decimal integers, `true` or
-  `false`. Compare like scalar types with `==`, `!=`, `<`, `<=`, `>` or `>=`.
-  Boolean operators are `!`, `&&` and `||`. Parentheses group expressions.
-- `{% let local = expression %}` creates an immutable local. Bindings are
-  scoped to their block or included file.
-- `{% if condition %}...{% else if condition %}...{% else %}...{% endif %}`
-  requires Boolean conditions. Use `{% if let Some(v) = service.version %}`
-  to read `v` inside that branch. Options also have `.is_some()` and `.is_none()`.
-- `{% for item in models %}...{% else %}...{% endfor %}` runs `else` for
-  an empty list. `loop.index` starts at 1, `loop.index0` at 0. `loop.first`
-  and `loop.last` are Boolean.
-- `{% include "parts/name.txt" %}` resolves relative to the including file.
-  The fragment sees the caller's locals. Use `/` separators. Absolute paths,
-  `.` and `..` components, symlinks escaping the directory and include cycles
-  fail validation.
-- `{# comment #}` emits nothing. `{% raw %}{{ literal }}{% endraw %}`
-  emits literal delimiters. Use `-` just inside a delimiter to remove adjacent
-  literal whitespace, `~` to reduce it to a space or newline, and `+` to preserve it.
-- Only the listed operations are available. Rust code, arbitrary functions,
-  macros, filters, dynamic includes and template inheritance are unsupported.
+External deck templates use a checked subset of Askama. Write UTF-8.
+Smithplates preserves literal text and final newlines, adds no header
+and applies no automatic escaping. Choose a [quoting helper](#helpers)
+for your output language.
+
+| Task | Syntax |
+| --- | --- |
+| Print a scalar | `{{ expression }}`. Literals include double-quoted strings with escapes such as `\"`, `\\`, `\n`, `\t`; decimal integers; `true` and `false`. |
+| Compare like scalar types | `==`, `!=`, `<`, `<=`, `>` and `>=`. Combine Boolean tests with `!`, `&&`, `\|\|` and parentheses. |
+| Name a value | `{% let local = expression %}`. A local is immutable and scoped to its block or included file. |
+| Branch on a Boolean | `{% if condition %}...{% else if condition %}...{% else %}...{% endif %}` |
+| Unpack an option | `{% if let Some(v) = service.version %}{{ v }}{% endif %}`. Test with `.is_some()` or `.is_none()`, or loop over `.iter()`. |
+| Loop over a list | `{% for item in models %}...{% else %}...{% endfor %}`. `else` handles an empty list. `loop.index` starts at 1, `loop.index0` at 0. `loop.first` and `loop.last` are Boolean. |
+| Include another file | `{% include "parts/header.txt" %}`. The included file sees the caller's locals. |
+| Omit a comment or print literal delimiters | `{# comment #}` or `{% raw %}{{ literal }}{% endraw %}` |
+
+Inside a delimiter, `-` removes adjacent literal whitespace, `~` reduces
+it to a space or newline and `+` preserves it. Resolve deck includes
+relative to the including file using `/`. Absolute paths, `.` and `..`
+components, symlinks escaping the directory and include cycles fail.
+The language excludes Rust code, arbitrary functions, macros, filters,
+dynamic includes and inheritance.
 
 ## Helpers
 
 | Call | Result |
 | --- | --- |
-| `quote(text)` | Rust string literal |
-| `json_quote(text)` | JSON string literal, including quotes |
-| `name(id)`, `namespace(id)` | Parts of an absolute Smithy ID |
-| `class(text)`, `member(text)`, `function(text)`, `constant(text)`, `file(text)`, `package(text)` | Language naming convention applied to the input |
-| `render_type(id, optional)` | Type for an absolute shape ID and Boolean optionality |
+| `quote(text)`, `json_quote(text)` | Rust or JSON string literal, including quotes and escapes |
+| `name(id)`, `namespace(id)` | Simple name or namespace from an absolute Smithy ID |
+| `class(text)`, `member(text)`, `function(text)`, `constant(text)`, `file(text)`, `package(text)` | Input converted using the language's naming convention |
+| `render_type(id, optional)` | Rendered type for an absolute shape ID and Boolean optionality |
 | `text.len()`, `list.len()` | UTF-8 byte count or element count |
 | `text.is_empty()`, `list.is_empty()`, `text.contains(text)` | Boolean test |
 
-Helpers also accept a `crate::` prefix. `&` before a value leaves its type
-unchanged. For example, `crate::quote(&service.id)` and `quote(service.id)`
-produce the same result.
+Helpers accept an optional `crate::` prefix. `&` before a value leaves
+its type unchanged. `crate::quote(&service.id)` and `quote(service.id)`
+give the same result.
 
-Services, operations, models and fields support `.has_trait(id)` and
-`.get_trait(id)`. The latter returns `Optional(Node)`. Read object members
-with `.get(key)` and unpack values with `.as_str()`, `.as_bool()` or
-`.as_array()` (`Optional(List(Node))`). Each returns an option. For example:
+### Read applied traits
+
+Use `.has_trait(id)` on a service, operation, model or field to test
+for a trait. `.get_trait(id)` returns `Optional(Node)`. Inspect `node.json`
+for the complete JSON representation, including nested objects and numbers.
+To read part of the value, unpack each optional result: `.get(key)`,
+`.as_str()`, `.as_bool()` or `.as_array()` (a list of nodes).
+
+**Fragment:** Inside the loop in `views/operations.askama`, print a Python
+comment with the HTTP method if present:
 
 ```jinja
-{% if let Some(meta) = service.get_trait("example#custom") %}
-{% if let Some(prefix) = meta.get("prefix") %}
-{% if let Some(text) = prefix.as_str() %}PREFIX = {{ json_quote(text) }}{% endif %}
+{% if let Some(http) = op.get_trait("smithy.api#http") %}
+{% if let Some(method) = http.get("method") %}
+{% if let Some(text) = method.as_str() %}    # {{ text }}{% endif %}
 {% endif %}
 {% endif %}
 ```
 
 ## Diagnosing errors
 
-Checking covers both sides of Boolean expressions, every conditional branch,
-empty loop bodies and all referenced includes, even under `if false`.
-For example, `{{ class(true) }}` in `parts/header.txt` fails with the fragment
-path, line, column and `` `class` expected Text, got Bool ``. The diagnostic
-also identifies the include site. Correct the source and rerun generation.
-Files outside the selected template's include tree are not checked by that render.
+In `views/parts/header.txt`, replace `{{ service.id }}` with
+`{{ class(true) }}`. Rebuild. Expect a
+nonzero exit and `` `class` expected Text, got Bool ``. The diagnostic
+identifies the file, line, column and include site. Change the expression
+to `{{ class(service.name) }}` and rebuild before using the output.
 
-Per render, the generator allows up to 16 files on the include stack, 48
-nested blocks, a 4 MiB expanded source budget (including 256 bytes per file
-use), 4 MiB per text expression, two million execution steps and 32 MiB of
-output. Askama's parser also limits expression complexity.
+Smithplates checks both sides of Boolean expressions, every branch
+(even `if false`), loop bodies for empty lists and all referenced includes.
+It checks only the selected template and its includes.
+Type checking covers the template expressions. Run your language's tests
+or compiler on the code they produce.
+
+Each render allows 16 files on the include stack, 48 nested blocks,
+4 MiB of expanded source (including 256 bytes per file use), 4 MiB per
+text expression, two million execution steps and 32 MiB of output.
+The Askama parser also limits expression complexity.

@@ -1,19 +1,54 @@
-# Reference implementations
+# Run the Smithplates examples
 
-Each subdirectory corresponds to a Smithplates language entry or a companion reference project.
-
-| Directory | Role |
-|-----------|------|
-| [`python/`](python/) | Full petstore reference: SQL + FastAPI server + Smithplates httpx client |
-| [`typescript/`](typescript/) | Petstore TypeScript HTTP client (`fetch`; axios also bundled) |
-| [`openapi-reference-python/`](openapi-reference-python/) | OpenAPI Generator asyncio client only (reference for HTTP test comparison) |
-
-Shared Smithy models for all reference implementations live under [`petstore-smithy-spec/`](petstore-smithy-spec/).
-
-Cross-language HTTP scenarios live under [`tests/`](tests/). Run them with:
+Try a request using the checked-in Python code. From the repository root
+with Bash 4+, Python 3.12 and `uv`, run:
 
 ```bash
-./tests/run-tests.sh python python
-./tests/run-tests.sh typescript python
-./tests/run-tests.sh openapi-reference-python python
+./example/tests/run-tests.sh python python health-check
 ```
+
+Expect `PASS health-check` and `failed: 0`. The runner starts and stops its
+own FastAPI server. If it fails before `Server ready`, [run the server
+directly](python/README.md#run-the-server) to see the startup error.
+
+| Goal | Project |
+| --- | --- |
+| Follow a request from a generated route to a SQL repository | [Python Petstore](python/) |
+| Use a fetch client against the same API | [TypeScript Petstore](typescript/) |
+| Compare Smithplates with an independently generated asyncio client | [OpenAPI reference](openapi-reference-python/) |
+| Trace a gateway, backend and SQLite read through a collector | [Python OpenTelemetry](python-otel/) |
+
+The three Petstore projects share [Smithy inputs](petstore-smithy-spec/)
+and [HTTP cases](tests/). The telemetry demo has its own model and build.
+For the parts to copy into an application, see [Examples](../docs/usage/examples.md).
+
+## Build tools
+
+Regenerate only when you need new output. Start with a clean working tree:
+the build replaces generated files, and the Python build runs Ruff on the
+entire `tests/` directory. Edit `smithy-build.json.template`, not the
+rendered `smithy-build.json` or files under `build/smithy/`.
+
+- Use Bash 4+, Git, Python 3 and JDK 17. The build checks Java Smithy CLI
+  **1.71.0**. It uses `SMITHY_BIN`, then `smithy` on `PATH`, or `coursier`
+  if neither is set up. A different installed version fails the check.
+- The build uses Cargo with the [workspace toolchain](../rust/rust-toolchain.toml)
+  and a C linker unless you set `SMITHPLATES_BIN` to an
+  [installed CLI](../docs/usage/rust-install.md).
+- Use `uv` for Python, `curl` for the first OpenAPI Generator download,
+  and Node.js 22 with npm for TypeScript checks.
+
+## Check all Petstore projects
+
+From the repository root with the tools above and Docker running:
+
+```bash
+./validate --target examples
+```
+
+Validation builds the checkout's Rust CLI, regenerates the three Petstore
+projects and runs their [example harnesses](../example-harnesses/). Expect
+the Python and OpenAPI HTTP cases, database tests and TypeScript checks to
+pass. The [TypeScript-to-Python cases](typescript/README.md#cross-implementation-tests)
+and [telemetry demo](python-otel/) are separate runs. To regenerate without
+testing, use the [Petstore build](petstore-smithy-spec/README.md#regenerate-the-petstore-examples).

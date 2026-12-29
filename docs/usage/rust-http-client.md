@@ -1,14 +1,21 @@
 # Rust async HTTP clients
 
-The bundled `rust` target generates a bounded JSON HTTP client using async
-reqwest 0.13 and Tokio. It is not feature-parity with Python or TypeScript.
-There are no bundled Rust SQL, server, sync, or WebSocket templates.
+Generate an async reqwest module and call it from your Tokio application.
+You supply the crate, runtime, base URL and credentials. Smithplates supplies
+serde models, one method per operation and typed errors. Check the
+[supported subset](#supported-subset-and-explicit-exclusions) first,
+especially if you share a Smithy model with a Python server.
 
 ## Configuration
 
-Save this as `settings.json` and [run the generator](rust-run.md) on a
-projection containing `example#Catalog` marked with `@httpService`.
-The `rust` key selects the output language.
+1. Mark the service with `@httpService`. Include at least one represented
+   input, output or error model. The examples use
+   [`example#Catalog`](../../templates/rust/tests/http-json-client-api/smithy/smithy-files.smithy).
+2. Save the following as `settings.json` and [run Smithplates](rust-run.md).
+   Select **one service per output entry**. For another service, add an
+   entry with a different output directory. See
+   [HTTP settings](configuration.md#http-settings) and
+   [output filters](configuration.md#output-entry-fields).
 
 ```json
 {
@@ -17,33 +24,25 @@ The `rust` key selects the output language.
       "rootNamespace": "catalog",
       "client": { "httpLibrary": "reqwest", "mode": "async" },
       "outputs": [{
+        "services": ["example#Catalog"],
         "sourceOutputDir": "src/generated",
-        "testOutputDir": "test",
-        "services": ["example#Catalog"]
+        "testOutputDir": "test"
       }]
     }
   }
 }
 ```
 
-Select **exactly one service per output entry**. Multiple entries must have
-distinct output directories. Each entry emits `mod.rs`, `models.rs`, `client.rs`,
-`http_problem.rs`, and an internal `runtime.rs` beneath
-`sourceOutputDir/rootNamespaceDir`. Model names are flat across namespaces;
-colliding names are rejected. No Cargo manifest or application scaffolding is
-generated, and `packageName` is not a Rust crate name.
-At least one represented input, output, or error model is required in an entry.
+3. Under the generator's output root, find `src/generated/catalog/`.
+   Copy the whole directory to that relative path in your crate. Keep
+   `mod.rs`, `client.rs`, `models.rs`, `http_problem.rs` and the internal
+   `runtime.rs` together. `rootNamespace` supplies the last directory;
+   `packageName` doesn't create or name a crate.
+4. Add dependencies to your own `Cargo.toml`. These versions match the
+   [loopback harness](../../language-test-harnesses/rust/Cargo.toml)
+   (Rust 1.93, edition 2024).
 
-Copy the generated `src/generated/catalog/` into your crate at the same
-relative path. In `src/lib.rs` or `src/main.rs`, include the module:
-
-```rust
-#[path = "generated/catalog/mod.rs"]
-pub mod catalog;
-```
-
-Use Rust 1.93 (edition 2024) and these tested dependencies, then commit your
-application's Cargo lockfile:
+**Fragment — `Cargo.toml`, under `[dependencies]`:**
 
 ```toml
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "query", "rustls"] }
@@ -54,103 +53,158 @@ tokio = { version = "=1.53.1", features = ["rt-multi-thread", "macros", "time"] 
 
 ## Construction and calls
 
+Include the module from `src/lib.rs` or `src/main.rs`. Here is a complete
+`src/lib.rs` for the catalog example:
+
 ```rust
-let client = catalog::client::Client::new("https://api.example.com/v1/")?;
-let input = catalog::models::GetItemInput {
-    id: "item/with space".into(),
-    filters: None,
-    request_id: None,
-};
-let item = client.get_item(&input, Some(std::time::Duration::from_secs(10))).await?;
+#[path = "generated/catalog/mod.rs"]
+pub mod catalog;
+
+use catalog::client::{Client, GetItemError};
+use catalog::models::{GetItemInput, Item};
+use std::time::Duration;
+
+pub async fn lookup(client: &Client) -> Result<Item, GetItemError> {
+    let input = GetItemInput {
+        id: "a/b ?#é".into(),
+        filters: Some(vec!["a & b".into(), "é".into()]),
+        request_id: Some("request-1".into()),
+    };
+    client.get_item(&input, Some(Duration::from_secs(10))).await
+}
 ```
 
-The client is reusable and cloneable: clones share reqwest's connection pool.
-The base URL's path is retained; credentials, query strings, fragments, and
-non-HTTP schemes in the base URL are rejected. Labels are single encoded path
-segments. Empty, `.` and `..` labels are rejected to avoid URL normalization.
-Operations without input take just the timeout argument.
+Run `cargo check` from your crate root. It should resolve `catalog` and
+type-check the method without making an HTTP request. Keep your application's
+`Cargo.lock`. A missing module usually means the copy omitted the
+`catalog/` directory or one of its files.
 
-The default transport disables redirects and automatic retries. Applications
-may deliberately replace the hidden `client.runtime.transport` with a configured
-reqwest client; doing so makes redirect, retry, TLS, proxy, and logging policy
-the application's responsibility. Never enable redirects indiscriminately for
-credential-bearing requests. HTTP is permitted for local development; use HTTPS
-for credentials in production.
+**Fragment — inside an async function** returning `Result` with an error
+type that accepts the generated errors. Replace the URL with your test API.
 
-The optional per-call timeout covers request preparation, network waiting and
-the complete response body. Credential hooks are synchronous: they must be
-nonblocking, since Tokio cannot preempt synchronous work. `None` means no
-generated timeout. Dropping the future, including a losing `tokio::select!`
-branch, stops local waiting. It does **not** prove that an accepted server-side
-mutation was canceled or rolled back.
+```rust
+let client = Client::new("https://api.example.com/base/")?;
+let item = lookup(&client).await?;
+```
+
+The catalog's public `GetItem` retains `/base`, encodes the label as one
+segment and repeats the query key. Check your test server for this request:
+
+```http
+GET /base/items/a%2Fb%20%3F%23%C3%A9?filter=a+%26+b&filter=%C3%A9 HTTP/1.1
+X-Request-Id: request-1
+X-Contract: catalog
+```
+
+Respond with 200 and `{"id":"item-1","wireName":"Book","state":"available"}`.
+You should get `item.display_name == "Book"`. The
+[loopback tests](../../language-test-harnesses/rust/tests/) exercise these
+bindings without a remote service.
+
+### Reuse the client and bound each call
+
+- Clone the client to share the connection pool. Use an HTTP or HTTPS base
+  URL with a host, no embedded credentials, query or fragment. Supply raw
+  label values; empty strings, `.` and `..` fail before sending.
+- Pass a timeout as the final argument, or the only argument for an
+  operation without input. `Some(duration)` covers transport preparation,
+  network waits and reading the full body. It does not preempt synchronous
+  code or time the final serde decode. `None` adds no generated timeout.
+- Dropping the future, including a losing `tokio::select!` branch, stops
+  local waiting. Check server state before retrying a mutation. Neither
+  timeout nor cancellation proves rollback.
+- The default transport disables redirects and automatic retries. If you
+  replace the hidden `client.runtime.transport`, you own redirect, retry,
+  proxy, TLS and logging policy. Use HTTPS for credentials and don't
+  forward them across origins.
 
 ## Credentials
 
-Implement `catalog::client::AuthProvider` and assign an `Arc` to
-`client.auth_provider`. `credential(operation_id, scheme_id)` returns
-`Result<Option<String>, TransportError>`; `None` means this scheme has no
-credential. Hooks receive full Smithy IDs and may only supply credentials, not
-change the request contract. Return an unprefixed credential: generated metadata
-adds `Bearer` or the modeled API-key prefix. Ordered alternatives select the
-first available credential. Required authentication fails before I/O when none
-is available; optional authentication permits anonymous requests; `@auth([])`
-never calls the provider.
+For a protected operation, implement `catalog::client::AuthProvider` and
+set `client.auth_provider` before sharing the client. The hook receives
+full operation and scheme IDs, not method names. Keep it nonblocking.
 
-Bearer, header/query API keys, and `@httpCookieAuth` are supported. Cookie values
-must be valid cookie octets (no separators/control characters). Conflicting
-static/dynamic headers or modeled query values are not silently replaced by
-credentials. Unsupported auth schemes fail generation.
+**Fragment — application credential adapter** for the example's `Secured`
+operation. Supply a token from your application at runtime.
+
+```rust
+use catalog::client::{AuthProvider, TransportError};
+use std::sync::Arc;
+
+struct Bearer(String);
+
+impl AuthProvider for Bearer {
+    fn credential(&self, operation: &str, scheme: &str)
+        -> Result<Option<String>, TransportError>
+    {
+        Ok(match (operation, scheme) {
+            ("example#Secured", "smithy.api#httpBearerAuth") => Some(self.0.clone()),
+            _ => None,
+        })
+    }
+}
+
+fn with_token(mut client: Client, token: String) -> Client {
+    client.auth_provider = Some(Arc::new(Bearer(token)));
+    client
+}
+```
+
+`with_token(client, token).secured(None).await` sends `Authorization: Bearer …`.
+Return a nonempty **unprefixed** value. The generated client supplies `Bearer`
+or the modeled header API-key prefix. It also supports query API keys and
+`@httpCookieAuth`. Use valid cookie octets: no spaces, controls, double
+quotes, commas, semicolons or backslashes.
+
+`Ok(None)` tries the next [modeled alternative](http-plugin.md#authentication).
+The first available credential wins. With none, required auth fails with
+`MissingCredentials` before I/O; `@optionalAuth` permits an anonymous call.
+`@auth([])` skips the provider. A provider error stops the call. Credentials
+cannot silently overwrite a conflicting header or modeled query parameter.
 
 ## Responses and diagnostics
 
-Only the modeled success status succeeds. Operation and service errors are
-status-directed typed enum variants; ambiguous statuses fail generation.
-`@httpProblem` models compose the shared `HttpProblem` through serde flattening.
-Empty success is accepted for no-output, empty-structure and header-only output
-operations; ordinary JSON output requires valid JSON and required field types.
-Scalar dynamic response headers are authoritative over same-named JSON fields;
-missing required, malformed, or repeated scalar headers fail decoding. Modeled
-static response headers require exactly one value matching exactly; missing,
-repeated (even identical), or comma-folded conflicting values fail with
-`InvalidBinding`. Header names are case-insensitive; expected values retain their
-exact case and media-type semantics.
-Named scalar aliases also work in response headers, including service errors.
-Operation errors normally use `<Operation>Error`; `Transport` uses
-`TransportOperationError` to avoid the runtime error name. Colliding generated
-operation error names are rejected.
+Match the operation's `Result` rather than checking only for a 2xx status.
+For `GetItem`, distinguish these cases:
 
-Responses are buffered with a 1 MiB default limit; adjust
-`client.runtime.max_response_bytes` explicitly if needed. Generated error
-`Display`/`Debug` never include URLs, credentials, raw response bodies, or typed
-error payloads. Payloads remain inspectable by matching typed variants; logging
-them explicitly is the application's responsibility. Models intentionally do
-not derive `Debug`. `SERVICE_ID` and `SERVICE_VERSION` are Smithy metadata, not
-the consumer crate's package version.
+| Result | Meaning |
+| --- | --- |
+| `Ok(item)` | The modeled success status and a valid `Item`. |
+| `Err(GetItemError::NotFound(problem))` | Modeled 404. Inspect `problem.reason` from `X-Reason` and `problem.http_problem` from the flattened RFC 9457 fields. |
+| `Err(GetItemError::Client(error))` | Transport or contract failure, including `UnexpectedStatus(code)` for an undeclared status, even another 2xx. |
+
+Operation and service errors both become variants of `<Operation>Error`.
+An operation named `Transport` uses `TransportOperationError` to avoid
+`TransportError`. Status codes must identify variants unambiguously.
+
+| Check | Rule |
+| --- | --- |
+| Body size | The runtime buffers successes and errors up to **1 MiB** by default. Set `client.runtime.max_response_bytes` before calling if needed. Oversize returns `ResponseTooLarge`. |
+| Body shape | No output requires an empty body. Empty structures and header-only outputs can decode empty bodies. Other JSON needs valid syntax and required fields of the right types. |
+| Dynamic headers | Headers replace same-named JSON fields. Missing required, malformed or repeated scalar headers fail decoding. Named scalar aliases work here, including on service errors. |
+| Static headers | One exact value is required. Names ignore case, values do not. Missing, repeated (even identical) or conflicting comma-folded values return `InvalidBinding`. For a problem response, check `Content-Type: application/problem+json`. |
+
+Generated error `Display` and `Debug` omit URLs, credentials, raw bodies
+and typed payloads. Models don't derive `Debug`. If you log fields after
+matching a variant, redact them yourself. `client::SERVICE_ID` and
+`client::SERVICE_VERSION` identify the Smithy service, not your crate version.
 
 ## Supported subset and explicit exclusions
 
-Supported: structures, string aliases, string enums, externally tagged unions,
-string/boolean/integer/long/document values, optional members, lists and
-string-keyed maps; serde wire names and Rust keyword remapping; scalar labels,
-queries and request headers, repeated scalar queries, static headers, JSON
-document and `@nestedProperties` structure payloads, and no-body operations.
-An omitted optional nested payload sends no body or implicit JSON content type.
-Unknown JSON fields are ignored; unknown enum/union variants fail decoding.
-This is not a general Smithy constraint validator.
+Check the whole service graph, including errors and nested collections.
+Smithplates generates no Rust server, SQL code, sync client or WebSockets.
 
-Transport-bound request scalars must use the directly supported Smithy
-primitive types, not named aliases or enums. Type aliases inside JSON models
-are resolved to their underlying serde types rather than distinct Rust newtypes.
+| Area | Use | Generation rejects |
+| --- | --- | --- |
+| JSON values | Structures, optional members, string enums, externally tagged unions, lists, string-keyed maps, strings, booleans, integers, longs and documents | Recursion, sparse collections, sets, blobs, timestamps, byte, short, float, double, big numbers, `intEnum` and legacy `@enum` |
+| Members | Serde wire names, `@jsonName`, Rust keyword remapping, aliases resolved to underlying JSON types rather than newtypes | Defaults, `@length`, `@range`, `@pattern`, `@uniqueItems` |
+| Requests | String, boolean, integer or long labels, headers and queries, repeated scalar queries, static headers, JSON documents, no body or a structure with `@httpPayload` and `@nestedProperties` | Enums as transport scalars, greedy labels, URI query literals, percent-escaped literal paths, query maps, prefix headers, raw or streaming payloads, signing, checksums and `@mediaType` |
+| Responses | JSON structures, scalar and static headers, fixed status codes | Dynamic status codes, ambiguous statuses and response payload wrappers, even with header siblings |
+| Names | One flat model set per service across Smithy namespaces | Duplicate or reserved names, colliding operation error names, and problem members redeclaring shared fields directly or via `@jsonName` |
 
-Generation rejects unsupported features rather than approximating them:
-blob/timestamp/big-number/float/int-enum/byte/short/set shapes, recursion, sparse
-collections, defaults, length/range/pattern/unique constraints, raw/streaming
-payloads, greedy labels, query-map/prefix-header bindings, dynamic status codes,
-non-JSON media types, checksums, WebSockets, sync/both modes and ambiguous names
-or response statuses, percent-escaped literal URI paths, response payload wrappers (including wrappers with headers),
-legacy `@enum` string traits, and problem structures redeclaring shared problem
-fields (including members renamed to shared wire names with `@jsonName`). Use
-another target or consumer templates for these needs.
-
-See [the Rust fixture](../../templates/rust/tests/http-json-client-api/) and
-[contributor testing](../contributing/rust-http-client.md).
+Use the primitive types directly for request bindings rather than relying
+on named aliases. Omitting an optional nested payload sends neither a body nor an implicit JSON
+content type. Unknown JSON fields are ignored; unknown enum and union
+variants fail decoding. Don't rely on this client as a general Smithy
+constraint validator. If you need an excluded binding, compare the
+[other HTTP targets](support.md#http-bindings-and-runtime-requirements).

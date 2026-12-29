@@ -1,83 +1,70 @@
 # Bundled target support
 
-- **Released: [v0.12.1](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).**
-  The Scala Smithy build plugin generates Python, TypeScript and Rust output.
-- **Unreleased: Rust generator.** This checkout defaults to Rust and covers
-  those output families plus Java entities. Build from source or use a trusted build of the
-  [CLI archive](rust-install.md).
+This table covers the **Rust generator preview (`0.1.0`)**. The rows are
+languages of the **generated code**, not platforms that can run the
+[prebuilt CLI](rust-install.md#platform-support). For the historical Maven
+plugin, use the [Scala `0.12.1` documentation](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).
 
-| Output language | SQL | HTTP server | HTTP client and REST modes | WebSockets |
+| Output | SQL | HTTP server | REST client | WebSockets |
 | --- | --- | --- | --- | --- |
-| Python | SQLite (`aiosqlite`) and PostgreSQL (`psycopg`), async | FastAPI | HTTPX (default) or HTTPX2; each supports `async` (default), `sync` and `both` | FastAPI routes and async clients in every REST mode; anonymous or bearer |
+| Python | Async SQLite and PostgreSQL repositories | FastAPI | HTTPX (default) or HTTPX2; `async` (default), `sync` or `both` | FastAPI routes and async clients; anonymous or bearer |
 | Java | [Jakarta Persistence 3.2 entities](java-jpa.md) | None | None | None |
-| TypeScript | None | None | Choose `fetch` or `axios` explicitly; async only | Native `WebSocket` client with either library; anonymous only |
-| Rust | None | None | Async reqwest JSON client only | None |
+| TypeScript | None | None | Explicit `fetch` or `axios`, async only | Native `WebSocket` client, anonymous only |
+| Rust | None | None | [Async reqwest JSON subset](rust-http-client.md) | None |
 
 ## SQL and migrations
 
-- **Schema:** Mark tables with `@sqlTable` and set
-  [`migrationLocation`](configuration.md#sql-settings) for each enabled dialect.
-  Smithplates writes the full schema to `v1_initial_schema.sql`. Generated
-  runners apply only that file by default. Use `python.sql.migrationDiff`
-  to [generate forward migrations](sql-plugin.md#forward-migrations) and
-  the [ordered migration engine](sql-plugin.md#ordered-migrations) to run
-  them and check for schema drift.
-- **Repositories:** `@sqlService` produces query models and a Python protocol
-  even with no dialect enabled. Enable SQLite (`aiosqlite`) or PostgreSQL
-  (`psycopg`) for derived queries, transaction helpers, migration runners
-  for modeled tables and integration tests for eligible operations.
-  See [SQL modeling and derivation rules](sql-plugin.md).
-- **Tests:** The same service needs both `@sqlDeriveInsert` and
-  `@sqlDeriveSelectOne`. Keep the generated root `conftest.py`. For PostgreSQL, provide a
-  dedicated `SMITHPLATES_TEST_POSTGRES_DSN` with permission to create and drop
-  databases, or run Testcontainers with Docker.
+| Goal | Model and settings | What you supply |
+| --- | --- | --- |
+| Create a schema | Mark structures with `@sqlTable`. Enable `sqlite` or `postgres` and set its [migration directory](configuration.md#sql-settings). | An empty database for `v1_initial_schema.sql`. No service required for DDL. |
+| Generate Java entities | Use `java.sql` with `@sqlTable`. Omit dialects for entities alone. | Java 17+, Jakarta Persistence 3.2 API and provider, a JDBC driver and persistence configuration. |
+| Generate Python repositories | Add `@sqlService`. Without a dialect you get shared models and protocols. Enable a dialect for implementations, transactions and eligible tests. | `aiosqlite` for SQLite or `psycopg` for PostgreSQL. Implement [custom queries](sql-plugin.md) in your application. |
+| Upgrade a schema | Use `python.sql.migrationDiff` for [forward SQL](sql-plugin.md#forward-migrations). The optional [ordered runner](sql-plugin.md#ordered-migrations) is a separate setting. | A previous projection, reviewed SQL and a deployment plan. The default runner applies only the initial schema. |
+
+For generated Python integration tests, use a service with a derived
+insert and select-one for the same table with one primary key. Keep the
+root `tests/conftest.py` and install both drivers. For PostgreSQL use
+Docker with Testcontainers or a **dedicated test server** via
+`SMITHPLATES_TEST_POSTGRES_DSN`. The test role must be able to create and
+drop databases. See [SQL test setup](sql-plugin.md#run-the-generated-tests).
 
 ## HTTP bindings and runtime requirements
 
-Mark the service with `@httpService` and give each operation an `@http`
-binding and at least one `@tags` value. Add `@websocket` for a bidirectional
-endpoint. Its URI comes from `@http`; it gets separate WebSocket code and no
-REST route. See [HTTP modeling](http-plugin.md) and [WebSockets](http-plugin.md#websockets).
+Use `@httpService` on a versioned service with JSON serialization.
+Give each operation `@http` and at least one `@tags` value. The first
+tag selects its route group. A [WebSocket operation](http-plugin.md#websockets)
+uses the `@http` URI and `@websocket` instead of a REST handler.
 
-Python HTTP models use Pydantic 2. See the [tested Python dependencies](../../language-test-harnesses/python/pyproject.toml).
-The [shared validator check](../contributing/rust-parity.md#python-http-typing-changes)
-covers Pydantic 2.13.4 and 2.14.4 with strict mypy and no experimental flags.
-
-Python and TypeScript clients include a registry, route-group clients,
-operation bindings and shared models. FastAPI generates the matching route
-modules, service protocols and app factory. The Rust client exposes async
-methods, serde models and typed errors for modeled response statuses.
-
-| Target | What to check before choosing it |
+| Target | Runtime and boundaries |
 | --- | --- |
-| Python server | Supply implementations of the generated protocols. FastAPI handles routing, request validation and problem details. See [route groups and native responses](python-fastapi-routing.md) and [Pydantic model policies](python-model-policies.md). |
-| Python clients | Use the selected library for transport, response and exception objects. See [root JSON, multipart, omission and alternate 204 responses](python-client-bindings.md). For WebSockets use `websockets>=15` for anonymous connections and `websockets>=17.4` when sending bearer credentials so redirects strip credentials across origins. |
-| TypeScript clients | Supply Fetch or an axios instance and a native `WebSocket` API for sockets. Choose `fetch` for modeled REST authentication. Authenticated axios operations and authenticated TypeScript WebSockets are unsupported. |
-| Rust client | Select one service per output entry and include `mod.rs` in an existing crate with reqwest 0.13, Tokio and serde. Flat model names must be unique. No Cargo scaffolding. Generation rejects recursion, streaming, timestamps and constraints such as `@length`. Check the [supported shapes, bindings and exclusions](rust-http-client.md#supported-subset-and-explicit-exclusions). |
+| Python server | FastAPI and Pydantic 2. Implement the generated protocols and connect the [app factory and routes](python-fastapi-routing.md). Use [model policies](python-model-policies.md) to control validation. |
+| Python clients | Use the selected HTTPX or HTTPX2 package consistently for client, response and exception types. [WebSocket clients](http-plugin.md#websockets) stay async even in `sync` REST mode. Use `websockets>=15` for anonymous connections and `>=17.4` for bearer credentials so cross-origin redirects strip credentials. |
+| TypeScript clients | Supply Fetch or an axios instance. Sockets need a native `WebSocket` API. Choose Fetch for authenticated REST; the browser manages cookies. Neither client supports authenticated WebSockets. |
+| Rust client | Include `mod.rs` in an existing crate with reqwest 0.13, Tokio and serde. Select one service per entry, with distinct destinations and unique flat model names. Check the [supported shapes and bindings](rust-http-client.md#supported-subset-and-explicit-exclusions). |
 
-[Modeled REST authentication](http-plugin.md#authentication) supports bearer,
-API keys and cookies on Python and fetch; the browser manages fetch cookies.
-See [Rust credentials](rust-http-client.md#credentials) for reqwest. Python
-also supports [signed requests](http-plugin.md#signed-request-payloads) and
-[binary and streaming payloads](http-plugin.md#binary-and-streaming-payloads).
-The bundled TypeScript and Rust clients reject blob payloads.
+Python, Fetch and [reqwest](rust-http-client.md#credentials) support
+[modeled REST authentication](http-plugin.md#authentication) with bearer,
+API keys or cookies. The bundled axios client doesn't. Use Python for
+[signed requests](http-plugin.md#signed-request-payloads),
+[binary or streaming payloads](http-plugin.md#binary-and-streaming-payloads)
+and [special client bindings](python-client-bindings.md). TypeScript and
+Rust reject blob payloads.
 
-**Python OpenTelemetry** is opt-in for SQL, FastAPI, HTTPX, HTTPX2 and
-WebSockets. Traces and metrics can be enabled independently. Enabled output
-requires `opentelemetry-api>=1.30,<2`; applications configure providers and
-exporters. See [settings and instrument catalog](python-opentelemetry.md).
+See the [Python dependency list](../../language-test-harnesses/python/pyproject.toml)
+and [strict mypy checks](../contributing/rust-parity.md#python-http-typing-changes)
+for Pydantic 2.13.4 and 2.14.4. Optional [Python OpenTelemetry](python-opentelemetry.md)
+for SQL, FastAPI, HTTPX, HTTPX2 and WebSockets requires
+`opentelemetry-api>=1.30,<2`. Applications supply providers and exporters.
 
 ## Choosing a generator
 
-For the **unreleased** generator, [run the CLI](rust-run.md) on a projected
-Smithy 2.0 JSON model or [embed the Rust library](rust-embedding.md).
-Java Smithy feeds the CLI over stdin. [OpenAPI export](../contributing/rust-openapi.md)
-uses a second build. The host validates the model before generation; see
-the [Java Smithy compatibility checks](../contributing/rust-java.md) for
-fixtures that fail host validation.
+- **New project:** [Install the preview](rust-install.md). Your Smithy host
+  validates and projects the model. [Java Smithy](rust-run.md#run-with-java-smithy)
+  sends JSON to the CLI; a [Rust host](rust-embedding.md) can pass it in
+  memory. Host validation can reject a model [before generation](../contributing/rust-java.md).
+- **Existing Maven build:** stay on the [versioned instructions](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/getting-started.md)
+  or [compare outputs before switching](rust-migration.md). The preview
+  doesn't load Scala SSP templates.
 
-For **v0.12.1**, use the [versioned installation guide](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/getting-started.md).
-When [migrating](rust-migration.md), compare your generated trees and run
-your application tests. External templates now use a [checked subset of
-Askama](rust-custom-templates.md). Custom decks and [future work](../contributing/roadmap.md)
-are outside the bundled matrix.
+See [limitations](limitations.md) for behavior outside this matrix.
+Custom output decks aren't bundled support for another framework.

@@ -1,24 +1,30 @@
-# Reusable documentation components
+# Reuse the architecture diagram
 
-Reusable documentation fragments live here. Markdown files embed them via `scripts/sync_reusable_components.py`.
+Edit [architecture-pipeline.mmd](architecture-pipeline.mmd), not the fenced
+copy in [Architecture](../contributing/architecture.md#codegen-pipeline).
+Keep labels short and check the rendered page at normal reading width.
 
-The sync script discovers components automatically from this directory (every file except this README). Embed targets are discovered by searching the repository for marker comments that use the component filename.
-
-| Component | Marker | Fence |
-|-----------|--------|-------|
-| [`architecture-pipeline.mmd`](architecture-pipeline.mmd) | `architecture-pipeline.mmd` | `mermaid` |
-
-To embed a component in a Markdown file:
+To add the figure to another Markdown page, insert this **fragment** once,
+outside a code fence:
 
 ```html
 <!-- architecture-pipeline.mmd:start -->
 <!-- architecture-pipeline.mmd:end -->
 ```
 
-Edit a component, then run:
+From the repository root, regenerate and verify the copies:
 
 ```bash
-scripts/sync_reusable_components.py
+python3 scripts/sync_reusable_components.py
+python3 scripts/sync_reusable_components.py --check
+git diff -- docs
 ```
 
-Pre-commit runs `scripts/sync_reusable_components.py --check` when reusable components, the sync script, or Markdown embed targets change.
+The [sync script](../../scripts/sync_reusable_components.py) wraps `.mmd`
+files in `mermaid` fences and replaces the first marked block per page.
+It ignores this directory when finding pages. Every file here except
+`README.md` must have a supported extension.
+
+If `--check` succeeds but no diagram appears, check the filename and start
+marker. A missing start marker makes the page invisible to the script.
+The check compares text; it does not render Mermaid.

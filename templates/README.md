@@ -1,41 +1,74 @@
-# Bundled templates and golden fixtures
+# Bundled resources and golden tests
 
-Edit [Askama templates](../rust/generator/templates/) and
-[Rust renderers](../rust/generator/src/) to change generated source. The
-[generator build](../rust/generator/build.rs) embeds these language resources:
+Use this directory to change **which files** Smithplates emits or to check
+the result against a fixture. To change **how code is written**, start with
+the [Rust renderers](../rust/generator/src/) and [Askama templates](../rust/generator/templates/).
 
-- `<language>/base_config.json` defines naming and type rules.
-- `<language>/src/**/outputs.json` lists artifacts, bindings and output paths.
-  Bundled `.ssp` names identify Rust renderers.
-- Other files under `<language>/src/` supply helpers copied verbatim.
-
-| Fixtures | Generated output |
+| File under `<language>/` | What it controls |
 | --- | --- |
-| [Python](python/tests/) | SQLite and PostgreSQL repositories, migrations and tests; FastAPI servers, HTTPX/HTTPX2 clients, Pydantic models, WebSockets and optional OpenTelemetry helpers |
-| [Rust](rust/tests/) | Async reqwest JSON clients and serde models for inclusion in an existing crate |
-| [TypeScript](typescript/tests/) | Axios or fetch clients, models and WebSocket clients |
+| `base_config.json` | Naming and type mappings |
+| `src/**/outputs.json` | Artifact IDs, bindings, selection and destination paths. Bundled `.ssp` names are dispatch keys, not Scala templates to edit. |
+| Helper files under `src/` | Resources copied verbatim, such as the [Python telemetry helpers](python/src/telemetry/) |
+| `tests/<fixture>/` | Smithy inputs, generator settings, expected files and, where present, executable checks |
+
+The [generator build](../rust/generator/build.rs) embeds the resources.
+For a project-specific addition rather than a bundled change, see
+[custom templates](../docs/usage/custom-templates.md).
 
 ## Compare and update goldens
 
-Run from the repository root with the [required tools](../CONTRIBUTING.md#tools-by-target):
+Run from the repository root with Bash 4+, Git, GNU command-line tools,
+Python 3, rustup, a C linker, JDK 17, Coursier (`coursier`) and `jq`.
+Python comparison also uses `uv`; Rust comparison uses the
+[client toolchain's rustfmt](../language-test-harnesses/rust/rust-toolchain.toml).
 
 ```bash
 ./scripts/run-template-golden-tests.sh 'python/sql-enums'
-./scripts/run-template-golden-tests.sh
-./validate --target templates
 ```
 
-The golden script builds the Rust CLI and [projects](../scripts/rust-parity/project.sh)
-every `<language>/tests/<fixture>/smithy/` with the bundled traits. It extracts
-`plugins.smithplates` from each fixture's `smithy-build.json`. A quoted glob
-limits which fixtures the CLI generates and [compares](../scripts/rust-parity/compare.sh).
-The comparison checks paths and file contents against tracked files in
-`expected/`, applying Ruff to Python and rustfmt to Rust before comparing contents.
+Expect `PASS python/sql-enums` and `0 failed out of 1`. Omit the quoted
+pattern to compare every fixture. To execute the generated code too, use
+`./validate --target templates` with the [language harness tools](../language-test-harnesses/).
 
-Find the `Report:` directory in the console output. Under `<language>/<fixture>/`,
-inspect `diff`, `stderr` and `output/`. For intentional changes, copy reviewed
-files from `output/` into `expected/`, remove obsolete files and stage path
-changes before rerunning. The script leaves `expected/` untouched.
+| Fixture collection | Example selector | What it covers |
+| --- | --- | --- |
+| [Java](java/tests/sql-entities/) | `'java/sql-entities'` | Jakarta Persistence entities |
+| [Python](python/tests/) | `'python/http-*'` or `'python/sql-*'` | FastAPI, HTTPX/HTTPX2, SQLite and PostgreSQL |
+| [TypeScript](typescript/tests/) | `'typescript/*'` | Fetch, Axios and WebSocket clients |
+| [Rust](rust/tests/) | `'rust/http-json-client-api'` | Async reqwest client and serde models |
 
-`./validate --target templates` also runs the [language harnesses](../language-test-harnesses/).
-See [template authoring](../docs/contributing/template-authoring.md) for renderer changes.
+The script builds the local CLI. [Projection](../scripts/rust-parity/project.sh)
+audits the pinned references and assembles **all** `smithy/` models with the
+bundled traits, extracting `plugins.smithplates` from each `smithy-build.json`.
+The quoted glob limits generation and comparison, not projection. The
+[fixture assembler](../scripts/rust-parity/Project.java) disables Smithy
+validation for historical cases. Use the [examples](../example/) for
+consumer builds.
+
+### Diagnose a difference
+
+Find the printed `Report:` directory. Open `<language>/<fixture>/` there:
+
+1. Check `status` and `stderr` for generation errors. The [Python collision
+   case](python/tests/README.md#consumer-decks) deliberately fails.
+2. Compare `expected.paths` with `actual.paths` for missing or extra files.
+   The [comparator](../scripts/rust-parity/compare.sh) reads the expected
+   path list from Git, not every file on disk.
+3. Read `diff` beside `output/`. Python runs Ruff fixes and formatting;
+   Rust runs rustfmt. For formatter failures check `format.log`. Java and
+   TypeScript files are compared as emitted.
+
+### Review an intentional change
+
+The comparison never writes to `expected/`. Check the
+[compatibility baseline](../docs/contributing/rust-parity.md) **before**
+copying files. The `v0.12.1` inputs and outputs are historical references,
+with specific reviewed differences for Python and TypeScript. Don't replace
+them or regenerate their hashes from current output. Prefer a separately
+named fixture for new behavior.
+
+For an unpinned fixture, review the output, copy only the intended files
+into `expected/` and remove obsolete ones. Include added and removed paths
+in the Git index before rerunning the comparison. Then run the relevant
+language harness. See [template authoring](../docs/contributing/template-authoring.md)
+for renderer and fixture changes.

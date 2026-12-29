@@ -1,117 +1,135 @@
-# Template authoring
+# Change a bundled template
 
-This guide covers bundled output. For a consumer-owned deck, see
-[custom templates](../usage/rust-custom-templates.md) and
-[inspecting a planned file](../usage/rust-inspect.md).
+Start with a generated path and a fixture that produces it. A missing file
+usually calls for a deck or selection change. For wrong content, find the
+renderer or copied asset. To customize a single project without rebuilding
+Smithplates, use [external templates](../usage/rust-custom-templates.md).
 
 ## Layout
 
-| To change | Edit |
+| Decision | Source |
 | --- | --- |
-| Naming and type syntax | `templates/<language>/base_config.json` |
-| Files, paths, bindings and variants | `templates/<language>/src/<feature>/outputs.json` |
-| Shared runtime files copied verbatim | Assets beside the deck under `templates/<language>/src/` |
-| Data and decisions for a rendered file | [Rust renderer](../../rust/generator/src/) and its tests |
-| Generated text | [Bundled Askama templates](../../rust/generator/templates/) |
-| Consumer deck examples used in tests | [External template fixtures](../../rust/generator/templates/external/) |
+| Language naming and type syntax | `templates/<language>/base_config.json` and [strategy.rs](../../rust/generator/src/strategy.rs) |
+| Files, paths, bindings and variants | `outputs.json` under the [language's `src/` tree](../../templates/) |
+| Which entries survive overrides and filters | [deck.rs](../../rust/generator/src/deck.rs) and [planner.rs](../../rust/generator/src/planner.rs) |
+| View fields and render decisions | [Rust renderers](../../rust/generator/src/) |
+| Rendered text and includes | [Askama pages](../../rust/generator/templates/) |
+| Unchanged runtime files | Assets beside the deck, not the generated copies under `tests/` |
+
+For example, find `client.rs` in the [Rust client deck](../../templates/rust/src/http/client/outputs.json).
+Its `client.ssp` is a stable dispatch key, **not** a source file. Follow
+`planner::render` to [reqwest.rs](../../rust/generator/src/reqwest.rs), then
+edit [client.rs.askama](../../rust/generator/templates/reqwest/client.rs.askama).
+In the same deck `runtime.rs` names a [verbatim asset](../../templates/rust/src/http/client/runtime.rs).
+Changing the Askama page cannot change that file.
+
+## Add or move an artifact
+
+1. Choose `shared` for every selected variant or the appropriate `variants`
+   entry. Give the output a unique `id`. An `overrides` chain replaces an
+   existing ID and inherits its target; unknown, repeated or cyclic
+   replacements fail.
+2. Set `artifactKind` to `src` or `test` for the corresponding output root.
+   A template entry needs `template`, `binding` and `outputPath`. A `static`
+   entry instead uses `filePath` and `copyToPath`. Bundled template entries
+   without an `.ssp` suffix copy bytes but still expand their bindings.
+3. Bind to `once`, `service`, `model` or `operation`. Only models and
+   operations take filters or `groupBy`. A grouped render receives a list,
+   not a single subject. Use `{{tagName}}` for tag groups and
+   `{{serviceModuleName}}` for per-service subdirectories. Keep shared models
+   outside service directories. A group spanning namespaces cannot supply
+   one `{{smithyNamespaceDir}}`.
+4. Check the [planned path](../usage/rust-inspect.md) for a rendered job.
+   Use relative paths without empty, `.` or `..` segments. Check for
+   [collisions](rust-generator.md#publication) with both combined and split
+   outputs. Inspection skips copies and does not execute templates.
 
 ## Template precompilation
 
-The [build script](../../rust/generator/build.rs) embeds decks, base
-configurations and verbatim assets. Askama compiles bundled templates with
-their typed Rust views. A bundled deck's `.ssp` name is a compatibility
-identifier. Follow it through [`planner::render`](../../rust/generator/src/planner.rs)
-and the renderer's `#[template(path = ...)]` to find the editable source.
-For example, `client.ssp` in the [Rust client deck](../../templates/rust/src/http/client/outputs.json)
-selects [client.rs.askama](../../rust/generator/templates/reqwest/client.rs.askama).
+[build.rs](../../rust/generator/build.rs) embeds base configurations, decks
+and assets from `templates/` in the checkout or `generator/resources/` in
+a source distribution. Askama compiles bundled pages against typed views.
+External decks use a checked subset of Askama for `.askama`, `.j2` and
+`.txt` files, not executable SSP. Keep [ported fixture decks](../../rust/generator/templates/external/)
+separate from bundled assets.
 
-External decks use a checked subset of Askama at runtime. They can append,
-override or replace outputs and copy static files. See the
-[override example](../usage/rust-custom-templates.md#override-or-replace).
+When editing a Python, TypeScript or Rust page, keep
+[`templateSourcesDirectory`](../usage/rust-custom-templates.md#edit-renderer-sources)
+working:
 
-Keep Python, TypeScript and Rust pages usable from
-[`templateSourcesDirectory`](../usage/rust-custom-templates.md#edit-renderer-sources).
-Pass the same view and `#[template]` path to `programs.page`. Declare the
-fields and methods used by each page and nested view with `crate::expose!`.
-The [interpreter](../../rust/generator/src/external/record.rs) derives
-field types from Rust, including empty lists and absent options. Use
-`programs.verbatim` for plain helpers. Keep page includes relative to
-`rust/generator/templates` and apply formatting after both render paths.
-Register new HTTP source directories in [build.rs](../../rust/generator/build.rs).
-The generator uses this list to check authenticated and signed HTTP sources
-even when a SQL deck requests them. Reqwest also checks the selected
-operations' resolved authentication schemes before reusing cached pages
-because a SQL output can select a service absent from all HTTP outputs.
-
-After `scripts/rust-parity/project.sh`, run `cargo test --locked --test
-embedding -- --ignored` from `rust/`. This compares bundled and interpreted
-output across all three languages in the Scala fixtures. The
-[paired benchmark](rust-benchmark.md) checks Python source edits and measures
-fresh invocations.
+- Pass the same view and `#[template]` path to `programs.page`. Declare
+  fields and methods for nested views with `crate::expose!`. The
+  [interpreter](../../rust/generator/src/external/record.rs) needs types even
+  for absent options and empty lists. Check includes and unvisited branches.
+- Resolve includes relative to `rust/generator/templates`. Use
+  `programs.verbatim` for plain page helpers. Apply the same formatting
+  after either render path.
+- Register new HTTP source groups in `build.rs`. Protected HTTP pages and
+  includes must match bundled bytes, even when requested by a SQL deck.
+  Check [cache and authentication cases](../../rust/generator/tests/embedding.rs).
 
 ## SQL templates
 
-The [Python database deck](../../templates/python/src/db/outputs.json) shares
-models and repository protocols across dialects. Select a dialect variant
-for driver code, migrations, transaction helpers and generated tests.
-See [SQL architecture](sql-architecture.md) for query planning, standalone
-enum files and DDL.
+The [Python deck](../../templates/python/src/db/outputs.json) shares models
+and repository protocols. Dialect variants add drivers, transaction helpers
+and generated tests. The [migration engine](../../templates/python/src/db/migrations/outputs.json)
+has its own deck. Schema SQL and standalone Python enum files follow
+[separate paths](sql-architecture.md).
+
+The [Java deck](../../templates/java/src/db/outputs.json) binds `entity.ssp`
+to physical tables. Edit [jpa.rs](../../rust/generator/src/jpa.rs) and
+[entity.java.askama](../../rust/generator/templates/jpa/entity.java.askama).
+A service-scoped override cannot replace `java.sql.entity`. Check
+[the Java fixture and harness](integration-tests.md#java-entities-only).
 
 ## HTTP templates
 
-### Python
-
-The [Python decks](../../templates/python/src/http/) separate shared Pydantic
-models, FastAPI routes and protocols, and HTTPX or HTTPX2 clients. Keep
-operation bindings consistent across transports. Check both sync and async
-clients when changing response handling.
-
-### TypeScript
-
-The [TypeScript decks](../../templates/typescript/src/http/) select fetch
-or axios clients and shared models. Include WebSocket fixtures when changing
-path handling or model serialization.
-
-### Rust
-
-The [reqwest client](rust-http-client.md) groups models into a flat module.
-Test name collisions across Smithy namespaces.
-
-## Validation workflow
-
-1. Run `./validate --target generator` to compile the views and test the
-   Rust implementation.
-2. Compare the affected [golden cases](testing.md#golden-render-tests).
-3. Review expected changes, then run the affected [language harness](testing.md#choosing-what-to-run).
+Use the [HTTP change map](http-architecture.md#change-map) to select a case.
+For Python, compare both sync and async clients and keep shared models
+usable without FastAPI. For TypeScript, cover fetch and axios plus WebSockets
+when changing paths or serialization. For Rust, check [flat model names](rust-http-client.md)
+across namespaces.
 
 ## Adding or updating a golden case
 
-Use a small model in `templates/<language>/tests/<case>/smithy/` and a
-`smithy-build.json` alongside that directory. The fixture projector reads
-`plugins.smithplates` as the settings object. Successful cases have an
-`expected/` tree containing all generated files.
+From the repository root:
 
-For example, run this from the repository root:
+1. Check the [pinned manifest](../../scripts/rust-parity/v0.12.1.sha256).
+   **Do not overwrite a pinned tree with fresh output.** The audit runs
+   before comparison. Use a new fixture for new behavior or document an
+   exact [reviewed difference](rust-parity.md#reviewed-output-changes).
+2. For a new case, create `templates/<language>/tests/<case>/smithy/` with
+   a minimal model. Beside it, add `smithy-build.json` with `sources` set
+   to `["smithy"]` and settings under `plugins.smithplates`. Create an
+   `expected/` directory for the complete successful tree. See
+   [Java entities](../../templates/java/tests/sql-entities/) for an example.
+3. Run `./scripts/run-template-golden-tests.sh 'java/sql-entities'`, replacing
+   the key with yours. An empty expected tree fails comparison. Inspect
+   `output/`, `stderr` and `diff` under the [reported case](testing.md#golden-render-tests).
+   A missing file may reflect a selector or a missing binding, not a new
+   expectation.
+4. For an unpinned case, copy only reviewed output into `expected/`, remove
+   obsolete files and stage added or removed paths before comparing again.
+   Git supplies the file list. Review the full diff, including generated
+   migrations, helpers and tests. The comparison should now report `PASS`.
 
-```bash
-./scripts/run-template-golden-tests.sh 'python/sql-enums'
-```
+For a rejection, prefer a Rust test that asserts the diagnostic and absence
+of partial output. The comparator recognizes the existing path-collision
+case explicitly; a missing `expected/` directory is not a negative test.
 
-Inspect `python/sql-enums/diff` under the printed report directory.
-For intentional changes, copy the reviewed files from that case's `output/`
-into `expected/`, remove obsolete files and stage new paths. The comparator
-uses Git's tracked file list. Rerun the comparison and check the complete
-diff, including shared helpers, migrations and tests.
+## Validation workflow
+
+Run `./validate --target generator` to compile the pages and test the Rust
+code. Compare the affected fixture, [check both render paths](rust-generator.md#host-checks),
+then [execute the generated code](integration-tests.md).
+For template performance changes, use the [paired benchmark](rust-benchmark.md).
 
 ## Adding a new bundled language or framework
 
-1. Define the supported settings and reject unsupported combinations.
-2. Add the deck, naming rules, assets and renderer. Check build-script
-   resource discovery and [distribution packaging](rust-distribution.md).
-3. Add generator tests, fixtures and a harness that compiles or runs the
-   output. Check fixture discovery in the [projection](../../scripts/rust-parity/project.sh)
-   and [comparison](../../scripts/rust-parity/compare.sh) scripts.
-4. Update the [support matrix](../usage/support.md), configuration and examples.
-
-See [v0.12.1 template authoring](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/template-authoring.md)
-for the previous template engine.
+Define its supported settings and rejection cases first. Add the strategy,
+deck, renderer and assets. Check resource discovery in `build.rs` and
+[source packaging](rust-distribution.md). Wire fixtures into
+[projection](../../scripts/rust-parity/project.sh), [comparison](../../scripts/rust-parity/compare.sh)
+and the [harness runner](../../scripts/rust-parity/run-harnesses.sh).
+Verify the new target appears in validation and CI. Update the
+[support matrix](../usage/support.md), configuration and examples.

@@ -1,86 +1,84 @@
-# Rust generator architecture
+# Trace a generator change
 
-The Cargo workspace lives under `rust/`. Run these commands there:
-
-```sh
-cargo test --workspace --locked
-cargo run --locked -p smithplates --example embed
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo fmt --all --check
-```
-
-The default tests consume in-memory projections. Java Smithy is an optional
-test host. See [the compatibility baseline](rust-parity.md) for projection,
-reference files and language-specific formatting. To compare the two Rust
-entry points after projecting the fixtures, run from `rust/`:
-
-```sh
-cargo test --locked --test embedding -- --ignored
-SMITHY_BIN=smithy cargo test --locked --test cli -- --ignored
-```
-
-The CLI tests also need `uv` for the locked Python harness.
-`java_query_timestamps_reach_httpx` validates a [timestamp query model](../../rust/generator/tests/query_timestamps.smithy)
-with Java Smithy. For HTTPX and HTTPX2 it runs `mypy --explicit-package-bases`
-on the entire fresh package with the locked harness configuration, then
-checks repeated queries with path labels, remapped enums, unions, modeled
-errors, empty and header-only outputs, binary and streaming responses, and
-HTTP failures with sync and async `MockTransport` clients. The operation's `ResponseBinding`
-uses the same return types as the method, excluding the streaming iterator
-handled by the transport. Each model validator must satisfy that binding's
-return type under strict mypy. Typed and dynamic parsers share one validator
-mapping per model. Operations share a typed binding when the success variant
-(including headers), blob handling, extra 204 and ordered error IDs match.
-Distinct bindings with the same ordered list of multiple errors share a
-type alias and validator map. Each binding keeps its own status lookup.
-Custom response pages that use `binding.annotation` or `binding.mapping`
-must emit `error_sets` before the bindings. `binding.validators` still
-lists individual models in response order.
-The client reuses `py_bindings::response::success` without rebuilding errors.
-`py_bindings::response_key` uses the Smithy name except
-for `__empty__`, which needs its full shape ID to distinguish it from `None`.
-The test checks reverse lookup with and without 204 and exercises names that
-overlap the public parser, binding class and exception. It also checks
-`Files` and `Search` with strict mypy, compares filtered client output and
-[exercises FastAPI and OpenAPI](../../rust/generator/tests/module_names.py).
-`Strategy::python_http` reserves model classes across the full projection
-before filtering. Use `class` for [HTTP model imports](../usage/http-plugin.md#python-model-imports)
-and annotations, `base_class` for non-model declarations and the Smithy
-name for response keys. SQL uses the unmodified language strategy.
-Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
-projection, whose outer `@timestampFormat` fails Smithy validation.
-
-The [model import check](../../rust/generator/tests/paths.py) loads `__path__`
-and a nested model in both orders in fresh interpreters before loading the
-FastAPI app or client. `Strategy::python_http` reserves filenames from the
-full projection so service filters cannot change the escaped module name.
-Use `Strategy::file` for both output paths and imports. SQL uses its own
-strategy.
+Use the [library](../../rust/generator/src/lib.rs) for decisions that must
+agree across hosts. Use the [CLI](../../rust/generator/src/main.rs) for
+arguments, stdin, environment variables and filesystem publication. Neither
+entry point assembles Smithy IDL. Start with the [host projection](rust-traits.md)
+if a trait or member is already missing from the input.
 
 ## Stage boundaries
 
-| Owner | Input and responsibility |
-| --- | --- |
-| `traits` | Provides the [data-only trait models](rust-traits.md) for assembly and supplemental provider checks. |
-| `generator/src/main.rs` | Parses process arguments, reads a projection from stdin, selects the project root and publishes validated artifacts. |
-| `generator/src/lib.rs` | Exposes the [in-process API](../usage/rust-embedding.md) and typed renderer view. Hosts choose their own artifact sink. |
-| `settings` | Checks language configuration, selectors and dialects. Resolves telemetry defaults separately for each target. |
-| `model` | Normalizes projected shapes, supplies missing prelude types, walks nested resources, selects services and computes model reachability. |
-| `neutral` | Lowers the selected shapes into ordered fields, named types, traits, aliases and operations. Validates references and collects direct type uses. |
-| `http_validate`, `ddl` | Check HTTP contracts and SQL table structure. DDL uses dependency order before writing dialect-specific statements. |
-| `strategy`, `deck`, `planner` | Load naming and type rules, compose `outputs.json`, expand bindings, check relative destinations and coalesce identical files across passes. |
-| Language renderers | Receive an artifact view with operation, model or tag selection. Use typed Rust logic and Askama templates. Several renderers still read binding facts directly from the projected shapes. |
-| `external` | Parses source templates with `askama_parser`, checks expressions and includes against the binding, and executes the checked program. No build step or executable template code is supplied by users. |
-| `openapi` | Transforms a separate copy for the [staged Java OpenAPI export](rust-openapi.md). |
+Follow a projected Smithy 2.0 JSON AST and the **unwrapped** language settings
+through these stages. `Diagnostic.stage` distinguishes `settings`, `model`,
+`generation`, `inspection` and sink `output` errors.
 
-`generator/build.rs` embeds base configurations, decks and verbatim assets.
-It reads the source checkout's `templates/` tree or the source distribution's
-`generator/resources/` tree. Bundled `.ssp` names in decks are compatibility
-identifiers dispatched to Rust renderers. The executable does not read SSP
-source. Keep consumer template ports in the test corpus separate from the
-bundled assets.
+| Decision | Source | What to preserve |
+| --- | --- | --- |
+| Is the configuration valid? | [`Generator::new`](../../rust/generator/src/lib.rs), [settings](../../rust/generator/src/settings.rs) | Check selectors, dialects and supported combinations. Resolve Python telemetry per signal and target before planning. |
+| What shapes does the host supply? | [`model::normalize`](../../rust/generator/src/model.rs) | Resolve effective mixins, check traits, supply missing prelude types and use `Unit` for omitted operation sides. Preserve member order. |
+| Is the feature contract valid? | [SQL extraction](../../rust/generator/src/sql_ir.rs), [DDL](../../rust/generator/src/ddl.rs), [HTTP validation](../../rust/generator/src/http_validate.rs) | Discover nested resource operations. Check the schema or service before narrowing output. Generate schema and forward migrations independently of service pages. |
+| Which types are needed? | [Planner](../../rust/generator/src/planner.rs), [neutral model](../../rust/generator/src/neutral.rs) | Select services and operations per entry, then follow references. Keep resolution-only aliases distinct from emitted models. Preserve effective applied traits and exact numeric values. |
+| Which files belong to this entry? | [Deck](../../rust/generator/src/deck.rs), [strategy](../../rust/generator/src/strategy.rs), `Plan::run` | Resolve variants, overrides, target ownership, groups and names before rendering. Check destinations after substitution. |
+| What goes into each file? | [Typed pages](../../rust/generator/templates/), [external interpreter](../../rust/generator/src/external.rs) | A `View` keeps the full projection alongside the selected IDs, subject or tag. Some renderers read projected traits directly. [JPA](../../rust/generator/src/jpa.rs) uses a table context instead. |
 
-Runtime errors return through `Diagnostic`. Only the CLI inspects Smithy
-environment variables or selects an output directory. Keep generation
-independent of process state so two hosts can render different projections
-in the same process.
+For a wrong value, compare the projection with the [planned view](../usage/rust-inspect.md).
+`Generator::inspect` returns matching template contexts without evaluating
+the templates. It does not verify the resulting code or describe copied
+assets, schema SQL or Java entity jobs. `--openapi` follows a
+[separate transform](rust-openapi.md), not this renderer path.
+
+## Publication
+
+`Generator::generate` returns a `Generation` containing relative paths,
+bytes and warnings. `generate_into` calls the host sink once after success.
+Keep host state out of the planner. A failed sink is responsible for its own
+rollback. See [embedding](../usage/rust-embedding.md) for the public API.
+
+- Reject duplicate resolved paths within one plan, even if the bytes would
+  match. Across passes, keep one copy of identical files. Reject different
+  bytes at the same path and file/directory conflicts in either order.
+- The CLI stages files before installation. For an existing directory it
+  checks destinations, preserves unrelated files and attempts rollback on
+  a failed rename. It does not clean stale output. Use a fresh directory
+  when checking removals.
+- An empty selection can yield an empty library result. The CLI normally
+  reports `No files generated`. A warning-free `migrationDiff` run can
+  legitimately emit nothing, for example after a documented final drop.
+
+## Host checks
+
+Start in `rust/` with one non-ignored test binary:
+
+```bash
+cargo test --locked -p smithplates --test embedding
+cargo test --locked -p smithplates --test cli
+cargo test --locked -p smithplates --test split
+```
+
+Use `embedding` for the sink, edited templates and recovery after errors;
+`cli` for process behavior and publication; `split` for service, tag,
+namespace and target selection. For checks across hosts, run from the
+repository root:
+
+```bash
+./scripts/rust-parity/project.sh
+(cd rust && cargo test --locked -p smithplates --test embedding -- --ignored)
+```
+
+With the [fixture tools](../../CONTRIBUTING.md#tools-by-target), this compares
+the library's artifacts with files published by the stdin CLI for all four
+languages. It also compares compiled and interpreted pages for Python,
+TypeScript and Rust. The collision case must fail without publishing files.
+Use [golden comparisons](testing.md#golden-render-tests) to check against the
+independent reference, not just another entry point.
+
+For validated Java projections, use Java Smithy CLI 1.71.0 (`smithy` on
+`PATH` or `SMITHY_BIN`) and `uv`. From `rust/`:
+
+```bash
+cargo test --locked -p smithplates --test cli -- --ignored
+```
+
+This covers `run::` aliases, template edits and [Python client regressions](http-architecture.md#test-coverage).
+It also checks model validation under both Python harness locks. See
+[Java interoperability](rust-java.md) for a standalone reproduction.

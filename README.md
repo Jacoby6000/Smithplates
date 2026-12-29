@@ -1,69 +1,66 @@
 # Smithplates
 
-Smithplates generates database and HTTP code from Smithy models:
+![A copper printing press turns a single engraved plate into matching prints.](docs/art/smithplates.png)
 
-- **Python SQL:** initial SQLite and PostgreSQL migrations, async repositories
-  with derived queries, transaction helpers and tests.
-- **[Java SQL](docs/usage/java-jpa.md) (Rust preview):** Jakarta Persistence entities for modeled tables.
-- **Python HTTP servers:** FastAPI routes, service protocols and Pydantic models.
-- **HTTP clients:** Python (HTTPX or HTTPX2), TypeScript (Fetch or axios)
-  and Rust (async reqwest for a subset of JSON APIs).
+Smithplates generates HTTP and database code from [Smithy](https://smithy.io/) models.
 
-See the [support matrix](docs/usage/support.md) for runtime requirements and limits.
-Keep your service implementations, custom queries and subsequent migrations
-outside the generated tree so you can regenerate it safely.
+For example, define `GET /health` once in Smithy. Smithplates generates the
+FastAPI route, a Pydantic response model and a matching HTTPX client. You
+decide what counts as healthy. Here's the method from the
+[tutorial's `SystemApi` class](docs/usage/getting-started.md#http-quickstart):
+
+```python
+async def health_check(self) -> HealthCheckOutput:
+    return HealthCheckOutput(status="ok")
+```
+
+Change the URL in Smithy and regenerate both sides. The method stays in
+your application.
+
+<a id="rust-preview-this-checkout"></a>
 
 ## Quick start
 
-**[Generate your first project with the released 0.12.1 plugin](docs/usage/getting-started.md#1-use-the-released-plugin).**
-Java Smithy downloads `com.jacoby6000:smithplates-plugin:0.12.1` from Maven
-Central. This is the historical Scala baseline. Try a
-[SQLite insert and lookup](docs/usage/getting-started.md#sql-quickstart)
-or a [FastAPI `GET /health` request](docs/usage/getting-started.md#http-quickstart).
+[Build and test the health check](docs/usage/getting-started.md) on **x86-64
+Linux with glibc**. The tutorial walks you through installing the prebuilt
+CLI, assembling the model with Java Smithy and testing the route in Python.
+Expect HTTP 200 and `{"status": "ok"}`.
 
-### Rust preview (this checkout)
+The Rust generator is an unreleased preview. For an existing project,
+[verify and unpack the CLI](docs/usage/rust-install.md) from a successful
+**Rust generator** CI run for a commit you trust.
 
-The current implementation is Rust and is unreleased. [Install the verified
-Linux CLI](docs/usage/rust-install.md) to generate code and edit checked
-templates without Rust, rustup or a JVM plugin.
-[Run the same tutorials with the Rust CLI](docs/usage/getting-started.md#1-connect-java-smithy-to-the-cli)
-using Java Smithy's `run::smithplates`, or [compare and migrate an existing build](docs/usage/rust-migration.md).
+## What you can generate
 
-If you already have a projected Smithy 2.0 JSON model, [run the CLI directly](docs/usage/rust-run.md)
-with a [settings file](docs/usage/configuration.md):
+- **[HTTP servers](docs/usage/http-plugin.md):** Python FastAPI routes and service protocols.
+- **HTTP clients:** [Python](docs/usage/python-client-bindings.md) (HTTPX or HTTPX2),
+  [TypeScript](example/typescript/) (Fetch or axios) and
+  [Rust](docs/usage/rust-http-client.md) (async reqwest for a subset of JSON APIs).
+- **[Python SQL](docs/usage/sql-plugin.md):** SQLite and PostgreSQL migrations, async repositories and tests.
+- **[Java SQL](docs/usage/java-jpa.md):** Jakarta Persistence entities for modeled tables.
 
-```sh
-smithplates --settings settings.json --output out < model.json
-```
+Keep service implementations, custom queries and application tests outside
+the generated tree. Check the [supported targets and limits](docs/usage/support.md)
+before choosing a library or database. You can
+[edit type-checked templates](docs/usage/rust-custom-templates.md) with
+the prebuilt CLI, without installing Rust.
 
-Smithplates is evolving quickly. Pin your version and review generated changes
-before upgrading.
+<a id="ai-generated"></a>
 
-## AI Generated
+## Why I built this
 
-Pulling the AI Slop Machine lever to non-deterministically generate deterministic code-generators.
+I'm pulling the AI Slop Machine lever to see if it can write a deterministic
+code generator. I'd rather test one generator than ask AI to write the same
+client and server code every time I change an API.
 
-AI Code in production is a recipe for disaster. Deterministically generated code is a huge boon, and this has been
-demonstrably true for so long that code generation pipelines continue to be one of the best ways to produce client/server
-interactions that are reliable. This project will test how far we can push the AI to generate generators that provide
-higher quality output than the AI would output on its own.
+<a id="architecture"></a>
+<a id="where-it-is-headed"></a>
 
-## Architecture
+## [Documentation](docs/)
 
-You author a Smithy model. Your Smithy host assembles and projects it.
-Smithplates checks the SQL and HTTP contracts, works out which files to
-generate from `outputs.json`, then renders them. The CLI and Rust library
-share the [same generator](docs/contributing/rust-generator.md).
+[Usage guides](docs/usage/) · [Architecture and contributing](docs/contributing/) ·
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
-## Where it is headed
-
-- **Broader language coverage** — SQL and HTTP *server* templates beyond Python, and additional client libraries
-- **More database backends and access patterns** (sync/async drivers, connection pooling conventions, alternate placeholder styles)
-- **Diff-based incremental migrations** beyond the current generated initial schema files and runtime migration runners
-
-## Documentation
-
-- **Tutorials:** [Getting started](docs/usage/getting-started.md) · [Example projects](docs/usage/examples.md)
-- **Task guides:** [SQL](docs/usage/sql-plugin.md) · [HTTP](docs/usage/http-plugin.md) · [Custom templates](docs/usage/rust-custom-templates.md) · [Embed in Rust](docs/usage/rust-embedding.md)
-- **Reference:** [Usage index](docs/usage/) · [Configuration](docs/usage/configuration.md) · [Release history](CHANGELOG.md) · [v0.12.1 docs](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
-- **Contributors:** [Build and test](CONTRIBUTING.md) · [Architecture](docs/contributing/rust-generator.md) · [Contributor guides](docs/contributing/) · [Conventions](AGENTS.md)
+**Using the old Maven plugin?** The Scala plugin `0.12.1` has its own
+[versioned documentation](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).
+[Compare generated files before migrating](docs/usage/rust-migration.md).

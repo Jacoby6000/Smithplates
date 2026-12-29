@@ -1,41 +1,59 @@
 # Usage
 
-This checkout uses the **unreleased Rust generator**. For the released
-Scala plugin, use the [v0.12.1 guides](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage)
-or [migrate an existing project](rust-migration.md).
+Start with the [prebuilt CLI for x86-64 Linux with glibc](rust-install.md).
+Verify the archive from a trusted **Rust generator** CI run. It includes
+the command and the Smithy trait definitions for the same revision.
 
 ## Tutorials
 
-[Get started](getting-started.md) with a [SQLite repository](getting-started.md#sql-quickstart)
-or a [FastAPI request](getting-started.md#http-quickstart). See [examples](examples.md)
-for complete projects.
+[Generate your first project](getting-started.md). Test `GET /health` in
+FastAPI or insert and retrieve a widget in SQLite. For a larger example,
+[explore the Python and TypeScript Petstore projects](examples.md).
 
 ## Task guides
 
-| Guide | Task |
-|-------|------|
-| [Install the CLI](rust-install.md) · [Run the generator](rust-run.md) | Generate from a projection or Java Smithy `run::` |
-| [Embed in Rust](rust-embedding.md) | Generate files in memory |
-| [SQL](sql-plugin.md) | Generate a schema and repositories, then run migrations and transactions |
-| [Java JPA entities](java-jpa.md) | Generate Jakarta Persistence entities from `@sqlTable` structures |
-| [HTTP](http-plugin.md) | Wire a server or client, [split output](http-plugin.md#split-http-output) and handle [WebSockets](http-plugin.md#websockets) |
-| [SQL and HTTP together](integration.md) | Connect generated routes to repositories |
-| [OpenAPI](openapi.md) | Export a staged projection in a [second build](../contributing/rust-openapi.md) |
-| [Python model policies](python-model-policies.md) | Validate models and require nullable keys |
-| [FastAPI routing](python-fastapi-routing.md) | Mount selected routes and return native responses |
-| [Python client bindings](python-client-bindings.md) | Handle root JSON, multipart files, omitted fields and HTTP 204 responses |
-| [Python OpenTelemetry](python-opentelemetry.md) | Trace requests and measure service and repository activity |
-| [Generated Rust clients](rust-http-client.md) | Include the generated module, supply credentials and handle typed errors |
-| [Custom templates](rust-custom-templates.md) | Add or replace files and [inspect a template context](rust-inspect.md) |
-| [Migration and rollback](rust-migration.md) | Compare output before upgrading |
+### Add generation to a build
+
+- [Run the CLI](rust-run.md) from Java Smithy or pass projected JSON on stdin.
+- [Embed the generator in Rust](rust-embedding.md) to get files in memory.
+- [Export OpenAPI](openapi.md) in a separate Smithy build.
+
+### Model HTTP and SQL
+
+- [Model HTTP operations](http-plugin.md) for servers, clients and WebSockets.
+- [Generate SQL migrations and Python repositories](sql-plugin.md) for SQLite or PostgreSQL.
+- [Generate Java JPA entities](java-jpa.md) from `@sqlTable` structures.
+- [Connect routes to repositories](integration.md) without sharing API and database models.
+
+### Use generated code
+
+- [Mount FastAPI routes](python-fastapi-routing.md) and return native responses.
+- [Set Pydantic validation policies](python-model-policies.md) for missing and nullable fields.
+- [Handle Python client requests and responses](python-client-bindings.md), including uploads and HTTP 204.
+- [Trace requests and time database operations](python-opentelemetry.md) with Python OpenTelemetry.
+- [Add a reqwest client to a Rust crate](rust-http-client.md) and handle typed errors.
+
+### Customize the output
+
+- [Declare files in `outputs.json`](custom-templates.md) and add a file to a SQL project.
+- [Write and override templates](rust-custom-templates.md) using the supported Askama syntax.
+- [Inspect template inputs](rust-inspect.md) with `--inspect` before porting a template.
 
 ## Reference
 
-- [Support matrix](support.md) — versions, target limits and runtime dependencies
-- [Configuration](configuration.md) — [output fields and filters](configuration.md#output-entry-fields), [SQL](configuration.md#sql-settings), [HTTP](configuration.md#http-settings) and [paths](configuration.md#output-root)
-- [Trait definitions](../../rust/traits/models/) · [Output deck schema](custom-templates.md#output-deck-outputsjson) · [Changelog](../../CHANGELOG.md)
+- [Supported languages, libraries and runtime requirements](support.md)
+- [Settings, service filters and output paths](configuration.md)
+- [Smithy trait definitions](../../rust/traits/models/)
 
-## Explanation
+<a id="explanation"></a>
 
-- [Limitations](limitations.md) — migration behavior and application responsibilities
-- [How the generator works](../contributing/rust-generator.md) · [Why SQL and HTTP models stay separate](integration.md#http-and-sql-model-separation)
+## What stays in your application
+
+Keep service implementations, custom queries and application tests outside
+the output directory. [Check the limits](limitations.md) of generated
+migrations, tests and client bindings.
+
+## Moving from Maven
+
+The Scala plugin `0.12.1` uses the [historical build instructions](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).
+To switch to the unreleased Rust generator, [compare output and plan a rollback](rust-migration.md).
