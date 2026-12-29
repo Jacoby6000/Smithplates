@@ -62,7 +62,7 @@ before dereferencing a page or iterating a download.
 
 | Response | What you see |
 | --- | --- |
-| Modeled service or operation error with a payload | Generated error value selected by status, including [problem details](http-plugin.md#problem-details) |
+| Modeled service or operation error with a payload | Generated error value selected by status, including [problem details](http/payloads.md#problem-details) |
 | Unmodeled HTTP error | The selected library's `HTTPStatusError`; inspect `exc.response`. Streaming downloads retain up to the first 1 MiB of the decoded error body. |
 | Undeclared 204 | `KeyError` for JSON, `ValueError` for a binary download |
 | Header-only response with no bound headers present | Pydantic still validates the model. Optional fields get defaults; a missing required header raises `ValidationError`. |
@@ -102,14 +102,14 @@ the positional order. Pass path labels unencoded. For example, a label
 `/items/first%20item?item=second&item=third`; the repeated query values
 don't replace the encoded label.
 
-For [signed and binary requests](http-plugin.md#signed-request-payloads),
+For [signed and binary requests](http/authentication.md#signed-request-payloads),
 an explicit query value replaces the same key in the transport defaults.
 `[]` clears that key, `None` inherits it and unrelated defaults remain.
 
 ## Multipart file upload
 
 Use `@multipartFile` for a peer that expects **one file part**, not a
-[raw blob](http-plugin.md#binary-and-streaming-payloads). Its argument is
+[raw blob](http/payloads.md#binary-and-streaming-payloads). Its argument is
 the Smithy name of a required string sibling bound to a query, header or
 path label. The payload must be a required, unsigned, non-streaming blob.
 

@@ -55,7 +55,7 @@ your [fallback exception handler](http-plugin.md#application-wiring).
 
 To **omit files at generation time** instead, filter the
 [output entry by tag](http-plugin.md#split-http-output). Register
-[WebSockets](http-plugin.md#websockets) separately in either case.
+[WebSockets](http/websockets.md) separately in either case.
 
 ## Return a native response
 

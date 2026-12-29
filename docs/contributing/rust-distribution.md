@@ -48,30 +48,37 @@ absolute executable paths and no toolchain on `PATH`.
 
 Do not promote a target on a smoke result, skipped job or missing run.
 Require full native checks on the actual upload before changing the
-[support table](../usage/rust-install.md#platform-support). Linux ARM64
+[supported platforms](../usage/rust-install.md#platform-support). Linux ARM64
 still needs the full job. macOS and Windows need replacements for Bubblewrap
 and ELF library discovery. Defer other targets until native runners and
 tests exist.
 
 ## Check the build
 
-Use a clean checkout on x86-64 Linux with glibc. Check the
-[build requirements](../usage/rust-install.md#build-and-verify-distributions),
-plus `uv`, JDK 17, `jq` and Coursier (`coursier` or `export COURSIER=cs`).
+Use a clean checkout on x86-64 Linux with glibc, the
+[pinned Rust toolchain](../../rust/rust-toolchain.toml), Python 3.11.4+
+and Bubblewrap (`bwrap` with user namespaces enabled). Run from the root.
+The packager replaces matching files in `rust/target/dist/`; keep downloads
+elsewhere.
+
+For archives and standalone files only, run `python3 scripts/rust-dist/package.py --verify`.
+It compares two clean builds and tests the CLI and a separate Rust host
+offline. It removes any old `rusty-smithy.json`.
+
+For the full distribution including the [executable manifest](#executable-manifest),
+also install `uv`, JDK 17, `jq` and Coursier (`coursier` or `export COURSIER=cs`).
 The first build may fetch crates, Python dependencies and Smithy CLI 1.71.0.
-Run from the root. The packager replaces matching files in `rust/target/dist/`;
-keep downloaded artifacts elsewhere.
+Run this instead:
 
 ```sh
 uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
 uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
-python3 scripts/rust-dist/assets.py rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
-uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
-  rust/target/dist 0.1.0 x86_64-unknown-linux-gnu
 ```
 
-Replace `0.1.0` with the version in both crate manifests. Check the first
-failed step, not just the presence of archives left by earlier runs:
+After either build, [verify the standalone files](#verify-standalone-files)
+with `dist="$PWD/rust/target/dist"`. Check the executable manifest only
+if you built with `--manifest`. On failure, check the first failed
+step, not just the presence of archives left by earlier runs:
 
 | Failure | Where to look |
 | --- | --- |
@@ -83,11 +90,7 @@ failed step, not just the presence of archives left by earlier runs:
 
 ### Executable manifest
 
-`--manifest` requires `--verify` and x86-64 Linux GNU. Omit `--manifest`
-to run the archive and standalone checks without Java or JSON Schema.
-Replacing the standalone files that way removes any old `rusty-smithy.json`.
-
-Distinguish two checks:
+`--manifest` requires `--verify` and x86-64 Linux GNU. Distinguish two checks:
 
 1. [manifest.py](../../scripts/rust-dist/manifest.py) never runs the CLI.
    It checks the exact command, version, target and asset declarations,
@@ -104,7 +107,7 @@ Distinguish two checks:
 
 For new bundled output, update `BUNDLED_LANGUAGES` in
 [assets.py](../../scripts/rust-dist/assets.py), the
-[discovery metadata](../usage/rust-install.md#inspect-the-dry-run-manifest)
+[discovery metadata](#inspect-the-dry-run-manifest)
 and manifest tests together. The source archive uses the same list.
 
 ### Extended checks
@@ -141,10 +144,11 @@ If the ref, protection or version is wrong, stop. Do not replace a tag.
 1. Open the successful **Rust distribution** run. Match repository, ref
    and full commit SHA to the approved revision. Sign in and download its
    versioned artifact before it expires. Extract the ZIP into an empty
-   directory. Do not run its contents yet.
+   `download/` directory. Do not run its contents yet.
 2. In that directory, substitute the release version:
 
    ```sh
+   dist="$PWD"
    base=smithplates-0.1.0
    sha256sum --check --strict "$base-x86_64-unknown-linux-gnu.tar.gz.sha256" \
      "$base-src.tar.gz.sha256"
@@ -158,9 +162,70 @@ If the ref, protection or version is wrong, stop. Do not replace a tag.
    See [verify and unpack](../usage/rust-install.md#verify-and-unpack).
 4. Match the inventory and manifest hashes to **Verify standalone assets
    and record the inventory digest** and **Verify the executable manifest
-   and record its digest** in that same run. [Check all six files](../usage/rust-install.md#verify-standalone-files).
-   Repeat the `manifest.py` command from the trusted checkout with the
-   extracted directory instead of `rust/target/dist`. Stop on any mismatch.
+   and record its digest** in that same run. Stop on any mismatch.
+
+### Verify standalone files
+
+Use `dist` from the [local build](#check-the-build) or the
+[verified download](#download-and-verify). Only the **Rust distribution**
+ZIP includes the loose files. From the trusted checkout of the same commit,
+check the version, target, filenames, sizes and SHA-256 digests. Replace
+`0.1.0` with the version in both crate manifests:
+
+```sh
+python3 scripts/rust-dist/assets.py "$dist" 0.1.0 x86_64-unknown-linux-gnu
+```
+
+Require `Standalone CLI and five IDLs verified.` For a local `--verify`
+build without `--manifest`, skip to installation below.
+
+For a **Rust distribution** download or a local `--verify --manifest`
+build, also run this check. A missing manifest is an error in either case:
+
+```sh
+uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
+  "$dist" 0.1.0 x86_64-unknown-linux-gnu
+```
+
+Require `Manifest, CLI and five IDLs verified.` before running the executable.
+To restore execute permission and install only the verified files, run
+from an empty test project in the same shell:
+
+```sh
+install -Dm755 "$dist/smithplates-x86_64-unknown-linux-gnu" tools/smithplates
+mkdir traits
+cp "$dist/smithplates.codegen.http.client-bindings.smithy" \
+   "$dist/smithplates.codegen.http.model-policies.smithy" \
+   "$dist/smithplates.codegen.http.smithy" \
+   "$dist/smithplates.codegen.sql.service.smithy" \
+   "$dist/smithplates.codegen.sql.smithy" traits/
+./tools/smithplates --version
+```
+
+Expect `smithplates 0.1.0` for this version. Use the notices from the
+matching binary archive for redistribution.
+
+### Inspect the dry-run manifest
+
+`rusty-smithy.json` describes a command, not permission to execute it.
+Each `asset` has a `sha256`; `smithplates-assets.json` records byte sizes.
+`languages` lists `java`, `python`, `rust` and `typescript`; `keywords`
+lists `http`, `jpa` and `sql`. `documentation` points to the
+[usage guides](../usage/README.md).
+
+Require an exact OS, CPU and ABI match in `plugins[0].targets`. Stop on
+`unsupported manifest target: <target>` rather than substituting a binary.
+The `smithplates` plugin uses `smithy-run-v1`. Import all five `models`
+before projection. This **argument array fragment** uses absolute paths
+for the unwrapped settings file and output directory:
+
+```json
+["--settings", "{settings}", "--output", "{output}"]
+```
+
+Replace each placeholder with one argument. Run the verified executable
+without a shell in an empty output directory. Set `SMITHY_ROOT_DIR` to
+the project root, send projected JSON on stdin and check stderr and exit status.
 
 ## Publish manually
 

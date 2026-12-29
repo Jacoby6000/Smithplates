@@ -38,9 +38,8 @@ especially if you share a Smithy model with a Python server.
    `mod.rs`, `client.rs`, `models.rs`, `http_problem.rs` and the internal
    `runtime.rs` together. `rootNamespace` supplies the last directory;
    `packageName` doesn't create or name a crate.
-4. Add dependencies to your own `Cargo.toml`. These versions match the
-   [loopback harness](../../language-test-harnesses/rust/Cargo.toml)
-   (Rust 1.93, edition 2024).
+4. Add dependencies to your own `Cargo.toml`. These versions work with
+   Rust 1.93, edition 2024.
 
 **Fragment — `Cargo.toml`, under `[dependencies]`:**
 
@@ -97,9 +96,7 @@ X-Contract: catalog
 ```
 
 Respond with 200 and `{"id":"item-1","wireName":"Book","state":"available"}`.
-You should get `item.display_name == "Book"`. The
-[loopback tests](../../language-test-harnesses/rust/tests/) exercise these
-bindings without a remote service.
+You should get `item.display_name == "Book"`.
 
 ### Reuse the client and bound each call
 

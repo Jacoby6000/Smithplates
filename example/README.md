@@ -1,15 +1,35 @@
 # Run the Smithplates examples
 
-Try a request using the checked-in Python code. From the repository root
-with Bash 4+, Python 3.12 and `uv`, run:
+Run a request through a FastAPI route and a SQLite repository. The Petstore
+includes generated code, so you can try it before installing Smithplates.
+From the repository root with Bash 4+, Python 3.12 and `uv`, run:
 
 ```bash
-./example/tests/run-tests.sh python python health-check
+./example/tests/run-tests.sh python python pet-crud-lifecycle
 ```
 
-Expect `PASS health-check` and `failed: 0`. The runner starts and stops its
-own FastAPI server. If it fails before `Server ready`, [run the server
-directly](python/README.md#run-the-server) to see the startup error.
+The runner starts FastAPI, creates a pet, reads it, updates it, deletes it
+and checks that the next read returns 404. Expect `PASS pet-crud-lifecycle`
+and `failed: 0`. If it fails before `Server ready`, [run the server
+directly](python/README.md#run-the-server). Otherwise, compare the failing
+response with the [expected result](tests/cases/pet-crud-lifecycle.case.json).
+
+## Follow an update
+
+1. The [HTTP model](petstore-smithy-spec/petstore/api/api.smithy) binds
+   `UpdatePet`'s ID to the path. `@nestedProperties` puts `UpdatePetBody`
+   directly on the wire, without a `body` wrapper.
+2. The generated route calls a [hand-written adapter](python/src/server/api_adapters.py)
+   that implements the service protocol.
+3. The [repository service](python/src/server/repository_service.py) maps
+   API values to database arguments. The first pet attribute becomes
+   `featured_attribute`.
+4. The generated repository runs the update from the
+   [SQL model](petstore-smithy-spec/petstore/db/database.smithy).
+
+Use the same [separation in your application](../docs/usage/integration.md).
+
+## Choose an example
 
 | Goal | Project |
 | --- | --- |
@@ -20,7 +40,6 @@ directly](python/README.md#run-the-server) to see the startup error.
 
 The three Petstore projects share [Smithy inputs](petstore-smithy-spec/)
 and [HTTP cases](tests/). The telemetry demo has its own model and build.
-For the parts to copy into an application, see [Examples](../docs/usage/examples.md).
 
 ## Build tools
 

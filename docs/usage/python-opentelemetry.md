@@ -108,8 +108,8 @@ sample requests. Both should return `{"value":"sample"}`.
 
 For compatible versions, compare the [example lock](../../example/python-otel/uv.lock)
 (Python 3.12+, FastAPI 0.168.1, HTTPX 0.29.0, aiosqlite 0.22.1,
-OpenTelemetry 1.46.1) and the [integration lock](../../language-test-harnesses/python-otel/uv.lock)
-(also HTTPX2 2.18.1, psycopg 3.3.10 and websockets 17.4).
+OpenTelemetry 1.46.1). Other tested transports and drivers include HTTPX2
+2.18.1, psycopg 3.3.10 and websockets 17.4.
 
 ## Context and trust
 
@@ -198,7 +198,7 @@ spans end at acceptance or rejection, not when the socket closes. The
 Python client can send W3C handshake headers; peers without header support
 may start separate traces.
 
-The [generated endpoint](http-plugin.md#websockets) observes its own upgrade.
+The [generated endpoint](http/websockets.md) observes its own upgrade.
 To include denials before routing, install the service's `websocket_routes`
 middleware **after** other middleware, before startup, with the router's prefix.
 

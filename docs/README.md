@@ -1,25 +1,44 @@
-# Smithplates documentation
+# Build an application with Smithplates
 
-New to Smithplates? [Generate a FastAPI route and test `GET /health`](usage/getting-started.md).
-The test runs in Python without starting a server.
+**First project:** [Set up the CLI and Java Smithy](usage/getting-started.md).
+Then [test a FastAPI route](tutorials/http.md) or
+[write a SQLite repository](tutorials/sqlite.md). To try a complete service
+before installing anything beyond the example tools, [run the Petstore](../example/).
 
-## [Usage](usage/)
+**Existing project:** [Add generation to your build](usage/).
+If you're using the Scala plugin, [compare the two generators](usage/rust-migration.md)
+before switching.
 
-If you're building an application, start with the [supported targets](usage/support.md).
-The usage guides cover modeling, generation and the code you write around
-the generated files. To change output for your project alone, use
-[custom templates](usage/custom-templates.md).
+## HTTP
 
-## [Contributing](contributing/)
+| I want to… | Start here |
+| --- | --- |
+| Turn operations into routes | [HTTP model and bindings](usage/http-plugin.md) · [FastAPI routing](usage/python-fastapi-routing.md) |
+| Call a service | [Python](usage/python-client-bindings.md) · [TypeScript](usage/typescript.md) · [Rust](usage/rust-http-client.md) |
+| Control what goes over the wire | [Authentication and signatures](usage/http/authentication.md) · [Streams and errors](usage/http/payloads.md) · [WebSockets](usage/http/websockets.md) |
+| Check inputs or share an API description | [Python validation](usage/python-model-policies.md) · [OpenAPI export](usage/openapi.md) |
 
-If you're changing Smithplates itself, [trace a model through the generator](contributing/architecture.md).
-The contributor guides cover bundled templates, tests and releases.
-For documentation changes, see [guide maintenance](contributing/docs-maintenance.md)
-and [shared diagrams](reusable-components/).
+## Databases
 
-## Versions
+- [Model tables, keys and queries](usage/sql-plugin.md), then use
+  [Python repositories and transactions](usage/sql/repositories.md)
+  or [Java persistence entities](usage/java-jpa.md).
+- [Create a schema and migrate it](usage/sql/migrations.md).
+- [Connect a route to a repository](usage/integration.md) and
+  [trace HTTP and SQL calls](usage/python-opentelemetry.md).
 
-These guides follow the Rust preview in this checkout. For the historical
-Scala plugin on Maven Central, use the
-[v0.12.1 docs](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs).
-See the [changelog](../CHANGELOG.md) for changes between versions.
+## Change generated code
+
+- [Add a file with a template](usage/custom-templates.md) or
+  [inspect the values for an existing file](usage/rust-inspect.md).
+- [Regenerate safely](usage/regeneration.md) and
+  [diagnose a failed build](usage/troubleshooting.md).
+
+## Look something up
+
+[Supported targets and limits](usage/support.md) ·
+[Settings](usage/configuration.md) · [CLI](usage/rust-run.md) ·
+[Template syntax](usage/rust-custom-templates.md) ·
+[Trait definitions](../rust/traits/models/) · [Changelog](../CHANGELOG.md)
+
+Changing the generator itself? [Start with the contributor guide](../CONTRIBUTING.md).

@@ -90,7 +90,7 @@ def sync_component(
     fence = fence_for(component)
     targets = discover_targets(root, reusable_root, marker)
     if not targets:
-        return []
+        sys.exit(f"No Markdown embed found for {marker}")
 
     block = embed_block(marker, fence, component.read_text())
     marker_start = f"<!-- {marker}:start -->"

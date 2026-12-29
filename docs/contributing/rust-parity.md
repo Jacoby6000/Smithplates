@@ -357,7 +357,7 @@ SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 ./scripts/run-example-tests.sh all
   helpers for unmatched filters.
 - Reject duplicate IDs, unknown overrides and missing templates. Keep
   `enableExternalTemplates` explicit: external SSP could execute arbitrary
-  Scala and must be ported. [Consumer static copy](../usage/limitations.md#codegen-extension-residuals)
+  Scala and must be ported. [Consumer static copy](../usage/support.md#custom-templates-and-files)
   extends Scala's behavior. Preserve bundled verbatim resources and
   `sql-enums` files even though Scala emitted enums outside the deck.
 
