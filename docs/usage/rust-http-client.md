@@ -39,7 +39,7 @@ especially if you share a Smithy model with a Python server.
    `runtime.rs` together. `rootNamespace` supplies the last directory;
    `packageName` doesn't create or name a crate.
 4. Add dependencies to your own `Cargo.toml`. These versions work with
-   Rust 1.93, edition 2024.
+   Rust 1.101.0, edition 2024.
 
 **Fragment — `Cargo.toml`, under `[dependencies]`:**
 

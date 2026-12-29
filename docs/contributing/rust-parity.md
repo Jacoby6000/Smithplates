@@ -89,7 +89,7 @@ first failing check:
 | Missing inputs or no `status` | Check the projection and fixture name. A failure before any case starts can come from staging `reviewed/`. |
 | Nonzero `status` | Inspect `stderr` and `stdout`. Only `python/http-additional-templates-path-collision` should fail: two entries resolve to `app_factory.py`. Require `Duplicate resolved output path` on stderr and no files, not just any error. |
 | Missing or extra files | Compare `expected.paths` with `actual.paths`. Inspect the output deck and track new expected paths only after review. |
-| Formatter failure | Read `format.log`. Python uses locked Ruff 0.15.16; Rust uses the harness's 1.93.0 toolchain, not the generator's toolchain. |
+| Formatter failure | Read `format.log`. Python uses locked Ruff 0.15.16; Rust uses `rustfmt` from the [client harness toolchain](../../language-test-harnesses/rust/rust-toolchain.toml). |
 | Changed contents | Compare `output/` with `expected/` and the [reviewed changes](#reviewed-output-changes) below. Inspect `changes` for SQL union cases. |
 
 The comparator formats `output/` in place. To see raw imports before Ruff

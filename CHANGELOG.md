@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The generator and [Rust client test harness](docs/contributing/rust-http-client.md#tests)
+  now use Rust 1.101.0.
 - Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
   for UUID columns, generated keys and their foreign keys. Convert text IDs
   with `UUID(text)` before calling a repository and use `str(value)` for HTTP.
