@@ -6,6 +6,7 @@ import hashlib
 from itertools import islice
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
@@ -29,17 +30,29 @@ def tracked():
     return files
 
 
-def tree(root):
+def write_paths(inventory, paths):
+    inventory.write_bytes(b"".join(path + b"\n" for path in sorted(map(os.fsencode, paths))))
+
+
+def tree(root, inventory=None):
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"missing or unsafe output directory: {root}")
     files = set()
-    for path in root.iterdir():
-        if path.is_dir():
-            files.update(f"{path.name}/{name}" for name in tree(path))
-        elif path.is_file() and not path.is_symlink():
-            files.add(path.name)
-        else:
-            raise ValueError(f"unexpected file type: {path}")
+    directories = [root]
+    invalid = []
+    while directories:
+        for path in directories.pop().iterdir():
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                directories.append(path)
+            else:
+                files.add(str(path.relative_to(root)))
+                if not stat.S_ISREG(mode):
+                    invalid.append(path)
+    if inventory:
+        write_paths(inventory, files)
+    if invalid:
+        raise ValueError(f"unexpected file type: {invalid[0]}")
     return files
 
 
@@ -64,6 +77,8 @@ def difference(left, right, *options):
 
 def compare(expected, actual, log, reviewed=None, delta=None):
     """Raw comparisons use the entire reference tree without golden exceptions."""
+    if reviewed and (not expected.is_dir() or expected.resolve() != expected.absolute()):
+        raise ValueError(f"missing or unsafe reference directory: {expected}")
     wanted = tracked()[expected] if reviewed else tree(expected)
     found = tree(actual)
     if not wanted:
@@ -80,7 +95,8 @@ def compare(expected, actual, log, reviewed=None, delta=None):
             if reviewed:
                 digest = reviewed / f"{left}.sha256"
                 if digest.is_file():
-                    if hashlib.sha256(data).hexdigest() == digest.read_text().strip():
+                    actual_digest = hashlib.sha256(data).hexdigest().encode()
+                    if actual_digest == digest.read_bytes().removesuffix(b"\n"):
                         continue
                     diff.write(os.fsencode(f"Changed typed client: {path}\n"))
                 elif (reviewed / left).is_file():
@@ -118,6 +134,8 @@ def check(binary, report, key):
         status = subprocess.run(
             [binary, "--settings", settings, "--output", output], stdin=source, stdout=out, stderr=err
         ).returncode
+    if status < 0:
+        status = 128 - status  # Bash reports 128 plus the signal number.
     (case / "status").write_text(f"{status}\n")
     if key == COLLISION:
         if not status or b"Duplicate resolved output path" not in stderr.read_bytes() or tree(output):
@@ -128,9 +146,8 @@ def check(binary, report, key):
 
     language, name = key.split("/")
     expected = Path("templates") / language / "tests" / name / "expected"
-    found = tree(output)
-    for label, paths in (("expected", tracked()[expected]), ("actual", found)):
-        (case / f"{label}.paths").write_bytes(b"".join(os.fsencode(p) + b"\n" for p in sorted(paths)))
+    write_paths(case / "expected.paths", tracked()[expected])
+    found = tree(output, case / "actual.paths")
     harness = Path("language-test-harnesses") / language
     with (case / "format.log").open("wb") as log:
         for _, command in formatters(language, output):
@@ -153,8 +170,8 @@ def main(binary, report, keys):
             check(binary, report, key)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failed += 1
-            if not diff.stat().st_size:
-                diff.write_text(f"{error}\n")
+            with diff.open("ab") as log:
+                log.write(os.fsencode(f"{error}\n"))
             print(f"FAIL {key} (see {key}/diff)")
             for path, limit in ((diff, 40), (case / "stderr", 12), (case / "format.log", 12)):
                 if path.is_file():
