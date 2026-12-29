@@ -62,10 +62,10 @@ async def consume(connection: WatchConnection) -> None:
 """
 
 
-def diagnostics(src: Path, cache: Path) -> list[str]:
+def check_types(src: Path, cache: Path) -> None:
     # Use the Python harness's locked checker with this harness's installed packages.
     mypy = ["uv", "run", "--locked", "--project", PYTHON, "mypy"]
-    result = subprocess.run(
+    subprocess.run(
         [
             *mypy,
             "--strict",
@@ -80,12 +80,8 @@ def diagnostics(src: Path, cache: Path) -> list[str]:
             src,
         ],
         cwd=src,
-        text=True,
-        capture_output=True,
+        check=True,
     )
-    if result.returncode:
-        assert result.returncode == 1 and ": error:" in result.stdout, result.stderr + result.stdout
-    return sorted(result.stdout.splitlines())
 
 
 @pytest.mark.parametrize("library", ["httpx", "httpx2"])
@@ -116,13 +112,11 @@ def test_client_mypy(tmp_path, tmp_path_factory, library, mode, websocket):
     for path in disabled.rglob("*.py"):
         text = path.read_text()
         assert "_otel" not in text and "opentelemetry" not in text, path
-    baseline = diagnostics(disabled, cache)
-    # The shared model validator can report a Pydantic version-specific diagnostic.
-    assert all(line.startswith("generated/sample/files/model_validation.py:") for line in baseline), baseline
+    check_types(disabled, cache)
 
     for variant in ("traces", "metrics", "both"):
         src = generate(variant, enabled=True, traces=variant != "metrics", metrics=variant != "traces")
         assert (src / "generated/smithplates/codegen/_otel_websocket.py").is_file()
         if websocket:
             (src / "consume.py").write_text(RECEIVE_TYPES)
-        assert diagnostics(src, cache) == baseline, variant
+        check_types(src, cache)

@@ -35,8 +35,8 @@ To reuse a complete report for one language, see
   The separate telemetry harness generates its own variants for API-only,
   both signals, HTTPX2, metrics-only and traces-only checks. Its
   [strict mypy test](../../language-test-harnesses/python-otel/tests/test_client_mypy.py)
-  compares complete REST-only and WebSocket client packages against disabled
-  output under the same telemetry lock. It covers HTTPX and HTTPX2 in
+  checks complete REST-only and WebSocket client packages with telemetry
+  enabled and disabled under the same lock. It covers HTTPX and HTTPX2 in
   `async`, `sync` and `both` modes. Verify request isolation, WebSocket
   cleanup and SQL outcomes against the
   [instrument catalog](../usage/python-opentelemetry.md).
