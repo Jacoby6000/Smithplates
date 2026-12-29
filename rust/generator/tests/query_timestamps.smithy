@@ -9,7 +9,7 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetPath, FindItem, CreateItem
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetPath, FindItem, CreateItem, Read
     ]
 }
 
@@ -114,6 +114,19 @@ structure dataclass { @required count: Integer }
 @tags(["metadata"])
 @http(method: "GET", uri: "/path")
 operation GetPath { output: paths#__path__ }
+
+@readonly
+@tags(["metadata"])
+@http(method: "GET", uri: "/files/{item}/{item__}")
+operation Read {
+    input := {
+        @required @httpLabel item: String
+        @required @httpLabel item__: String
+        @httpQuery("first") _encoded_item: String
+        @httpQuery("second") _encoded_item__: String
+    }
+    output: paths.details#Result
+}
 
 @error("client")
 @httpError(404)

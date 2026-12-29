@@ -186,7 +186,7 @@ struct Framework {
 
 impl Framework {
     fn fresh(&self, base: &str) -> String {
-        let mut value = unmangled(base.to_owned());
+        let mut value = base.to_owned();
         while self.reserved.contains(&value) {
             value.push('_');
         }
@@ -300,7 +300,7 @@ impl<'a> Registry<'a> {
 struct Response<'a> {
     common: &'a Common<'a>,
     fw: Framework,
-    models: BTreeSet<&'a Import>,
+    models: Vec<&'a Import>,
     validators: Vec<&'a Validator>,
     enums: BTreeSet<String>,
     bindings: Vec<ResponseBinding<'a>>,
@@ -515,15 +515,17 @@ impl Response<'_> {
             }
         }
         let bindings = response_bindings(v, parsed, &validators, &fw.fresh("_empty"))?;
+        // Match route imports: loading __path__.py can block later subpackage imports.
+        let mut validators: Vec<_> = validators.values().collect();
+        validators.sort_by_key(|validator| &validator.source);
+        let mut models: Vec<_> = validators.iter().map(|v| &v.source).collect();
+        models.dedup();
         let page = Response {
             common,
             fw,
-            models: validators
-                .values()
-                .map(|validator| &validator.source)
-                .collect(),
+            models,
             enums,
-            validators: validators.values().collect(),
+            validators,
             bindings,
             roots,
             signed_json: rest.clone().any(Operation::signed_json),

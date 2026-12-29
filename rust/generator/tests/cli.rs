@@ -433,6 +433,7 @@ fn java_query_timestamps_reach_httpx() {
         .arg(generator.join("../traits/models"))
         .arg(generator.join("tests/query_timestamps.smithy"))
         .arg(generator.join("tests/paths.smithy"))
+        .arg(generator.join("tests/path_details.smithy"))
         .arg(generator.join("tests/module_names.smithy"))
         .arg(generator.join("tests/module_query.smithy"))
         .output()

@@ -115,14 +115,40 @@ fn response_models_can_share_names_with_binding_helpers() {
 }
 
 #[test]
-fn framework_aliases_avoid_class_mangling_and_reserved_names() {
+fn framework_locals_preserve_trailing_underscores_and_avoid_reserved_names() {
     let fw = Framework {
-        reserved: ["_encoded_item", "__encoded_item__", "Mapping", "_Mapping"]
+        reserved: ["_encoded_item", "_encoded_item__", "Mapping", "_Mapping"]
             .map(String::from)
             .into(),
     };
-    assert_eq!(fw.local("_encoded_item"), "__encoded_item___");
+    assert_eq!(fw.local("_encoded_item"), "__encoded_item");
+    assert_eq!(fw.local("_encoded_item__"), "__encoded_item__");
     assert_eq!(fw.binding("Mapping"), "Mapping as _Mapping_");
+}
+
+#[test]
+fn external_response_models_and_validators_share_import_order() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"]["target"] = json!("example#__path__");
+    shapes["example#__path__"] = json!({"type":"structure"});
+    shapes["example#Read"] = shapes["example#Submit"].clone();
+    shapes["example#Read"]["output"]["target"] = json!("example.details#Result");
+    shapes["example.details#Result"] = json!({"type":"structure"});
+
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("httpx")).unwrap();
+    std::fs::write(
+        root.path().join("httpx/client_response.txt"),
+        "{% for m in models %}{{ m.class_name }}\n{% endfor %}\
+         {% for v in validators %}{{ v.source.class_name }}\n{% endfor %}",
+    )
+    .unwrap();
+    let settings = json!({"enableExternalTemplates":true,"templateSourcesDirectory":root.path()});
+    let page = with_view(&shapes, &settings, "client_response.ssp", |view| {
+        render(&view, &mut Programs::default())
+    })
+    .unwrap();
+    assert_eq!(page, "Result\n__path__\nResult\n__path__\n");
 }
 
 #[test]

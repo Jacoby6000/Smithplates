@@ -25,6 +25,7 @@ from generated.events.parse_client_response import parse_client_response as Pars
 from generated.events.response_binding import ResponseBinding as BindingModel
 from generated.events.summary_output import SummaryOutput
 from generated.paths.__path__ import __path__ as PathModel
+from generated.paths.details.result import Result
 from generated.sample.choices.client import client_response as choices
 from generated.sample.choices.client.choices_client import ChoicesApiClient as AsyncChoices
 from generated.sample.choices.client.choices_sync_client import ChoicesApiClient as SyncChoices
@@ -57,7 +58,10 @@ async def check() -> None:
             return httpx.Response(200)
         if request.url.path in ("/file", "/download"):
             return httpx.Response(200, content=b"raw")
-        if request.url.path in ("/summary", "/item", "/detail", "/binding", "/parser", "/empty", "/metadata"):
+        if request.url.path in ("/summary", "/item", "/detail", "/binding", "/parser", "/empty", "/metadata", "/path"):
+            return httpx.Response(200, json={"count": 2})
+        if request.url.path.startswith("/files/"):
+            assert request.url.raw_path == b"/files/first%20item/second%20item", request.url
             return httpx.Response(200, json={"count": 2})
         if request.url.path.startswith("/items/"):
             assert request.url.raw_path == b"/items/first%20item?item=second&item=third"
@@ -128,7 +132,10 @@ async def check() -> None:
         sync = SyncEvents(client, "https://example.com")
         assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         assert sync.summary() == expected
-        assert SyncMetadata(client, "https://example.com").get_metadata() == Metadata(count=2)
+        metadata = SyncMetadata(client, "https://example.com")
+        assert metadata.get_metadata() == Metadata(count=2)
+        assert metadata.get_path() == PathModel(count=2)
+        assert metadata.read("first item", "second item") == Result(count=2)
         assert sync.__summary__() == ErrorModel(count=2)
         assert sync.get_binding() == BindingModel(count=2)
         assert sync.get_parser() == ParserModel(count=2)
@@ -160,7 +167,10 @@ async def check() -> None:
             await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         )
         assert await events.summary() == expected
-        assert await AsyncMetadata(async_client, "https://example.com").get_metadata() == Metadata(count=2)
+        async_metadata = AsyncMetadata(async_client, "https://example.com")
+        assert await async_metadata.get_metadata() == Metadata(count=2)
+        assert await async_metadata.get_path() == PathModel(count=2)
+        assert await async_metadata.read("first item", "second item") == Result(count=2)
         assert await events.__summary__() == ErrorModel(count=2)
         assert await events.get_binding() == BindingModel(count=2)
         assert await events.get_parser() == ParserModel(count=2)
