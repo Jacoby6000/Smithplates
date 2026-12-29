@@ -4,21 +4,19 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
-import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
 
 import httpx
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-EXAMPLE_PYTHON = REPO_ROOT / "example" / "python"
+EXAMPLE_PYTHON = Path(__file__).resolve().parents[3] / "python"
 SRC_ROOT = EXAMPLE_PYTHON / "src"
 
 
@@ -35,31 +33,21 @@ def pick_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def seed_database(database_path: Path) -> dict[str, str]:
-    pythonpath_entries = [str(SRC_ROOT)]
-    existing = os.environ.get("PYTHONPATH")
-    if existing:
-        pythonpath_entries.append(existing)
-    sys.path[:0] = pythonpath_entries
+async def seed_database(database_path: Path) -> dict[str, str]:
+    sys.path.insert(0, str(SRC_ROOT))
+    from server.database import repository_lifespan
+    from server.repository_service import PetstoreRepositoryService
 
-    from server.repository_service import PetstoreRepositoryService  # noqa: PLC0415
-    from server.database import repository_lifespan  # noqa: PLC0415
-
-    import asyncio
-
-    async def bootstrap() -> dict[str, str]:
-        async with repository_lifespan(database_path) as repositories:
-            repository_service = PetstoreRepositoryService(repositories)
-            _store_id, category_id = await repository_service.seed_reference_data()
-            order_ids = await repository_service.seed_fulfillment_orders()
-            return {
-                "seed_category_id": category_id,
-                "order_pending_id": order_ids["pending"],
-                "order_shipped_id": order_ids["shipped"],
-                "order_delivered_id": order_ids["delivered"],
-            }
-
-    return asyncio.run(bootstrap())
+    async with repository_lifespan(database_path) as repositories:
+        service = PetstoreRepositoryService(repositories)
+        _, category_id = await service.seed_reference_data()
+        order_ids = await service.seed_fulfillment_orders()
+        return {
+            "seed_category_id": category_id,
+            "order_pending_id": order_ids["pending"],
+            "order_shipped_id": order_ids["shipped"],
+            "order_delivered_id": order_ids["delivered"],
+        }
 
 
 def wait_for_health(base_url: str, timeout_seconds: float = 30.0) -> None:
@@ -78,18 +66,15 @@ def wait_for_health(base_url: str, timeout_seconds: float = 30.0) -> None:
     raise RuntimeError("server did not become healthy before timeout")
 
 
-def write_context(context_file: Path, payload: dict[str, Any]) -> None:
-    context_file.parent.mkdir(parents=True, exist_ok=True)
-    context_file.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def main() -> int:
     args = parse_args()
+    args.context_file.parent.mkdir(parents=True, exist_ok=True)
+    args.pid_file.parent.mkdir(parents=True, exist_ok=True)
     port = pick_free_port()
     base_url = f"http://127.0.0.1:{port}"
 
     database_path = Path(tempfile.mkdtemp(prefix="smithystache-example-tests-")) / "petstore.sqlite3"
-    seed_variables = seed_database(database_path)
+    seed_variables = asyncio.run(seed_database(database_path))
 
     env = os.environ.copy()
     env["PYTHONPATH"] = str(SRC_ROOT)
@@ -97,8 +82,8 @@ def main() -> int:
 
     process = subprocess.Popen(
         [
-            "uv",
-            "run",
+            sys.executable,
+            "-m",
             "uvicorn",
             "server.app:app",
             "--host",
@@ -115,23 +100,16 @@ def main() -> int:
         start_new_session=True,
     )
 
-    args.pid_file.parent.mkdir(parents=True, exist_ok=True)
-    args.pid_file.write_text(str(process.pid), encoding="utf-8")
-
     try:
+        args.pid_file.write_text(str(process.pid), encoding="utf-8")
         wait_for_health(base_url)
-    except Exception:
-        os.killpg(process.pid, signal.SIGTERM)
+        context = {"base_url": base_url, "variables": seed_variables}
+        args.context_file.write_text(json.dumps(context, indent=2) + "\n", encoding="utf-8")
+        print(base_url)
+    except BaseException:
+        process.terminate()
+        process.wait()
         raise
-
-    write_context(
-        args.context_file,
-        {
-            "base_url": base_url,
-            "variables": seed_variables,
-        },
-    )
-    print(base_url)
     return 0
 
 

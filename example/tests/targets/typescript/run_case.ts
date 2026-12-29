@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import { basename } from "node:path";
 import { OPERATION_HTTP_BINDINGS } from "generated/petstore/api/petstore/client/operationBindings";
 import { parseClientResponse } from "generated/petstore/api/petstore/client/clientResponse";
 
@@ -13,8 +13,14 @@ interface StepResult {
   responseBody: string | null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function loadJson(path: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(path, "utf-8"));
+  const data: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  if (!isRecord(data)) throw new Error(`expected a JSON object in ${path}`);
+  return data;
 }
 
 function mergeVariables(
@@ -187,9 +193,7 @@ async function executeRawRequest(baseUrl: string, requestSpec: Record<string, un
   if (responseText) {
     try {
       const parsed = JSON.parse(responseText);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        responseJson = parsed as Record<string, unknown>;
-      }
+      if (isRecord(parsed)) responseJson = parsed;
     } catch {
       responseJson = null;
     }
@@ -255,9 +259,7 @@ async function executeClientRequest(baseUrl: string, requestSpec: Record<string,
     if (responseText) {
       try {
         const parsed = JSON.parse(responseText);
-        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-          responseJson = parsed as Record<string, unknown>;
-        }
+        if (isRecord(parsed)) responseJson = parsed;
       } catch {
         responseJson = null;
       }
@@ -326,14 +328,17 @@ function assertStepExpectations(
   }
 }
 
-async function runCase(caseFile: string, baseUrl: string, contextFile: string): Promise<void> {
+async function runCase(caseFile: string, contextFile: string): Promise<void> {
   const caseData = loadJson(caseFile);
   if (caseData.schema !== "smithystache.example.test-case/v1") {
     throw new Error(`unsupported test case schema in ${caseFile}`);
   }
 
-  const context = loadJson(contextFile);
-  const serverVariables = (context.variables as Record<string, unknown>) || {};
+  const { base_url: baseUrl, variables: serverVariables = {} } = loadJson(contextFile);
+  if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+    throw new Error("server context requires a nonempty base_url string");
+  }
+  if (!isRecord(serverVariables)) throw new Error("server context variables must be an object");
   const variables = mergeVariables(caseData.variables as Record<string, unknown> | undefined, serverVariables);
 
   const steps = caseData.steps as Record<string, unknown>[];
@@ -358,38 +363,16 @@ async function runCase(caseFile: string, baseUrl: string, contextFile: string): 
   }
 }
 
-async function main(): Promise<number> {
-  const { values } = parseArgs({
-    options: {
-      context: { type: "string" },
-    },
-    allowPositionals: true,
-  });
-
-  const caseFile = process.argv[2];
-  const baseUrl = process.argv[3];
-  const contextFile = values.context;
-
-  if (!caseFile || !baseUrl || !contextFile) {
-    console.error("usage: run_case.ts <case-file> <base-url> --context <context-file>");
-    return 2;
-  }
-
-  try {
-    await runCase(caseFile, baseUrl, contextFile);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`${caseFile.split("/").pop()}: ${message}`);
-    return 1;
-  }
-  console.log(`${caseFile.split("/").pop()}: ok`);
-  return 0;
+const [caseFile, contextFile] = process.argv.slice(2);
+if (process.argv.length !== 4 || !caseFile || !contextFile) {
+  console.error("usage: run_case.ts <case-file> <context-file>");
+  process.exit(2);
 }
 
-main()
-  .then((exitCode) => process.exit(exitCode))
-  .catch((error) => {
+runCase(caseFile, contextFile)
+  .then(() => console.log(`${basename(caseFile)}: ok`))
+  .catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(message);
-    process.exit(1);
+    console.error(`${basename(caseFile)}: ${message}`);
+    process.exitCode = 1;
   });
