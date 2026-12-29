@@ -45,7 +45,7 @@ For your own model, substitute the full ID of your `@httpService`.
       "client": {"httpLibrary": "fetch"},
       "outputs": [{
         "services": ["example.api#WidgetApi"],
-        "sourceOutputDir": "src",
+        "sourceOutputDir": "src/generated",
         "testOutputDir": "tests"
       }]
     }
@@ -55,6 +55,9 @@ For your own model, substitute the full ID of your `@httpService`.
 
 This is the [generator settings object](configuration.md), not
 `smithy-build.json`. Don't wrap it in `plugins` or `smithplates`.
+Imports start with `generated/`. In your application, map `generated/*`
+to `src/generated/*` as in the [example tsconfig](../../example/typescript/tsconfig.json).
+Configure your bundler or runtime to resolve the same paths.
 
 ## Run with Java Smithy
 
@@ -78,7 +81,7 @@ and dependencies.
 
 ```sh
 smithy build --projection source --plugin client --output out
-ls out/source/client/src/example/api/widgetApi/client/clientRegistry.ts
+ls out/source/client/src/generated/example/api/widgetApi/client/clientRegistry.ts
 ```
 
 `source` is the projection and `client` is the alias after `run::`. Smithy
@@ -99,7 +102,7 @@ With the same projection saved as `model.json` in the project root, run:
 
 ```sh
 ./tools/smithplates --settings client.json --output out/client < model.json
-ls out/client/src/example/api/widgetApi/client/clientRegistry.ts
+ls out/client/src/generated/example/api/widgetApi/client/clientRegistry.ts
 ```
 
 To get the JSON from the Java build above, add `"model": {}` as a sibling

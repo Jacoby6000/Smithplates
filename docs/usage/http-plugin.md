@@ -87,7 +87,8 @@ same member.
 | Structure or union member | `@jsonName("wire-key")` | Override its JSON name, not its HTTP header name. |
 | Output structure | `@httpStaticHeader(name: "X-Version", value: "1")` | Add a fixed response header. |
 | Error structure | `@error` with `@httpError` or `@httpProblem(code: …)` | [Bind an error status](#problem-details) and optionally send RFC 9457 details. |
-| Service or operation | `@auth`, `@optionalAuth` | [Select authentication alternatives](#authentication) or allow anonymous requests. |
+| Service or operation | `@auth` | [Select authentication alternatives](#authentication). |
+| Operation | `@optionalAuth` | Allow a request without credentials. Reject invalid credentials. |
 | Required REST input payload | `@signedBy("proof")` | [Verify the original bytes](#signed-request-payloads) in Python. |
 | Operation | `@websocket` | Use the `@http` path for a [socket](#websockets), not a REST route. |
 
