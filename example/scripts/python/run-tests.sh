@@ -7,8 +7,6 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 export PYTHONUNBUFFERED=1
 
 ensure_example_env
-configure_example_env
-cd "${EXAMPLE_ROOT}"
 
 echo "==> example/python pytest (generated output sync)"
 uv run pytest tests/test_codegen_sync.py

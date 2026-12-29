@@ -8,6 +8,7 @@ git init -q "$work"
 python=language-test-harnesses/python
 typescript=language-test-harnesses/typescript
 cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
+  example/scripts/python/{run-linters.sh,lib/common.sh} \
   scripts/lib/typescript.sh validate rust/.cargo/config.toml rust/rust-toolchain.toml \
   scripts/lib/smithy-version rust/xtask/{Cargo.toml,Cargo.lock,usage.txt,src/*.rs} "$work"
 cd "$work"
@@ -27,7 +28,7 @@ expect_failure() {
 
 cat >bin/uv <<'EOF'
 #!/usr/bin/env bash
-if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/http-demo/"* ]]; then
+if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/$FAIL_CASE/"* ]]; then
   echo "failed: $FAIL_STAGE" >&2
   exit 1
 fi
@@ -45,7 +46,7 @@ export REAL_FIND
 REAL_FIND=$(command -v find)
 cat >bin/find <<'EOF'
 #!/usr/bin/env bash
-if [[ $1 == *"/$FAIL_CASE/"* ]]; then
+if [[ /$1/ == *"/$FAIL_CASE/"* ]]; then
   echo partial.py
   echo "partial discovery: $FAIL_CASE" >&2
   exit 1
@@ -57,9 +58,17 @@ for suite in http-demo sql-demo; do
   expect_failure "partial discovery: $suite" env FAIL_CASE="$suite" "$python/run-linters.sh"
 done
 expect_failure 'partial discovery: sql-demo' env FAIL_CASE=sql-demo "$python/run-tests.sh"
+mkdir -p example/python/src/{server,generated/petstore}
+expect_failure 'partial discovery: src/server' env FAIL_CASE=src/server example/scripts/python/run-linters.sh
 rm bin/find
-for stage in 'ruff check' 'ruff format' mypy; do
-  expect_failure "failed: $stage" env FAIL_STAGE="$stage" "$python/run-linters.sh"
+# An empty formatting list would let Ruff check the entire working directory.
+touch example/python/src/generated/petstore/pet.py
+expect_failure 'no Python files found' example/scripts/python/run-linters.sh
+for suite in http-demo sql-demo; do
+  expect_failure 'failed: pytest' env FAIL_CASE="$suite" FAIL_STAGE=pytest "$python/run-tests.sh"
+  for stage in 'ruff check' 'ruff format' mypy; do
+    expect_failure "failed: $stage" env FAIL_CASE="$suite" FAIL_STAGE="$stage" "$python/run-linters.sh"
+  done
 done
 SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo "$python/run-tests.sh"
 expect_failure 'unknown Python impl filter: typo' env SMITHYSTACHE_PYTHON_IMPL=typo "$python/run-tests.sh"
@@ -75,16 +84,30 @@ rm "$http/test_demo.py"
 expect_failure 'no Python HTTP tests' "$python/run-tests.sh"
 rm "$http/mypy-files.txt"
 expect_failure 'no Python HTTP cases' "$python/run-linters.sh"
+expect_failure 'no Python HTTP cases' env SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo "$python/run-linters.sh"
 export SMITHYSTACHE_PYTHON_SERVICE_TYPE=db
 "$python/run-tests.sh"
 SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+mkdir -p "$sql/src/generated/demo/postgres"
+touch "$sql/src/generated/demo/postgres/unsupported.md"
+expect_failure 'no Python SQL variants for postgres' "$python/run-tests.sh"
+rm "$sql/src/generated/demo/postgres/unsupported.md"
+
+# The demo namespace in sql-demo must not enable another fixture's orphaned tests.
+orphan=templates/python/tests/sql-other/expected/test/demo/postgres
+mkdir -p "$orphan"
+touch "$orphan/test_other_derived_sql.py"
 rm "$sql/test/demo/postgres/test_demo_derived_sql.py"
 SMITHYSTACHE_PYTHON_IMPL=sqlite "$python/run-tests.sh"
-expect_failure 'no Python SQL' env SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+expect_failure 'no Python SQL variants for postgres' env SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+expect_failure 'no Python SQL variants for postgres' env SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo "$python/run-tests.sh"
 expect_failure 'no Python SQL' "$python/run-linters.sh"
+mv "$sql/src/generated/demo" "$sql/src/generated/space name"
+mv "$sql/test/demo" "$sql/test/space name"
+SMITHYSTACHE_PYTHON_IMPL=sqlite "$python/run-tests.sh"
 rm -r "$sql/src"
 expect_failure 'no Python namespaces' "$python/run-tests.sh"
-echo 'PASS Python filters, required suites and HTTP lint failures'
+echo 'PASS Python filters, required suites and lint failures'
 
 modules=example/typescript/node_modules
 fixture=templates/typescript/tests/http-demo
