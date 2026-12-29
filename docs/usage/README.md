@@ -1,59 +1,31 @@
-# Usage
+# Add Smithplates to an existing project
 
-Start with the [prebuilt CLI for x86-64 Linux with glibc](rust-install.md).
-Verify the archive from a trusted **Rust generator** CI run. It includes
-the command and the Smithy trait definitions for the same revision.
+Choose the input your build already produces. For a new project, use the
+[step-by-step setup](getting-started.md) instead.
 
-## Tutorials
+| Starting point | What to do |
+| --- | --- |
+| `.smithy` files and `smithy-build.json` | [Install the CLI and five trait definitions](rust-install.md). Import the traits and add a [`run::` command](rust-run.md#run-with-java-smithy). |
+| A projected Smithy 2.0 JSON model | [Pass the JSON on stdin](rust-run.md#run-directly). Your build owns assembly and projection. |
+| An application that already hosts a Rust build | [Call the library](rust-embedding.md) and decide how to publish the returned files. |
+| `com.jacoby6000:smithplates-plugin:0.12.1` | [Keep the Maven build](../tutorials/scala.md) or [rehearse a migration](rust-migration.md) with separate output trees. |
 
-[Generate your first project](getting-started.md). Test `GET /health` in
-FastAPI or insert and retrieve a widget in SQLite. For a larger example,
-[explore the Python and TypeScript Petstore projects](examples.md).
+## Generate one target first
 
-## Task guides
-
-### Add generation to a build
-
-- [Run the CLI](rust-run.md) from Java Smithy or pass projected JSON on stdin.
-- [Embed the generator in Rust](rust-embedding.md) to get files in memory.
-- [Export OpenAPI](openapi.md) in a separate Smithy build.
-
-### Model HTTP and SQL
-
-- [Model HTTP operations](http-plugin.md) for servers, clients and WebSockets.
-- [Generate SQL migrations and Python repositories](sql-plugin.md) for SQLite or PostgreSQL.
-- [Generate Java JPA entities](java-jpa.md) from `@sqlTable` structures.
-- [Connect routes to repositories](integration.md) without sharing API and database models.
-
-### Use generated code
-
-- [Mount FastAPI routes](python-fastapi-routing.md) and return native responses.
-- [Set Pydantic validation policies](python-model-policies.md) for missing and nullable fields.
-- [Handle Python client requests and responses](python-client-bindings.md), including uploads and HTTP 204.
-- [Trace requests and time database operations](python-opentelemetry.md) with Python OpenTelemetry.
-- [Add a reqwest client to a Rust crate](rust-http-client.md) and handle typed errors.
-
-### Customize the output
-
-- [Declare files in `outputs.json`](custom-templates.md) and add a file to a SQL project.
-- [Write and override templates](rust-custom-templates.md) using the supported Askama syntax.
-- [Inspect template inputs](rust-inspect.md) with `--inspect` before porting a template.
-
-## Reference
-
-- [Supported languages, libraries and runtime requirements](support.md)
-- [Settings, service filters and output paths](configuration.md)
-- [Smithy trait definitions](../../rust/traits/models/)
-
-<a id="explanation"></a>
+1. Pick a [supported client, framework or database](support.md).
+   Check the runtime dependencies before adding the generated files to your build.
+2. Copy the relevant [HTTP](http-plugin.md) or [SQL](sql-plugin.md) settings.
+   For the CLI, `settings.json` starts with the language key.
+   Use a [service filter](configuration.md#output-entry-fields) to try one service.
+3. Generate into an empty directory. Find the
+   [output root](configuration.md#output-root) and check the package imports.
+   Run a real request or database operation before adding another target.
 
 ## What stays in your application
 
-Keep service implementations, custom queries and application tests outside
-the output directory. [Check the limits](limitations.md) of generated
-migrations, tests and client bindings.
+Keep route implementations, custom queries, database connections and startup
+code outside the generated tree. The [Petstore update](../../example/README.md#follow-an-update)
+shows where an adapter translates API values to repository arguments.
 
-## Moving from Maven
-
-The Scala plugin `0.12.1` uses the [historical build instructions](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).
-To switch to the unreleased Rust generator, [compare output and plan a rollback](rust-migration.md).
+When you change the model, [review a fresh build](regeneration.md) before
+replacing any checked-in files. [Find a guide by task](../README.md).

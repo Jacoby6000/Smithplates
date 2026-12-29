@@ -134,10 +134,10 @@ decks select them.
 ## Wire the application
 
 1. **Open the database before accepting requests.** Choose one driver,
-   run its [migration service](sql-plugin.md#initialize-a-database) and
+   run its [migration service](sql/migrations.md#initialize-a-database) and
    construct repositories on the connection. Close it on shutdown. See
    [Petstore's database setup](../../example/python/src/server/database.py).
-   For multiple writes, [pass the same transaction](sql-plugin.md#group-calls-in-one-transaction).
+   For multiple writes, [pass the same transaction](sql/repositories.md#group-calls-in-one-transaction).
 2. **Translate at the repository boundary.** In
    [`repository_service.py`](../../example/python/src/server/repository_service.py),
    `create_pet` converts the status with `DbPetStatus(request.status.value)`,
@@ -150,7 +150,7 @@ decks select them.
    `GetPetOutput`. Supply those implementations and WebSocket handlers to
    the generated app as in [`app.py`](../../example/python/src/server/app.py).
    Don't edit generated routes to import repository classes.
-4. **Verify both sides.** Run the [repository tests](sql-plugin.md#run-the-generated-tests)
+4. **Verify both sides.** Run the [repository tests](sql/repositories.md#run-the-generated-tests)
    against disposable databases. Then use an HTTP client to create a pet,
    read it by its returned ID and check a missing ID returns 404. Compare
    the [API tests](../../example/python/tests/test_api.py) and
@@ -158,7 +158,7 @@ decks select them.
 
 For upgrades, save the prior projection outside `model/` and configure
 [`python.sql.migrationDiff`](sql-plugin.md#forward-migrations). Handle
-unsafe changes with a [manual revision](sql-plugin.md#manual-revisions).
+unsafe changes with a [manual revision](sql/migrations.md#manual-revisions).
 If you choose the [ordered runner](sql-plugin.md#ordered-migrations),
 package the original snapshot and subsequent scripts in one flat directory
 per dialect. Keep rebuilt snapshots separate.

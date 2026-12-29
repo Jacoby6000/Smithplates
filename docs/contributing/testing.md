@@ -12,11 +12,19 @@ prove that the generated code compiles or runs.
 | Does the host pass the expected projection? | [Trait assembly](rust-traits.md#reproduce-the-clean-builds) | [Java interoperability](rust-java.md) |
 | Did a file, import or path change? | [One golden case](#golden-render-tests) | [Run generated code](integration-tests.md) |
 | Do compiled and editable pages agree? | [Embedding tests](../../rust/generator/tests/embedding.rs) | [All projected inputs](rust-generator.md#host-checks) |
-| Does Petstore still work? | [Example tests](#example-tests) | Compare the regenerated tree and run the affected client against the server |
-| Can readers still follow the guide? | [Links and embeds](docs-maintenance.md) | [Runnable tutorials](docs-maintenance.md#avoid-drift) |
+| Does Petstore still work? | [Example tests](#example-tests) | Compare the regenerated tree and [try a request](../../example/README.md) |
+| Can readers still follow the guide? | [Links and embeds](docs-maintenance.md#avoid-drift) | [Runnable tutorials](docs-maintenance.md#run-the-tutorials) |
 
-Use the [target and tool list](../../CONTRIBUTING.md#validate-a-change)
-for the full suite. Run `./validate` and script paths from the repository root.
+Install the [tools for your target](../../CONTRIBUTING.md#tools-by-target).
+Run `./validate` and script paths from the repository root. Use `./validate --help`
+to list targets. With no target, it checks the generator, language harnesses
+and examples. **Save edits under `example/` before running the full suite.**
+
+Pass `lint` (alias `build`) or `test` before `--target` to run one action.
+For example, `./validate lint --target typescript` checks tracked fixtures;
+`./validate test --target typescript` compares and exercises fresh output.
+The default runs both. [PowerShell](../../validate.ps1) forwards to Bash,
+for example `.\validate.ps1 -Target generator`.
 
 ## Unit tests
 
@@ -24,8 +32,11 @@ Run one line from `rust/`. Module filters select library tests; `--test`
 selects a binary under [generator/tests](../../rust/generator/tests/).
 
 ```bash
+cargo test --locked -p smithplates-traits
+cargo test --locked -p smithplates --lib settings::
 cargo test --locked -p smithplates --lib neutral::
 cargo test --locked -p smithplates --lib http_validate::
+cargo test --locked -p smithplates --lib openapi::
 cargo test --locked -p smithplates --lib ddl::
 cargo test --locked -p smithplates --lib sql_ir::
 cargo test --locked -p smithplates --test sql_uuid
@@ -101,10 +112,9 @@ instead of the rendered build file.
 Inspect `git status --short -- example` and `git diff -- example`. Explain
 any new, changed or missing files rather than accepting regeneration by default.
 
-## CI
+## Checks outside the default suite
 
-The [generator workflow](../../.github/workflows/rust-generator.yml) runs on
-pull requests and pushes to `main`. Beyond local validation it checks host
-parity, tutorials, [offline installation](rust-distribution.md) and Petstore
-with the packaged executable. Reproduce a failure with that step's binary,
-inputs and environment, not just the nearest `./validate` target.
+Run [host comparisons](rust-generator.md#host-checks), [tutorials](docs-maintenance.md#run-the-tutorials)
+and [offline installation](rust-distribution.md) separately. To reproduce
+a packaged CLI failure, use the same executable, inputs and environment
+rather than a local debug build.

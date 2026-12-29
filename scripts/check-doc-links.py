@@ -8,6 +8,7 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+INTERNAL = re.compile(r"\bAGENTS\.md\b|\.(?:agents|cursor|opencode|ai-doc-reference)/", re.I)
 
 
 def prose(path):
@@ -32,6 +33,9 @@ def anchors(path):
 
 
 def check(path):
+    if path.name != "AGENTS.md" and ".ai-doc-reference" not in path.parts:
+        if match := INTERNAL.search(unquote(path.read_text())):
+            yield f"{path.relative_to(ROOT)}: developer docs reference internal instructions: {match[0]}"
     for number, line in prose(path):
         for raw in re.findall(r"\]\(([^ )]+)\)", line):
             link = urlsplit(raw)

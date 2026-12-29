@@ -23,7 +23,7 @@ Each example here is a complete **`settings.json`**. With a projected
 
 ### SQL only
 
-For the [SQL tutorial model](getting-started.md#author-a-sql-model), this
+For the [SQL tutorial model](../tutorials/sqlite.md#author-a-sql-model), this
 writes the schema to `out/db/sqlite/v1_initial_schema.sql` and Python code
 under `out/src/generated/example/db/`.
 
@@ -40,7 +40,7 @@ under `out/src/generated/example/db/`.
 
 ### HTTP only
 
-For the [HTTP tutorial model](getting-started.md#author-an-http-model),
+For the [HTTP tutorial model](../tutorials/http.md#author-an-http-model),
 the empty Python side objects request FastAPI and async HTTPX. TypeScript
 requires a client library choice.
 
@@ -215,7 +215,7 @@ For a supported change with SQLite enabled, the example writes
 `upgrades/sqlite/v0000000002_model_diff.sql`. No schema change means no
 delta. Choose storage based on the **deployed snapshot**: the JSON doesn't
 record its generator version. See [forward migrations](sql-plugin.md#forward-migrations)
-and [runner limits](limitations.md#migrations) before deploying.
+and [runner limits](support.md#migrations) before deploying.
 
 <a id="smithplateslanguagehttp"></a>
 
@@ -316,7 +316,7 @@ Find bundled IDs in the [Python](../../templates/python/src/),
 and [Rust](../../templates/rust/src/) decks. Bundled `.ssp` names identify
 renderers. Consumer `.askama`, `.j2` and `.txt` sources use the
 [checked Askama subset](rust-custom-templates.md). Use a
-[static entry](custom-templates.md#output-objects) for literal bytes.
+[static entry](template-reference.md#output-objects) for literal bytes.
 
 ### `templateDirectory` (full deck replacement)
 

@@ -7,7 +7,7 @@ Smithplates generates HTTP and database code from [Smithy](https://smithy.io/) m
 For example, define `GET /health` once in Smithy. Smithplates generates the
 FastAPI route, a Pydantic response model and a matching HTTPX client. You
 decide what counts as healthy. Here's the method from the
-[tutorial's `SystemApi` class](docs/usage/getting-started.md#http-quickstart):
+[tutorial's `SystemApi` class](docs/tutorials/http.md):
 
 ```python
 async def health_check(self) -> HealthCheckOutput:
@@ -21,20 +21,22 @@ your application.
 
 ## Quick start
 
-[Build and test the health check](docs/usage/getting-started.md) on **x86-64
-Linux with glibc**. The tutorial walks you through installing the prebuilt
-CLI, assembling the model with Java Smithy and testing the route in Python.
-Expect HTTP 200 and `{"status": "ok"}`.
+**Starting fresh?** [Set up a project](docs/usage/getting-started.md) on
+x86-64 Linux with glibc. The prebuilt CLI is an unreleased preview.
+Then choose one result:
 
-The Rust generator is an unreleased preview. For an existing project,
-[verify and unpack the CLI](docs/usage/rust-install.md) from a successful
-**Rust generator** CI run for a commit you trust.
+- [Serve `GET /health`](docs/tutorials/http.md) and check for HTTP 200
+  and `{"status": "ok"}` without starting a server.
+- [Store a widget in SQLite](docs/tutorials/sqlite.md), rename it and delete it.
+
+**Already have a model?** [Add Smithplates to your build](docs/usage/)
+or [run the Petstore example](example/) with its checked-in code.
 
 ## What you can generate
 
 - **[HTTP servers](docs/usage/http-plugin.md):** Python FastAPI routes and service protocols.
 - **HTTP clients:** [Python](docs/usage/python-client-bindings.md) (HTTPX or HTTPX2),
-  [TypeScript](example/typescript/) (Fetch or axios) and
+  [TypeScript](docs/usage/typescript.md) (Fetch or axios) and
   [Rust](docs/usage/rust-http-client.md) (async reqwest for a subset of JSON APIs).
 - **[Python SQL](docs/usage/sql-plugin.md):** SQLite and PostgreSQL migrations, async repositories and tests.
 - **[Java SQL](docs/usage/java-jpa.md):** Jakarta Persistence entities for modeled tables.
@@ -42,7 +44,7 @@ The Rust generator is an unreleased preview. For an existing project,
 Keep service implementations, custom queries and application tests outside
 the generated tree. Check the [supported targets and limits](docs/usage/support.md)
 before choosing a library or database. You can
-[edit type-checked templates](docs/usage/rust-custom-templates.md) with
+[edit type-checked templates](docs/usage/custom-templates.md) with
 the prebuilt CLI, without installing Rust.
 
 <a id="ai-generated"></a>
@@ -56,9 +58,10 @@ client and server code every time I change an API.
 <a id="architecture"></a>
 <a id="where-it-is-headed"></a>
 
-## [Documentation](docs/)
+## Documentation
 
-[Usage guides](docs/usage/) · [Architecture and contributing](docs/contributing/) ·
+[Developer guides](docs/) · [Troubleshooting](docs/usage/troubleshooting.md) ·
+[Contributing](CONTRIBUTING.md) ·
 [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
 **Using the old Maven plugin?** The Scala plugin `0.12.1` has its own

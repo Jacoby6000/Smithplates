@@ -49,7 +49,7 @@ prefix in diagnostic paths doesn't belong in the settings file.
 ## 2. Replace the JVM plugin
 
 [Install the preview](rust-install.md#verify-and-unpack) in your project.
-Run Java Smithy CLI `1.71.0` with the [full JDK 17 launcher](getting-started.md#1-use-the-released-plugin)
+Run Java Smithy CLI `1.71.0` with the [full JDK 17 launcher](../tutorials/scala.md#1-use-the-released-plugin)
 for both builds. The historical Scala plugin needs `sun.misc.Unsafe`, which
 the bundled Linux runtime lacks. Copy `smithy-build.json` to
 `smithy-build-rust.json` and edit **only the copy**:
@@ -92,7 +92,7 @@ Scala or load user resources from the JVM classpath.
 | Added or overridden files | Move the deck into the project. Set `enableExternalTemplates: true` on the language and `additionalTemplatesDirectory` on `sql`, `http.server` or `http.client`. |
 | Replaced the entire output set | Use `templateDirectory` at the same scope. Check [replacement requirements](configuration.md#templatedirectory-full-deck-replacement). |
 | Consumer `.ssp` expressions | Keep output IDs and bindings. Rewrite the source in the [checked Askama subset](rust-custom-templates.md) and update `template` to the new `.askama`, `.j2` or `.txt` filename. Bundled `.ssp` names are renderer identifiers only. |
-| Literal assets | Use a [static entry](custom-templates.md#output-objects) with `filePath` and `copyToPath`, including for binary data. |
+| Literal assets | Use a [static entry](template-reference.md#output-objects) with `filePath` and `copyToPath`, including for binary data. |
 
 [Inspect a planned file](rust-inspect.md) to see its available fields.
 Check [authentication restrictions](http-plugin.md#authentication) before
@@ -110,7 +110,7 @@ smithy build -c smithy-build-rust.json --projection source --plugin smithplates 
 diff -ru build/reference/source/smithplates build/candidate/source/smithplates
 ```
 
-No diff means the trees match. With the [tutorial HTTP model](getting-started.md#author-an-http-model)
+No diff means the trees match. With the [tutorial HTTP model](../tutorials/http.md#author-an-http-model)
 and the server settings above, both builds wrote 18 files. Three differed
 before formatting: `model_validation.py`, `operation_bindings.py` and
 `smithplates/codegen/http/bindings.py`. See [Python HTTP typing changes](../contributing/rust-parity.md#python-http-typing-changes).

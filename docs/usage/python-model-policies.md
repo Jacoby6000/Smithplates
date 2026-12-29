@@ -39,7 +39,7 @@ Otherwise FastAPI requests use
 [`python.http.server.validation.extra_fields`](configuration.md#http-settings).
 Omitting a Boolean or setting it to `false` doesn't turn off other checks
 such as strict JSON primitive validation on the server. In
-[signed JSON](http-plugin.md#signed-request-payloads), retained extra
+[signed JSON](http/authentication.md#signed-request-payloads), retained extra
 numbers stay numbers even alongside modeled `BigDecimal` fields.
 
 ## Require a key but permit null

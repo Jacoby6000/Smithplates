@@ -6,10 +6,14 @@ the matching [view](rust-custom-templates.md#variables-and-fields) as JSON.
 It skips template evaluation and writes no generated files. You can inspect
 a view even when an expression in the template fails to type-check.
 
+Porting a Scala `.ssp` file? [Try a structure override](#try-a-structure-override)
+in a separate directory. That example includes its own model and settings.
+
 ## Inspect a file from your project
 
-Start beside `smithy-build.json` in the [SQL README](custom-templates.md#tutorial-append-a-custom-artifact)
-or [HTTP operation list](rust-custom-templates.md#add-a-file) project.
+Start beside `smithy-build.json` after adding the
+[SQL README](custom-templates.md#tutorial-append-a-custom-artifact)
+or [HTTP operation list](custom-templates.md#add-a-file).
 Use Java Smithy 1.71.0 to assemble the tutorial sources and traits:
 
 ```sh
@@ -22,7 +26,8 @@ For a project with transforms or dependencies, use the
 Keep the model and inspection output local: documentation and trait
 values can contain application data.
 
-Pass the **planned output path** to `--inspect`. Drop the prefix
+Choose the command for the file you added. Pass its **planned output path**
+to `--inspect`. Drop the prefix
 `build/smithy/source/smithplates/` and keep `sourceOutputDir` or
 `testOutputDir`. Omit `--output` and `--openapi`.
 
@@ -71,14 +76,15 @@ for page-specific fields.
 
 ## Try a structure override
 
-This exercise ports a [Scala 0.12.1 SSP template](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/custom_structure.ssp)
+Port a [Scala 0.12.1 SSP template](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/custom_structure.ssp)
 for a [Ping response](../../templates/python/tests/http-additional-templates-override/smithy/).
-The replacement prints comments so you can see the field types. Use a
-separate directory to keep the working Python models intact.
+The [override](template-reference.md#overrides) replaces the generated
+Python class with comments showing its field types. Don't use this output
+in your application.
 
-Start at a preview project's root with `tools/smithplates` and `traits/`
-from [installation](rust-install.md). Create a new working directory and
-stay there for the rest of this exercise:
+Use Java Smithy 1.71.0 and a project with `tools/smithplates` and `traits/`
+from [installation](rust-install.md). From the project root, create a
+directory and stay there for the rest of the exercise:
 
 ```sh
 mkdir inspect-demo

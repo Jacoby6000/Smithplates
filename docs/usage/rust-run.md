@@ -35,7 +35,7 @@ directory to your project's `traits/`. Return to your project root.
 </details>
 
 For a TypeScript Fetch client, save this complete **`client.json`**.
-It selects the [tutorial's HTTP service](getting-started.md#author-an-http-model).
+It selects the [tutorial's HTTP service](../tutorials/http.md#author-an-http-model).
 For your own model, substitute the full ID of your `@httpService`.
 
 ```json
