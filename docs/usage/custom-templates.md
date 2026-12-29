@@ -1,42 +1,32 @@
 # Custom templates
 
-Use an `outputs.json` file (a **deck**) to declare which artifacts the
-[Rust generator](rust-run.md) should write. Supply templates in a checked
-[subset of Askama](rust-custom-templates.md) or copy static files. Bundled
-targets include Python SQL, FastAPI, Python HTTP clients and HTTP clients
-for TypeScript and Rust.
+Generate a README alongside your SQLite repository with the
+[prebuilt CLI preview](rust-install.md). You'll edit two files:
 
-For [v0.12.1 templates](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/custom-templates.md),
-follow the [migration guide](rust-migration.md) and [inspect each binding](rust-inspect.md)
-before porting the source.
+- **Deck** (`outputs.json`): choose which files to create, where to put
+  them and which Smithy shapes to use for each file.
+- **Template** (`readme.askama`): write the text of each file. Insert
+  values from the **view**, the typed data Smithplates supplies for that
+  file. The deck's `binding` determines what's in the view.
 
-There are two consumer extension modes:
-
-| Mode | Setting | Effect |
-|------|---------|--------|
-| **Append / override** | `additionalTemplatesDirectory` on `sql`, `http.server`, or `http.client` | Consumer deck is appended to the bundled deck; `"overrides": "<bundled-id>"` replaces a bundled output by id |
-| **Full replacement** | `templateDirectory` | Replaces the bundled deck entirely; the custom root must ship a complete `outputs.json` |
-
-Set `enableExternalTemplates: true` on each language that reads files from
-disk. Relative paths start at `SMITHY_ROOT_DIR` or the working directory
-when unset. Use trusted sources and review generated code before running it.
-See [Configuration — Custom codegen outputs](configuration.md#custom-codegen-outputs).
+Smithplates checks the template each time you generate. You can edit it
+without installing Rust or rebuilding the CLI. For the HTTP project, try
+[adding a Python module](rust-custom-templates.md#add-a-file) instead.
+For Scala 0.12.1 templates, [port the SSP source](rust-inspect.md#try-a-structure-override).
 
 ## Tutorial: append a custom artifact
 
-Use the Rust preview and the [SQL quickstart](getting-started.md#sql-quickstart).
-Keep the model, `traits/`, `tools/` and `smithy-build.json` from the CLI
-setup. This walkthrough adds a Markdown file beside the generated repository.
+Start in the [SQL quickstart](getting-started.md#sql-quickstart) project
+with the CLI preview. Keep `model/db.smithy`, `smithy-build.json`, `traits/`
+and `tools/smithplates`. Run every command beside `smithy-build.json`.
 
 ### 1. Create a small template tree
 
-```text
-my-templates/sql/
-  outputs.json
-  readme.askama
+```sh
+mkdir -p my-templates/sql
 ```
 
-Save this as `my-templates/sql/readme.askama`:
+Save `my-templates/sql/readme.askama`:
 
 ```markdown
 # {{ service.name }}
@@ -47,9 +37,13 @@ Repository: `{{ service.id }}`
 {% endfor %}
 ```
 
+`service.name` prints `WidgetRepository`. `service.id` includes its Smithy
+namespace. The loop visits each operation, and `function(op.name)` converts
+`CreateWidget` to the Python method name `create_widget`.
+
 ### 2. Declare the deck
 
-`my-templates/sql/outputs.json`:
+Save `my-templates/sql/outputs.json`:
 
 ```json
 {
@@ -65,13 +59,17 @@ Repository: `{{ service.id }}`
 }
 ```
 
-Pick an `id` distinct from those in the [bundled SQL deck](../../templates/python/src/db/outputs.json).
-The placeholders in `outputPath` follow the [deck rules](#output-path-placeholders).
-Inside `readme.askama`, use [template variables](rust-custom-templates.md#variables-and-fields).
+`shared` includes this output for every dialect. The `service` binding and
+`{{serviceModuleName}}` in the path give each repository its own file.
+The [path placeholders](#output-path-placeholders) expand to
+`example/db/widget_repository_README.md`. `src` puts it under the
+`sourceOutputDir` you configure next.
 
 ### 3. Point the language SQL block at it
 
-Save this as `settings.json`:
+Replace `settings.json` with this file. `enableExternalTemplates` allows
+Python generation to read local files. `additionalTemplatesDirectory`
+adds your deck to the [bundled SQL deck](../../templates/python/src/db/outputs.json).
 
 ```json
 {
@@ -88,159 +86,116 @@ Save this as `settings.json`:
 }
 ```
 
-Run from the project root:
+Run the same build as before:
 
 ```sh
 smithy build --projection source --plugin smithplates
 ```
 
-Check these two paths. The first file lists the repository operations.
-The second is the bundled SQLite implementation.
+Check for both the new README and the SQLite implementation:
 
 ```text
 build/smithy/source/smithplates/src/generated/example/db/widget_repository_README.md
 build/smithy/source/smithplates/src/generated/example/db/sqlite/widget_repository_aiosqlite.py
 ```
 
-Edit the template and rerun the same command to update the Markdown file.
+### 4. Check your first edit
 
-### 4. Override a bundled file (optional)
-
-Set `"overrides": "python.sql.db.service_protocol"` on a new entry with
-its own ID. Preserve the original binding and output path so imports keep
-working. See the [override deck](../../rust/generator/templates/external/sql-additional-templates-override/outputs.json)
-and [protocol template](../../rust/generator/templates/external/sql-additional-templates-override/service_protocol.askama).
-
-### 5. Full deck replacement
-
-Point `templateDirectory` at a directory containing a complete `outputs.json`
-and its sources. For a new language, include a `base_config.json` with the
-same naming and type rules in every replacement directory. See
-[Override or replace](rust-custom-templates.md#override-or-replace).
-
-## Inspect applied Smithy traits
-
-The projected model supplies traits on services, operations, models and
-fields. For a custom trait on a service, use its absolute Smithy ID:
-
-```jinja
-{% if let Some(value) = service.get_trait("example.codegen#custom") %}
-{{ value.json }}
-{% endif %}
+```sh
+cat build/smithy/source/smithplates/src/generated/example/db/widget_repository_README.md
 ```
 
-Use `.has_trait(id)` to test presence, or iterate over `service.traits`
-to read each trait's `id`, `name`, `namespace` and `value`. See
-[helpers](rust-custom-templates.md#helpers) for reading object members and
-arrays. Use [`--inspect`](rust-inspect.md) to see the available fields for
-a particular output.
+Expect `example.db#WidgetRepository` and four methods: `create_widget`,
+`get_widget`, `update_widget` and `delete_widget`.
 
-## SQL templates
+Change the first line of `readme.askama` to
+`# {{ service.name }} ({{ operations.len() }} methods)`. Repeat the build
+and `cat` commands. The heading should read `# WidgetRepository (4 methods)`.
+To find more fields, [inspect this README's view](rust-inspect.md).
 
-Configure SQL templates per language target:
+## Choose what to customize
 
-```json
-{
-  "python": {
-    "enableExternalTemplates": true,
-    "sql": {
-      "templateDirectory": "custom-templates/python/src/db",
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
-  }
-}
-```
+| Goal | Setting |
+| --- | --- |
+| Add files while keeping bundled output | `additionalTemplatesDirectory` as above |
+| Replace one output | Add an [`overrides` entry](#overrides) in the additional deck |
+| Supply the entire output list for a target | `templateDirectory` with a complete deck and its sources |
+| Edit the text of bundled Python, TypeScript or Rust files while keeping the output list | [Edit renderer sources](rust-custom-templates.md#edit-renderer-sources) with `templateSourcesDirectory` |
 
-Omit `templateDirectory` to use the [bundled SQL deck](../../templates/python/src/db/outputs.json).
-It selects the following artifacts:
+Set `enableExternalTemplates: true` on each language that reads local
+files. Put the deck directory on `sql`, `http.server` or `http.client`.
+Put `templateSourcesDirectory` on the language itself. Relative settings
+paths start at `SMITHY_ROOT_DIR`, or the working directory when unset.
+Ship your decks, templates, includes and static files together. Use trusted
+sources and review the generated code before running it.
 
-- Shared: model and protocol templates.
-- SQLite-enabled: SQLite service, migration, transaction, and test templates.
-- Postgres-enabled: Postgres service, migration, transaction, test, and testcontainers-stub templates.
-- With no enabled dialects, only shared entries run, including the pytest bootstrap.
+### SQL templates
 
-## HTTP templates
+The bundled Python SQL deck always includes models, service protocols
+and the pytest bootstrap for selected repositories. Enabling `sqlite`
+or `postgres` adds the corresponding implementation, migration and
+transaction helpers and tests. PostgreSQL also includes testcontainers
+stubs. Smithplates generates the migration SQL separately.
 
-Configure HTTP templates under each language's `server` (and/or `client`) settings:
+### SQL enum side path
 
-```json
-{
-  "python": {
-    "enableExternalTemplates": true,
-    "http": {
-      "server": {
-        "webFramework": "fastapi",
-        "templateDirectory": "custom-templates/python/src/http/server"
-      },
-      "outputs": [
-        { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
-      ]
-    }
-  }
-}
-```
+With the default Python SQL deck, Smithplates writes `enum` and `intEnum`
+modules separately. If you replace the whole deck, include any enum files
+your code imports. The model filter `{"kind":"enum"}` matches both kinds.
 
-The bundled [Python decks](../../templates/python/src/http/) cover server,
-client and models. [TypeScript](../../templates/typescript/src/http/) and
-[Rust](../../templates/rust/src/http/) have client and model decks. A
-filesystem replacement must supply any model files it needs. Use an
-additional deck to keep bundled model generation.
+### HTTP templates
+
+The first bundled HTTP side for each output entry also brings in the
+model deck. Smithplates checks the server before the client. If you
+replace both sides, or the only side you use, supply the models yourself.
+See the [Python](../../templates/python/src/http/),
+[TypeScript](../../templates/typescript/src/http/) and
+[Rust](../../templates/rust/src/http/) decks for IDs and bindings.
+Check [override restrictions](rust-custom-templates.md#override-or-replace)
+before changing authenticated or signed operations.
 
 ## Output deck (`outputs.json`)
 
-Each configured directory contains an `outputs.json` file. Use bundled
-decks as references for IDs, paths and bindings. Supply your own sources
-for external entries: bundled renderer identifiers refer to code in the CLI.
+Place one `outputs.json` at the root of each deck directory. Use the
+[tutorial deck](#2-declare-the-deck) as a starting point. Unknown keys
+in the deck, an output or a binding fail validation.
 
 ### Top-level shape
 
-```jsonc
-{
-  "shared":   [ /* outputs emitted for every enabled configuration */ ],
-  "defaultVariant": "fastapi",          // optional; used when selection is omitted
-  "variants": {                       // optional; default {}
-    "fastapi": [ /* emitted only when the "fastapi" web framework is enabled */ ],
-    "sqlite":  [ /* emitted only when the "sqlite" dialect is enabled */ ]
-  }
-}
-```
+| Key | Meaning |
+| --- | --- |
+| `shared` | Array of outputs added first. Defaults to `[]`. |
+| `variants` | Map from variant name to an array of outputs. Defaults to `{}`. |
+| `defaultVariant` | Optional HTTP fallback. Must name a key in `variants`. |
 
-- `shared` (optional, default `[]`) — always emitted.
-- `defaultVariant` (optional) — variant selected when the consumer omits the corresponding framework or library setting. It must name a key in `variants`.
-- `variants` (optional, default `{}`) — keyed by the enabled framework/library/dialect (`fastapi`, `httpx`, `httpx2`, `fetch`, `axios`, `sqlite`, `postgres`, …). The emitted set is `shared` plus every enabled variant.
+SQL adds the enabled variants in order: `sqlite`, then `postgres`. HTTP
+uses the selected `webFramework` or `httpLibrary`, for example `fastapi`,
+`httpx`, `httpx2`, `fetch` or `axios`. If no value resolves, Smithplates
+uses the deck default or its only variant. Multiple remaining choices fail.
+Client `mode` selects the library key for `async`, the key with `.sync`
+appended for `sync`, or both in that order for `both`.
+
+A primary deck with variants must define every selected key. An additional
+deck can define just the variants it extends.
 
 ### Output objects
 
-Each output has common keys plus type-specific keys.
+Give each output a unique, nonempty `id` and an `artifactKind`: `src`
+selects `sourceOutputDir`, `test` selects `testOutputDir`. You can also
+set [`overrides`](#overrides). Choose one set of remaining keys:
 
-| key            | required | notes |
-|----------------|----------|-------|
-| `id`           | yes      | Stable, unique id, e.g. `python.http.server.app_factory`. |
-| `artifactKind` | yes      | `"src"` or `"test"` — selects the source vs test output root. |
-| `type`         | no       | `"template"` (default) or `"static"`. |
-| `overrides`    | no       | `id` of another output this one replaces. |
+| `type` | Required keys | Behavior |
+| --- | --- | --- |
+| `template` (default) | `template`, `outputPath`, `binding` | Read the named source for each binding match. |
+| `static` | `filePath`, `copyToPath` | Copy bytes, including binary data, with an implicit `service` binding. Omit `binding`. |
 
-**`type: "template"`** (rendered, the common case):
+Source paths start in the deck directory. External `.askama`, `.j2` and
+`.txt` templates use the [checked language](rust-custom-templates.md#expressions-and-control-flow).
+Bundled `.ssp` names identify built-in renderers; external `.ssp` templates
+require [migration](rust-inspect.md). Other extensions copy verbatim.
 
-| key          | required | notes |
-|--------------|----------|-------|
-| `template`   | yes      | Relative source path. External `.askama`, `.j2` and `.txt` files use the checked template language. Other extensions copy verbatim, except legacy SSP sources, which require migration. |
-| `outputPath` | yes      | Output path pattern with `{{placeholder}}` tokens (see below). |
-| `binding`    | yes      | Which Smithy shapes drive this output (see below). |
-
-**`type: "static"`** (copied without rendering):
-
-| key          | required | notes |
-|--------------|----------|-------|
-| `filePath`   | yes      | Resource to copy. |
-| `copyToPath` | yes      | Output path pattern (same placeholder rules). |
-
-Static entries work in additional and replacement decks. They use service
-paths and preserve bytes, including template delimiters in a `.txt` file.
-**Fragment:** Add this entry to `shared` in `outputs.json` and place
-`notice.txt` beside the deck:
+**Fragment:** To copy `notice.txt` literally, including any `{{ ... }}`,
+put it beside `outputs.json` and add this object to `shared`:
 
 ```json
 {
@@ -252,105 +207,84 @@ paths and preserve bytes, including template delimiters in a `.txt` file.
 }
 ```
 
-### SQL enum side path
-
-The bundled Python SQL renderer emits `enum` and `intEnum` files separately
-from the deck. A full replacement must provide its own enum outputs if
-needed. A model filter of `{ "kind": "enum" }` matches both kinds.
-
 ### Bindings
 
-`binding.type` selects the shapes an output is expanded over:
+`binding.type` determines how many files an entry produces:
 
-```jsonc
-{ "type": "service" }   // use a service placeholder for one file per service
-{ "type": "once" }      // once within this output entry
-{ "type": "operation", "filters": ["tagged"],        "groupBy": "tag" }
-{ "type": "model",     "filters": [{ "kind": "enum" }], "groupBy": "none" }
+| Type | Files per output configuration and role |
+| --- | --- |
+| `once` | One. The view uses the first service by simple name in alphabetical order. |
+| `service` | One per service namespace. Include a service placeholder in the path for one per service. |
+| `operation` | One per matching operation or group within each service. |
+| `model` | One per matching model or group across the selected services. |
+
+Only `model` and `operation` accept these optional keys:
+
+- `filters`: every filter in the array must match. An empty array matches
+  everything. Use `"all"`, `"tagged"` or `"untagged"`. For models, use
+  `{"kind":"structure"}`, `{"kind":"union"}`, `{"kind":"enum"}` or
+  `{"kind":"alias"}`. Request aliases explicitly to select them.
+- `groupBy`: `none` (default) gives each match its own file. `all` puts
+  all matches into one nonempty group. `tag` groups by the first tag on
+  each operation or every tag on each model, skipping untagged shapes.
+  Loop over `operations` or `models` in grouped templates.
+
+**Fragment:** For one file per route group, set this `binding` in an HTTP
+output object and include `{{serviceModuleName}}` and `{{tagName}}` in
+its `outputPath`:
+
+```json
+{ "type": "operation", "filters": ["tagged"], "groupBy": "tag" }
 ```
-
-Only `model` and `operation` bindings accept filters and grouping:
-
-- `filters` (optional, default matches everything) — all atoms must match:
-  - `"all"`, `"tagged"`, `"untagged"`
-  - `{ "kind": "structure" | "union" | "enum" | "alias" }` (model bindings only)
-- `groupBy` (optional, default `"none"`):
-  - `"none"` — one output per matching shape
-  - `"all"` — a single output over all matching shapes
-  - `"tag"` — one output per distinct tag
 
 ### Output path placeholders
 
-`outputPath` / `copyToPath` use `{{token}}` placeholders resolved from the language's naming conventions. Which tokens are available depends on the binding; a token left unresolved fails generation.
+Use `{{token}}` in `outputPath` and `copyToPath`, for example
+`{{smithyNamespaceDir}}/{{modelFileName}}`. These paths accept only
+the placeholders below. Write expressions such as `{{ service.name }}`
+inside the template.
 
-- Always: `{{rootNamespaceDir}}`
-- Namespace-scoped: `{{smithyNamespaceDir}}` (`a.b` → `a/b`), `{{packageName}}`
-- `service`, `operation` and static outputs: `{{serviceName}}`, `{{serviceClassName}}`, `{{serviceFileName}}`, `{{serviceModuleName}}`, `{{serviceNamespace}}`, `{{serviceShapeId}}`, `{{serviceVersion}}`
-- Single `model`: `{{modelName}}`, `{{modelClassName}}`, `{{modelFileName}}`, `{{modelNamespace}}`, `{{modelShapeId}}`
-- Single `operation`: `{{operationName}}`, `{{operationClassName}}`, `{{operationFileName}}`, `{{operationNamespace}}`, `{{operationShapeId}}`
-- `groupBy: "tag"`: `{{tagName}}`
+| Available for | Tokens |
+| --- | --- |
+| All bindings | `rootNamespaceDir` |
+| One namespace | `smithyNamespaceDir`, `packageName`; also `modelNamespace` for `model` and `once` |
+| Service, operation and static outputs | `serviceName`, `serviceClassName`, `serviceFileName`, `serviceModuleName`, `serviceNamespace`, `serviceShapeId`, `serviceVersion` |
+| Single model | `modelName`, `modelClassName`, `modelFileName`, `modelShapeId` |
+| Single operation | `operationName`, `operationClassName`, `operationFileName`, `operationNamespace`, `operationShapeId` |
+| `groupBy: "tag"` | `tagName` |
 
-A `service` path without a service placeholder emits once per service
-namespace. For `once` or grouped models spanning namespaces, omit namespace
-placeholders. Use relative paths with `/` separators and no `..` components.
+Directory tokens turn `example.db` into `example/db`. An empty root
+removes `{{rootNamespaceDir}}/`. Service and operation outputs use the
+service namespace. Omit namespace tokens when a model group or `once`
+spans namespaces. File names include configured suffixes such as `.py`.
+
+Use relative paths with `/` separators. Empty components, `.`, `..`,
+backslashes, colons, NULs and unresolved placeholders fail. The output
+directory itself can be `.`.
 
 ### Overrides
 
-Set `overrides` to another output's `id` to replace it — the overridden output is dropped and the overriding one is kept. This lets a variant swap a `shared` default for a framework-specific implementation without redefining the rest of the deck. The same mechanism works across a bundled deck and an `additionalTemplatesDirectory` deck. Duplicate ids, self-overrides, and overrides pointing at an unknown id are rejected.
+Give the new entry its own `id`. Set `overrides` to the existing ID,
+for example `python.sql.db.service_protocol`. Keep the old binding and
+path when other files import that module. See the [override deck](../../rust/generator/templates/external/sql-additional-templates-override/outputs.json)
+and [protocol source](../../rust/generator/templates/external/sql-additional-templates-override/service_protocol.askama).
 
-Duplicate resolved paths within a merged deck fail generation. Across
-output entries, identical files at the same path coalesce; different bytes
-at the same path cause an error.
+Smithplates rejects duplicate IDs, unknown targets, multiple overrides
+of the same ID and cycles, including self-overrides. The replacement
+inherits the original HTTP target for output selection.
+
+Two entries in one plan can't write the same path. Across separate plans,
+identical files at the same path count once. Different bytes or a file
+and directory at the same path fail generation.
 
 ### Validation & strictness
 
-- A missing `outputs.json` for a configured template directory is reported as `missing codegen output deck: <path>`.
-- Supply the sources referenced by active entries. Missing files and unsafe paths fail generation.
-- If a primary deck defines variants, it must contain the selected keys. An additional deck can supply only the variants it extends.
-- Unknown deck keys and unsupported bindings fail validation. See [template diagnostics](rust-custom-templates.md#diagnosing-errors) for expression and include errors.
-
-### Example
-
-```json
-{
-  "shared": [
-    {
-      "id": "custom.app",
-      "artifactKind": "src",
-      "template": "app_factory.askama",
-      "outputPath": "{{smithyNamespaceDir}}/{{serviceModuleName}}/app.py",
-      "binding": { "type": "service" }
-    },
-    {
-      "id": "custom.enum",
-      "artifactKind": "src",
-      "template": "models/enum.askama",
-      "outputPath": "{{smithyNamespaceDir}}/{{modelFileName}}.py",
-      "binding": { "type": "model", "filters": [ { "kind": "enum" } ], "groupBy": "none" }
-    }
-  ],
-  "variants": {
-    "fastapi": [
-      {
-        "id": "custom.routes",
-        "artifactKind": "src",
-        "template": "fastapi/routes.askama",
-        "outputPath": "{{smithyNamespaceDir}}/{{serviceModuleName}}/apis/{{tagName}}_api.py",
-        "binding": { "type": "operation", "filters": [ "tagged" ], "groupBy": "tag" }
-      }
-    ]
-  }
-}
-```
-
-## Template authoring
-
-See [Custom templates for the Rust generator](rust-custom-templates.md)
-for includes, expressions, helpers and limits. The [external fixtures](../../rust/generator/templates/external/)
-show additions, overrides and path collisions for HTTP and SQL.
-
-## Publishing behavior
-
-The [CLI](rust-install.md) contains bundled renderers, decks and resources.
-Distribute external directories with your project, including their decks,
-sources, includes and static files. The generator reads them on every run.
+- `missing codegen output deck`: check the configured directory and the
+  spelling of `outputs.json`. Check that each active source exists under
+  that directory.
+- `unknown deck variant`: check the selected library, framework or dialect
+  against the **primary** deck's keys.
+- `unresolved path placeholder`: check the binding and grouping against
+  the [token table](#output-path-placeholders).
+- For expression and include errors, [read the type diagnostic](rust-custom-templates.md#diagnosing-errors)
+  and [inspect the planned output](rust-inspect.md).
