@@ -41,11 +41,16 @@ run_http_case_tests() {
   local case_name="$1"
   local case_dir="$2"
   local src_root="${case_dir}expected/src"
+  local -a tests=("${case_dir}"test_*.py)
+  if [[ ${#tests[@]} -eq 0 ]]; then
+    echo "error: no Python HTTP tests for ${case_name}" >&2
+    return 1
+  fi
 
   export PYTHONPATH="${src_root}"
   export PYTHONDONTWRITEBYTECODE=1
   echo "==> pytest ${case_name} / http"
-  uv run pytest "${common_args[@]}" --confcutdir="${case_dir}" "${case_dir}"/test_*.py
+  uv run pytest "${common_args[@]}" --confcutdir="${case_dir}" "${tests[@]}"
 }
 
 foreach_python_http_case run_http_case_tests
