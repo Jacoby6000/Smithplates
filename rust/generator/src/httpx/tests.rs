@@ -115,6 +115,41 @@ fn response_models_can_share_names_with_binding_helpers() {
 }
 
 #[test]
+fn distinct_contracts_share_only_ordered_error_sets() {
+    let mut shapes = shapes();
+    shapes["example#Api"]["errors"] =
+        json!([{"target":"example#Missing"},{"target":"example#Busy"}]);
+    for (id, kind, status) in [
+        ("example#Missing", "client", 404),
+        ("example#Busy", "server", 503),
+    ] {
+        shapes[id] = json!({"type":"structure","traits":{"smithy.api#error":kind,"smithy.api#httpError":status}});
+    }
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    let render = |shapes: &Value| generate(shapes, &json!({}), "client_response.ssp").unwrap();
+    let aliases = render(&shapes);
+    assert!(aliases.contains("upload_binding = submit_binding"));
+    assert!(!aliases.contains("_Errors0"));
+
+    shapes["example#Create"] = shapes["example#Submit"].clone();
+    shapes["example#Create"]["output"]["target"] = json!("example#_Errors0");
+    shapes["example#_Errors0"] = json!({"type":"structure"});
+    shapes["example#Create"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
+    shapes["example#Read"] = shapes["example#Submit"].clone();
+    shapes["example#Read"]["errors"] = json!([{"target":"example#Busy"}]);
+    let response = render(&shapes);
+    assert!(response.contains("_Errors0_ = (\n    Missing\n    | Busy\n)"));
+    assert!(response.contains("_errors0: dict[str, Callable[[object], _Errors0_]]"));
+    assert!(response.contains("create_binding: ResponseBinding[_Errors0 | _Errors0_ | None]"));
+    assert!(response.contains("{**_v__Errors0, **_errors0, **_empty}"));
+    assert!(response.contains("submit_binding: ResponseBinding[Result | _Errors0_]"));
+    assert!(response.contains("{**_v_Result, **_errors0}"));
+    assert!(response.contains("read_binding: ResponseBinding[Result | Busy | Missing]"));
+    assert!(response.contains("{**_v_Result, **_v_Busy, **_v_Missing}"));
+    assert!(response.contains("upload_binding = submit_binding"));
+}
+
+#[test]
 fn framework_locals_preserve_trailing_underscores_and_avoid_reserved_names() {
     let fw = Framework {
         reserved: ["_encoded_item", "_encoded_item__", "Mapping", "_Mapping"]
@@ -173,7 +208,8 @@ fn aliases_share_decoder_fields_with_external_pages() -> Result<(), String> {
             .iter()
             .map(|id| Operation::new(&v, id, false))
             .collect::<Result<Vec<_>, _>>()?;
-        let bindings = response_bindings(&v, ops.iter(), &validators, "_empty")?;
+        let (bindings, groups) = response_bindings(&v, ops.iter(), &validators, &fw)?;
+        assert!(groups.is_empty());
         let alias = &bindings[1];
         assert_eq!(alias.alias, Some("submit"));
         assert!(Rc::ptr_eq(&bindings[0].decoder, &alias.decoder));

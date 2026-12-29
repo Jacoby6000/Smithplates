@@ -31,6 +31,11 @@ handled by the transport. Each model validator must satisfy that binding's
 return type under strict mypy. Typed and dynamic parsers share one validator
 mapping per model. Operations share a typed binding when the success variant
 (including headers), blob handling, extra 204 and ordered error IDs match.
+Distinct bindings with the same ordered list of multiple errors share a
+type alias and validator map. Each binding keeps its own status lookup.
+Custom response pages that use `binding.annotation` or `binding.mapping`
+must emit `error_sets` before the bindings. `binding.validators` still
+lists individual models in response order.
 The client reuses `py_bindings::response::success` without rebuilding errors.
 `py_bindings::response_key` uses the Smithy name except
 for `__empty__`, which needs its full shape ID to distinguish it from `None`.

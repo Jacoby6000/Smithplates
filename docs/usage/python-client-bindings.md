@@ -18,8 +18,9 @@ The client still parses the response and checks its status in both cases.
 Sync and async clients share a typed binding for each operation. Operations
 with identical response contracts share the same binding object. For example,
 `get_item_binding.parse(response)` selects the validator by HTTP status and
-returns the declared output or modeled error. A streaming success yields a
-byte iterator directly. Header-only responses go through model validation
+returns the declared output or modeled error. A blob returns Python `bytes`
+even when a model is also named `bytes`. A streaming success yields a byte
+iterator directly. Header-only responses go through model validation
 even when all bound headers are absent: optional fields receive defaults and
 missing required headers raise `ValidationError`.
 

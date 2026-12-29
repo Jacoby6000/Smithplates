@@ -303,6 +303,7 @@ struct Response<'a> {
     models: Vec<&'a Import>,
     validators: Vec<&'a Validator>,
     enums: BTreeSet<String>,
+    error_sets: Vec<ErrorSet<'a>>,
     bindings: Vec<ResponseBinding<'a>>,
     roots: BTreeSet<(String, String)>,
     signed_json: bool,
@@ -314,7 +315,7 @@ struct Response<'a> {
 }
 
 crate::expose!(Response<'_> {
-    common, fw, models, validators, enums, bindings, roots, signed_json, binary, uploads, masked, multipart, member_json,
+    common, fw, models, validators, enums, error_sets, bindings, roots, signed_json, binary, uploads, masked, multipart, member_json,
 });
 
 struct Validator {
@@ -378,6 +379,14 @@ impl Validator {
     }
 }
 
+struct ErrorSet<'a> {
+    model: String,
+    mapping: String,
+    validators: Vec<&'a Validator>,
+}
+
+crate::expose!(ErrorSet<'_> { model, mapping, validators });
+
 struct ResponseBinding<'a> {
     method: &'a str,
     alias: Option<&'a str>,
@@ -414,13 +423,30 @@ crate::expose!(ResponseBinding<'_> {
 });
 
 impl<'a> Decoder<'a> {
-    fn new(op: &Operation<'_>, models: &'a BTreeMap<&str, Validator>, empty_map: &str) -> Self {
-        let validators: Vec<_> = op.response_models().map(|id| &models[id]).collect();
+    fn new(
+        op: &Operation<'_>,
+        models: &'a BTreeMap<&str, Validator>,
+        empty_map: &str,
+        errors: Option<&ErrorSet<'a>>,
+    ) -> Self {
+        let success = op.success_model().into_iter();
+        let mut validators = Vec::with_capacity(success.len() + op.errors.len());
+        validators.extend(success.map(|id| &models[id]));
+        if errors.is_none() {
+            validators.extend(op.errors.iter().map(|id| &models[*id]));
+        }
         let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
         let empty = op.empty_response();
+        let types = blob_status
+            .iter()
+            .map(|_| "bytes".to_owned())
+            .chain(validators.iter().map(|v| v.model.clone()))
+            .chain(errors.map(|e| e.model.clone()));
+        let annotation = op.response_type(types);
         let entries: Vec<_> = validators
             .iter()
             .map(|v| v.mapping.as_str())
+            .chain(errors.map(|e| e.mapping.as_str()))
             .chain(empty.then_some(empty_map))
             .collect();
         let mapping = match entries.as_slice() {
@@ -428,8 +454,12 @@ impl<'a> Decoder<'a> {
             [one] => (*one).to_owned(),
             _ => format!("{{**{}}}", entries.join(", **")),
         };
+        // External pages still see every validator, in response order.
+        if let Some(errors) = errors {
+            validators.extend_from_slice(&errors.validators);
+        }
         Self {
-            annotation: op.response_type(|id| models[id].model.clone(), None),
+            annotation,
             infer: entries.len() == 1 && blob_status.is_none(),
             mapping,
             validators,
@@ -443,10 +473,11 @@ fn response_bindings<'a>(
     v: &View<'_>,
     parsed: impl Iterator<Item = &'a Operation<'a>>,
     validators: &'a BTreeMap<&str, Validator>,
-    empty_map: &str,
-) -> Result<Vec<ResponseBinding<'a>>, String> {
+    fw: &Framework,
+) -> Result<(Vec<ResponseBinding<'a>>, Vec<ErrorSet<'a>>), String> {
     let mut first = BTreeMap::new();
-    let mut bindings = Vec::new();
+    let mut contracts = Vec::new();
+    let mut uses = BTreeMap::new();
     for op in parsed {
         // Error IDs already include service errors in registry order.
         let key = (
@@ -455,17 +486,46 @@ fn response_bindings<'a>(
             op.extra_204(),
             &op.errors,
         );
-        let method = op.method.as_str();
-        let (original, decoder) = first
-            .entry(key)
-            .or_insert_with(|| (method, Rc::new(Decoder::new(op, validators, empty_map))));
+        let original = *first.entry(key).or_insert_with(|| {
+            if op.errors.len() > 1 {
+                *uses.entry(&op.errors).or_insert(0) += 1;
+            }
+            contracts.len()
+        });
+        contracts.push((op, original));
+    }
+    let error_sets: BTreeMap<_, _> = uses
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .enumerate()
+        .map(|(index, (ids, _))| {
+            let group = ErrorSet {
+                model: fw.fresh(&format!("_Errors{index}")),
+                mapping: fw.fresh(&format!("_errors{index}")),
+                validators: ids.iter().map(|id| &validators[id]).collect(),
+            };
+            (ids, group)
+        })
+        .collect();
+    let empty_map = fw.fresh("_empty");
+    let mut bindings: Vec<ResponseBinding<'_>> = Vec::with_capacity(contracts.len());
+    for (op, original) in contracts {
+        let (alias, decoder) = if let Some(binding) = bindings.get(original) {
+            (Some(binding.method), Rc::clone(&binding.decoder))
+        } else {
+            let errors = error_sets.get(&op.errors);
+            (
+                None,
+                Rc::new(Decoder::new(op, validators, &empty_map, errors)),
+            )
+        };
         bindings.push(ResponseBinding {
-            method,
-            alias: (method != *original).then_some(*original),
-            decoder: Rc::clone(decoder),
+            method: &op.method,
+            alias,
+            decoder,
         });
     }
-    Ok(bindings)
+    Ok((bindings, error_sets.into_values().collect()))
 }
 
 impl Response<'_> {
@@ -514,7 +574,7 @@ impl Response<'_> {
                 }
             }
         }
-        let bindings = response_bindings(v, parsed, &validators, &fw.fresh("_empty"))?;
+        let (bindings, error_sets) = response_bindings(v, parsed, &validators, &fw)?;
         // Match route imports: loading __path__.py can block later subpackage imports.
         let mut validators: Vec<_> = validators.values().collect();
         validators.sort_by_key(|validator| &validator.source);
@@ -526,6 +586,7 @@ impl Response<'_> {
             models,
             enums,
             validators,
+            error_sets,
             bindings,
             roots,
             signed_json: rest.clone().any(Operation::signed_json),

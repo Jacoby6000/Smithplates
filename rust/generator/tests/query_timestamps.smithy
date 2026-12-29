@@ -9,7 +9,7 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetPath, FindItem, CreateItem, Read
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetPath, FindItem, CreateItem, Read, ReadBytes
     ]
 }
 
@@ -134,6 +134,10 @@ structure Missing {
     @required key: String
 }
 
+@error("server")
+@httpError(503)
+structure Busy { @required retry: Integer }
+
 union ItemBinding {
     count: Integer
     label: String
@@ -182,14 +186,22 @@ operation GetColor {
 @http(method: "GET", uri: "/headers")
 operation Headers {
     output := { @httpHeader("ETag") revision: String }
+    errors: [Missing, Busy]
 }
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/bytes")
+operation ReadBytes { output: bytes }
+
+structure bytes { @required data: String }
 
 @readonly
 @tags(["events"])
 @http(method: "GET", uri: "/file")
 operation File {
     output := { @required @httpPayload content: Blob }
-    errors: [Missing]
+    errors: [Missing, Busy]
 }
 
 @streaming
@@ -200,7 +212,7 @@ blob ByteStream
 @http(method: "GET", uri: "/download")
 operation Download {
     output := { @required @httpPayload content: ByteStream }
-    errors: [Missing]
+    errors: [Missing, Busy]
 }
 
 @timestampFormat("epoch-seconds")

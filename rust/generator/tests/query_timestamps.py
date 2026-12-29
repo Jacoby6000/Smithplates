@@ -7,6 +7,8 @@ from typing import get_type_hints
 
 import pytest
 from generated.events.__empty__ import __empty__ as Empty
+from generated.events.busy import Busy
+from generated.events.bytes import bytes as BytesModel
 from generated.events.calendar.client import client_response
 from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
@@ -48,6 +50,8 @@ async def check() -> None:
     def capture(request: httpx.Request) -> httpx.Response:
         if status == 404:
             return httpx.Response(404, json={"key": "gone"})
+        if status == 503:
+            return httpx.Response(503, json={"retry": 5})
         if status == 204:
             return httpx.Response(204)
         if request.url.path in ("/lookup", "/find", "/choice"):
@@ -56,6 +60,8 @@ async def check() -> None:
             return httpx.Response(200, json="red")
         if request.url.path == "/headers":
             return httpx.Response(200)
+        if request.url.path == "/bytes":
+            return httpx.Response(200, json={"data": "text"})
         if request.url.path in ("/file", "/download"):
             return httpx.Response(200, content=b"raw")
         if request.url.path in ("/summary", "/item", "/detail", "/binding", "/parser", "/empty", "/metadata", "/path"):
@@ -76,6 +82,7 @@ async def check() -> None:
     assert validate_api_model(SummaryOutput | int, {"count": 2}) == expected
     choice = validate_item_binding({"label": "abc"})
     missing = Missing(key="gone")
+    busy = Busy(retry=5)
     response = httpx.Response(200, json={"label": "abc"}, request=httpx.Request("GET", "https://example.com"))
     assert client_response.__name__ == "generated.events.calendar.client.client_response"
     assert "__empty__" not in vars(client_response)
@@ -122,6 +129,9 @@ async def check() -> None:
     for key in ("search", "get_empty", "validate_item"):
         assert client_response.parse_client_response(empty, OPERATION_HTTP_BINDINGS[key]) is None
     assert client_response.filter_items_binding is client_response.summary_binding
+    unavailable = httpx.Response(503, json={"retry": 5}, request=response.request)
+    for key in ("headers", "file", "download"):
+        assert client_response.parse_client_response(unavailable, OPERATION_HTTP_BINDINGS[key]) == busy
     assert (
         client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["file"], blob_status=200)
         == response.content
@@ -148,6 +158,7 @@ async def check() -> None:
         assert sync.validate_item() == sync.find_item() == choice
         assert sync.get_color() is Color.RED
         assert SyncChoices(client, "https://example.com").get_choice() == Label(label="abc")
+        assert sync.read_bytes() == BytesModel(data="text")
         assert sync.file() == b"raw"
         with sync.download() as chunks:
             assert b"".join(chunks) == b"raw"
@@ -155,6 +166,10 @@ async def check() -> None:
         assert sync.validate_item() == sync.find_item() == sync.file() == missing
         with sync.download() as error:
             assert error == missing
+        status = 503
+        assert sync.headers() == sync.file() == busy
+        with sync.download() as error:
+            assert error == busy
         status = 204
         assert sync.get_empty() is None
         assert sync.validate_item() is None
@@ -183,6 +198,7 @@ async def check() -> None:
         assert await events.validate_item() == await events.find_item() == choice
         assert await events.get_color() is Color.RED
         assert await AsyncChoices(async_client, "https://example.com").get_choice() == Label(label="abc")
+        assert await events.read_bytes() == BytesModel(data="text")
         assert await events.file() == b"raw"
         async with events.download() as stream:
             assert [chunk async for chunk in stream] == [b"raw"]
@@ -190,6 +206,10 @@ async def check() -> None:
         assert await events.validate_item() == await events.find_item() == await events.file() == missing
         async with events.download() as failure:
             assert failure == missing
+        status = 503
+        assert await events.headers() == await events.file() == busy
+        async with events.download() as failure:
+            assert failure == busy
         status = 204
         assert await events.get_empty() is None
         assert await events.validate_item() is None

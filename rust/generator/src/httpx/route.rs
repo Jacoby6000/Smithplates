@@ -437,9 +437,16 @@ impl Operation<'_> {
             String::new()
         };
         let iterator = fw.local(mode.iterator);
-        let stream = self.download().then(|| format!("{iterator}[bytes]"));
-        let result_type =
-            fw.annotation(&self.response_type(|id| v.strategy.class(name(id)), stream));
+        let blob = self.response.map(|b| {
+            let bytes = fw.local("bytes");
+            if b.streaming {
+                format!("{iterator}[{bytes}]")
+            } else {
+                bytes
+            }
+        });
+        let models = self.response_models().map(|id| v.strategy.class(name(id)));
+        let result_type = self.response_type(blob.into_iter().chain(models));
         let annotation = if self.download() {
             format!("{iterator}[{result_type}]")
         } else {

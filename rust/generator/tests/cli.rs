@@ -456,12 +456,18 @@ fn java_query_timestamps_reach_httpx() {
         fs::write(
             src.join("response_types.py"),
             format!(
-                r#"from typing import assert_type
+                r#"from collections.abc import AsyncIterator, Iterator
+from typing import assert_type
 from {library} import Response
 from generated.events.__empty__ import __empty__ as Empty
+from generated.events.busy import Busy
+from generated.events.bytes import bytes as BytesModel
 from generated.events.calendar.client import client_response as bindings
+from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
+from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
 from generated.events.client_response_error import ClientResponseError as ErrorModel
 from generated.events.dataclass import dataclass as Metadata
+from generated.events.headers_output import HeadersOutput
 from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding
 from generated.events.missing import Missing
@@ -481,8 +487,20 @@ def check(response: Response) -> None:
     assert_type(bindings.validate_item_binding.parse(response), ItemBinding | Missing | None)
     assert_type(bindings.find_item_binding.parse(response), ItemBinding | Missing | None)
     assert_type(bindings.get_color_binding.parse(response), Color)
-    assert_type(bindings.file_binding.parse(response), bytes | Missing)
-    assert_type(bindings.download_binding.parse(response), Missing)
+    assert_type(bindings.read_bytes_binding.parse(response), BytesModel)
+    assert_type(bindings.headers_binding.parse(response), HeadersOutput | Missing | Busy)
+    assert_type(bindings.file_binding.parse(response), bytes | Missing | Busy)
+    assert_type(bindings.download_binding.parse(response), Missing | Busy)
+
+async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
+    assert_type(sync.read_bytes(), BytesModel)
+    assert_type(await events.read_bytes(), BytesModel)
+    assert_type(sync.file(), bytes | Missing | Busy)
+    assert_type(await events.file(), bytes | Missing | Busy)
+    with sync.download() as chunks:
+        assert_type(chunks, Iterator[bytes] | Missing | Busy)
+    async with events.download() as stream:
+        assert_type(stream, AsyncIterator[bytes] | Missing | Busy)
 "#
             ),
         )

@@ -186,6 +186,14 @@ def {{ fw.fresh("_bind") }}(  # noqa: UP047
 {% for validator in validators %}{% if validator.is_enum %}{{ validator.function }} = {{ fw.local("TypeAdapter") }}[{{ validator.model }}]({{ validator.model }}).validate_python
 {% endif %}{{ validator.mapping }} = {"{{ validator.type_name }}": {{ validator.function }}}
 {% endfor %}
+{% for errors in error_sets %}{{ errors.model }} = (
+{% for validator in errors.validators %}    {% if !loop.first %}| {% endif %}{{ validator.model }}
+{% endfor %})
+{{ errors.mapping }}: dict[str, {{ fw.local("Callable") }}[[object], {{ errors.model }}]] = {
+{% for validator in errors.validators %}    **{{ validator.mapping }},
+{% endfor %}}
+
+{% endfor -%}
 {% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if let Some(method) = binding.alias %} = {{ common.binding_name(method) }}
 {% else if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
 {% else %}: ResponseBinding[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(

@@ -415,9 +415,12 @@ impl<'a> Operation<'a> {
         })
     }
 
+    pub fn success_model(&self) -> Option<&'a str> {
+        self.success.filter(|_| self.response.is_none())
+    }
+
     pub fn response_models(&self) -> impl Iterator<Item = &'a str> + '_ {
-        self.success
-            .filter(|_| self.response.is_none())
+        self.success_model()
             .into_iter()
             .chain(self.errors.iter().copied())
     }
@@ -435,23 +438,17 @@ impl<'a> Operation<'a> {
         !self.download() || !self.errors.is_empty() || self.empty_response()
     }
 
-    pub fn response_type(&self, model: impl Fn(&str) -> String, stream: Option<String>) -> String {
-        let mut types = Vec::new();
-        match self.response {
-            Some(blob) if blob.streaming => types.extend(stream),
-            Some(_) => types.push("bytes".into()),
-            None => {}
-        }
-        for id in self.response_models() {
-            let ty = model(id);
-            if !types.contains(&ty) {
-                types.push(ty);
+    pub fn response_type(&self, types: impl Iterator<Item = String>) -> String {
+        let mut names = Vec::new();
+        for ty in types {
+            if !names.contains(&ty) {
+                names.push(ty);
             }
         }
         if self.empty_response() {
-            types.push("None".into());
+            names.push("None".into());
         }
-        types.join(" | ")
+        names.join(" | ")
     }
 
     pub fn bound(&self, binding: Binding) -> impl Iterator<Item = &Member<'a>> {
