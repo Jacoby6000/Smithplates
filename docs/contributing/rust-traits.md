@@ -1,32 +1,42 @@
-# Load Smithplates traits without a JVM plugin
+# Change and verify Smithplates traits
 
-The `smithplates-traits` ZIP contains five Smithy 2.0 files and the license.
-They define 36 traits plus their supporting shapes, including `DerivedStruct`.
-Import the whole `models` directory before assembling HTTP or SQL sources.
-No Smithplates JAR, `TraitService` implementation, Scala runtime or template
-engine is required.
+Edit the five canonical [Smithy files](../../rust/traits/models/). Both the
+trait ZIP and the `smithplates-traits` crate ship this IDL. Import the whole
+set before assembling an application model so supporting shapes such as
+`DerivedStruct` resolve. No Smithplates JAR or JVM trait provider is needed.
+
+## Choose the validation layer
+
+| Rule | Where to change it | Smallest check |
+| --- | --- | --- |
+| Selector, required member, type, conflict or declared default | [IDL](../../rust/traits/models/) | [Clean Java assembly](#reproduce-the-clean-builds) |
+| Applied value that passes Smithy validation but is invalid for Smithplates | [`validate_trait`](../../rust/traits/src/lib.rs) | [SDK cases](../../rust/traits/tests/traits.rs) |
+| Reference to another shape, operation binding or query semantics | [HTTP validation](http-architecture.md) or [SQL extraction](sql-architecture.md) | [Generator tests](testing.md#unit-tests) |
+
+If you add an IDL file, register it in `MODELS` in the SDK. From `rust/`,
+run `cargo test --locked -p smithplates-traits`. The tests compare every
+embedded filename and byte with the directory and check supplemental rules.
+Trait sources also belong to the [compatibility audit](rust-parity.md);
+account for intentional extensions separately from the original definitions.
 
 ## Build and inspect the distribution
 
-From the repository root, with Python 3.11+:
+From the repository root with Python 3.11+:
 
-```sh
+```bash
 python3 rust/traits/package.py
 python3 -m zipfile -l target/smithplates-traits-0.1.0.zip
-python3 -m zipfile -e target/smithplates-traits-0.1.0.zip target
 ```
 
-The [packager](../../rust/traits/package.py) reads the version from
-`rust/traits/Cargo.toml`. It checks the archive's complete file list and
-compares the contents byte for byte with the originals. Edit the canonical
-[trait definitions](../../rust/traits/models/). Add each new file to
-`MODELS` in [the SDK](../../rust/traits/src/lib.rs). Both the ZIP
-and `cargo package` ship regular files, so consumers need no links or checkout.
+The [packager](../../rust/traits/package.py) reads the [crate version](../../rust/traits/Cargo.toml),
+prints the archive path and checks all names and bytes. Use the printed
+version if it changes. Expect `LICENSE` and the regular `.smithy` files in
+the versioned directory, not links back into the checkout.
 
 ## Java Smithy
 
-Extract the ZIP beside `smithy-build.json` and put application IDL in `model/`.
-Use explicit imports with Smithy CLI 1.71.0:
+Extract the archive beside `smithy-build.json` in a scratch project. With
+your application IDL in `model/`, use this complete build file:
 
 ```json
 {
@@ -37,64 +47,63 @@ Use explicit imports with Smithy CLI 1.71.0:
 }
 ```
 
-Run `smithy build --plugin model -c smithy-build.json`. Inspect
-`build/smithy/source/model/model.json`. Keep the Maven dependency list empty
-for this check. Loading the old plugin alongside the imports can install Java
-providers that change the resulting trait nodes.
+Run `smithy build --plugin model -c smithy-build.json` with Java Smithy
+1.71.0. Inspect `build/smithy/source/model/model.json`. Do not load the
+legacy plugin alongside the imports: its providers can rewrite trait nodes.
+This check stops at assembly. For generation, see [Java `run::`](rust-java.md).
 
 ## Rust hosts
 
-The [crate](../../rust/traits/src/lib.rs) exposes `VERSION` and `MODELS`.
-Register every `(filename, idl)` pair as an **import** in the host's assembler.
-The strings have static lifetime; no filesystem lookup is needed. After Smithy
-validation, call `smithplates_traits::validate_trait(id, value)` for each
-applied trait, including member traits. Pass the full shape ID of the trait
-and a borrowed `serde_json::Value`. Attach the target shape ID to errors.
-The function leaves the node unchanged.
+Register each `(filename, idl)` pair in `smithplates_traits::MODELS` as an
+import. The strings are static; `VERSION` identifies the distribution.
+For assembly-only tools, call `validate_trait` after Smithy validation with
+the absolute trait ID and borrowed `serde_json::Value` for each application,
+including members. Attach the target ID to errors. It does not mutate nodes.
+The [generator normalizer](../../rust/generator/src/model.rs) already runs
+supplemental checks on shapes and their named members.
 
 ## Reproduce the clean builds
 
-From `rust/`, run the SDK tests and the isolated Java build. Use `SMITHY` to
-override the `smithy` executable on `PATH`. A launcher that downloads the CLI
-may need network access from an empty home directory.
+From `rust/`, with Python 3.11+ and Java Smithy 1.71.0, run:
 
-```sh
-cargo test --locked -p smithplates-traits
+```bash
 cargo test --locked -p smithplates-traits --test hosts -- --ignored --exact clean_java
 ```
 
-For the two-host comparison, set `SMITHY_RUST_CLI` to the absolute path of a
-Rust Smithy implementation supporting the same `build --plugin model -c`
-command and output path. Run:
+This test uses `SMITHY` (not `SMITHY_BIN`) or `smithy` on `PATH`. The
+[host tests](../../rust/traits/tests/hosts.rs) launch each CLI with a fresh
+home and only `HOME` and `PATH`. Use an absolute launcher path. A downloader
+may need network access. Check that the test ran, loaded the ZIP and
+rejected the [invalid model](../../rust/traits/tests/invalid.smithy).
 
-```sh
+For a second assembler, set `SMITHY_RUST_CLI` to the absolute path of a Rust
+Smithy CLI with the same build command and model output path. This is **not**
+the Smithplates executable. Run from `rust/`:
+
+```bash
 cargo test --locked -p smithplates-traits --test hosts -- --ignored --exact java_and_rust
 ```
 
-The [host tests](../../rust/traits/tests/hosts.rs) use separate temporary
-projects and empty homes, passing only `HOME` and `PATH` to each CLI. Java
-imports the unpacked ZIP. The Rust test writes the SDK strings to its import
-directory. Both load the public Petstore API and database, check applied
-values and defaults, and reject a misplaced `@httpService`, a string
-`maxLength`, an invalid cookie name and a `sqlManualMigration` without
-`tables`. The comparison checks every shape
-and member, including the definitions and applied trait values.
+The Rust host imports the SDK strings. The test compares every projected
+shape, including member traits, with the Java result.
 
 ## Provider audit
 
-The legacy modules register 5 HTTP, 14 SQL schema and 7 SQL service
-providers. The remaining nine traits already use Smithy's dynamic traits.
+Smithy can accept the [provider fixture](../../rust/traits/tests/provider.smithy)
+even when individual applications fail supplemental checks. Keep these
+distinctions when changing the IDL:
 
-| Legacy behavior | Data-only assembly and Rust checks |
-| --- | --- |
-| Marker traits, selectors, required members, scalar types, lists, conflicts and references | Smithy validates the unchanged IDL. Java reports `TraitTarget` or `TraitValue` for the negative fixtures. SQL table references modeled as strings still require resolution during extraction. |
-| `httpCookieAuth` checks the cookie token | The member's `@length` and `@pattern` enforce the same rule at assembly. |
-| `httpStaticHeader` rejects an empty name; `httpProblem` rejects an empty title | Smithy requires both fields but accepts empty strings. `validate_trait` rejects them after assembly. A header value may be empty. |
-| `sqlDeriveSelect.projections` accepts `"*"` or a list | The IDL uses `Document`. `validate_trait` checks the form, string `alias` and `source`, and optional case-insensitive aggregate. Unsupported functions previously failed during SQL extraction. |
-| Providers supply defaults and rebuild nodes | Dynamic nodes retain supplied values. Read omitted values from the IDL: HTTP serialization `json`, problem type `about:blank`, projections `"*"`, empty query lists, join type `inner`, operator `=` and direction `asc`. For example, bare `@httpService` produces `{}`. |
-| Numeric conversion and SQL case folding | Smithy validates `Integer` directly, avoiding Java `intValue()` narrowing. Use the declared lowercase join and sort enum values; data-only assembly has no provider to lowercase them. |
-
-Loading IDL alone does not invoke the Rust checks. The [provider fixture](../../rust/traits/tests/provider.smithy)
-demonstrates values that pass assembly and fail supplemental validation.
-Operation bindings, query semantics and projection transforms still belong
-to their respective extraction and transformation steps.
+- Smithy checks `httpCookieAuth.name` with `@length` and `@pattern`. It
+  requires a static header name and problem title; Rust also rejects empty
+  strings there. An empty header **value** is valid.
+- `sqlDeriveSelect.projections` is a `Document`. Rust accepts `"*"` or
+  entries with string `alias` and `source` and an optional case-insensitive
+  `sum`, `count`, `max`, `min` or `avg`.
+- `sqlManualMigration` needs a version of at least 2, distinct absolute table
+  IDs and at least one dialect. Each supplied dialect has exactly one nonblank
+  `up` or `performed` string. [Forward migrations](../usage/sql-plugin.md#forward-migrations)
+  check the revision against the schema.
+- Imported definitions do not rebuild applied nodes. Bare `@httpService`
+  can project as `{}`. Read defaults such as `json`, `about:blank`, `"*"`,
+  `inner`, `=` and `asc` from the definitions. Use the declared lowercase
+  join and sort values; do not depend on provider case conversion.

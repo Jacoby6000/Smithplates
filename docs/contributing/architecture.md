@@ -1,79 +1,65 @@
 # Architecture
 
-Smithplates is a Rust library and CLI. A host assembles and projects a Smithy
-model. Both [the CLI](../usage/rust-run.md) and [embedded callers](../usage/rust-embedding.md)
-give the generator a Smithy 2.0 JSON AST and language settings. The library
-returns a complete set of artifacts and warnings or a diagnostic. The host
-owns publication.
+Smithplates consumes a projected model, not Smithy source. The host owns
+assembly. The Rust generator returns files and warnings or a diagnostic.
+The CLI or embedding host decides how to publish the files.
 
 ## Codegen pipeline
 
 <!-- architecture-pipeline.mmd:start -->
 ```mermaid
-%%{init: {"flowchart": {"curve": "basis"}}}%%
-flowchart LR
-    Smithy["Smithy model<br/>you author"]
-    Plugin["Rust library or stdin CLI"]
-    IR["Intermediate representation<br/>SQL IR · HTTP IR · shared types"]
-
-    subgraph python["Python"]
-        PyMigrations["Schema migrations<br/>Postgres · SQLite"]
-        PySql["SQL repositories"]
-        PyServer["HTTP server<br/>FastAPI"]
-        PyClient["HTTP client<br/>HTTPX · HTTPX2"]
-    end
-
-    subgraph typescript["TypeScript"]
-        TsClient["HTTP client<br/>fetch · axios"]
-    end
-
-    subgraph rust["Rust"]
-        RsClient["Async JSON client<br/>reqwest"]
-    end
-
-    Smithy --> Plugin --> IR
-    IR --> PyMigrations
-    IR --> PySql
-    IR --> PyServer
-    IR --> PyClient
-    IR --> TsClient
-    IR --> RsClient
+%%{init: {"flowchart": {"wrappingWidth": 230, "nodeSpacing": 24, "rankSpacing": 30}}}%%
+flowchart TD
+    inputs["Application IDL + trait imports"]
+    host["Smithy host<br/>Assemble, validate, project"]
+    ast["Smithy 2.0 JSON AST"]
+    code["Rust library or stdin CLI<br/>Validate settings, plan, render"]
+    sql["SQL migrations<br/>SQLite / PostgreSQL<br/>Python repositories<br/>Java JPA entities"]
+    http["Python FastAPI server<br/>HTTP clients:<br/>Python HTTPX / HTTPX2<br/>TypeScript fetch / axios<br/>Rust async reqwest"]
+    stage["smithplates --openapi<br/>Transform a copy"]
+    exportSpec["Second Smithy build<br/>OpenAPI plugin"]
+    inputs --> host --> ast
+    ast --> code
+    code --> sql
+    code --> http
+    ast --> stage
+    stage -->|model.json| exportSpec
 ```
 <!-- architecture-pipeline.mmd:end -->
 
+Java Smithy can assemble **any** target. It is not the Java entity renderer.
+Likewise, `--openapi` stages Smithy JSON, not an OpenAPI document. It cannot
+change the model seen by sibling plugins in the first build.
+
 ### Pipeline stages
 
-See [Rust generator architecture](rust-generator.md#stage-boundaries) for the
-source map. Choose the guide for the contract you're changing:
+Trace the first place where the result differs from what you expected:
 
-| Contract | Guide |
-| --- | --- |
-| Trait definitions used during model assembly | [Trait models](rust-traits.md) |
-| Service selection, bindings, authentication and wire formats | [HTTP architecture](http-architecture.md) |
-| Async reqwest client output | [Rust client templates and tests](rust-http-client.md) |
-| Schema, migrations, queries and Python repositories | [SQL architecture](sql-architecture.md) |
-| Exporting a separate transformed model | [OpenAPI staging](rust-openapi.md) |
-| Generated files, naming, templates and fixtures | [Template authoring](template-authoring.md) |
+| Symptom | Inspect | Verify |
+| --- | --- | --- |
+| Unknown trait or wrong applied value | [Imports and trait checks](rust-traits.md) | [Clean assembly](rust-traits.md#reproduce-the-clean-builds) |
+| Correct projection, wrong service or missing files | [Selection and planning](rust-generator.md#stage-boundaries) | [Split-output tests](testing.md#unit-tests) |
+| Wrong table, migration, repository or entity | [SQL extraction](sql-architecture.md) and [Java mappings](../usage/java-jpa.md) | [Database and entity harnesses](integration-tests.md#coverage) |
+| Wrong request, response or operation group | [HTTP validation and renderers](http-architecture.md) | [Wire tests](http-architecture.md#test-coverage) |
+| Right operation, wrong file or text | [Deck and renderer](template-authoring.md) | [Golden comparison](testing.md#golden-render-tests) |
+| Wrong exported schema or status | [OpenAPI transform](../../rust/generator/src/openapi.rs) | [Compare the second build](rust-openapi.md) |
 
 ### Language-neutral codegen (planner and strategies)
 
-[The planner](../../rust/generator/src/planner.rs) selects services for each
-output entry, follows reachable models and lowers them to neutral types.
-[Deck composition](../../rust/generator/src/deck.rs) combines shared outputs,
-selected variants and overrides. Bindings expand into concrete paths and
-renderer views. The view retains the full projection so a renderer can
-resolve a referenced type even when the file covers just one tag or model.
+The [planner](../../rust/generator/src/planner.rs) validates feature contracts,
+then selects services and operations per output entry. It lowers reachable
+shapes to neutral types without discarding the full projection. A renderer
+may need a type from another namespace even when it emits no file for it.
 
-Two entries resolving to the same path in one plan are an error. Separate
-passes can share a helper at the same path if its bytes match. Conflicting
-content and file/directory conflicts fail generation before publication.
+An output deck describes which files to produce. The language strategy
+supplies names and type spellings. A binding sets the scope of one render:
+for example, one client per service or one model file for a whole group.
+SQL migrations come from the schema, not a service binding. Java entity
+jobs use physical tables and need no service when unfiltered.
 
 ## Template precompilation
 
-Cargo compiles bundled Askama templates with their Rust renderers and
-embeds the decks and static assets. The CLI checks and interprets
-[external templates](../usage/rust-custom-templates.md) at generation time.
-See [template authoring](template-authoring.md) for both source layouts.
-
-For the previous plugin and module graph, see the
-[v0.12.1 architecture](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/architecture.md).
+Cargo compiles bundled Askama pages against Rust views. The generator
+checks and interprets [external templates](../usage/rust-custom-templates.md)
+at runtime. Both paths feed the same artifact set. For path conflicts and
+publication guarantees, see [generator boundaries](rust-generator.md#publication).

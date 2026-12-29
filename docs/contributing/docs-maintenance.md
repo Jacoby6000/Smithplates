@@ -1,89 +1,69 @@
-# Docs maintenance
+# Maintain the guides
 
-Smithplates keeps user docs and contributor docs separate:
-
-- `docs/usage/` is for CLI users, library hosts and users of generated code.
-- `docs/contributing/` is for people changing Smithplates itself.
-
-When behavior changes, update the docs that match the affected audience.
-
-## User docs
-
-Update `docs/usage/` when changing:
-
-- CLI arguments, library APIs, settings or Smithy host configuration;
-- generated output paths;
-- SQL or HTTP modeling conventions;
-- runtime behavior of generated artifacts;
-- supported languages, frameworks, dialects, or templates;
-- examples users are expected to copy.
-
-## Contributor docs
-
-Update `docs/contributing/` when changing:
-
-- Rust workspace or module boundaries;
-- renderer or extractor responsibilities;
-- validation style;
-- test commands or CI behavior;
-- release or publish workflows;
-- bundled renderers or external template evaluation;
-- reusable docs components.
-
-## Reusable components
-
-Shared diagrams live under `docs/reusable-components/`. Edit the source component, then refresh embedded copies:
-
-```bash
-python3 scripts/sync_reusable_components.py
-python3 scripts/sync_reusable_components.py --check
-```
-
-Review the Markdown changes. The [pre-commit hook](../../.pre-commit-config.yaml)
-and [Rust generator workflow](../../.github/workflows/rust-generator.yml)
-run the check.
-
-## Avoid drift
-
-After building the debug command in `rust/`, run these checks from the
-repository root with Java Smithy 1.71.0 on `PATH` and `uv` installed:
-
-```sh
-bash scripts/check-docs.sh
-```
-
-This checks reusable components, relative links and headings. It extracts the SQL
-and HTTP examples from [Getting started](../usage/getting-started.md) and
-runs their Python scripts in fresh projects against the published `0.12.1`
-plugin and the Rust preview. The published checks need Maven Central access
-or a populated cache. The preview also runs the [custom SQL template](../usage/custom-templates.md#tutorial-append-a-custom-artifact)
-and checks the added file and bundled repository. Set `SMITHY_BIN` or
-`SMITHPLATES_BIN` to select a specific assembler or Rust generator.
-
-Keep each runnable input under its own heading with one fenced block per
-language. The checks extract these blocks by heading and language. Label
-incomplete examples **Fragment** and say which file or setting they extend.
-Keep fragments outside the sections extracted by the checks.
-
-- Keep `README.md`, `docs/README.md`, and section indexes short and navigational.
-- Prefer one canonical explanation for a behavior, then link to it.
-- Link previous plugin instructions to the [v0.12.1 documentation](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs).
-- Keep roadmap items out of current-behavior guides unless they are clearly labeled as limitations or future work.
-- Treat `example/python/` as the canonical full-stack consumer reference.
-- Treat `example/typescript/` as the canonical HTTP **client-only** (TypeScript) reference.
+Write the procedure where the reader will look for it. Put settings, host
+setup and generated APIs in [usage](../usage/). Put implementation decisions,
+source paths and checks in [contributing](README.md). Link to the procedure
+from indexes and nearby READMEs instead of maintaining a second copy.
 
 ## Change checklist
 
-Check the pages that cover the changed behavior:
+| If you change | Check these together |
+| --- | --- |
+| A flag, setting or host contract | [CLI](../usage/rust-run.md), [configuration](../usage/configuration.md), [embedding](../usage/rust-embedding.md) and [Java Smithy](rust-java.md) |
+| A trait, migration or generated interface | [Trait checks](rust-traits.md), the [SQL](sql-architecture.md) or [HTTP](http-architecture.md) implementation and the affected language guide |
+| An artifact or template variable | [Deck and fixture](template-authoring.md), [external templates](../usage/rust-custom-templates.md) and [inspection](../usage/rust-inspect.md) |
+| A build, example or test | [Contributing](../../CONTRIBUTING.md), [testing](testing.md), the relevant example or harness README and the script it describes |
+| A package or supported target | [Distribution](rust-distribution.md), [installation](../usage/rust-install.md), [support](../usage/support.md) and [limits](../usage/limitations.md) |
 
-| Change | Docs to check |
-|--------|---------------|
-| Settings or host integration | [Configuration](../usage/configuration.md), [CLI](../usage/rust-run.md), [embedding](../usage/rust-embedding.md) |
-| SQL modeling or generated DB behavior | [SQL guide](../usage/sql-plugin.md), [SQL architecture](sql-architecture.md) |
-| HTTP modeling or generated API behavior | [HTTP guide](../usage/http-plugin.md), [HTTP architecture](http-architecture.md), [OpenAPI](rust-openapi.md) |
-| Template layout or bundled artifacts | [Template authoring](template-authoring.md), [external templates](../usage/rust-custom-templates.md) |
-| Example workflow or generated config | [Examples](../usage/examples.md), example READMEs and configuration files |
-| Test commands, CI or harness behavior | [Contributing](../../CONTRIBUTING.md), [testing](testing.md), harness READMEs |
-| Packaging or release process | [Distribution](rust-distribution.md), [installation](../usage/rust-install.md) |
-| Supported targets or planned work | [Support matrix](../usage/support.md), [limitations](../usage/limitations.md), [roadmap](roadmap.md) |
-| User-visible changes | [Changelog](../../CHANGELOG.md), including migration steps for breaking changes |
+Record user-visible differences and migration steps in the
+[changelog](../../CHANGELOG.md). Keep proposals on the [roadmap](roadmap.md).
+Link to the [v0.12.1 guides](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs)
+for historical plugin behavior.
+
+## Reusable components
+
+For the pipeline figure, edit the [Mermaid source](../reusable-components/architecture-pipeline.mmd)
+and run `python3 scripts/sync_reusable_components.py` from the repository
+root. Review the [rendered copy](architecture.md#codegen-pipeline) at normal
+width. See [marker syntax](../reusable-components/README.md) to add a copy.
+
+## Avoid drift
+
+For prose and links, run from the repository root:
+
+```bash
+python3 scripts/check-doc-links.py
+python3 scripts/sync_reusable_components.py --check
+git diff --check
+```
+
+The [link checker](../../scripts/check-doc-links.py) uses Git to find Markdown,
+including hand-written READMEs under examples, templates and harnesses.
+It reports the source line and missing local path or heading. Check inbound
+links before renaming a heading. Open external links yourself. The sync
+check should exit silently. Neither check executes snippets.
+
+### Run the tutorials
+
+Use Java Smithy CLI **1.71.0**, `uv` and the [generator tools](../../CONTRIBUTING.md#tools-by-target).
+The published plugin needs Maven Central or a populated cache. Set
+`SMITHY_BIN` or `SMITHPLATES_BIN` to select a different executable.
+
+```bash
+(cd rust && cargo build --locked --bin smithplates --target-dir target)
+bash scripts/check-docs.sh
+```
+
+After checking embeds and links, [tutorials.py](../../scripts/rust-java/tutorials.py)
+extracts inputs from [Getting started](../usage/getting-started.md) into
+fresh projects. Expect four quickstart passes: SQL and HTTP with both the
+released 0.12.1 plugin and Rust preview. A fifth pass checks that the
+[custom SQL template](../usage/custom-templates.md) adds a file and retains
+the bundled repository.
+
+If extraction fails, compare the exact level-two or level-three heading
+and fence language with `snippet` calls in the script. Keep one block of
+each requested language under that heading. Preserve the two lines in the
+build-and-list block and the Python wiring command. If the procedure changes,
+change the extraction test too. Label incomplete snippets **Fragment**, name
+the file or setting they extend and keep them outside extracted sections.

@@ -1,56 +1,55 @@
-# Getting started
+# Build and test your first change
+
+For a prose-only edit, skip the Rust build and [check the docs](docs-maintenance.md).
+To use a packaged generator instead of changing it, follow
+[installation](../usage/rust-install.md).
 
 ## Prerequisites
 
-Install [rustup](https://rustup.rs/) and a C linker. Use Bash and Git for
-the repository scripts. The Rust workspace tests use in-memory projections.
-For golden fixtures, language harnesses and examples, check the
-[tools by target](../../CONTRIBUTING.md#tools-by-target).
+Start at the root of a Git checkout with Bash, [rustup](https://rustup.rs/)
+and a C linker. Allow downloads for the first toolchain and dependency
+install. The workspace builds without Java, Docker or a database.
 
-## Typical workflow
+## Try a small test
 
-From the repository root, check the generator first:
-
-```bash
-./validate --target generator
-```
-
-This runs rustfmt, Clippy and the locked workspace tests. `--target rust`
-exercises the [generated reqwest client](rust-http-client.md).
-
-To build the CLI and try the embedding example, run Cargo from `rust/`
-so rustup selects the [workspace toolchain](../../rust/rust-toolchain.toml):
+This test calls the public generator with an in-memory HTTP model. It checks
+that splitting a package across output roots preserves the combined file set.
 
 ```bash
-cd rust
-cargo build --locked --bin smithplates
-cargo run --locked -p smithplates --example embed
+(cd rust && cargo test --locked -p smithplates --test split split_roots_reproduce)
 ```
 
-The debug executable is `rust/target/debug/smithplates` relative to the
-repository root. See [Run the Rust generator](../usage/rust-run.md) to try
-it with a projection and settings file.
+Look for `1 passed`, not just a successful exit. Cargo treats an unmatched
+test filter as success. If the toolchain or components differ from
+[rust-toolchain.toml](../../rust/rust-toolchain.toml), check that you ran
+Cargo inside `rust/` with rustup on `PATH`.
 
-## Tests
+## Build the CLI and try the library
 
-Return to the repository root. Choose a [focused check](testing.md) for
-the affected output, then run `./validate` for the full suite. Full
-validation regenerates examples; review local changes under `example/`
-before running it.
+```bash
+(cd rust && cargo build --locked --bin smithplates --target-dir target)
+rust/target/debug/smithplates --version
+(cd rust && cargo run --locked -p smithplates --example embed)
+```
+
+The CLI prints `smithplates` and its version. The [embedding example](../../rust/generator/examples/embed.rs)
+prints Python client paths. Its sink keeps the files in memory. To inspect
+files on disk, [run the CLI with a projection](../usage/rust-run.md).
+
+## Verify your edit
+
+1. Find the [source and focused check](../../CONTRIBUTING.md#find-the-change).
+   For a bug fix, make the test expose the old behavior before changing the implementation.
+2. Run `./validate --target generator`. Expect rustfmt, Clippy and the
+   workspace tests to pass. Ignored host tests need [extra setup](rust-generator.md#host-checks).
+3. If generated output changes, [compare a fixture](testing.md#golden-render-tests)
+   and [exercise the result](integration-tests.md). Install only the
+   [tools for those targets](../../CONTRIBUTING.md#tools-by-target) while iterating.
+4. Follow the [pull request checklist](../../CONTRIBUTING.md#before-opening-a-pull-request).
 
 ## Pre-commit hooks
 
-Optionally run `pre-commit install` at the repository root. The
-[hooks](../../.pre-commit-config.yaml) select workspace linting, client
-checks, golden comparisons and documentation checks by changed path.
-
-## Maven Central
-
-For the previous plugin, see [v0.12.1 setup and publishing](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/getting-started.md).
-For current packages, see [Rust distribution](rust-distribution.md).
-
-### GitHub Actions secrets
-
-The [v0.12.1 signing credentials](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/getting-started.md#github-actions-secrets)
-applied to Maven publishing. The Rust archive workflow uses read-only
-repository permissions.
+Optional: with `pre-commit` installed, run `pre-commit install` from the
+repository root. The [hooks](../../.pre-commit-config.yaml) select workspace
+lint, generated Rust lint, fixture comparison and embed checks by changed
+path. They do not run the full suite.

@@ -1,180 +1,250 @@
-# SQL architecture
+# Trace a SQL generation change
 
-Smithplates generates initial migrations for SQLite and PostgreSQL, Python
-repository protocols and implementations, migration runners and tests,
-and [Java entities](../usage/java-jpa.md).
-See the [SQL guide](../usage/sql-plugin.md) for the modeling contract.
-
-## Pipeline
-
-For each configured SQL language, [the planner](../../rust/generator/src/planner.rs)
-validates services and derived queries with `sql_ir::extract_with_ddl`, then calls
-`ddl::Schema::migrations` on the normalized projection. Both steps precede service
-selection. Filtering an output to one repository does not restrict the
-schema to that repository's tables.
-
-## Schema IR
-
-[DDL schema extraction](../../rust/generator/src/ddl/schema.rs) resolves
-`@sqlTable` structures, physical column names, types, defaults, indexes,
-primary keys and foreign keys. It validates tables even if no dialect is
-enabled. When changing a column mapping, also check the
-[query catalog](../../rust/generator/src/sql_ir/catalog.rs) and
-[Python repository types](../../rust/generator/src/sql_repo/types.rs).
-Each reads the model for its own purpose.
-
-## Service and query IR
-
-[`sql_ir::Schema`](../../rust/generator/src/sql_ir.rs) indexes tables,
-services and queries by absolute Smithy ID. Queries use the operation ID,
-or the input structure ID for `@sqlUpdate`. Write bindings use Smithy
-member names. Resolved select expressions use physical names and table aliases.
-
-The [query checks](../../rust/generator/src/sql_ir/) cover insert, update,
-delete, select-one and select, including join relationships and result
-cardinality. A required foreign-key cycle can prevent a derived insert
-even when the dialect can create the tables.
-
-## Neutral extraction and planning
-
-For each output entry, the planner lowers the selected services and
-reachable shapes, then expands the [Python SQL deck](../../templates/python/src/db/outputs.json).
-Shared models, protocols and the root test fixture can be emitted without
-a dialect. `sqlite` and `postgres` variants add driver-specific files.
-For the bundled Python deck, the planner calls `sql_models::enums` separately
-for string and integer enums and checks their paths against planned files.
-
-## Java entities
-
-The [Java deck](../../templates/java/src/db/outputs.json) selects
-`entity.ssp`. The planner passes the validated physical tables to
-[jpa](../../rust/generator/src/jpa.rs) independently of service jobs.
-The [Askama template](../../rust/generator/templates/jpa/entity.java.askama)
-uses a typed entity per table. `{{packageDir}}` expands to the Java
-package path. Like standalone SQL enums, these jobs have no service view
-for `--inspect`.
-
-Run `./scripts/run-template-golden-tests.sh 'java/*'`, then
-`scripts/rust-parity/run-harnesses.sh <report-directory> java`.
-The harness compiles fresh sources against Jakarta Persistence 3.2 with
-`javac --release 17` and checks annotations, keys and lifecycle callbacks.
-The Java fixture is separate from the pinned Scala references.
-
-## DDL renderers
-
-[`ddl::Schema::migrations`](../../rust/generator/src/ddl.rs) requires a directory
-in each enabled dialect's `migrationLocation`. With tables present it writes
-`v1_initial_schema.sql` there. It does not diff an existing database.
-
-- Order tables by dependency level, ignoring self-references. Append the
-  remaining cycle members and dependents in deterministic name order.
-- [SQLite](../../rust/generator/src/ddl/render.rs) keeps foreign keys inline.
-  PostgreSQL creates enum types first, then tables and indexes, then adds
-  foreign keys with `ALTER TABLE`.
-- `@sqlAutoIncrement` uses SQLite `INTEGER PRIMARY KEY AUTOINCREMENT` or
-  PostgreSQL identity syntax. Omit the column from derived inserts and
-  avoid repeating its inline primary key in the table constraint.
-
-### Forward migrations
-
-With [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations),
-[`Schema::incremental`](../../rust/generator/src/ddl/diff.rs) loads the old
-AST relative to the project root and normalizes both projections. The AST
-contains no generator version. `baselineStorage` selects one-hop foreign key
-storage (`legacy`, default) or transitive UUID inheritance (`current`) for
-both baseline columns and reader comparisons. Always extract the new schema
-with current validation. [Change classification](../../rust/generator/src/ddl/diff/changes.rs)
-matches absolute table IDs and member names, including resolved column types,
-foreign keys and composite key order. Reuse the snapshot renderer for each
-DDL fragment. For new SQL features, test both additions and unsafe changes
-in [the diff tests](../../rust/generator/src/ddl/tests/diff.rs).
-
-The SQL IDL and `validate_trait` check the manual recipe's shape. The planner
-checks its version and changed table set before accepting any dialect script.
-All files go through the same relative path and collision checks as snapshots.
-
-## Query renderers
-
-The [Python query planner](../../rust/generator/src/sql_repo/query.rs) uses
-the validated SQL IR to build statements and row metadata for derived
-insert, select-one, update and delete operations. Both protocols and drivers
-use `Query::Insert.returning`: scalar outputs select the first matching key
-in declaration order, even when `@sqlColumnIndex` changes binding order.
-Single-member structures still return a model. The IR requires
-`DerivedStruct` inputs for these operations. The query IR can validate
-`@sqlDeriveSelect`, but the Python implementation rejects it. Test both
-layers when extending derived queries.
-
-## Service renderer
-
-`sql_models` generates shared types and repository protocols. `sql_repo`
-implements the methods with `aiosqlite` or `psycopg`. The generated
-[migration service](../../rust/generator/templates/sql_support/migrations.py.askama)
-checks the live schema before applying pending migrations and records the
-version and schema hash in `_smithplates_migrations`.
-
-For decoded JSON, [the shared mapper](../../rust/generator/src/sql_repo/json.rs)
-renders `validate_<union>` in each service models module. Collect nested
-helpers from the unions themselves so validation works without a configured
-dialect or a derived select. Both drivers use the same discriminator template
-and conversion expressions. Keep binding and dump helpers in the repositories.
-
-`python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
-before override resolution. Its verbatim Python sources replace the two
-default runner entries by ID for enabled variants. The shared module orders
-files and validates history. SQLite uses `BEGIN IMMEDIATE` and SQLite's
-statement completion parser. PostgreSQL takes a transaction advisory lock
-and runs each script through PL/pgSQL `EXECUTE`. Each driver reads its own
-catalog inside the transaction. Exercise both with the
-[migration fixture](../../templates/python/tests/sql-migration-engine/) and
-`./validate --target python/db`. The fixture invokes the CLI for three
-revisions, then applies the original snapshot, an inferred upgrade and a
-manual rename with a backfill. A replacement SQL deck supplies its own
-runners through `templateDirectory`.
+Start with the artifact that changed. A column can have the right SQL type
+but the wrong Python binding, or a valid query can lack a driver implementation.
+Check each representation before changing a template. This guide covers
+the Rust preview; use the [v0.12.1 architecture](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/sql-architecture.md)
+for the retired Scala plugin.
 
 ## Change map
 
-`ddl::UuidSources` caches the terminal UUID source or its absence for
-each foreign-key chain. DDL retains the immediate constraint target and
-one-hop storage for non-UUID columns. Python models, repository bindings,
-generated test values and migration checks share the projection's cache.
-`sql_models::shapes::projections` uses the query IR for structured insert
-results, `@sqlUpdate` inputs and select predicates. Both protocols and
-dataclasses use the same inferred fields. Scalar inserts keep the resolved
-primary key. Check UUID nullability only for returned values. Cache UUID
-presence by target and check member traits separately. `validate_json_outputs`
-uses the same projection as the models to reject an inferred
-UUID when the same field would use a JSON string codec. `Type::sql_name`
-tags UUIDs in map keys and collection values so an alias named `String`
-keeps a distinct codec. `Programs` caches reserved model, union variant and
-parameter names once per generation. Use `py_models::variant` for both
-declarations and references. `SqlView` also reserves the selected service's
-Python method names. Reuse model definitions only when their UUID module
-bindings match.
-Repository readers and union validators share `uuid_keys.py.askama` to
-detect duplicate UUIDs before converting map values.
-Both protocols and repository readers use
-`sql_ir` join cardinalities. Exercise both drivers with `sql-uuid`, including
-its hand-written invalid input and storage tests.
-
-PostgreSQL lifecycle tests share a disposable database. Before each scenario,
-the fixture deletes the row matching the sampled caller-supplied UUID
-primary key or a required unique UUID column. It keeps referenced parents.
-For both drivers, `sql_support::seeds` forwards the sample row through each
-foreign key. Derive unique values from that row and the insert/update phase:
-tables sharing a parent can require different numbers of seed rows.
-
-| Change | Rust source | Fixture to start with |
+| Symptom | Start here | Fixture or test |
 | --- | --- | --- |
-| Schema order and physical types | [ddl](../../rust/generator/src/ddl/) | `sql-self-referential-foreign-key-with-dependent` |
-| Dataclasses, union aliases, enums and protocols | [sql_models](../../rust/generator/src/sql_models.rs) | `sql-enums`, `sql-custom-uuid-alias-imports` |
-| Driver parameters, joined rows and JSON readers | [sql_repo](../../rust/generator/src/sql_repo/) | `sql-derive-select-one-join-json-columns` |
-| Transactions, migrations and generated pytest suites | [sql_support](../../rust/generator/src/sql_support.rs) | `sql-derived-crud-auto-managed-columns` |
+| Wrong column, constraint or table order | [Physical schema](../../rust/generator/src/ddl/schema.rs) and [DDL renderer](../../rust/generator/src/ddl/render.rs) | [Self-reference with a dependent](../../templates/python/tests/sql-self-referential-foreign-key-with-dependent/) |
+| Missing or unsafe upgrade | [Change classification](../../rust/generator/src/ddl/diff/changes.rs) | [Diff tests](../../rust/generator/src/ddl/tests/diff.rs) |
+| Wrong parameters, join or result cardinality | [Query extraction](../../rust/generator/src/sql_ir/) and [Python statement planning](../../rust/generator/src/sql_repo/query.rs) | [Transitive joins](../../templates/python/tests/sql-derive-select-one-join-transitive/) |
+| Wrong dataclass, protocol or import | [SQL models](../../rust/generator/src/sql_models.rs) | [Enums](../../templates/python/tests/sql-enums/), [UUID aliases](../../templates/python/tests/sql-custom-uuid-alias-imports/) |
+| Broken JSON round trip | [JSON conversions](../../rust/generator/src/sql_repo/json.rs) and [row readers](../../rust/generator/src/sql_repo/readers.rs) | [Joined JSON columns](../../templates/python/tests/sql-derive-select-one-join-json-columns/), [nested unions](../../templates/python/tests/sql-json-structs-containing-unions/) |
+| Wrong transaction or missing integration test | [Support renderer](../../rust/generator/src/sql_support.rs) | [Managed CRUD](../../templates/python/tests/sql-derived-crud-auto-managed-columns/) |
+| Drift or replay failure | [Ordered migration sources](../../templates/python/src/db/migrations/) | [Three revisions on both drivers](../../templates/python/tests/sql-migration-engine/test_migrations.py) |
+| Incorrect entity or association | [JPA mapping](../../rust/generator/src/jpa.rs) | [Account, Profile and Membership](../../templates/java/tests/sql-entities/) |
 
-Start with the affected module's Rust tests. Compare the
-[Python SQL fixtures](../../templates/python/tests/) for both dialects and
-run the [database integration tests](integration-tests.md#coverage) for
-changes to SQL, row decoding or migrations.
+## Pipeline
 
-See the [v0.12.1 SQL architecture](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/contributing/sql-architecture.md)
-for the previous plugin.
+For each configured SQL language, follow [the planner](../../rust/generator/src/planner.rs)
+from the normalized projection to the artifact map:
+
+1. `sql_ir::extract_with_ddl` returns **two schemas**. It validates physical
+   tables even without a dialect and checks annotated queries even outside
+   selected services. A service filter can't hide an invalid table or query.
+2. `ddl::Schema::migrations` emits snapshots for enabled dialects.
+   `Schema::incremental` handles an optional Python diff. Both see all
+   projected tables, not a repository's reachable subset.
+3. For each output entry, select services, lower reachable shapes and
+   expand the deck. Bind Java entities to physical tables separately.
+   Render into the shared artifact map. Reject duplicate planned paths and
+   conflicting writes; keep identical artifacts across passes. Let the
+   CLI or embedding host publish only after generation succeeds.
+
+### Schema IR
+
+Use `ddl::Schema` for storage and `sql_ir::Schema` for methods. For example,
+`Account.id` in the Java fixture is a Smithy `String`, maps to SQL
+`account_id`, and uses UUID storage. The [DDL extractor](../../rust/generator/src/ddl/schema.rs)
+resolves the physical name, generation, nullability, type, keys and indexes.
+The [query catalog](../../rust/generator/src/sql_ir/catalog.rs) keeps the
+member, physical column, target ID and neutral type separately. Check the
+[Python type resolver](../../rust/generator/src/sql_repo/types.rs) as well
+when you change either.
+
+### Service and query IR
+
+[`sql_ir::Schema`](../../rust/generator/src/sql_ir.rs) indexes tables,
+services and queries by absolute Smithy ID. The [query extractor](../../rust/generator/src/sql_ir/queries.rs)
+keys a derive trait by operation ID but `@sqlUpdate` by **structure** ID.
+Write bindings use Smithy member names. Select expressions resolve to
+physical columns and effective aliases. `Query::bound_members` puts update
+values before key parameters.
+
+Keep these cases distinct:
+
+- **Table creation versus insertion.** A required foreign key cycle can
+  prevent derived inserts even if the database can create both tables.
+- **Validation versus implementation.** The [select validator](../../rust/generator/src/sql_ir/select.rs)
+  accepts `@sqlDeriveSelect` with a bind structure and `DerivedStruct`
+  output. It has no single `derived_table()` and the Python driver planner
+  rejects it. A structure-level `@sqlUpdate` doesn't bind a method by
+  operation ID either. Test extraction and driver generation separately.
+- **Join direction versus uniqueness.** The [join resolver](../../rust/generator/src/sql_ir/joins.rs)
+  searches earlier joins in reverse order, then the root. It rejects
+  ambiguous edges. A forward reference yields one object or an optional
+  object. An absent parent propagates through outer joins. A reverse edge
+  yields `Many`, even for a unique foreign key. Select-one changes an inner
+  join to a left join for `Many` so a parent with no children survives.
+
+## Neutral extraction and planning
+
+After selection, the planner lowers the service and reachable models into
+the neutral representation. Keep service-specific interpretation in the
+renderers. The [Python SQL deck](../../templates/python/src/db/outputs.json)
+uses service bindings for models and protocols and a `once` binding for
+the root `conftest.py`. These need no enabled dialect. The `sqlite` and
+`postgres` variants add driver files.
+
+The bundled planner emits `StrEnum` and `IntEnum` modules separately via
+the `sql_models` cache. Check their paths against planned files and later
+namespace packages. Standalone enums and Java entities have no service
+view for `--inspect`. A `.ssp` entry identifies a bundled renderer, not
+Scala code to execute.
+
+## DDL renderers
+
+[`Schema::migrations`](../../rust/generator/src/ddl.rs) writes
+`<migrationLocation>/v1_initial_schema.sql` when tables exist. It never
+reads the database. Check these invariants when modifying the renderer:
+
+- Unweighted columns retain declaration order before weighted columns.
+  Managed timestamps get the last two default weights. Reject duplicate
+  weights. A generated integer key declares its primary key inline; don't
+  repeat it in a table constraint.
+- `render_order` emits dependency levels in deterministic name order.
+  Ignore self-references when counting dependencies, **not** when emitting
+  constraints. Append unresolved cycles and their dependents in name order.
+- SQLite emits foreign keys inside `CREATE TABLE`. PostgreSQL creates
+  enum types first, then tables and indexes, then foreign keys with
+  `ALTER TABLE`. Reuse these rendering functions for upgrades.
+
+### Forward migrations
+
+Trace [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations)
+through [settings validation](../../rust/generator/src/settings.rs),
+[baseline loading](../../rust/generator/src/ddl/diff.rs) and
+[comparison](../../rust/generator/src/ddl/diff/changes.rs).
+
+1. Resolve the baseline to a regular file under the project root. Normalize
+   it before extraction. Projected ASTs don't record a generator version.
+   Apply `baselineStorage` to **both** old storage and old reader semantics:
+   `legacy` defaults to one-hop inheritance; `current` follows UUID chains.
+   Always extract the new projection with current validation.
+2. Match table IDs and member names. Compare physical names, relative
+   column order, composite key order, generation, types, nullability,
+   references and indexes. Run `reader_changed` for stored JSON and
+   foreign keys: identical SQL types can hide incompatible readers.
+3. Separate safe additions from changes requiring manual SQL. The
+   [SQL IDL](../../rust/traits/models/smithplates.codegen.sql.smithy)
+   and [model validation](../../rust/generator/src/model.rs) check recipe
+   shape. The diff checks one new recipe for the version and an exact
+   changed-table set, including additions and removals.
+4. For each enabled dialect, `up` replaces the complete revision;
+   `performed` suppresses the file without touching history. Unspecified
+   dialects still require a safe plan. Keep revision paths separate from
+   snapshots and subject to normal path and collision checks. Don't
+   publish one dialect if another fails.
+
+Test an automatic addition, its unsafe counterpart and both storage modes.
+Include a no-change case. A documented removal of the final table can
+leave neither a snapshot nor a forward file.
+
+## Query renderers
+
+Trace `GetOrderRecord` from the [Petstore model](../../example/petstore-smithy-spec/petstore/db/database.smithy)
+to the [protocol](../../example/python/src/generated/petstore/db/order_repository_protocol.py)
+and [SQLite method](../../example/python/src/generated/petstore/db/sqlite/order_repository_aiosqlite.py).
+`OrderLine.order_id` points to `Order.id`, so the IR records `Many`. The
+protocol declares `order_lines: list[OrderLine]`. The driver selects aliased
+columns and checks for a missing joined key before adding a child. Test
+an empty list separately from a missing order.
+
+- [Protocol planning](../../rust/generator/src/sql_models/operations.rs)
+  and [driver planning](../../rust/generator/src/sql_repo/query.rs) must
+  agree on parameters, joined fields, result types and `Query::Insert.returning`.
+  Scalar inserts choose the first matching key in declaration order even
+  when `@sqlColumnIndex` changes binding order. A one-field structure
+  still returns a model.
+- Keep `DerivedStruct` input checks on insert, update, delete and select-one.
+  Driver code binds `?` for SQLite and `%s` for PostgreSQL. Check both the
+  statement and its argument order. Map SQLite tuples after fetching;
+  choose Psycopg row factories per cursor, not by mutating a shared connection.
+
+### Keep UUID annotations and codecs consistent
+
+`ddl::UuidSources` caches the terminal UUID source or its absence for each
+chain. Keep the immediate constraint target and one-hop storage for
+non-UUID types. Share the projection's cache with Python bindings, test
+values and diff checks; distinguish member traits from target traits.
+
+- [Shape projections](../../rust/generator/src/sql_models/shapes.rs) infer
+  structured insert results, `@sqlUpdate` inputs and select predicate
+  types for both dataclasses and protocols. Check UUID nullability on
+  returned values. `validate_json_outputs` rejects an inferred UUID that
+  would use a string codec when the same field appears in JSON.
+- `Type::sql_name` distinguishes UUID map keys and collection values from
+  text, even for an alias named `String`. Reuse
+  [the UUID key helper](../../rust/generator/templates/sql_repo/uuid_keys.py.askama)
+  in repository readers and union validators. Detect normalized duplicate
+  keys before converting values.
+- Cache reserved names once per generation. Use `py_models::variant` for
+  declarations and references. `SqlView` also reserves service method
+  names and appends underscores to avoid private helper collisions. Reuse
+  model definitions only when UUID module bindings match.
+
+## Service renderer
+
+Keep `validate_<union>` in the service models module. Collect nested
+helpers from unions themselves: a caller can validate a decoded mapping
+without a dialect, select operation or driver. Share the discriminator
+and conversion expressions with repository readers. Keep bind and dump
+helpers in the driver modules.
+
+For transactions and tests, follow [sql_support](../../rust/generator/src/sql_support.rs)
+into the [Askama sources](../../rust/generator/templates/sql_support/).
+An explicit SQLite handle supplies the execution connection. An explicit
+Psycopg handle skips the wrapper while the repository uses its existing
+connection. Test both automatic calls and caller-owned commit and rollback.
+
+### Keep the two migration runners distinct
+
+The [default runner](../../rust/generator/templates/sql_support/migrations.py.askama)
+knows only `v1_initial_schema.sql`. Its history has three columns. Don't
+teach it to replay arbitrary files by changing file discovery alone.
+
+`python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
+in [deck composition](../../rust/generator/src/deck.rs) before resolving
+overrides. Its verbatim driver files replace the default entries by ID.
+The shared module orders files and checks the entire applied prefix and
+live schema, including no-op runs. A replacement `templateDirectory`
+must supply its own runners.
+
+| Driver | Preserve inside each step |
+| --- | --- |
+| [SQLite](../../templates/python/src/db/migrations/sqlite_migrations.py) | `BEGIN IMMEDIATE`, catalog check, SQLite statement completion rather than splitting on semicolons, temporary authorizer, foreign key check and history write |
+| [PostgreSQL](../../templates/python/src/db/migrations/psycopg_migrations.py) | Transaction advisory lock, stable session formats, selected-schema catalog check, PL/pgSQL `EXECUTE` and history write |
+
+Keep each script and history row in one transaction. Exercise replay,
+failure, drift and retries on both databases. The migration fixture calls
+the CLI for an original snapshot, an inferred column addition and a
+manual rename with a backfill. It also checks `performed` separately.
+
+## Java entities
+
+The [Java deck](../../templates/java/src/db/outputs.json) maps `java.sql.entity`
+to `entity.ssp`. The planner passes every physical table to `jpa::entities`
+independently of service jobs. With no service selector this works even
+without a service. The [entity template](../../rust/generator/templates/jpa/entity.java.askama)
+receives a typed entity; `{{packageDir}}` follows the resolved Java package.
+Check name collisions across entries sharing a source root.
+
+From the repository root, run `./scripts/run-template-golden-tests.sh 'java/*'`.
+Then pass the printed `Report:` directory as the first argument to
+`scripts/rust-parity/run-harnesses.sh`, followed by `java`. The
+[Java harness](../../language-test-harnesses/java/) compiles fresh classes
+with `javac --release 17` and Jakarta Persistence 3.2, then checks mappings,
+keys and callbacks. It doesn't check live [JDBC bindings](../usage/java-jpa.md#use-the-entities).
+The Java fixture isn't a Scala parity baseline.
+
+## Verify a Python SQL change
+
+Run the affected Rust tests from `rust/`. From the repository root, run
+`./validate --target python/db` to compare generated output and exercise
+both dialects. See [database integration coverage](integration-tests.md#coverage)
+for prerequisites and single-dialect targets.
+
+If a test is missing, inspect [lifecycle selection](../../rust/generator/src/sql_support/lifecycle.rs).
+The generator chooses one table per service with a single key, an insert
+returning that key and a select-one. For [UUID changes](../../templates/python/tests/sql-uuid/),
+include hand-written invalid input and stored-value cases. PostgreSQL tests
+share a disposable database within a module: remove matching sampled caller
+keys or required unique UUIDs before each scenario, not referenced parents.
+In [seed generation](../../rust/generator/src/sql_support/seeds.rs), forward
+the sample row through each foreign key and vary unique values by row and
+insert/update phase. Two tables can need different numbers of parent rows.

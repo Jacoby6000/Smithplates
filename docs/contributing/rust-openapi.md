@@ -1,17 +1,57 @@
-# Stage Petstore for Smithy OpenAPI
+# Verify the Petstore OpenAPI export
 
-Keep code generation on the original Smithy model. Smithy's
-[`run` plugin](https://smithy.io/2.0/guides/smithy-build-json.html#run-plugin)
-sends a projection to a child process over stdin. Sibling plugins still see
-the host's model. Run OpenAPI in a second build with the child's `model.json`
-as its only source.
+Use a fresh export to tell a staging regression from a change in Smithy's
+OpenAPI output. Compare the document **before** regenerating the reference
+client. For your own service, use the [export instructions](../usage/openapi.md).
+
+## Rust boundary
+
+Trace one projection through these steps:
+
+1. Java Smithy flattens mixins. Its [`run` plugin](https://smithy.io/2.0/guides/smithy-build-json.html#run-plugin)
+   sends the projection on stdin. The host's `stage/model/model.json`
+   remains unchanged; sibling plugins don't read the child process's files.
+2. [The CLI](../../rust/generator/src/main.rs) checks for a Smithy 2.0 AST
+   with a `shapes` object. `--openapi` calls `smithplates::openapi::transform`
+   instead of generating application artifacts. It publishes the result as
+   `model.json` in the plugin directory or under `--output`. You can't
+   combine `--openapi` with `--inspect`.
+3. [The transform](../../rust/generator/src/openapi.rs) clones the model.
+   If you're embedding it, pass a validated, flattened projection and `{}`.
+   Settings must be an object. You own publication; service selection and
+   export protocol settings belong to the second Smithy build.
+
+On structures, copy an integer `@httpProblem.code` into a missing
+`@httpError`. On `@httpService` services, supply missing `@restJson1`.
+Keep explicit values, including protocol options. Only then remove these
+applications from the `smithplates.codegen.http` namespace:
+
+| Area | Traits removed |
+| --- | --- |
+| Services and responses | `httpService`, `httpProblem`, `httpStaticHeader`, `optionalRouteGroups`, `nativeResponses`, `emptySuccess` |
+| Payloads and policies | `signedBy`, `modelPolicy`, `explicitNull`, `multipartFile`, `jsonRoot`, `omitUnset` |
+
+Visit shapes, named members, list members and map keys and values. Remove
+empty trait maps left by stripping and drop `apply` shapes that no longer
+carry traits. Keep definitions, `websocket`, `httpCookieAuth`, other
+namespaces and arbitrary documents intact. Don't recursively edit JSON
+objects just because they contain a `traits` key.
+
+Extend the [transform tests](../../rust/generator/src/openapi/tests.rs)
+for changes to these rules. Check explicit status precedence, unchanged
+input, repeat staging, numeric precision and malformed nodes. From `rust/`:
+
+```sh
+cargo test --locked -p smithplates openapi
+```
 
 ## Run the export
 
-Run this Bash script from the repository root with the Rust workspace toolchain,
-Java Smithy CLI 1.71.0 (`smithy` on `PATH`) and access to Maven Central or a
-populated Maven cache. The first build loads the HTTP trait IDL directly.
-Neither build needs a Smithplates JAR.
+Run this Bash script from the repository root. Use Java Smithy CLI 1.71.0
+on `PATH`, Maven Central access or a populated cache, and the workspace
+Rust toolchain. To skip compilation, set `SMITHPLATES` to an absolute
+preview executable path. You don't need a Smithplates JAR or OpenAPI
+Generator for this comparison.
 
 ```bash
 set -euo pipefail
@@ -23,6 +63,7 @@ fi
 export SMITHPLATES
 mkdir -p rust/target
 work=$(mktemp -d rust/target/petstore.XXXXXXXX)
+printf 'Export directory: %s\n' "$work"
 
 cat > "$work/stage.json" <<'JSON'
 {
@@ -62,26 +103,32 @@ cat > "$work/export.json" <<'JSON'
 JSON
 smithy build -c "$work/export.json" --plugin openapi --output "$work/second" "$model"
 spec="$work/second/source/openapi/Petstore.openapi.json"
+test -s "$spec"
 cmp example/openapi-reference-python/openapi/openapi.json "$spec"
 printf 'Verified %s\n' "$spec"
 ```
 
-`cmp` checks the complete reference, including all eight paths, response
-statuses and 37 schemas. Each run uses a fresh directory. A staging error or
-missing output stops the script before export. To exercise that failure after
-a successful run, rerun the script with `SMITHPLATES=/bin/false`.
+`Verified` means every byte matches the [tracked document](../../example/openapi-reference-python/openapi/openapi.json):
+eight paths and 37 schemas. Each run gets its own directory. To check that
+a failed stage can't reuse an old model, repeat with `SMITHPLATES=/bin/false`.
+The script must stop before export.
 
-## Rust boundary
+## Locate a difference
 
-`smithplates --openapi` reads the projected JSON AST on stdin and writes
-`model.json` in the plugin working directory (`stage/project`). The host's
-`stage/model/model.json` still carries the codegen traits. Reimporting the
-original API into the second build would merge those traits back in.
+- **Missing protocol or unexpected traits:** compare `first/stage/model/model.json`
+  with `first/stage/project/model.json` under the printed directory. Inspect
+  applied traits on `petstore.api#Petstore`, not the trait definitions.
+  Confirm the second build reads only the latter file.
+- **Changed paths or statuses:** compare the [HTTP operations](../../example/petstore-smithy-spec/petstore/api/api.smithy)
+  with the document. For example, `PetEvents` retains its `GET /pets/events`
+  binding even though Smithplates generates a WebSocket endpoint rather
+  than a REST handler. `DELETE /pets/{petId}` should include `204` and `404`.
+- **Document matches but the comparison client differs:** inspect the
+  [example build script](../../scripts/run-example-build.sh) and OpenAPI
+  Generator version and options. This independent generator consumes the
+  document, not the staged AST. The Smithplates HTTPX client uses neither.
 
-For embedding, pass the validated model with mixins flattened and `{}` settings
-to `openapi::transform`. It returns a copy and leaves file publication to the
-caller. The stage adds missing `@httpError` values from `@httpProblem(code: …)`
-on structures and missing `@restJson1` on `@httpService` services. It then
-removes the twelve applied HTTP codegen traits listed in
-[`openapi.rs`](../../rust/generator/src/openapi.rs). Trait definitions,
-`@websocket`, `@httpCookieAuth` and unrelated traits remain available to Smithy.
+Only regenerate after reviewing the difference. The [reference build](../../example/openapi-reference-python/)
+replaces the example build tree, tracked document and `src/generated/client/`.
+Save local edits first. Run the shared HTTP cases against the Python server
+to check the new client independently of the document comparison.
