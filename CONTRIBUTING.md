@@ -56,6 +56,8 @@ versus expected output. If callers must change, explain how to
 
 Use local tools on `PATH`. For repository scripts use Bash 4+, Git and GNU
 utilities including `find`, `tar`, `realpath` and `sha256sum`.
+Language validation builds the generator and compares golden files first.
+Install the golden comparison tools plus the tools for your language.
 
 | Work | Additional tools |
 | --- | --- |

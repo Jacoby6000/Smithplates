@@ -8,9 +8,12 @@ beside `smithy-build.json` with `.venv` active.
 
 ## Configure SQL generation
 
-Install the async SQLite driver:
+The generated SQL uses `RETURNING`. Check that Python's SQLite version
+is **3.35 or newer**, then install the async driver. Installing `aiosqlite`
+won't upgrade SQLite.
 
 ```sh
+python -c 'import sqlite3; print(sqlite3.sqlite_version)'
 python -m pip install aiosqlite==0.22.1
 ```
 
