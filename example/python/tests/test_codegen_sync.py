@@ -28,7 +28,7 @@ def test_sync_generated_root_fixture(tmp_path: Path, has_fixture: bool) -> None:
             "-c",
             'source "$1"; sync_smithplates_output "$2"',
             "sync",
-            str(root / "scripts/run-example-build.sh"),
+            str(root / "example/scripts/sync-python.sh"),
             str(example),
         ],
         cwd=root,

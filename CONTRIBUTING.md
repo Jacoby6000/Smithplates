@@ -1,7 +1,7 @@
 # Contributing to Smithplates
 
 Start at the root of a Git checkout. For prose edits, run
-`python3 scripts/check-doc-links.py` with Python 3.9+ and follow the
+`python3 scripts/docs/check-doc-links.py` with Python 3.9+ and follow the
 [docs checks](docs/contributing/docs-maintenance.md). No Rust build needed.
 
 For generator changes, install [rustup](https://rustup.rs/) and a C linker.

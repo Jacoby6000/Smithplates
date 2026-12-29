@@ -14,8 +14,8 @@ From the root:
 
 ```sh
 (cd rust && cargo build --locked --bin smithplates)
-scripts/rust-java/smoke.py
-scripts/rust-java/smoke.py --variants
+scripts/java/smoke.py
+scripts/java/smoke.py --variants
 ```
 
 The default executables are `smithy` on `PATH` and
@@ -25,9 +25,9 @@ match; overlapping globs run a case once.
 
 ```sh
 SMITHY_BIN=/path/to/smithy SMITHPLATES_BIN=rust/target/release/smithplates \
-  scripts/rust-java/smoke.py 'typescript/*' 'rust/*'
-scripts/rust-java/smoke.py python/http-httpx2-auth-client-api
-scripts/rust-java/smoke.py --variants '*/*websocket*'
+  scripts/java/smoke.py 'typescript/*' 'rust/*'
+scripts/java/smoke.py python/http-httpx2-auth-client-api
+scripts/java/smoke.py --variants '*/*websocket*'
 ```
 
 ## Read the report
@@ -54,8 +54,8 @@ from the printed path. Find the first broken check:
    projection uses the fixture's `smithy/`, the five [IDL imports](../../rust/traits/models/)
    and the default `sendPrelude: false`. `settings.json` unwraps
    `plugins.smithplates` and selects the same consumer ports as
-   [project.sh](../../scripts/rust-parity/project.sh). An `INVALID` requires
-   nonzero exit, only the [recorded validator](../../scripts/rust-java/invalid.txt)
+   [project.sh](../../scripts/parity/project.sh). An `INVALID` requires
+   nonzero exit, only the [recorded validator](../../scripts/java/invalid.txt)
    among errors and dangers, and neither projected JSON nor generated
    directory. Unexpected acceptance also fails.
 2. **Invocation:** the script feeds `build/source/model/model.json` from
@@ -73,8 +73,8 @@ from the printed path. Find the first broken check:
 
 ## Validated variants
 
-`--variants` selects only [invalid.txt](../../scripts/rust-java/invalid.txt).
-The [builder](../../scripts/rust-java/variants.py) writes `variant.smithy`
+`--variants` selects only [invalid.txt](../../scripts/java/invalid.txt).
+The [builder](../../scripts/java/variants.py) writes `variant.smithy`
 in `rust/target/rust-java/variants.*/<language>/<fixture>/`, leaving the
 originals and goldens intact. Check assembly and raw CLI equality as above.
 Then inspect the projected shapes and generated APIs below instead of

@@ -83,9 +83,9 @@ From the root, choose a fixture, a quoted glob or all cases:
 ```
 
 The [runner](../../scripts/run-template-golden-tests.sh) builds the checkout's
-CLI. [Projection](../../scripts/rust-parity/project.sh) audits the pinned
+CLI. [Projection](../../scripts/parity/project.sh) audits the pinned
 references and assembles **all** fixtures into `rust/target/fixtures/`.
-Only [comparison](../../scripts/rust-parity/compare.sh) applies the glob.
+Only [comparison](../../scripts/parity/compare.sh) applies the glob.
 Expect `PASS` for each selected case and `0 failed out of` a nonzero count.
 
 | Failure | Where to look |
@@ -96,7 +96,7 @@ Expect `PASS` for each selected case and `0 failed out of` a nonzero count.
 | Wrong files | Compare `expected.paths` and `actual.paths` in that case. The expected list comes from Git, not a directory scan. |
 | Formatting or content changed | Read `format.log`, `diff` and `output/`. The comparator applies Ruff to Python and rustfmt to Rust. Some pinned cases use reviewed differences. |
 
-[Project.java](../../scripts/rust-parity/Project.java) disables Smithy
+[Project.java](../../scripts/parity/Project.java) disables Smithy
 validation for compatibility fixtures. A passing golden cannot replace a
 [validated host build](rust-java.md). For intentional changes, follow the
 [fixture update procedure](template-authoring.md#adding-or-updating-a-golden-case).

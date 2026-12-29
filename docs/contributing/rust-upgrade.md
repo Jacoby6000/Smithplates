@@ -1,6 +1,6 @@
 # Rehearse a Python Petstore upgrade and rollback
 
-Use [upgrade.py](../../scripts/rust-upgrade/upgrade.py) to test the
+Use [upgrade.py](../../scripts/upgrade/upgrade.py) to test the
 [consumer migration](../usage/rust-migration.md) with Python Petstore.
 Only the candidate gets the UUID adapter and custom route initializer.
 Rollback rebuilds the original application with the JVM plugin. Each
@@ -18,7 +18,7 @@ Smithy 1.71.0. It builds neither Scala nor Rust.
 From the repository root, isolate setup and reference failures first:
 
 ```sh
-python3 scripts/rust-upgrade/upgrade.py --scala-only
+python3 scripts/upgrade/upgrade.py --scala-only
 ```
 
 For the full drill, use a trusted prebuilt CLI. This example names the
@@ -26,11 +26,11 @@ default debug build:
 
 ```sh
 export SMITHPLATES_BIN=rust/target/debug/smithplates
-python3 scripts/rust-upgrade/upgrade.py
-python3 scripts/rust-upgrade/test_upgrade.py -v
+python3 scripts/upgrade/upgrade.py
+python3 scripts/upgrade/test_upgrade.py -v
 ```
 
-The [regression tests](../../scripts/rust-upgrade/test_upgrade.py) check
+The [regression tests](../../scripts/upgrade/test_upgrade.py) check
 missing, extra and altered files, the server migration and partial output
 on invalid input. With `SMITHPLATES_BIN` set they also append an unreviewed
 comment to a temporary route template. The test passes only if the
@@ -60,9 +60,9 @@ tests, `pyproject.toml` and `uv.lock`, with **no generated files**. Inspect
    templates and sets `python.http.server.additionalTemplatesDirectory` to
    `custom`. Require nonzero exit, `missing_field` in the log and no files
    under `source/smithplates/`. The invalid expression sits in a false branch.
-3. **`candidate`:** the script restores [routes.askama](../../scripts/rust-upgrade/custom/routes.askama).
-   The [deck](../../scripts/rust-upgrade/custom/outputs.json) overrides
-   `python.http.server.apis_init`. [Check the import](../../scripts/rust-upgrade/check_app.py),
+3. **`candidate`:** the script restores [routes.askama](../../scripts/upgrade/custom/routes.askama).
+   The [deck](../../scripts/upgrade/custom/outputs.json) overrides
+   `python.http.server.apis_init`. [Check the import](../../scripts/upgrade/check_app.py),
    `petstore.api#Petstore` and all ten operation names and Python spellings.
    After checking the generated files, the script verifies the candidate
    copies of `repository_service.py` and `database.py` against `e0093bbb`,
@@ -80,7 +80,7 @@ They exercise the generated client, FastAPI startup and SQLite seeding,
 REST CRUD, WebSockets and generated SQLite repository tests. Check the
 root `tests/conftest.py` and both initial migrations. The comparison covers
 PostgreSQL modules and migrations; no PostgreSQL server runs.
-The [candidate checks](../../scripts/rust-upgrade/check_uuid.py) also cover
+The [candidate checks](../../scripts/upgrade/check_uuid.py) also cover
 UUIDs in joined records, string IDs on the wire, nullable owners, conversion
 of legacy empty owners on restart, 404 for malformed lookup IDs, 422 for
 malformed write references and rejection of strings by the SQL repository.
@@ -88,7 +88,7 @@ malformed write references and rejection of strings by the SQL repository.
 ## Reviewed files
 
 After locked Ruff `check --fix-only` and `format`, every generated tree
-must match [formatted.sha256](../../scripts/rust-upgrade/formatted.sha256).
+must match [formatted.sha256](../../scripts/upgrade/formatted.sha256).
 Each row gives the reference SHA-256, candidate SHA-256 (`-` means identical)
 and relative path. All 107 paths are required. Of the 27 differences:
 

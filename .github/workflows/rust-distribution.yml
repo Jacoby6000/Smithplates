@@ -75,8 +75,8 @@ jobs:
         env:
           COURSIER: cs
         run: |
-          uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
-          uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
+          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/test_manifest.py
+          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/package.py --verify --manifest
 
       - name: Verify archive names and SHA-256 digests
         shell: bash
@@ -94,7 +94,7 @@ jobs:
         env:
           BASE: ${{ steps.release.outputs.base }}
         run: |
-          python3 ../../../scripts/rust-dist/assets.py . "${BASE#smithplates-}" x86_64-unknown-linux-gnu
+          python3 ../../../scripts/distribution/assets.py . "${BASE#smithplates-}" x86_64-unknown-linux-gnu
           test -x smithplates-x86_64-unknown-linux-gnu
           sha256sum smithplates-assets.json
           cat smithplates-assets.json
@@ -103,7 +103,7 @@ jobs:
         env:
           BASE: ${{ steps.release.outputs.base }}
         run: |
-          uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
+          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/manifest.py \
             rust/target/dist "${BASE#smithplates-}" x86_64-unknown-linux-gnu
           sha256sum rust/target/dist/rusty-smithy.json
           cat rust/target/dist/rusty-smithy.json

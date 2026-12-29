@@ -81,7 +81,7 @@ stage() {
 prepare() {
   case $1 in
     python-otel)
-      cp scripts/rust-parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
+      cp scripts/parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
       ;;
     rust)
       stage rust

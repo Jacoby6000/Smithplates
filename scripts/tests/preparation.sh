@@ -65,7 +65,7 @@ reject() {
   if "$@" > failure.log 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
 }
 
-compare="$work/scripts/rust-parity/compare.sh"
+compare="$work/scripts/parity/compare.sh"
 input=rust/target/fixtures/java/sql-entities
 mkdir -p "$input"
 echo '{}' | tee "$input/model.json" > "$input/settings.json"
@@ -84,7 +84,7 @@ grep -q 'No fixtures match' failure.log
 SMITHPLATES_BIN=false reject "$compare" 'java/*'
 grep -q 'Generator exited 1' rust/target/rust-parity/run.*/java/sql-entities/diff
 
-scripts/rust-parity/run-harnesses.sh "$report" python-otel
+scripts/parity/run-harnesses.sh "$report" python-otel
 staged=(rust/target/rust-parity/harness.*/language-test-harnesses/python-otel)
 for variant in default httpx2 metrics traces; do
   SMITHPLATES_OTEL_VARIANT=$variant scripts/build-python-otel.sh

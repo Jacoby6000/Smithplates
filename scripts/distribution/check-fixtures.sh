@@ -20,7 +20,7 @@ cd "$(dirname "$0")/../.."
 dist=$PWD/rust/target/dist
 archives=("$dist"/smithplates-*-x86_64-unknown-linux-gnu.tar.gz)
 if [[ $# != 1 && ( ${#archives[@]} != 1 || ! -f ${archives[0]} ) ]]; then
-  echo "Pass a trusted Linux archive or first run python3 scripts/rust-dist/package.py --verify" >&2
+  echo "Pass a trusted Linux archive or first run python3 scripts/distribution/package.py --verify" >&2
   exit 2
 fi
 archive=$(realpath "${1:-${archives[0]}}")
@@ -32,4 +32,4 @@ mkdir "$INSTALL/cli"
 tar -xzf "$archive" --strip-components=1 -C "$INSTALL/cli"
 ldd "$INSTALL/cli/bin/smithplates" | awk '$2 == "=>" {print $3} $1 ~ /^\// {print $1}' > "$INSTALL/libs"
 cp -R rust/generator/templates/external "$INSTALL/"
-SMITHPLATES_BIN="$PWD/scripts/rust-dist/check-fixtures.sh" scripts/rust-parity/compare.sh
+SMITHPLATES_BIN="$PWD/scripts/distribution/check-fixtures.sh" scripts/parity/compare.sh

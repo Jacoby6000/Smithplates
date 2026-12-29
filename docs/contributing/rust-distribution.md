@@ -22,7 +22,7 @@ Apple silicon example:
 
 ```sh
 (cd rust && rustc --print host-tuple)
-python3 scripts/rust-dist/package.py --smoke aarch64-apple-darwin
+python3 scripts/distribution/package.py --smoke aarch64-apple-darwin
 ```
 
 The PR matrix runs on [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
@@ -40,7 +40,7 @@ The host tuple and runner architecture must agree.
 `--smoke` builds once from the unpacked source archive with the pinned
 toolchain and locked dependencies. It compares the six files to the archive
 and inventory (version, target, names, sizes and SHA-256), then discards the
-package. For execution failures, check [smoke.py](../../scripts/rust-dist/smoke.py):
+package. For execution failures, check [smoke.py](../../scripts/distribution/smoke.py):
 both the standalone file and `bin/smithplates` (`.exe` on Windows) must
 report the version, read stdin, generate a TypeScript client and pick up an
 include edit from `API` to `SDK`. Paths contain spaces. The test uses
@@ -61,7 +61,7 @@ and Bubblewrap (`bwrap` with user namespaces enabled). Run from the root.
 The packager replaces matching files in `rust/target/dist/`; keep downloads
 elsewhere.
 
-For archives and standalone files only, run `python3 scripts/rust-dist/package.py --verify`.
+For archives and standalone files only, run `python3 scripts/distribution/package.py --verify`.
 It compares two clean builds and tests the CLI and a separate Rust host
 offline. It removes any old `rusty-smithy.json`.
 
@@ -71,8 +71,8 @@ The first build may fetch crates, Python dependencies and Smithy CLI 1.71.0.
 Run this instead:
 
 ```sh
-uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
-uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
+uv run --no-project --with jsonschema==4.26.0 scripts/distribution/test_manifest.py
+uv run --no-project --with jsonschema==4.26.0 scripts/distribution/package.py --verify --manifest
 ```
 
 After either build, [verify the standalone files](#verify-standalone-files)
@@ -82,20 +82,20 @@ step, not just the presence of archives left by earlier runs:
 
 | Failure | Where to look |
 | --- | --- |
-| Missing deck, helper or notice | [package.py](../../scripts/rust-dist/package.py) assembles the workspace, including `generator/resources/`, then builds the CLI from that archive. Check `sources`, `check_resources` and dependency licenses. |
+| Missing deck, helper or notice | [package.py](../../scripts/distribution/package.py) assembles the workspace, including `generator/resources/`, then builds the CLI from that archive. Check `sources`, `check_resources` and dependency licenses. |
 | Non-reproducible archive or inventory | Compare toolchain, linker and compression tools. The second clean build uses the same snapshot, a fresh target and `--frozen`, then runs the embedding example. Both archives and inventories must match byte for byte. Every standalone file must match the archive; missing and same-length modified copies must fail verification. |
-| Version or IDL mismatch | The [offline consumer](../../scripts/rust-dist/consumer.rs) builds in its own workspace from a copy of the source lockfile and unpacked path dependencies. Compare every shipped IDL with the embedded trait strings and check both crate versions against the CLI. |
+| Version or IDL mismatch | The [offline consumer](../../scripts/distribution/consumer.rs) builds in its own workspace from a copy of the source lockfile and unpacked path dependencies. Compare every shipped IDL with the embedded trait strings and check both crate versions against the CLI. |
 | Namespace or offline failure | Check `bwrap --unshare-all --ro-bind / / -- /usr/bin/true`. The Ubuntu 24.04 distribution job retries with an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary runner. A failed retry stops the job. |
-| Different generated files | Inspect [test-offline.sh](../../scripts/rust-dist/test-offline.sh). The archived CLI, standalone CLI without the archive, and separate offline Rust consumer must agree on paths and bytes, including binary data, repeated runs and include edits. Invalid edits must preserve the last good output. |
+| Different generated files | Inspect [test-offline.sh](../../scripts/distribution/test-offline.sh). The archived CLI, standalone CLI without the archive, and separate offline Rust consumer must agree on paths and bytes, including binary data, repeated runs and include edits. Invalid edits must preserve the last good output. |
 
 ### Executable manifest
 
 `--manifest` requires `--verify` and x86-64 Linux GNU. Distinguish two checks:
 
-1. [manifest.py](../../scripts/rust-dist/manifest.py) never runs the CLI.
+1. [manifest.py](../../scripts/distribution/manifest.py) never runs the CLI.
    It checks the exact command, version, target and asset declarations,
    including hashes and inventory sizes. Both builds must produce identical
-   manifests. The [draft v1 schemas](../../scripts/rust-dist/schemas/v1/)
+   manifests. The [draft v1 schemas](../../scripts/distribution/schemas/v1/)
    omit upstream `$id` lines; local file URIs resolve references offline.
    Update both snapshots and their pin `af5abb5b8b98462e424e75a1e272607395e78afe`
    together.
@@ -106,14 +106,14 @@ step, not just the presence of archives left by earlier runs:
    TypeScript include edit.
 
 For new bundled output, update `BUNDLED_LANGUAGES` in
-[assets.py](../../scripts/rust-dist/assets.py), the
+[assets.py](../../scripts/distribution/assets.py), the
 [discovery metadata](#inspect-the-dry-run-manifest)
 and manifest tests together. The source archive uses the same list.
 
 ### Extended checks
 
 After [projecting the fixtures](rust-parity.md#reproduce-the-comparison),
-run `scripts/rust-dist/check-fixtures.sh` from the root. If several archives
+run `scripts/distribution/check-fixtures.sh` from the root. If several archives
 exist, pass the trusted Linux CLI tarball as its sole argument. Keep the
 matching `.sha256` beside it. The script checks the entire checksum line,
 including the filename. Each process sees runtime libraries, distribution,
@@ -173,7 +173,7 @@ check the version, target, filenames, sizes and SHA-256 digests. Replace
 `0.1.0` with the version in both crate manifests:
 
 ```sh
-python3 scripts/rust-dist/assets.py "$dist" 0.1.0 x86_64-unknown-linux-gnu
+python3 scripts/distribution/assets.py "$dist" 0.1.0 x86_64-unknown-linux-gnu
 ```
 
 Require `Standalone CLI and five IDLs verified.` For a local `--verify`
@@ -183,7 +183,7 @@ For a **Rust distribution** download or a local `--verify --manifest`
 build, also run this check. A missing manifest is an error in either case:
 
 ```sh
-uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
+uv run --no-project --with jsonschema==4.26.0 scripts/distribution/manifest.py \
   "$dist" 0.1.0 x86_64-unknown-linux-gnu
 ```
 

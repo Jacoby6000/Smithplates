@@ -8,10 +8,14 @@ if [[ "${SMITHPLATES_BIN}" == */* && "${SMITHPLATES_BIN}" != /* ]]; then
 fi
 export SMITHPLATES_BIN
 
-smithy_classpath() {
+run_coursier() {
   local launcher=${COURSIER:-coursier}
   if [[ -z ${COURSIER:-} ]] && command -v cs >/dev/null; then launcher=cs; fi
-  "$launcher" fetch --classpath "software.amazon.smithy:$1:$SMITHY_VERSION"
+  "$launcher" "$@"
+}
+
+smithy_classpath() {
+  run_coursier fetch --classpath "software.amazon.smithy:$1:$SMITHY_VERSION"
 }
 
 resolve_smithy() {
