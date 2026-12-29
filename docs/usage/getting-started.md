@@ -14,9 +14,13 @@ the result. You don't need Rust, a running server or a database installation.
 
 ## Choose a build
 
-Install [Java Smithy CLI](https://smithy.io/2.0/guides/smithy-cli/index.html)
-1.71.0 and Python 3.12+ with `venv` and `pip`. Use a POSIX shell. You need
-access to the Python packages below or a populated cache.
+Install [Java Smithy CLI 1.71.0](https://github.com/smithy-lang/smithy/releases/tag/1.71.0).
+The [installation guide](https://smithy.io/2.0/guides/smithy-cli/cli_installation.html)
+tracks the latest release. Use `1.71.0` in both the download and signature
+verification URLs. For Scala 0.12.1, keep the extracted CLI directory
+and follow the [full JDK setup](#1-use-the-released-plugin) below.
+You also need a POSIX shell, Python 3.12+ with `venv`
+and `pip`, and access to the Python packages below or a populated cache.
 
 ```sh
 smithy --version
@@ -54,8 +58,8 @@ ls traits/
 ```
 
 The version should match the archive. `traits/` should contain five
-`.smithy` files. If `traits/` is empty, repeat the `models/` copy from
-the installation guide.
+`.smithy` files directly inside it. If `traits/` exists but is empty,
+run `cp "download/$dist/models/"*.smithy traits/` in the installation shell.
 
 Save this as `smithy-build.json` in `widget-demo`. `sources` points to
 your model. `imports` tells Smithy where to find the traits you use in
@@ -452,8 +456,30 @@ Map between them in your service implementation. See the
 
 ## 1. Use the released plugin
 
-**Historical Scala 0.12.1 only.** After [creating the project](#choose-a-build),
-save this alternative `smithy-build.json`. Java Smithy resolves the plugin
+**Historical Scala 0.12.1 only.** Run Smithy on a full JDK 17. The Linux
+CLI archive's bundled runtime lacks `sun.misc.Unsafe`, which Scala uses at
+startup. Setting `JAVA_HOME` alone won't change the archive's launcher.
+
+After [creating the project](#create-the-project), put the full JDK's
+`java` on `PATH`. Set `SMITHY_HOME` to the absolute path of the extracted
+`smithy-cli-linux-x86_64` directory containing `lib/`. In the project root,
+use its JARs with the full JDK for this shell:
+
+```sh
+java -version
+export SMITHY_HOME
+mkdir .smithy-bin
+cat > .smithy-bin/smithy <<'SH'
+#!/bin/sh
+exec java -cp "${SMITHY_HOME:?Set SMITHY_HOME}/lib/*" software.amazon.smithy.cli.SmithyCli "$@"
+SH
+chmod +x .smithy-bin/smithy
+export PATH="$PWD/.smithy-bin:$PATH"
+smithy --version
+```
+
+Check for Java 17 and Smithy `1.71.0`. Stay in this shell.
+Save this alternative `smithy-build.json`. Java Smithy resolves the plugin
 and traits from Maven Central or its local cache. Skip `tools/`, `traits/`
 and `settings.json`.
 

@@ -45,8 +45,11 @@ check should exit silently. Neither check executes snippets.
 
 ### Run the tutorials
 
-Use Java Smithy CLI **1.71.0**, `uv` and the [generator tools](../../CONTRIBUTING.md#tools-by-target).
-The published plugin needs Maven Central or a populated cache. Set
+Use Java Smithy CLI **1.71.0** on a full JDK 17, `uv` and the [generator tools](../../CONTRIBUTING.md#tools-by-target).
+The published plugin needs Maven Central or a populated cache and
+`sun.misc.Unsafe`. Use the [full JDK launcher](../usage/getting-started.md#1-use-the-released-plugin)
+from a separate project or the [CI launcher](../../.github/workflows/rust-generator.yml).
+Keep its environment variables set when you return to the checkout. Set
 `SMITHY_BIN` or `SMITHPLATES_BIN` to select a different executable.
 
 ```bash
