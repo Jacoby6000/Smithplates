@@ -202,7 +202,7 @@ fn sql_and_http_model() -> Value {
 }
 
 #[test]
-fn python_http_module_names_leave_sql_enums_unchanged() {
+fn python_sql_and_http_keep_enum_names() {
     let mut input = sql_and_http_model();
     input["shapes"]["sample#__file__"] = json!({"type":"enum","members":{
         "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
@@ -228,10 +228,12 @@ fn python_http_module_names_leave_sql_enums_unchanged() {
     for (path, bytes) in sql {
         assert_eq!(mixed[&path], bytes, "changed {}", path.display());
     }
-    let model = &mixed[Path::new("http/sample/model__file__.py")];
-    let model = std::str::from_utf8(model).unwrap();
-    assert!(model.contains("class Model__file__(StrEnum):"));
-    assert!(model.contains(r#"__smithplates_response_type__ = "__file__""#));
+    let model = &mixed[Path::new("http/sample/__file__.py")];
+    assert!(
+        std::str::from_utf8(model)
+            .unwrap()
+            .contains("class __file__(StrEnum):")
+    );
 }
 
 fn rust_sql_models_config() -> Value {

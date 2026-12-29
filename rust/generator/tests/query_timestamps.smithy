@@ -9,8 +9,7 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, GetPath, FindItem, CreateItem,
-        GetChoice
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetPath, FindItem, CreateItem
     ]
 }
 
@@ -113,17 +112,8 @@ structure dataclass { @required count: Integer }
 
 @readonly
 @tags(["metadata"])
-@http(method: "GET", uri: "/name")
-operation GetName { output: __name__ }
-
-structure __name__ { @required count: Integer }
-
-@readonly
-@tags(["metadata"])
 @http(method: "GET", uri: "/path")
-operation GetPath { output: __path__ }
-
-structure __path__ { @required count: Integer }
+operation GetPath { output: paths#__path__ }
 
 @error("client")
 @httpError(404)
@@ -165,18 +155,6 @@ operation CreateItem {
 enum id {
     RED = "red"
     BLUE = "blue"
-}
-
-union __spec__ {
-    label: String
-    count: Integer
-}
-
-@readonly
-@tags(["events"])
-@http(method: "GET", uri: "/choice")
-operation GetChoice {
-    output := { @required @httpPayload value: __spec__ }
 }
 
 @readonly

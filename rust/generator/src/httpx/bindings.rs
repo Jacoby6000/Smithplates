@@ -264,7 +264,6 @@ fn needs_mask<'a>(v: &'a View<'_>, input: &'a str) -> bool {
 }
 
 pub(super) struct Operation<'a> {
-    pub id: &'a str,
     pub name: &'a str,
     pub method: String,
     pub tag: &'a str,
@@ -393,7 +392,6 @@ impl<'a> Operation<'a> {
             && body != Body::Empty
             && needs_mask(v, input);
         Ok(Self {
-            id,
             name: name(id),
             method: v.strategy.function(name(id)),
             traits,
@@ -424,10 +422,12 @@ impl<'a> Operation<'a> {
             .chain(self.errors.iter().copied())
     }
 
+    pub fn extra_204(&self) -> bool {
+        self.status != 204 && !self.traits["smithplates.codegen.http#emptySuccess"].is_null()
+    }
+
     pub fn empty_response(&self) -> bool {
-        self.success.is_none()
-            || (self.status != 204
-                && !self.traits["smithplates.codegen.http#emptySuccess"].is_null())
+        self.success.is_none() || self.extra_204()
     }
 
     // Streaming successes are yielded directly by the transport context manager.

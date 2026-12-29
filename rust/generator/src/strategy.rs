@@ -85,8 +85,6 @@ struct Naming {
     illegal_char_remaps: BTreeMap<String, String>,
     #[serde(default)]
     reserved_keyword_remaps: BTreeMap<String, String>,
-    #[serde(default)]
-    model_name_remaps: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,12 +116,7 @@ impl Strategy {
         if matches!(language, "python" | "typescript" | "rust")
             || (language == "java" && crate::settings::java_entities(settings))
         {
-            let mut strategy = Self::new(language)?;
-            if language == "python" && settings["sql"].is_object() {
-                // Python SQL models keep their original class and module names.
-                strategy.naming_strategy.model_name_remaps.clear();
-            }
-            return Ok(strategy);
+            return Self::new(language);
         }
         if settings["enableExternalTemplates"] != true {
             return Err(format!(
@@ -212,15 +205,8 @@ impl Strategy {
             .unwrap_or(result)
     }
 
-    fn model_name<'a>(&'a self, input: &'a str) -> &'a str {
-        self.naming_strategy
-            .model_name_remaps
-            .get(input)
-            .map_or(input, String::as_str)
-    }
-
     pub fn class(&self, input: &str) -> String {
-        self.format(&self.naming_strategy.class_names, self.model_name(input))
+        self.format(&self.naming_strategy.class_names, input)
     }
     pub fn member(&self, input: &str) -> String {
         self.format(&self.naming_strategy.value_names, input)
@@ -232,7 +218,7 @@ impl Strategy {
         self.format(&self.naming_strategy.constant_names, input)
     }
     pub fn file(&self, input: &str) -> String {
-        self.format(&self.naming_strategy.file_names, self.model_name(input))
+        self.format(&self.naming_strategy.file_names, input)
     }
     pub fn separator(&self) -> &str {
         &self.naming_strategy.package_separator
@@ -355,12 +341,6 @@ mod tests {
         let py = Strategy::new("python").unwrap();
         assert_eq!(py.member("id"), "id_");
         assert_eq!(py.file("id"), "id.py");
-        assert_eq!(py.class("__name__"), "Model__name__");
-        assert_eq!(py.class("__annotations__"), "Model__annotations__");
-        assert_eq!(py.class("__empty__"), "__empty__");
-        assert_eq!(py.function("__name__"), "__name__");
-        assert_eq!(py.file("__name__"), "model__name__.py");
-        assert_eq!(py.file("__path__"), "model__path__.py");
         assert_eq!(py.function("_HTTP2Request"), "_http2_request");
         assert_eq!(
             Strategy::new("typescript").unwrap().file("HTTPAuth"),

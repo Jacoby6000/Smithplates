@@ -445,17 +445,14 @@ fn response_bindings<'a>(
     validators: &'a BTreeMap<&str, Validator>,
     empty_map: &str,
 ) -> Result<Vec<ResponseBinding<'a>>, String> {
-    let service_errors = response::errors(v, v.shape(v.service))?;
     let mut first = BTreeMap::new();
     let mut bindings = Vec::new();
     for op in parsed {
-        // Match the operation registry's full wire contract and the typed decoder.
-        let variants = response::variants(v, op.id, v.shape(op.id), false, &service_errors)?;
+        // Error IDs already include service errors in registry order.
         let key = (
-            variants,
+            response::success(v, op.output, op.status, op.ws)?,
             op.response.map(|b| b.streaming),
-            op.empty_response(),
-            op.success,
+            op.extra_204(),
             &op.errors,
         );
         let method = op.method.as_str();

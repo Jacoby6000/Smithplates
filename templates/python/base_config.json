@@ -4,18 +4,6 @@
     "fileNames": { "style": "snake_case", "suffix": ".py" },
     "packageSeparator": ".",
     "classNames": { "style": "unchanged" },
-    "modelNameRemaps": {
-      "__annotations__": "Model__annotations__",
-      "__builtins__": "Model__builtins__",
-      "__cached__": "Model__cached__",
-      "__doc__": "Model__doc__",
-      "__file__": "Model__file__",
-      "__loader__": "Model__loader__",
-      "__name__": "Model__name__",
-      "__package__": "Model__package__",
-      "__path__": "Model__path__",
-      "__spec__": "Model__spec__"
-    },
     "packageNames": { "style": "unchanged" },
     "valueNames": { "style": "snake_case" },
     "constantNames": { "style": "screaming_snake_case" },

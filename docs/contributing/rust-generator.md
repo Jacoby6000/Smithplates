@@ -29,12 +29,17 @@ HTTP failures with sync and async `MockTransport` clients. The operation's `Resp
 uses the same return types as the method, excluding the streaming iterator
 handled by the transport. Each model validator must satisfy that binding's
 return type under strict mypy. Typed and dynamic parsers share one validator
-mapping per model. Operations reuse the first typed binding when the full
-`py_bindings::response::variants` list, blob handling and return types match.
+mapping per model. Operations share a typed binding when the success variant
+(including headers), blob handling, extra 204 and ordered error IDs match.
+The client reuses `py_bindings::response::success` without rebuilding errors.
 `py_bindings::response_key` uses the Smithy name except
 for `__empty__`, which needs its full shape ID to distinguish it from `None`.
-The test checks reverse lookup with and without 204 and exercises model names
-that overlap module attributes, the public parser, binding class and exception.
+The test checks reverse lookup with and without 204 and exercises names that
+overlap the public parser, binding class and exception. A separate
+[runtime check](../../rust/generator/tests/module_names.py) covers FastAPI,
+OpenAPI and both clients for models named `__name__` and `__file__`. Mypy
+predefines those names in the model modules. `client_response.py` aliases
+the imports locally so the models keep their original names and paths.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 

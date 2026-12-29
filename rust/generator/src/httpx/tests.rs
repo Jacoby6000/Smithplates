@@ -162,6 +162,17 @@ fn aliases_share_decoder_fields_with_external_pages() -> Result<(), String> {
 }
 
 #[test]
+fn unit_bindings_distinguish_an_extra_204() {
+    let mut shapes = shapes();
+    shapes["example#Submit"]["output"] = json!({"target":"smithy.api#Unit"});
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    shapes["example#Upload"]["traits"]["smithplates.codegen.http#emptySuccess"] = json!({});
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains(r#"submit_binding = _bind("submit", _empty)"#));
+    assert!(response.contains(r#"upload_binding = _bind("upload", _empty)"#));
+}
+
+#[test]
 fn typed_blob_aliases_require_matching_static_headers() {
     let mut shapes = shapes();
     shapes["example#Result"] = json!({"type":"structure", "members":{

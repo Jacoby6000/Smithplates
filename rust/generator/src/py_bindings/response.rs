@@ -226,7 +226,7 @@ fn resolve(
     })
 }
 
-pub(crate) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String> {
+pub(super) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
     for error in owner["errors"].as_array().into_iter().flatten() {
@@ -255,7 +255,16 @@ pub(crate) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String
     Ok(result)
 }
 
-pub(crate) fn variants(
+pub(crate) fn success(
+    v: &View<'_>,
+    output: Option<&str>,
+    status: u64,
+    websocket: bool,
+) -> Result<Variant, String> {
+    resolve(v, output.unwrap_or(UNIT), status, false, websocket)
+}
+
+pub(super) fn variants(
     v: &View<'_>,
     id: &str,
     op: &Value,
@@ -271,8 +280,8 @@ pub(crate) fn variants(
             .ok_or_else(|| format!("{id}: invalid HTTP status {code}"))?,
         None => 200,
     };
-    let output = op["output"]["target"].as_str().unwrap_or(UNIT);
-    let mut variants = vec![resolve(v, output, status, false, websocket)?];
+    let output = op["output"]["target"].as_str();
+    let mut variants = vec![success(v, output, status, websocket)?];
     variants.extend(errors(v, op)?);
     if v.role == "client" {
         variants.extend_from_slice(service_errors);
