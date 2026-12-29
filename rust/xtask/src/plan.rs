@@ -153,7 +153,9 @@ impl Plan {
             match task {
                 Generator(Action::Lint) => tools.extend(["rustfmt", "cargo-clippy"]),
                 Generator(Action::Test) | BuildCli => (),
-                Project => tools.extend(["bash", "git", "python3", "java", "coursier", "jq"]),
+                Project => {
+                    tools.extend(["bash", "git", "python3", "java", "javac", "coursier", "jq"])
+                }
                 Compare(pattern) => {
                     tools.extend(["diff", "sha256sum", "find", "sort"]);
                     if pattern == "*" || pattern.starts_with("python/") {
@@ -182,7 +184,12 @@ impl Plan {
                         tools.insert("curl");
                     }
                 }
-                Example(action, lang) => language_tools(&mut tools, lang, *action == Action::Test),
+                Example(action, lang) => {
+                    language_tools(&mut tools, lang, *action == Action::Test);
+                    if *lang == "typescript" {
+                        tools.insert("npx");
+                    }
+                }
             }
         }
         tools
@@ -198,11 +205,16 @@ fn language_tools(tools: &mut BTreeSet<&'static str>, lang: &str, test: bool) {
                 tools.insert("docker");
             }
         }
-        "typescript" => tools.extend(["node", "npm", "npx"]),
+        "typescript" => tools.extend(["node", "npm"]),
         "java" => {
             tools.insert("javac");
         }
-        "rust" => tools.extend(["rustfmt", "cargo-clippy"]),
+        "rust" => tools.extend([
+            "client/rustc",
+            "client/rustfmt",
+            "client/cargo-clippy",
+            "client/cargo",
+        ]),
         _ => unreachable!("unknown harness {lang}"),
     };
 }

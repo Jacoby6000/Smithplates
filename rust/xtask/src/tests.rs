@@ -92,6 +92,15 @@ fn sql_filters_compare_every_dialect_then_run_tracked_tests() {
 }
 
 #[test]
+fn check_tools_in_the_selected_project() {
+    let tools = plan("--target typescript").tools();
+    assert!(!tools.contains("npx"));
+    assert!(tools.contains("javac"));
+    assert!(plan("--target examples/typescript").tools().contains("npx"));
+    assert!(plan("--target rust").tools().contains("client/rustfmt"));
+}
+
+#[test]
 fn focused_language_selection() {
     assert_eq!(
         plan("lint --target templates").tasks,
