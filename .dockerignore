@@ -4,3 +4,4 @@
 !flake.nix
 !flake.lock
 !rust/rust-toolchain.toml
+!scripts/lib/smithy-version

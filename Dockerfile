@@ -12,6 +12,7 @@ RUN mkdir -p /etc/nix && \
 WORKDIR /smithystache-shell
 COPY flake.nix flake.lock ./
 COPY rust/rust-toolchain.toml rust/
+COPY scripts/lib/smithy-version scripts/lib/
 
 # Python wheels such as Ruff expect the system ELF loader on amd64 and arm64.
 RUN nix develop --accept-flake-config -c bash -euc '\

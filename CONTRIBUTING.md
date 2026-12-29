@@ -54,6 +54,13 @@ versus expected output. If callers must change, explain how to
 
 ## Tools by target
 
+Set `SMITHYSTACHE_VALIDATE_BACKEND=nix` or `SMITHYSTACHE_VALIDATE_BACKEND=docker`
+to run `./validate` in the development shell. For image changes, run
+`bash scripts/tests/docker-image-cache.sh` with Git and Bash, then
+`bash scripts/tests/docker-dev-shell.sh` with Nix and Docker to compare tool
+versions. The first Docker run builds the image. Linked worktrees use a
+temporary read-only copy of the current Git index and HEAD in the container.
+
 Use local tools on `PATH`. For repository scripts use Bash 4+, Git and GNU
 utilities including `find`, `tar`, `realpath` and `sha256sum`.
 Language validation builds the generator and compares golden files first.

@@ -6,7 +6,8 @@ SMITHYSTACHE_DOCKER_PLATFORM="${SMITHYSTACHE_DOCKER_PLATFORM:-linux/amd64}"
 smithystache_docker_image_input_hash() {
   {
     printf '%s\n' "$SMITHYSTACHE_DOCKER_PLATFORM"
-    sha256sum Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml scripts/lib/docker-image.sh
+    sha256sum Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml \
+      scripts/lib/docker-image.sh scripts/lib/smithy-version
   } | sha256sum | cut -d ' ' -f1
 }
 

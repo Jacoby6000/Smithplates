@@ -9,6 +9,7 @@ mkdir -p "$ROOT"/{rust,scripts/lib,scripts/tests} "$tmp/bin"
 cd "$ROOT"
 cp "$source_root"/{Dockerfile,.dockerignore,flake.nix,flake.lock} .
 cp "$source_root/rust/rust-toolchain.toml" rust/
+cp "$source_root/scripts/lib/smithy-version" scripts/lib/
 cp "$source_root"/scripts/lib/{docker-image,dev-shell-fingerprint}.sh scripts/lib/
 cp "$source_root/scripts/tests/docker-dev-shell.sh" scripts/tests/
 unset -f docker nix
@@ -92,7 +93,7 @@ printf '%s\n' "${run[@]}" -v "$ROOT:/smithystache" -w /smithystache "$FAKE_ID" .
 if fault=run smithystache_docker_run -- ./validate; then exit 1; else [[ $? == 23 ]]; fi
 echo "PASS verified reuse and command forwarding by immutable ID"
 
-for input in Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml scripts/lib/docker-image.sh; do
+for input in Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml scripts/lib/{docker-image.sh,smithy-version}; do
   echo '# changed' >> "$input"
   rebuild
 done
