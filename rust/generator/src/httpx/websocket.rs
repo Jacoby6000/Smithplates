@@ -74,7 +74,7 @@ pub(super) fn client<'a>(
     let mut fw = Framework::default();
     let mut ops = Vec::new();
     for op in sockets.clone() {
-        let class = v.strategy.class(op.name);
+        let class = v.strategy.base_class(op.name);
         let input = match op.body {
             Body::Document => Some(op.input),
             Body::Nested => Some(target(op.members[0].field)),

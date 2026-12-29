@@ -40,11 +40,13 @@ The client reuses `py_bindings::response::success` without rebuilding errors.
 `py_bindings::response_key` uses the Smithy name except
 for `__empty__`, which needs its full shape ID to distinguish it from `None`.
 The test checks reverse lookup with and without 204 and exercises names that
-overlap the public parser, binding class and exception. A separate
-[runtime check](../../rust/generator/tests/module_names.py) covers FastAPI,
-OpenAPI and both clients for models named `__name__` and `__file__`. Mypy
-predefines those names in the model modules. `client_response.py` aliases
-the imports locally so the models keep their original names and paths.
+overlap the public parser, binding class and exception. It also checks
+`Files` and `Search` with strict mypy, compares filtered client output and
+[exercises FastAPI and OpenAPI](../../rust/generator/tests/module_names.py).
+`Strategy::python_http` reserves model classes across the full projection
+before filtering. Use `class` for [HTTP model imports](../usage/http-plugin.md#python-model-imports)
+and annotations, `base_class` for non-model declarations and the Smithy
+name for response keys. SQL uses the unmodified language strategy.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 

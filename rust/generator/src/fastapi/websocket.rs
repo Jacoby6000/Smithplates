@@ -61,11 +61,11 @@ crate::expose!(WebSockets<'_> {
 
 fn input(v: &View<'_>, op: &Operation<'_>) -> String {
     match op.body {
-        Body::Members => format!("{}InputMessage", v.strategy.class(name(op.id))),
+        Body::Members => format!("{}InputMessage", v.strategy.base_class(name(op.id))),
         Body::Empty => String::new(),
         _ => op
             .document()
-            .map(|(_, id)| name(id).to_owned())
+            .map(|(_, id)| v.strategy.class(name(id)))
             .unwrap_or_default(),
     }
 }

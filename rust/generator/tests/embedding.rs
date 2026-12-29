@@ -223,7 +223,7 @@ fn python_http_escapes_path_modules_with_a_model_package_override() {
 }
 
 #[test]
-fn python_sql_and_http_keep_enum_names() {
+fn python_http_class_remapping_preserves_sql_output() {
     let mut input = sql_and_http_model();
     input["shapes"]["sample#__file__"] = json!({"type":"enum","members":{
         "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
@@ -253,7 +253,7 @@ fn python_sql_and_http_keep_enum_names() {
     assert!(
         std::str::from_utf8(model)
             .unwrap()
-            .contains("class __file__(StrEnum):")
+            .contains("class Model__file__(StrEnum):")
     );
 }
 

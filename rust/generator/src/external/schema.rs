@@ -325,7 +325,7 @@ pub(super) fn property(base: Term, key: &str) -> Result<Term> {
             Data::text(if d.field().kind == "structure" {
                 v.strategy.member(d.id())
             } else {
-                v.strategy.class(d.id())
+                v.strategy.base_class(d.id())
             })
         }),
         (Field, "smithy_name") => base.map(Text, |d| Data::text(d.id())),

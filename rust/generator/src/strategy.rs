@@ -105,7 +105,9 @@ pub struct Strategy {
     naming_strategy: Naming,
     type_syntax: Syntax,
     #[serde(skip)]
-    file_remaps: BTreeMap<String, String>,
+    model_classes: BTreeMap<String, String>,
+    #[serde(skip)]
+    path_module: Option<String>,
 }
 
 impl Strategy {
@@ -156,21 +158,40 @@ impl Strategy {
 
     pub(crate) fn python_http(model: &Value) -> Result<Self, String> {
         let mut strategy = Self::new("python")?;
-        // Importing __path__.py replaces the parent package's search path.
-        // Reserve filenames before filtering so separate outputs agree.
-        let files: BTreeSet<_> = model["shapes"]
-            .as_object()
-            .ok_or("missing shapes")?
+        let shapes = model["shapes"].as_object().ok_or("missing shapes")?;
+        if !shapes
             .keys()
-            .map(|id| strategy.file(name(id)))
-            .collect();
+            .map(|id| name(id))
+            .any(|s| matches!(s, "__name__" | "__file__") || s.eq_ignore_ascii_case("__path__"))
+        {
+            return Ok(strategy);
+        }
+        // Reserve both classes and modules before applying service filters.
+        let mut classes = BTreeSet::new();
+        let mut files = BTreeSet::new();
+        for (id, shape) in shapes {
+            if matches!(
+                shape["type"].as_str(),
+                Some("structure" | "union" | "enum" | "intEnum")
+            ) {
+                classes.insert(strategy.base_class(name(id)));
+                files.insert(strategy.base_file(name(id)));
+            }
+        }
+        for key in ["__name__", "__file__"] {
+            if classes.contains(key) {
+                let class = crate::py_models::fresh_avoiding(format!("Model{key}"), |s| {
+                    classes.contains(s)
+                });
+                strategy.model_classes.insert(key.into(), class);
+            }
+        }
+        // Importing __path__.py replaces the package's search path.
         if files.contains("__path__.py") {
             let stem = crate::py_models::fresh_avoiding("model__path__".into(), |stem| {
                 files.contains(&format!("{stem}.py"))
             });
-            strategy
-                .file_remaps
-                .insert("__path__.py".into(), format!("{stem}.py"));
+            strategy.path_module = Some(format!("{stem}.py"));
         }
         Ok(strategy)
     }
@@ -228,7 +249,15 @@ impl Strategy {
             .unwrap_or(result)
     }
 
+    /// Model class name, including any projection-specific collision resolution.
     pub fn class(&self, input: &str) -> String {
+        self.model_classes
+            .get(input)
+            .cloned()
+            .unwrap_or_else(|| self.base_class(input))
+    }
+    /// Services, operations and members use only the configured convention.
+    pub(crate) fn base_class(&self, input: &str) -> String {
         self.format(&self.naming_strategy.class_names, input)
     }
     pub fn member(&self, input: &str) -> String {
@@ -241,8 +270,16 @@ impl Strategy {
         self.format(&self.naming_strategy.constant_names, input)
     }
     pub fn file(&self, input: &str) -> String {
-        let file = self.format(&self.naming_strategy.file_names, input);
-        self.file_remaps.get(&file).cloned().unwrap_or(file)
+        let file = self.base_file(input);
+        if file == "__path__.py"
+            && let Some(module) = &self.path_module
+        {
+            return module.clone();
+        }
+        file
+    }
+    pub(crate) fn base_file(&self, input: &str) -> String {
+        self.format(&self.naming_strategy.file_names, input)
     }
     pub fn separator(&self) -> &str {
         &self.naming_strategy.package_separator

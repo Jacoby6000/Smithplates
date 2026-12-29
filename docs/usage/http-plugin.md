@@ -441,6 +441,21 @@ to `model__path__.py`, the generator adds underscores before `.py` until
 the filename is free. It checks the full projection before applying output
 filters. Remove any old `__path__.py`; importing it breaks nested imports.
 
+For Smithy shapes named `__name__` or `__file__`, regenerate models, clients
+and servers together. Update your imports to use `Model__name__` and
+`Model__file__` so the classes don't shadow Python module attributes.
+Module paths, wire keys, response lookup and SQL output stay unchanged.
+
+Smithplates appends `_` until the class name is free across all model
+namespaces in the projection, before applying output filters. For example,
+if `Model__file__` already exists, use these imports:
+
+```python
+from generated.sample.__name__ import Model__name__ as Name
+from generated.sample.__file__ import Model__file___ as File
+from generated.sample.model__file__ import Model__file__
+```
+
 ## Generated server output
 
 Paths start at `--output` or the Smithy alias directory (for example

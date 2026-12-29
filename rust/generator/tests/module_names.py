@@ -4,12 +4,12 @@ import asyncio
 import sys
 
 from fastapi import FastAPI
-from generated.filters.__file__ import __file__ as Status
+from generated.filters.__file__ import Model__file___ as Status
 from generated.filters.find_output import FindOutput
 from generated.filters.search import app_factory as search
 from generated.filters.search.client.files_client import FilesApiClient as Search
-from generated.sample.__file__ import __file__ as File
-from generated.sample.__name__ import __name__ as Name
+from generated.sample.__file__ import Model__file___ as File
+from generated.sample.__name__ import Model__name__ as Name
 from generated.sample.files import app_factory as files
 from generated.sample.files.client import client_response
 from generated.sample.files.client.files_client import FilesApiClient
@@ -32,7 +32,7 @@ class Service:
         return Name(count=2)
 
     async def find(self, status: Status) -> FindOutput:
-        assert status is Status.OPEN
+        assert isinstance(status, Status)
         return FindOutput(label=status.value)
 
 
@@ -44,7 +44,10 @@ async def check() -> None:
     files.configure_services(app, files.ApiServices(service, service))
     assert set(app.openapi()["paths"]) == {"/files", "/name"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app)) as client:
-        assert await FilesApiClient(client, url).read() == await service.read()
+        file = await FilesApiClient(client, url).read()
+        assert file == await service.read()
+        assert isinstance(file.other, Model__file__) and file.other.label == "abc"
+        assert client_response.read_binding.operation.variant_for(file).type_name == "__file__"
         assert await MetadataApiClient(client, url).get_name() == await service.get_name()
         response = await client.get(url + "/name")
         operation = client_response.get_name_binding.operation
@@ -61,9 +64,11 @@ async def check() -> None:
 
     app = FastAPI()
     search.configure_services(app, search.ApiServices(service))
-    assert app.openapi()["paths"]["/find"]["get"]["parameters"][0]["name"] == "status"
+    parameter = app.openapi()["paths"]["/find"]["get"]["parameters"][0]
+    assert parameter["name"] == "status" and parameter["schema"]["default"] == "closed"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app)) as client:
         assert await Search(client, url).find(Status.OPEN) == FindOutput(label="open")
+        assert (await client.get(url + "/find")).json() == {"label": "closed"}
 
 
 asyncio.run(check())
