@@ -75,8 +75,9 @@ uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/test_manifest.py
 uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/package.py --verify --manifest
 ```
 
-After a successful build, [verify the standalone files](#verify-standalone-files)
-with `dist="$PWD/rust/target/dist"`. On failure, check the first failed
+After either build, [verify the standalone files](#verify-standalone-files)
+with `dist="$PWD/rust/target/dist"`. Check the executable manifest only
+if you built with `--manifest`. On failure, check the first failed
 step, not just the presence of archives left by earlier runs:
 
 | Failure | Where to look |
@@ -173,12 +174,20 @@ check the version, target, filenames, sizes and SHA-256 digests. Replace
 
 ```sh
 python3 scripts/rust-dist/assets.py "$dist" 0.1.0 x86_64-unknown-linux-gnu
+```
+
+Require `Standalone CLI and five IDLs verified.` For a local `--verify`
+build without `--manifest`, skip to installation below.
+
+For a **Rust distribution** download or a local `--verify --manifest`
+build, also run this check. A missing manifest is an error in either case:
+
+```sh
 uv run --no-project --with jsonschema==4.26.0 scripts/rust-dist/manifest.py \
   "$dist" 0.1.0 x86_64-unknown-linux-gnu
 ```
 
-Require `Standalone CLI and five IDLs verified.` and
-`Manifest, CLI and five IDLs verified.` before running the executable.
+Require `Manifest, CLI and five IDLs verified.` before running the executable.
 To restore execute permission and install only the verified files, run
 from an empty test project in the same shell:
 
