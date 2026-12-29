@@ -8,7 +8,7 @@ git init -q "$work"
 python=language-test-harnesses/python
 typescript=language-test-harnesses/typescript
 cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
-  example/scripts/python/{run-linters.sh,lib/common.sh} \
+  example/scripts/python/{run-linters.sh,lib/common.sh} example/scripts/typescript/run-*.sh \
   scripts/lib/typescript.sh validate rust/.cargo/config.toml rust/rust-toolchain.toml \
   scripts/lib/smithy-version rust/xtask/{Cargo.toml,Cargo.lock,usage.txt,src/*.rs} "$work"
 cd "$work"
@@ -128,6 +128,15 @@ touch "$fixture/tsconfig.json"
 expect_failure 'no TypeScript tests' "$typescript/run-tests.sh"
 touch "$fixture/demo.test.ts"
 "$typescript/run-tests.sh"
+example=example/scripts/typescript/run-tests.sh
+expect_failure 'no TypeScript files' "$example"
+mkdir -p example/typescript/{src/generated,tests}
+touch example/typescript/src/generated/demo.ts
+expect_failure 'tests/*.test.ts' "$example"
+touch example/typescript/tests/demo.test.ts
+"$example"
+printf '#!/bin/sh\necho "compiler failed" >&2\nexit 1\n' >"$modules/.bin/tsc"
+expect_failure 'compiler failed' "$example"
 echo 'PASS TypeScript fixture and test discovery'
 
 for project in python typescript; do

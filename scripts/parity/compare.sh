@@ -157,3 +157,5 @@ if (( total == 0 )); then
 fi
 echo "$failed failed out of $total"
 (( failed == 0 ))
+# The generator status and an empty diff can both exist before comparison finishes.
+: > "$report/passed"

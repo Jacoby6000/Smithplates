@@ -58,9 +58,12 @@ stage() {
     [[ $key != python/http-additional-templates-path-collision ]] || continue
     run="$report/$key"
     destination="$work/$case_dir/expected"
-    if [[ ! -f $run/status || $(< "$run/status") != 0 || ! -d $run/output ||
-          ( $language == rust && -s $run/diff ) ]]; then
+    if [[ ! -f $run/status || $(< "$run/status") != 0 || ! -d $run/output ]]; then
       echo "Missing or failed generation: $key" >&2
+      return 1
+    fi
+    if [[ $language == rust && ( ! -f $report/passed || ! -f $run/diff || -s $run/diff ) ]]; then
+      echo "Incomplete or failed comparison: $key. Rerun ./validate --target rust" >&2
       return 1
     fi
     if [[ -n $(find "$run/output" ! -type d ! -type f -print -quit) ]]; then

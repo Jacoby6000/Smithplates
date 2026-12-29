@@ -5,14 +5,15 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-mkdir -p bin example/python-otel language-test-harnesses/python-otel templates
+mkdir -p bin example/python-otel language-test-harnesses/{python-otel,rust} templates
 cp -R "$root/scripts" .
 cp -R "$root"/example/python-otel/{model,smithy-build.json.template} example/python-otel/
 cp "$root/language-test-harnesses/python-otel/run-tests.sh" language-test-harnesses/python-otel/
-cp -R "$root/templates/java" templates/
+cp -R "$root"/templates/{java,rust} templates/
+cp "$root"/language-test-harnesses/rust/run-*.sh language-test-harnesses/rust/
 ln -s "$root/templates/python" templates/python
 git init -q
-git add language-test-harnesses templates/java
+git add language-test-harnesses templates/{java,rust}
 
 cat > bin/smithy <<'SH'
 #!/usr/bin/env bash
@@ -32,7 +33,7 @@ cat > bin/smithplates <<'SH'
 set -eu
 [[ $1 == --settings && -s $2 && $3 == --output ]]
 if [[ $2 == rust/target/fixtures/* ]]; then
-  cp -R templates/java/tests/sql-entities/expected/. "$4/"
+  cp -R "$FIXTURE/expected/." "$4/"
 else
   grep -Fxq projected
   destination="$4/src/generated/smithplates/codegen"
@@ -75,7 +76,7 @@ compare="$work/scripts/parity/compare.sh"
 input=rust/target/fixtures/java/sql-entities
 mkdir -p "$input"
 echo '{}' | tee "$input/model.json" > "$input/settings.json"
-(cd bin && "$compare" --report-dir 'new report' 'java/sql-*')
+(cd bin && FIXTURE=templates/java/tests/sql-entities "$compare" --report-dir 'new report' 'java/sql-*')
 report="$work/bin/new report"
 [[ $(< "$report/java/sql-entities/status") == 0 ]]
 ln -s "$report" link
@@ -107,4 +108,33 @@ done
 SMITHPLATES_OTEL_VARIANT=invalid reject scripts/build-python-otel.sh
 SMITHY_BIN=false reject scripts/build-python-otel.sh
 grep -q 'expected Java Smithy CLI' failure.log
+
+key=rust/http-json-client-api
+mkdir -p rust/target/fixtures/rust
+cp -R "$input" "rust/target/fixtures/$key"
+ln -s "$(type -P true)" bin/rustfmt
+FIXTURE=templates/rust/tests/http-json-client-api "$compare" --report-dir rust-report "$key"
+rm bin/cargo
+cat > bin/cargo <<'SH'
+#!/bin/sh
+echo "$*" >> "$SMITHY_ROOT_DIR/cargo.log"
+SH
+chmod +x bin/cargo
+runner=scripts/parity/run-harnesses.sh
+SMITHY_ROOT_DIR="$work" reject language-test-harnesses/rust/run-tests.sh
+"$runner" rust-report rust
+[[ $(<cargo.log) == $'fmt --check\nclippy --locked --all-targets -- -D warnings\ncheck --locked\ntest --locked' ]]
+rm cargo.log
+run=rust-report/$key
+for file in rust-report/passed "$run/diff" "$run/status" "$run/output/src/generated/example/client.rs"; do
+  mv "$file" saved
+  reject "$runner" rust-report rust
+  mv saved "$file"
+done
+echo mismatch > "$run/diff"
+reject "$runner" rust-report rust
+: > "$run/diff"
+echo 1 > "$run/status"
+reject "$runner" rust-report rust
+[[ ! -e cargo.log ]]
 echo 'Comparison reports, Smithy resolution and telemetry variants passed.'

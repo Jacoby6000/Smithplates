@@ -144,8 +144,10 @@ Keep both the `Report:` and `Harness:` paths.
 | `rust` | One isolated crate checks the staged module with rustfmt, Clippy and `cargo check --locked`, then runs the loopback suite once with `cargo test --locked`. |
 | `python-otel` | No comparator fixture. [build-telemetry.sh](../../scripts/parity/build-telemetry.sh) projects `example/python-otel/model` with Smithy CLI 1.71.0 and all five IDLs. It runs the selected CLI per variant, checks helpers against bundled bytes, then runs API-only and SDK tests. Default CLI: `rust/target/debug/smithplates`. |
 
-If staging fails, check for missing or failed reports, unsafe files,
-incomplete Rust modules and missing derived SQL tests. Otherwise inspect
+Rust replay requires the `passed` file written after a successful comparison.
+For older or interrupted reports, rerun `./validate --target rust`.
+If staging fails, check for unsafe files, incomplete Rust modules and
+missing derived SQL tests. Otherwise inspect
 `logs/<language>-run-tests.log` and, for Python, TypeScript and Rust,
 `logs/<language>-run-linters.log`. Require both comparator and harness exit
 zero. The harness skips the collision case and does not check byte parity.
