@@ -1,0 +1,8 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The source distribution ships the generator and traits workspace on its own.
+[workspace]

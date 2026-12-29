@@ -36,6 +36,12 @@ preserve every file. Cargo also exits successfully for **zero** matches.
    and [run the result](docs/contributing/integration-tests.md). Check the
    [compatibility baseline](docs/contributing/rust-parity.md) before editing expected files.
 
+From `rust/`, preview the steps with `cargo xtask plan --target python`
+or check required commands with `cargo xtask doctor --target python`.
+`doctor` checks executable versions. It does not start Docker or install
+packages. The [task runner](rust/xtask/) has its own workspace and lockfile.
+Run its tests with `cargo test --locked --manifest-path xtask/Cargo.toml`.
+
 ## Propose a change
 
 Check [support and limitations](docs/usage/support.md) and the [changelog](CHANGELOG.md).
