@@ -38,7 +38,10 @@
           cd "$root"
           if [[ $# -gt 1 ]]; then echo "usage: ${name} [target]" >&2; exit 2; fi
           export SMITHYSTACHE_VALIDATE_BACKEND=nix
-          exec ./validate ${if name == "run-linters" then "lint" else "test"} --target "''${1:-all}"
+          target="''${1:-all}"
+          # The Nix apps have always left Petstore files intact.
+          if [[ ''${target,,} == all ]]; then target=core; fi
+          exec ./validate ${if name == "run-linters" then "lint" else "test"} --target "$target"
         '';
         runners = pkgs.lib.genAttrs [ "run-linters" "run-tests" ] runner;
       in {

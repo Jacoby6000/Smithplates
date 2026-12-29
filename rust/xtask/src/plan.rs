@@ -9,6 +9,7 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     All,
+    Core,
     Generator,
     Templates,
     Python,
@@ -22,6 +23,7 @@ impl Target {
     pub fn parse(name: &str) -> Result<Self, String> {
         Ok(match name.to_ascii_lowercase().as_str() {
             "all" => Self::All,
+            "core" => Self::Core,
             "generator" | "plugin" => Self::Generator,
             "templates" => Self::Templates,
             "python" => Self::Python,
@@ -104,11 +106,11 @@ impl Plan {
         use Target::*;
         let mut plan = Self::default();
         for &action in actions {
-            if matches!(target, All | Generator) {
+            if matches!(target, All | Core | Generator) {
                 plan.tasks.push(Task::Generator(action));
             }
             let (pattern, languages): (_, &'static [&str]) = match target {
-                All | Templates => (
+                All | Core | Templates => (
                     "*",
                     &["java", "python", "typescript", "rust", "python-otel"],
                 ),

@@ -32,6 +32,8 @@ Use `cargo xtask doctor --target python` to check the commands on `PATH`.
 The default backend uses local tools. Set `SMITHYSTACHE_VALIDATE_BACKEND`
 to `nix` or `docker` to run `./validate` in that environment. Only database
 and telemetry testing that needs PostgreSQL requests the Docker socket.
+`nix run .#run-linters` and `nix run .#run-tests` default to `--target core`,
+which checks the generator and fixtures without rebuilding examples.
 
 From `rust/`, `cargo xtask golden 'python/sql-enums'` compares one fixture.
 `cargo xtask examples build python` regenerates a project; `cargo xtask examples

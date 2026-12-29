@@ -41,6 +41,19 @@ fn normalize_actions_and_keep_first_occurrence_order() {
 }
 
 #[test]
+fn nix_default_covers_the_workspace_and_fixtures_without_writing_examples() {
+    let core = plan("--target core");
+    assert!(core.tasks.contains(&Generator(Test)));
+    assert!(core.tasks.iter().any(|task| matches!(task, Fresh(_))));
+    assert!(
+        !core
+            .tasks
+            .iter()
+            .any(|task| matches!(task, BuildExample(_) | Example(..)))
+    );
+}
+
+#[test]
 fn full_plan_builds_once_and_runs_lint_on_fresh_files() {
     let plan = plan("");
     assert_eq!(
