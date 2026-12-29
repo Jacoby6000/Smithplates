@@ -17,7 +17,7 @@ reads just `petstore/api/` and the HTTP traits.
 The [Python adapter](../python/src/server/repository_service.py) translates
 between namespaces. These five files are [pinned compatibility inputs](../../docs/contributing/rust-parity.md),
 not generated output. Copy them to your own project to experiment. To check
-the references without building, run `python3 scripts/rust-parity/audit-baseline.py`
+the references without building, run `python3 scripts/parity/audit-baseline.py`
 from the repository root with Git and Python 3. Expect `Verified v0.12.1
 references`; investigate any changed or missing tree before rebuilding.
 

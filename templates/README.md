@@ -37,11 +37,11 @@ pattern to compare every fixture. To execute the generated code too, use
 | [TypeScript](typescript/tests/) | `'typescript/*'` | Fetch, Axios and WebSocket clients |
 | [Rust](rust/tests/) | `'rust/http-json-client-api'` | Async reqwest client and serde models |
 
-The script builds the local CLI. [Projection](../scripts/rust-parity/project.sh)
+The script builds the local CLI. [Projection](../scripts/parity/project.sh)
 audits the pinned references and assembles **all** `smithy/` models with the
 bundled traits, extracting `plugins.smithplates` from each `smithy-build.json`.
 The quoted glob limits generation and comparison, not projection. The
-[fixture assembler](../scripts/rust-parity/Project.java) disables Smithy
+[fixture assembler](../scripts/parity/Project.java) disables Smithy
 validation for historical cases. Use the [examples](../example/) for
 consumer builds.
 
@@ -52,7 +52,7 @@ Find the printed `Report:` directory. Open `<language>/<fixture>/` there:
 1. Check `status` and `stderr` for generation errors. The [Python collision
    case](python/tests/README.md#consumer-decks) deliberately fails.
 2. Compare `expected.paths` with `actual.paths` for missing or extra files.
-   The [comparator](../scripts/rust-parity/compare.sh) reads the expected
+   The [comparator](../scripts/parity/compare.sh) reads the expected
    path list from Git, not every file on disk.
 3. Read `diff` beside `output/`. Python runs Ruff fixes and formatting;
    Rust runs rustfmt. For formatter failures check `format.log`. Java and

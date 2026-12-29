@@ -226,7 +226,7 @@ Check name collisions across entries sharing a source root.
 
 From the repository root, run `./scripts/run-template-golden-tests.sh 'java/*'`.
 Then pass the printed `Report:` directory as the first argument to
-`scripts/rust-parity/run-harnesses.sh`, followed by `java`. The
+`scripts/parity/run-harnesses.sh`, followed by `java`. The
 [Java harness](../../language-test-harnesses/java/) compiles fresh classes
 with `javac --release 17` and Jakarta Persistence 3.2, then checks mappings,
 keys and callbacks. It doesn't check live [JDBC bindings](../usage/java-jpa.md#use-the-entities).

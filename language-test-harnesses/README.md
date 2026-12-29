@@ -34,7 +34,7 @@ fresh generation.
 
 1. Find `Report:` in the output. Expect `0 failed out of …`. For a failed
    comparison, open `<language>/<fixture>/diff` and `stderr` there.
-2. Find `Harness:`. The [runner](../scripts/rust-parity/run-harnesses.sh)
+2. Find `Harness:`. The [runner](../scripts/parity/run-harnesses.sh)
    copies tracked harnesses and case tests to an isolated directory under
    `rust/target/rust-parity/`. It fills the staged `expected/` directories
    from the report's `output/` trees. It doesn't replace checkout fixtures.
@@ -47,13 +47,13 @@ To repeat tests without another comparison, set `REPORT` to the directory
 printed after `Report:`. For example, after a full TypeScript comparison:
 
 ```bash
-./scripts/rust-parity/run-harnesses.sh "$REPORT" typescript
+./scripts/parity/run-harnesses.sh "$REPORT" typescript
 ```
 
 Use a complete report for each selected language, not a single-case run.
 The expected path collision is excluded. The `python` validation target
 also runs telemetry. Unlike the other harnesses, the
-[staged build](../scripts/rust-parity/build-telemetry.sh) generates its
+[staged build](../scripts/parity/build-telemetry.sh) generates its
 own variants from the [demo model](../example/python-otel/model/) and checks
 helper bytes before testing. See [fixture parity](../docs/contributing/rust-parity.md)
 for the historical references and reviewed differences.

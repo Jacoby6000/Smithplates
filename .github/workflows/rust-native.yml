@@ -5,7 +5,7 @@ on:
     paths:
       - .github/workflows/rust-native.yml
       - .github/workflows/rust-distribution.yml
-      - scripts/rust-dist/**
+      - scripts/distribution/**
       - rust/**
       - templates/*/base_config.json
       - templates/*/src/**
@@ -46,4 +46,4 @@ jobs:
       - name: Test packaged executables and discard the build
         run: >-
           ${{ runner.os == 'Windows' && 'python' || 'python3' }}
-          scripts/rust-dist/package.py --smoke ${{ matrix.target }}
+          scripts/distribution/package.py --smoke ${{ matrix.target }}

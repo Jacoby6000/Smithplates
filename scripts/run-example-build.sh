@@ -25,48 +25,8 @@ EOF
   exit 2
 }
 
-prepare_generator() {
-  if [[ -z "${SMITHPLATES_BIN:-}" ]]; then
-    (cd rust && cargo build --locked --bin smithplates --target-dir target)
-  fi
-  # shellcheck source=lib/resolve-smithy-build-versions.sh
-  source "${ROOT}/scripts/lib/resolve-smithy-build-versions.sh" "${ROOT}"
-  if ! command -v "${SMITHPLATES_BIN}" >/dev/null; then
-    echo "error: missing executable: ${SMITHPLATES_BIN}" >&2
-    exit 1
-  fi
-
-  local classpath smithy_bin="${SMITHY_BIN:-smithy}"
-  if [[ -n "${SMITHY_BIN:-}" ]] || command -v smithy >/dev/null; then
-    if [[ "${smithy_bin}" == */* && "${smithy_bin}" != /* ]]; then
-      smithy_bin="${ROOT}/${smithy_bin}"
-    fi
-    SMITHY=("${smithy_bin}")
-  else
-    classpath="$(coursier fetch --classpath "software.amazon.smithy:smithy-cli:${SMITHY_VERSION}")"
-    SMITHY=(java -cp "${classpath}" software.amazon.smithy.cli.SmithyCli)
-  fi
-  if [[ "$("${SMITHY[@]}" --version)" != "${SMITHY_VERSION}" ]]; then
-    echo "error: expected Java Smithy CLI ${SMITHY_VERSION}" >&2
-    exit 1
-  fi
-}
-
-run_smithy_build() {
-  local example_dir=$1
-  echo "==> ${example_dir#"${ROOT}/"} smithy build"
-  (
-    cd "${example_dir}"
-    "${SMITHY[@]}" build --projection source --plugin smithplates --output build/smithy
-  )
-}
-
-generate_example() {
-  local example_dir=$1
-  rm -rf "${example_dir}/build/smithy"
-  "${ROOT}/scripts/render-smithy-build.sh" "${example_dir}"
-  run_smithy_build "${example_dir}"
-}
+# shellcheck source=scripts/lib/smithy-build.sh
+source "$ROOT/scripts/lib/smithy-build.sh"
 
 format_generated_python() {
   local example_dir=$1
@@ -79,6 +39,7 @@ format_generated_python() {
 
   (
     cd "${example_dir}"
+    export UV_LOCKED=1
     uv sync
     for path in "$@"; do
       if [[ -d "${path}" ]]; then
@@ -91,56 +52,8 @@ format_generated_python() {
   )
 }
 
-validate_smithplates_build_output() {
-  local build_root=$1
-  local generated="${build_root}/src/generated"
-  local legacy_path
-
-  if [[ ! -d "${generated}" ]]; then
-    echo "error: missing Smithplates generated output at ${generated}" >&2
-    exit 1
-  fi
-
-  for legacy_path in db http; do
-    if [[ -d "${generated}/${legacy_path}" ]]; then
-      echo "error: Smithy build emitted legacy template-layout output at src/generated/${legacy_path}/" >&2
-      exit 1
-    fi
-  done
-
-  if [[ -d "${build_root}/tests/db" ]]; then
-    echo "error: Smithy build emitted legacy generated tests under tests/db/" >&2
-    exit 1
-  fi
-}
-
-sync_smithplates_output() {
-  local example_dir=$1
-  local build_root="${example_dir}/build/smithy/source/smithplates"
-
-  if [[ ! -d "${build_root}" ]]; then
-    echo "error: missing Smithplates build output at ${build_root}" >&2
-    exit 1
-  fi
-
-  validate_smithplates_build_output "${build_root}"
-
-  rm -rf "${example_dir}/src/generated"
-  cp -a "${build_root}/src/generated" "${example_dir}/src/"
-
-  rm -rf "${example_dir}/tests/petstore" "${example_dir}/tests/db"
-  if [[ -d "${build_root}/tests/petstore" ]]; then
-    cp -a "${build_root}/tests/petstore" "${example_dir}/tests/"
-  fi
-  if [[ -f "${build_root}/tests/conftest.py" ]]; then
-    cp -a "${build_root}/tests/conftest.py" "${example_dir}/tests/conftest.py"
-  fi
-
-  if [[ -d "${build_root}/db" ]]; then
-    mkdir -p "${example_dir}/db"
-    cp -a "${build_root}/db/." "${example_dir}/db/"
-  fi
-}
+# shellcheck source=example/scripts/sync-python.sh
+source "$ROOT/example/scripts/sync-python.sh"
 
 build_python_example() {
   local example_dir="${ROOT}/example/python"

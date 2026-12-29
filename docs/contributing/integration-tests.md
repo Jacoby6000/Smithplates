@@ -33,10 +33,10 @@ After a successful comparison, set `REPORT` to the directory printed after
 `Report:`. Run the harness on that output:
 
 ```bash
-./scripts/rust-parity/run-harnesses.sh "$REPORT" java
+./scripts/parity/run-harnesses.sh "$REPORT" java
 ```
 
-The same [runner](../../scripts/rust-parity/run-harnesses.sh) accepts a
+The same [runner](../../scripts/parity/run-harnesses.sh) accepts a
 complete report for any selected language. A single Python case is not a
 Python report. It stages files in an isolated tree under
 `rust/target/rust-parity/` and prints `Harness:`. Look for `PASS` per task

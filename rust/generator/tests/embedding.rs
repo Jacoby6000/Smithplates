@@ -741,7 +741,7 @@ fn tree(root: &Path, path: &Path, out: &mut Generation) {
 }
 
 #[test]
-#[ignore = "requires projected inputs from scripts/rust-parity/project.sh"]
+#[ignore = "requires projected inputs from scripts/parity/project.sh"]
 fn native_and_stdin_match_for_every_projection() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")

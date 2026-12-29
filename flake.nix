@@ -18,7 +18,7 @@
           config.allowUnfree = false;
         };
 
-        # Match the compatibility projections in scripts/rust-parity.
+        # Match the compatibility projections in scripts/parity.
         jdk = pkgs.jdk17_headless;
         cs = pkgs.coursier.override { jre = jdk; };
         coursier = pkgs.writeShellScriptBin "coursier" ''

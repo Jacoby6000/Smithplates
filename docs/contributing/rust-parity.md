@@ -20,9 +20,10 @@ Use a clean checkout with Python 3, Bash 4+, Git, GNU tools including
 findutils, JDK 17, `coursier`, `jq`, `uv` and rustup. From the root:
 
 ```bash
-scripts/rust-parity/project.sh
+scripts/parity/project.sh
 (cd rust && cargo build --locked --bin smithplates)
-scripts/rust-parity/compare.sh
+REPORT=$(mktemp -d "$PWD/rust/target/comparison.XXXXXXXX")/report
+scripts/parity/compare.sh --report-dir "$REPORT"
 (cd rust && cargo test --locked --test embedding -- --ignored)
 ```
 
@@ -33,7 +34,7 @@ Export `SMITHPLATES_BIN` before comparing and running harnesses to use a
 different executable. The embedding test compares Cargo's own CLI with
 the library, not that override.
 
-1. **Check inputs.** [project.sh](../../scripts/rust-parity/project.sh)
+1. **Check inputs.** [project.sh](../../scripts/parity/project.sh)
    [audits the references](#audit-the-references) first. It records
    `revision`, `expected.paths` and `<language>/<fixture>/{model,settings}.json`
    under `rust/target/fixtures/`. Rerun after changing models, traits or
@@ -43,12 +44,14 @@ the library, not that override.
    `scala-settings.json` with `settings.json`: the latter enables external
    templates and selects the matching port in `rust/generator/templates/external/`.
    The model and other settings stay the same.
-3. **Check output.** [compare.sh](../../scripts/rust-parity/compare.sh)
-   generates into empty directories under `rust/target/rust-parity/run.*/`.
+3. **Check output.** [compare.sh](../../scripts/parity/compare.sh)
+   generates into the selected report directory. Use a new path with an
+   existing parent. Omit `--report-dir` to create a directory under
+   `rust/target/rust-parity/run.*/`.
    It checks the entire tracked `expected/` tree, including migrations,
    root fixtures and shared helpers outside the Scala variant filters.
    Missing, extra, changed or nonregular files fail. To narrow a rerun,
-   pass one quoted glob: `scripts/rust-parity/compare.sh 'python/sql-*'`.
+   pass one quoted glob: `scripts/parity/compare.sh 'python/sql-*'`.
    Zero matches is an error.
 4. **Check the API boundary.** The [embedding test](../../rust/generator/tests/embedding.rs)
    compares unformatted library artifacts with stdin CLI output. It also
@@ -58,7 +61,7 @@ the library, not that override.
 
 ### Why a successful replay can fail assembly
 
-[Project.java](../../scripts/rust-parity/Project.java) uses Smithy Model
+[Project.java](../../scripts/parity/Project.java) uses Smithy Model
 1.71.0, all five `rust/traits/models/` imports (SQL, SQL service, HTTP,
 client bindings and model policies), no transforms and no prelude expansion.
 It disables validation **only for test replay**, matching the
@@ -74,8 +77,8 @@ smithy ast --no-config rust/traits/models/*.smithy \
   templates/python/tests/sql-boolean-column/smithy
 ```
 
-Run `scripts/rust-java/smoke.py` for the current validated matrix and
-`scripts/rust-java/smoke.py --variants` for the 25
+Run `scripts/java/smoke.py` for the current validated matrix and
+`scripts/java/smoke.py --variants` for the 25
 [validated counterparts and API changes](rust-java.md#validated-variants).
 Variants never replace pinned inputs or count toward the 58.
 
@@ -120,14 +123,14 @@ and the Rust harness toolchain with Clippy to the projection tools above.
 Set `REPORT` to the full comparison's printed directory.
 
 ```bash
-scripts/rust-parity/run-harnesses.sh "$REPORT"
+scripts/parity/run-harnesses.sh "$REPORT"
 ```
 
 For a focused run, append complete suite names, for example
-`scripts/rust-parity/run-harnesses.sh "$REPORT" java python typescript rust`
-or `scripts/rust-parity/run-harnesses.sh "$REPORT" python-otel`.
+`scripts/parity/run-harnesses.sh "$REPORT" java python typescript rust`
+or `scripts/parity/run-harnesses.sh "$REPORT" python-otel`.
 
-[run-harnesses.sh](../../scripts/rust-parity/run-harnesses.sh) copies tracked
+[run-harnesses.sh](../../scripts/parity/run-harnesses.sh) copies tracked
 test code and inputs into `rust/target/rust-parity/harness.*/`. For fixture
 suites, only the report's `<language>/<fixture>/output/` supplies the staged
 `expected/` tree. The runner never falls back to checked-in goldens.
@@ -139,7 +142,7 @@ Keep both the `Report:` and `Harness:` paths.
 | `python` | Ruff, mypy and pytest for HTTP, SQLite and PostgreSQL. The runner clears filters and `SMITHPLATES_TEST_POSTGRES_DSN` for disposable containers. It adds SQL `fresh/test_*.py` for new APIs, including warning-as-error union serialization tests. |
 | `typescript` | npm installs in the isolated example. `tsc` and `tsx` cover all four fixtures, including the default fetch receiver, injected transports, auth, Axios and simulated WebSocket frames. |
 | `rust` | rustfmt, Clippy, locked Cargo checks and loopback tests. Normal and fresh compilation both use copies of the report module. |
-| `python-otel` | No comparator fixture. [build-telemetry.sh](../../scripts/rust-parity/build-telemetry.sh) projects `example/python-otel/model` with Smithy CLI 1.71.0 and all five IDLs. It runs the selected CLI per variant, checks helpers against bundled bytes, then runs API-only and SDK tests. Default CLI: `rust/target/debug/smithplates`. |
+| `python-otel` | No comparator fixture. [build-telemetry.sh](../../scripts/parity/build-telemetry.sh) projects `example/python-otel/model` with Smithy CLI 1.71.0 and all five IDLs. It runs the selected CLI per variant, checks helpers against bundled bytes, then runs API-only and SDK tests. Default CLI: `rust/target/debug/smithplates`. |
 
 If staging fails, check each selected language for missing or unsuccessful
 generation, unsafe files and missing derived SQL tests. Otherwise inspect
@@ -156,9 +159,9 @@ asyncio client. Audit before and after regeneration, check the example diff,
 then run the ten shared cases against the new FastAPI server:
 
 ```bash
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
 scripts/run-example-build.sh all
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
 git diff --exit-code -- example
 example/tests/run-tests.sh openapi-reference-python python
 ```
@@ -174,9 +177,9 @@ already exercises both Python clients. Compare fresh exports with
 
 ## Audit the references
 
-Run `python3 scripts/rust-parity/audit-baseline.py` from the root with
+Run `python3 scripts/parity/audit-baseline.py` from the root with
 Python and Git. The default check works in shallow clones. The
-[manifest](../../scripts/rust-parity/v0.12.1.sha256) records a SHA-256 per
+[manifest](../../scripts/parity/v0.12.1.sha256) records a SHA-256 per
 fixture or reference directory. Each hash covers sorted repository paths,
 each followed by NUL and the binary SHA-256 of the file contents.
 
@@ -196,8 +199,8 @@ To reconstruct the manifest, use Git objects from the pin. Never refresh
 it from generated Rust output. Both comparisons below should be silent:
 
 ```bash
-python3 scripts/rust-parity/audit-baseline.py --from-pin |
-  diff -u scripts/rust-parity/v0.12.1.sha256 -
+python3 scripts/parity/audit-baseline.py --from-pin |
+  diff -u scripts/parity/v0.12.1.sha256 -
 pin=e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1
 helper=templates/python/tests/http-fastapi-routing-api/expected/src/generated/smithplates/codegen/http/request_validation.py
 git show "$pin:templates/python/src/http/server/request_validation.py" | cmp - "$helper"
@@ -216,7 +219,7 @@ affected groups. Discard the checkout afterward.
 ```bash
 git rm -qr templates/python/tests/http-additional-templates-path-collision \
   example/tests/cases/health-check.case.json
-python3 scripts/rust-parity/audit-baseline.py
+python3 scripts/parity/audit-baseline.py
 ```
 
 ## Reviewed output changes
@@ -225,18 +228,18 @@ Keep original digests intact. Identify which exact comparison failed before
 proposing any reference change.
 
 - **Fetch receiver:** four TypeScript clients bind `fetchFn` to `globalThis`
-  for Firefox. The audit checks [original Scala files](../../scripts/rust-parity/v0.12.1/)
+  for Firefox. The audit checks [original Scala files](../../scripts/parity/v0.12.1/)
   at matching relative paths and permits exactly one constructor assignment
   change per current golden. The comparator uses the current files.
 - **Python SQL UUIDs:** UUID columns, generated keys and their foreign keys
-  now use `uuid.UUID` instead of strings. The [124 digest pairs](../../scripts/rust-parity/python-sql-uuid.sha256)
+  now use `uuid.UUID` instead of strings. The [124 digest pairs](../../scripts/parity/python-sql-uuid.sha256)
   pin the original and current files at each listed path. The audit checks
   current bytes before substituting the original digest. The comparator and
   harness use current trees, including `sql-uuid`. [UUID tests](../../rust/generator/tests/sql_uuid.rs)
   check dataclass bindings against both protocol renderers and inspection,
   parent-row reuse across unique foreign keys and PostgreSQL epoch imports:
   a conflicting `round` alias fails unless confined to a nested JSON model.
-- **Decoded SQL unions:** four fixtures require the exact [validator additions](../../scripts/rust-parity/sql-unions/)
+- **Decoded SQL unions:** four fixtures require the exact [validator additions](../../scripts/parity/sql-unions/)
   on top of audited UUID goldens. Compare the case's `changes` file with
   its `.diff`. Review the generated model and every path and zero-context
   hunk. Missing validators, unrelated edits and changes to either repository
@@ -245,7 +248,7 @@ proposing any reference change.
 ### Python HTTP typing changes
 
 The comparator and ordinary [Java matrix](rust-java.md) run
-[strict-httpx.py](../../scripts/rust-parity/strict-httpx.py) before generation.
+[strict-httpx.py](../../scripts/parity/strict-httpx.py) before generation.
 Look under `reviewed/` for **34 revised files** and **49 digest references**.
 The script checks counts and original inputs, not just the final text.
 
@@ -256,7 +259,7 @@ The script checks counts and original inputs, not just the final text.
   behind an experimental flag.
 - Nine `operation_bindings.py` client files explicitly export
   `ClientOperationHttpBinding` as an alias of the shared class.
-- One [digest pair](../../scripts/rust-parity/python-httpx.sha256) covers
+- One [digest pair](../../scripts/parity/python-httpx.sha256) covers
   24 copies of `smithplates/codegen/http/bindings.py`. Reverse lookup for
   instances prefers the qualified `__empty__` model key.
 - Nine `client_response.py` files bind typed validators per operation.

@@ -7,7 +7,7 @@ import re
 import subprocess
 from urllib.parse import unquote, urlsplit
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 INTERNAL = re.compile(
     r"\bAGENTS\.md\b|(?<![\w.-])\.(?:agents|cursor|opencode|ai-doc-reference)(?![\w.-])", re.I
 )

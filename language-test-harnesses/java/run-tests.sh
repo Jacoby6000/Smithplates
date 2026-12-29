@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-api=$(coursier fetch --classpath jakarta.persistence:jakarta.persistence-api:3.2.0)
+root=${SMITHY_ROOT_DIR:-$PWD}
+# shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+source "$root/scripts/lib/resolve-smithy-build-versions.sh" "$root"
+api=$(run_coursier fetch --classpath jakarta.persistence:jakarta.persistence-api:3.2.0)
 classes=$(mktemp -d)
 trap 'rm -rf "$classes"' EXIT
 shopt -s globstar
