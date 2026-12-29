@@ -1,36 +1,71 @@
-# Python language test harness
+# Run the Python fixture harness
 
-Lints and runs `@pytest.mark.integration` suites from [`templates/python/tests/`](../../templates/python/tests/) golden `expected/` trees.
+Choose the input tree first. Run all commands from the repository root.
+Use Bash 4+, Git, Python 3.12 and `uv`. Validation also needs the
+[golden comparison tools](../../templates/README.md#compare-and-update-goldens).
 
-Each golden case uses `PYTHONPATH=expected/src` with generated modules under `expected/src/generated/<smithy namespace>/`, matching consumer `sourceOutputDir: "src/generated"` and imports such as `generated.example.*`.
+| Command | What runs |
+| --- | --- |
+| `./validate --target python` | Fresh SQL and HTTP output, plus a separate OpenTelemetry build. Requires Docker. |
+| `./validate --target python/db/sqlite` | All SQL comparisons, SQLite lint and tests on checked-in output. No Docker. |
+| `./validate --target python/db/postgres` | All SQL comparisons, PostgreSQL lint and tests on checked-in output. Requires Docker. |
+| `./validate --target python/db` | Same SQL comparison, both dialects on checked-in output. |
+
+Use the full Python target for generator changes. The [staging runner](../../scripts/rust-parity/run-harnesses.sh)
+also copies `fresh/test_*.py` into the case root for APIs absent from the
+historical fixtures. A direct harness run won't exercise those tests.
+
+## Run one checked-in case
+
+For a quick SQLite check without generation or Docker:
+
+```bash
+fixture="$PWD/templates/python/tests/sql-derived-crud-auto-managed-columns/expected"
+PYTHONPATH="$fixture/src" ./language-test-harnesses/python/run-tests.sh \
+  -m 'integration and sqlite' "$fixture/test/example/sqlite"
+```
+
+Expect passing lifecycle, commit and rollback tests. Supplying pytest
+arguments bypasses discovery. Use absolute paths because the script changes
+to `language-test-harnesses/python/` for `uv sync`. For `ModuleNotFoundError`,
+check that `PYTHONPATH` points to this case's `expected/src`, not `src/generated`
+or another case's modules.
 
 ## Linters (`run-linters.sh`)
-
-1. **ruff check** — lint (import order, style; long lines in tests and bundled transaction helpers are ignored)
-2. **ruff format --check** — formatting
-3. **mypy** — strict typing (`--strict`, `extra_checks`; postgres variants pick up bundled `test/<namespace>/postgres/stubs/` via `MYPYPATH`)
 
 ```bash
 ./language-test-harnesses/python/run-linters.sh
 ```
 
+This checks existing fixtures without regenerating. [Common helpers](lib/common.sh)
+isolate imports per case. Ruff checks lint and formatting; mypy uses
+`--strict --explicit-package-bases` and the [harness configuration](pyproject.toml).
+SQL checks include applicable dialect and case stubs on `MYPYPATH`. For
+HTTP, Ruff checks generated source and root tests; `mypy-files.txt` lists
+the files to type-check relative to the case directory.
+
 ## Tests (`run-tests.sh`)
 
-4. **pytest** — `@pytest.mark.integration` suites (postgres requires **Docker**)
-
-Suites run per golden case and dialect so each invocation uses an isolated `PYTHONPATH` (required when multiple cases generate the same repository module names). Postgres uses a module-scoped `postgres_container` fixture in [`templates/python/tests/conftest.py`](../../templates/python/tests/conftest.py) so each generated `test_*_derived_sql.py` module gets an isolated database (migration state in `_smithplates_migrations` is not shared across cases). Pytest is configured for live output (`-v`, `--capture=tee-sys`) via [`pyproject.toml`](pyproject.toml).
+To run all discovered tests directly, first build the CLI for migration
+tests. Use a running Docker daemon with access to `postgres:16-alpine`.
 
 ```bash
+(cd rust && cargo build --locked --bin smithplates --target-dir target)
 ./language-test-harnesses/python/run-tests.sh
 ```
 
-Pass custom pytest args (set `PYTHONPATH` yourself when targeting golden trees):
+- SQL discovery requires `expected/test/<namespace>/<dialect>/test_*_derived_sql.py`.
+  An `unsupported.md` under the generated dialect directory skips that
+  variant. Pytest selects `integration and <dialect>` in the generated
+  suite and case-root tests.
+- Generated `test/conftest.py` owns the disposable PostgreSQL database.
+  The [shared fixture](../../templates/python/tests/conftest.py) provides
+  module-scoped containers for case tests. The fresh runner clears
+  `SMITHPLATES_TEST_POSTGRES_DSN`; a configured server doesn't replace
+  Docker for the full suite.
+- HTTP discovery requires `http-*/mypy-files.txt`. Pytest runs the case's
+  `test_*.py` files with that case's generated package on `PYTHONPATH`.
 
-```bash
-export PYTHONPATH=../../templates/python/tests/sql-derived-crud-auto-managed-columns/expected/src
-./language-test-harnesses/python/run-tests.sh -m integration ../../templates/python/tests/sql-derived-crud-auto-managed-columns/expected/test/example/sqlite
-```
-
-Cases with `expected/src/generated/<smithy namespace>/<implementation>/unsupported.md` are skipped.
-
-Shared iteration logic lives in [`lib/common.sh`](lib/common.sh).
+Look for the `==> pytest` case and dialect before a failure. If a case
+never appears, check its discovery files in the [Python fixtures](../../templates/python/tests/).
+For fresh runs, inspect the [harness logs](../README.md#inspect-a-run).

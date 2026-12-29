@@ -1,38 +1,59 @@
-# Language test harnesses
+# Test freshly generated code
 
-Run from the repository root. See [tools by target](../CONTRIBUTING.md#tools-by-target)
-for prerequisites.
+Use these harnesses to check whether generated files compile and behave as
+expected. A [golden comparison](../templates/README.md#compare-and-update-goldens)
+alone checks paths and contents. For complete applications, use the
+[example harnesses](../example/README.md#check-all-petstore-projects) instead.
+
+From the repository root with the [projection and build tools](../templates/README.md#compare-and-update-goldens),
+`uv`, Python 3.12+, Node.js 22, npm and Docker running:
 
 ```bash
 ./validate --target templates
 ```
 
-This builds the Rust CLI, [compares golden fixtures](../templates/README.md#compare-and-update-goldens)
-and runs the harnesses on fresh output. To focus on one language:
+This builds the local generator, compares all fixtures, then runs five
+harnesses. Run only trusted output: the harnesses execute generated code
+and can start containers.
 
-| `./validate --target` | Checks |
-| --- | --- |
-| `python` | [Ruff, mypy and pytest](python/) for SQL and HTTP, plus [OpenTelemetry](python-otel/) tests with default, HTTPX2, metrics-only and traces-only settings |
-| `typescript` | [TypeScript](typescript/) type checks and `tsx` tests for fetch, Axios and WebSocket clients |
-| `rust` | [Generated reqwest client](rust/): rustfmt, Clippy, locked builds and loopback HTTP tests |
+| Scope | Checks | Focused command from the repository root |
+| --- | --- | --- |
+| [Java](java/) | JDK 17 compiles JPA entities against Jakarta Persistence 3.2; assertions check mappings, converters and callbacks | [Run just the Java harness](../docs/contributing/integration-tests.md#java-entities-only) |
+| [Python](python/) | Ruff, strict mypy and pytest for SQL, FastAPI and HTTP clients | `./validate --target python` |
+| [OpenTelemetry](python-otel/) | API-only and SDK checks, including HTTPX2, metrics-only and traces-only variants | `./language-test-harnesses/python-otel/run-tests.sh` with the [example build tools](../example/README.md#build-tools) |
+| [TypeScript](typescript/) | `tsc` and `tsx` tests for fetch, Axios and WebSockets | `./validate --target typescript` |
+| [Rust](rust/) | rustfmt, Clippy, locked Cargo builds and loopback reqwest tests | `./validate --target rust` |
 
-`python/db`, `python/db/sqlite` and `python/db/postgres` compare all SQL
-fixtures, then run the selected database checks against the checked-in
-`expected/` trees. SQLite works without Docker. PostgreSQL and OpenTelemetry
-tests require Docker.
+For SQLite without Docker, use `./validate --target python/db/sqlite`.
+The [database targets](python/) compare all SQL cases but run the selected
+checks on **checked-in** fixtures. PostgreSQL and telemetry need Docker.
+Likewise, `./validate lint --target templates` checks existing trees, not
+fresh generation.
 
 ## Inspect a run
 
-`Report:` points to comparison results. The [harness runner](../scripts/rust-parity/run-harnesses.sh)
-copies each selected language's generated files and tracked tests into an
-isolated directory under `rust/target/rust-parity/`. Look under `logs/` in
-the printed `Harness:` directory. The [telemetry build](../scripts/rust-parity/build-telemetry.sh)
-generates its variants separately from the [demo model](../example/python-otel/model/).
+1. Find `Report:` in the output. Expect `0 failed out of …`. For a failed
+   comparison, open `<language>/<fixture>/diff` and `stderr` there.
+2. Find `Harness:`. The [runner](../scripts/rust-parity/run-harnesses.sh)
+   copies tracked harnesses and case tests to an isolated directory under
+   `rust/target/rust-parity/`. It fills the staged `expected/` directories
+   from the report's `output/` trees. It doesn't replace checkout fixtures.
+3. Expect `PASS` for each selected task. For `FAIL`, open the printed
+   `logs/<language>-run-tests.log` or `logs/<language>-run-linters.log`.
+   `Missing or failed generation` means the report lacks a successful
+   output for a required case.
 
-To repeat a harness, pass the `Report:` path and language to
-`./scripts/rust-parity/run-harnesses.sh`. For example, use
-`./scripts/rust-parity/run-harnesses.sh "$report" typescript` after setting
-`report` to the directory from a full TypeScript comparison. The runner
-requires every successful fixture for that language.
+To repeat tests without another comparison, set `REPORT` to the directory
+printed after `Report:`. For example, after a full TypeScript comparison:
 
-For complete petstore projects, run `./validate --target examples`.
+```bash
+./scripts/rust-parity/run-harnesses.sh "$REPORT" typescript
+```
+
+Use a complete report for each selected language, not a single-case run.
+The expected path collision is excluded. The `python` validation target
+also runs telemetry. Unlike the other harnesses, the
+[staged build](../scripts/rust-parity/build-telemetry.sh) generates its
+own variants from the [demo model](../example/python-otel/model/) and checks
+helper bytes before testing. See [fixture parity](../docs/contributing/rust-parity.md)
+for the historical references and reviewed differences.

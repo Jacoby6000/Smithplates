@@ -1,134 +1,96 @@
 # Examples
 
-Reference projects live under [`example/`](../../example/). To use the
-same generator in your project, [install the CLI](rust-install.md) and
-[configure Java Smithy or run directly](rust-run.md).
-
-| Directory | Role |
-|-----------|------|
-| [`example/python/`](../../example/python/) | Full petstore: SQL + FastAPI server + Smithplates httpx client + adapters |
-| [`example/python-otel/`](../../example/python-otel/) | [Python OpenTelemetry](python-opentelemetry.md): two FastAPI services, async HTTPX, SQLite and a local collector |
-| [`example/typescript/`](../../example/typescript/) | Petstore TypeScript HTTP client (`httpLibrary: "fetch"`) against the shared Smithy model |
-| [`example/openapi-reference-python/`](../../example/openapi-reference-python/) | OpenAPI Generator asyncio client (comparison / external-consumer reference) |
-
-Shared Smithy models live under [`example/petstore-smithy-spec/`](../../example/petstore-smithy-spec/).
-
-## Feature coverage: examples vs golden tests
-
-| Feature | Petstore examples | Golden / fixture coverage |
-|---------|-------------------|---------------------------|
-| SQL schema + derived repositories (SQLite/Postgres) | Python | `templates/python/tests/` (`db-*`) |
-| FastAPI server + httpx client | Python | `templates/python/tests/http-*` |
-| TypeScript axios/fetch clients | TypeScript (`fetch`) | `templates/typescript/tests/http-*` |
-| Rust async reqwest client | Separate catalog service | [Rust fixture](../../templates/rust/tests/http-json-client-api/) and [client guide](rust-http-client.md) |
-| Shared `HttpProblem` | Python + TypeScript | HTTP goldens |
-| `@websocket` | Python petstore (`PetEvents`) + generated TS client module | Python + TypeScript HTTP goldens; how-to: [HTTP plugin — WebSockets](http-plugin.md#websockets) |
-| `@sqlAutoIncrement` | Python (`OrderLine.id`) | Python DB goldens |
-| `@nestedProperties` body binding | Python (`UpdatePet`) | Python + TypeScript HTTP goldens |
-| `additionalTemplatesDirectory` | Not in petstore | Golden cases under template test suites; tutorial: [Custom templates](custom-templates.md#tutorial-append-a-custom-artifact) |
-
-Prefer the petstore examples for end-to-end consumer layout. Prefer golden fixtures under [`templates/python/tests/`](../../templates/python/tests/) and [`templates/typescript/tests/`](../../templates/typescript/tests/) when inspecting newer trait or deck behavior.
-
-## Python petstore
-
-Demonstrates:
-
-- a `run::smithplates` command with separate SQL and HTTP settings under `python`;
-- SQL schema DDL generation for SQLite and Postgres;
-- Python DB model (dataclasses), repository protocol, dialect implementation, migration service, and generated test output under namespace-aware paths;
-- Python/FastAPI HTTP route and service protocol generation;
-- Smithplates httpx HTTP client generation from the same `@httpService` model;
-- optional OpenAPI Generator reference client under `example/openapi-reference-python/`;
-- hand-written adapters that map API models to database models.
-
-## TypeScript petstore client
-
-Demonstrates a client-only `typescript` language entry with `httpLibrary: "fetch"` (axios is also bundled). Cross-implementation example tests can drive the TypeScript client against the Python server — see [`example/tests/`](../../example/tests/).
-
-## Regenerate artifacts
-
-From the repository root, use Java Smithy CLI 1.71.0 and Python with `uv`.
-To use the [installed CLI](rust-install.md) without Rust tools:
-
-```bash
-export SMITHPLATES_BIN="$(command -v smithplates)"
-./scripts/run-example-build.sh all
-```
-
-Or from an example directory:
-
-```bash
-./build-generated.sh
-```
-
-Without `SMITHPLATES_BIN`, the script uses Cargo to build the checkout.
-For the Python and TypeScript
-Petstore projects, it renders `smithy-build.json`, writes language settings
-to `build/smithy/settings.json`, imports the trait models and runs Smithy.
-It replaces generated source trees, syncs tests and migrations, and formats
-Python with Ruff. Use `python` or `typescript` in place of `all` to regenerate
-one project. The OpenAPI reference uses a [separate staging build](../contributing/rust-openapi.md)
-and OpenAPI Generator.
-
-## Runtime shape (Python)
-
-Generated code stays under `src/generated/` and `tests/`. Hand-written application code lives under `src/server/` and implements generated protocols.
-
-The example keeps API and database Smithy namespaces separate:
-
-- `petstore.api` is the HTTP contract.
-- `petstore.db` is the persistence contract.
-- `src/server/repository_service.py` maps between generated API and DB model trees.
-
-Use this as the reference pattern for combining SQL and HTTP codegen in one application.
-
-## Important files
-
-| File | Purpose |
-|------|---------|
-| `example/python/smithy-build.json.template` | Input to the renderer with Python SQL and HTTP settings. |
-| `example/typescript/smithy-build.json.template` | Input with TypeScript client settings. |
-| `scripts/render-smithy-build.sh` | Writes `smithy-build.json` and `build/smithy/settings.json` in each Petstore project. |
-| `example/openapi-reference-python/` | OpenAPI export + OpenAPI Generator reference client. |
-| `scripts/run-example-build.sh` | End-to-end regeneration for example reference projects. |
-| `example/python/build-generated.sh` | Thin wrapper for the Python petstore reference. |
-| `example/python/src/server/` | Hand-written app wiring and protocol implementations. |
-| `example/python/src/generated/` | Generated API, HTTP client, and DB output. |
-| `example/python/tests/` | Generated DB tests plus example API tests. |
+Run the Petstore to see how an HTTP request reaches a SQL repository.
+The checkout includes generated clients, server routes, migrations and tests.
+You can try them without installing Smithplates or running a database server.
 
 ## Typical workflow
 
-To verify both [getting started](getting-started.md) tutorials from a
-checkout with a built debug CLI, run:
+From the repository root, use Bash 4+, Python 3.12 and `uv`:
 
-```sh
-python3 scripts/rust-java/tutorials.py
+```bash
+./example/tests/run-tests.sh python python pet-crud-lifecycle
 ```
 
-The script reads the guide, runs Java Smithy 1.71.0 in clean projects under
-`rust/target/`, then checks SQLite CRUD and `GET /health` with the locked
-Python harness. It uses `smithy` and `rust/target/debug/smithplates` by
-default. Override them with `SMITHY_BIN` and `SMITHPLATES_BIN`.
+The runner starts FastAPI with a separate SQLite database. It creates a pet,
+reads it, updates it, deletes it and checks that the next read returns 404.
+Look for `PASS pet-crud-lifecycle`. If the server never becomes ready, follow
+the [Python server instructions](../../example/python/README.md#run-the-server)
+to see startup errors. If a step fails, compare it with the
+[request and expected response](../../example/tests/cases/pet-crud-lifecycle.case.json).
 
-When inspecting only the generated Python consumer project:
+To check the HTTP and database layers separately, start at the repository root:
 
 ```bash
 cd example/python
-uv sync
-uv run pytest tests/test_api.py
+uv run pytest tests/test_api.py tests/test_websocket.py
 uv run pytest tests/petstore/db/sqlite -m "integration and sqlite"
 ```
 
-For PostgreSQL tests, use Docker or a dedicated test server via
-[`SMITHPLATES_TEST_POSTGRES_DSN`](sql-plugin.md).
+Both runs should report passing tests. For PostgreSQL, see the
+[database test prerequisites](../../example/python/README.md#tests).
 
-## Pattern to copy
+## Python petstore
 
-For your own [combined SQL and HTTP build](integration.md):
+Follow `UpdatePet` through the [Python application](../../example/python/):
 
-- Keep generated code in a predictable generated tree.
-- Keep hand-written code in a separate application tree.
-- Implement generated HTTP protocols in hand-written classes.
-- Call generated DB repositories from those protocol implementations.
-- Map API models to DB models at that boundary.
-- Keep Smithy API and DB namespaces separate.
+1. The [HTTP model](../../example/petstore-smithy-spec/petstore/api/api.smithy)
+   binds the pet ID to the path. `@nestedProperties` on the payload means
+   the PUT body is `UpdatePetBody` itself, without a `body` wrapper.
+2. A generated FastAPI route calls the hand-written
+   [service adapter](../../example/python/src/server/api_adapters.py).
+   The adapter implements the generated protocol.
+3. The [repository service](../../example/python/src/server/repository_service.py)
+   maps `petstore.api` values to `petstore.db` arguments. For example, the
+   first API attribute becomes the database's `featured_attribute`.
+4. The generated repository runs the update defined by the
+   [SQL model](../../example/petstore-smithy-spec/petstore/db/database.smithy).
+   The example app uses SQLite; the same build emits PostgreSQL code and DDL.
+
+Copy that separation into a [combined SQL and HTTP project](integration.md).
+Keep mappings and application startup outside generated directories. Change
+your Smithy sources or language settings to change generated interfaces.
+
+## TypeScript petstore client
+
+The [TypeScript project](../../example/typescript/) selects `fetch` for the
+same HTTP contract. It generates no server or repositories. Run the
+[shared HTTP cases](../../example/tests/) against Python to compare its
+response handling with HTTPX and the independent
+[OpenAPI Generator client](../../example/openapi-reference-python/).
+
+## Regenerate artifacts
+
+Use the [example build tools](../../example/README.md#build-tools) and a clean
+checkout. From the repository root, rebuild just the project you need:
+
+```bash
+./scripts/run-example-build.sh python
+./example/tests/run-tests.sh python python pet-crud-lifecycle
+```
+
+The build replaces generated files. Review `git diff -- example/python` and
+check that the case still passes. See [Petstore regeneration](../../example/petstore-smithy-spec/README.md#regenerate-the-petstore-examples)
+for all three consumers and the installed CLI option. For your own project,
+start with [installation](rust-install.md) and [running the CLI](rust-run.md).
+
+## Feature coverage: examples vs golden tests
+
+Use an example for application wiring. A golden fixture shows the exact files
+expected from one set of inputs; its model may use test-only validation rules.
+
+| Question | Where to look |
+| --- | --- |
+| How do generated IDs, joins, JSON columns and migrations work? | [Petstore schema](../../example/petstore-smithy-spec/) and [Python SQL cases](../../templates/python/tests/README.md#sql-cases-selection) |
+| How do errors, HTTPX2, payloads and WebSockets differ? | [Python HTTP cases](../../templates/python/tests/README.md#http-cases), [WebSockets](http-plugin.md#websockets) and [TypeScript fetch and Axios cases](../../templates/typescript/tests/) |
+| How does a trace cross services and reach SQLite? | [Two-service OpenTelemetry demo](../../example/python-otel/), separate from Petstore |
+| How do I use Java entities or an async Rust client? | [JPA guide](java-jpa.md) and [entity fixture](../../templates/java/tests/sql-entities/); [reqwest guide](rust-http-client.md) and [catalog fixture](../../templates/rust/tests/) |
+| How do I add an artifact? | [Custom template tutorial](custom-templates.md#tutorial-append-a-custom-artifact) and [Python deck fixtures](../../templates/python/tests/) |
+
+To verify the [getting started](getting-started.md) examples instead of
+Petstore, run `python3 scripts/rust-java/tutorials.py` from the repository
+root. It needs Java Smithy CLI 1.71.0 (`SMITHY_BIN` or `smithy`), a built
+`rust/target/debug/smithplates` or `SMITHPLATES_BIN`, and `uv` with Python
+3.12+. It checks SQLite CRUD and `GET /health` for both the historical
+0.12.1 plugin and Rust CLI, then checks the custom SQL artifact. Look for
+`PASS` for each check.

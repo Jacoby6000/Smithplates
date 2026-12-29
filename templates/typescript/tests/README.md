@@ -1,42 +1,50 @@
-# TypeScript template golden tests
+# TypeScript HTTP client fixtures
 
-The Rust CLI generates HTTP clients and models from each projected Smithy
-model and the `plugins.smithplates` settings in `smithy-build.json`.
-The golden comparison checks the emitted TypeScript without reformatting it.
-
-## Layout
-
-```
-templates/typescript/tests/<case-name>/
-  smithy/
-  smithy-build.json                # plugins.smithplates.typescript.http.client
-  expected/
-    src/generated/<smithy namespace>/<service>/client/*.ts
-    src/generated/<smithy namespace>/<service>/clients/*.ts
-    src/generated/<smithy namespace>/*.ts
-    src/generated/smithplates/codegen/http/httpProblem.ts   # shared HttpProblem base when @httpProblem is used
-```
-
-## Cases
-
-| Case | What it validates |
-|------|-------------------|
-| `http-fetch-combined-api` | Fetch client + models for a multi-route `@httpService` |
-| `http-axios-combined-api` | Axios client variant of the same shape |
-| `http-fetch-auth-client-api` | Credential order, bearer and API keys, browser cookies, optional and public operations |
-| `http-fetch-websocket-api` | `@websocket` client (`websocketClient.ts`) with fetch REST clients |
+Compare emitted TypeScript or run the clients against controlled transports.
+These tests don't need the Petstore server. For live requests, use the
+[Petstore cross-implementation tests](../../../example/typescript/README.md#cross-implementation-tests).
 
 ## Run from the repository root
+
+Use the [golden comparison tools](../../README.md#compare-and-update-goldens).
+The first command checks paths and bytes without formatting. The second
+also needs Node.js 22 and npm to type-check and execute fresh output.
 
 ```bash
 ./scripts/run-template-golden-tests.sh 'typescript/*'
 ./validate --target typescript
 ```
 
-The first command compares all TypeScript fixtures. The second also runs the
-[TypeScript harness](../../../language-test-harnesses/typescript/) on fresh
-output. It runs `tsc --noEmit` for fixtures with a `tsconfig.json` and
-`tsx --test` for `*.test.ts` files at those fixture roots.
+Expect four passing comparisons. For the full run, also look for
+`PASS typescript run-linters` and `PASS typescript run-tests`. For generated
+changes, read `typescript/<fixture>/diff` in the printed `Report:` directory.
+For compiler or test failures, read `logs/typescript-*.log` in the `Harness:`
+directory. See [how to inspect a run](../../../language-test-harnesses/README.md#inspect-a-run).
 
-See [how to update goldens](../../README.md#compare-and-update-goldens).
-Run `./validate --target examples/typescript` for the [petstore client](../../../example/typescript/).
+## Cases
+
+| Test | Behavior under test |
+| --- | --- |
+| [Fetch](http-fetch-combined-api/http.test.ts) | Browser receiver, injected fetch, encoded labels, repeated queries, JSON payloads and modeled errors |
+| [Axios](http-axios-combined-api/http.test.ts) | Encoded labels, idempotency header and nested JSON payload |
+| [Authentication](http-fetch-auth-client-api/auth-client.test.ts) | Credential order, API keys, bearer tokens, browser cookies, optional and public operations |
+| [WebSockets](http-fetch-websocket-api/connection.test.ts) | Simulated text and binary frames, path labels, receive-only watches and unsubscribe |
+
+## Layout
+
+Each directory pairs `smithy/` with `smithy-build.json`. Check
+`plugins.smithplates.typescript.http.client` for the transport. Under
+`expected/src/generated/`, namespace models sit beside the service directory:
+`client/` contains bindings, parsing and registration; `clients/` contains
+route clients. Look under `smithplates/codegen/http/` for the shared
+`httpProblem.ts` base.
+
+Keep hand-written `tsconfig.json` and `*.test.ts` at the fixture root,
+outside `expected/`. The [harness](../../../language-test-harnesses/typescript/)
+runs `tsc --noEmit` for each config and `tsx --test` for its root tests.
+A missing config skips both checks, even when generation passes.
+
+The [historical baseline](../../../docs/contributing/rust-parity.md) preserves
+the original Scala fetch clients separately. The current comparison requires
+the reviewed `fetchFn.bind(globalThis)` correction. Don't replace those
+references with fresh output.

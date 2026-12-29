@@ -1,113 +1,99 @@
-# Python template golden tests
+# Python SQL and HTTP fixtures
 
-The Rust CLI generates Python from each projected Smithy model and the
-`plugins.smithplates` settings in `smithy-build.json`. The golden comparison
-runs Ruff fixes and formatting before checking file contents against `expected/`.
-See the [Python petstore](../../../example/python/) for a complete project.
+Use a fixture to inspect the files generated for one Smithy model and one
+configuration. For a running application, use the [Python Petstore](../../../example/python/).
+For instrumented output, use the [separate telemetry build](../../../language-test-harnesses/).
 
 ## Run from the repository root
 
+Use the [comparison tools](../../README.md#compare-and-update-goldens),
+Python 3.12 and `uv`. Choose a case or quote a group pattern:
+
 ```bash
-./scripts/run-template-golden-tests.sh 'python/http-*'
 ./scripts/run-template-golden-tests.sh 'python/sql-enums'
-./validate --target python
-./validate --target python/db/sqlite
+./scripts/run-template-golden-tests.sh 'python/http-*'
 ```
 
-The first two commands compare output only. `python` also runs Ruff, mypy,
-pytest and OpenTelemetry tests on fresh output. Database targets compare
-all SQL cases, then run the selected dialect's harness on checked-in files.
-PostgreSQL and telemetry tests require Docker. See [how to update goldens](../../README.md#compare-and-update-goldens)
-and the [language harnesses](../../../language-test-harnesses/).
+Look for `PASS` per case and zero failures. The CLI reads projected
+`smithy/` sources and settings from `smithy-build.json`. The comparator
+runs Ruff fixes and formatting before checking `expected/`. If it fails,
+inspect `diff`, `stderr` and `format.log` under the printed `Report:` path.
+Don't overwrite [pinned Scala references](../../../docs/contributing/rust-parity.md):
+reviewed SQL union and HTTP typing changes are checked separately.
 
-For `*-additional-templates-*` cases, [projection](../../../scripts/rust-parity/project.sh)
-points `additionalTemplatesDirectory` at the matching
-[external template fixture](../../../rust/generator/templates/external/).
-`http-additional-templates-path-collision` must fail with
-`Duplicate resolved output path` and write no files.
+For runtime checks, `./validate --target python` uses fresh output and
+requires Docker for PostgreSQL and telemetry. `./validate --target python/db/sqlite`
+compares all SQL cases and runs SQLite checks on **checked-in** files
+without Docker. See the [Python harness](../../../language-test-harnesses/python/)
+for running just one test.
 
 ## SQL layout
 
-```
-templates/python/tests/<case-name>/
-  smithy/smithy-files.smithy       # Smithy model for the case
-  smithy-build.json                # plugins.smithplates.python.sql
-  expected/
-    db/migrations/postgres/        # golden versioned migration SQL (when dialect enabled)
-    db/migrations/sqlite/
-    src/generated/<smithy namespace>/models/*_models.py       # shared query models
-    src/generated/<smithy namespace>/*_protocol.py            # shared Protocol interface
-    src/generated/<smithy namespace>/sqlite/*_aiosqlite.py    # per-dialect implementation
-    src/generated/<smithy namespace>/postgres/*_psycopg.py
-    test/conftest.py
-    test/<smithy namespace>/sqlite/test_*_derived_sql.py
-    test/<smithy namespace>/postgres/test_*_derived_sql.py
-```
+Start with [sql-enums](sql-enums/). Its `plugins.smithplates.python.sql`
+settings enable both dialects. Read paths relative to `expected/`:
 
-The Python harness discovers dialects by `test_*_derived_sql.py` and runs
-matching integration tests from the case root too. See [`conftest.py`](conftest.py)
-for the shared PostgreSQL fixture.
+| Path | Contents |
+| --- | --- |
+| `db/migrations/{sqlite,postgres}/` | Versioned schema SQL |
+| `src/generated/example/` | Enum modules, `models/` dataclasses and repository protocols |
+| `src/generated/example/{sqlite,postgres}/` | aiosqlite and psycopg implementations and migration services |
+| `test/conftest.py` | Generated SQL fixtures |
+| `test/example/{sqlite,postgres}/` | Derived integration suites and applicable type stubs |
 
-## HTTP cases
-
-HTTP cases use `@httpService` and `plugins.smithplates.python.http.server`
-or `.client`, or both. For executable cases, put `test_*.py` and
-`mypy-files.txt` at the case root. The harness runs Ruff on the generated
-source and tests, mypy on the listed files and pytest on the tests.
-
-| Case | What it validates |
-|------|-------------------|
-| `http-fastapi-auth-api` | Required, optional and public operations, credential priority and verifier failures |
-| `http-fastapi-service-errors-api` | Service-level `@httpError`, `@httpProblem` RFC 9457 exceptions, `Unit` input |
-| `http-fastapi-parameter-order-api` | Canonical route param order (header → path → query), `@timestampFormat` |
-| `http-fastapi-resource-nested-api` | Resources, nested routes, document/member request bodies |
-| `http-fastapi-resource-custom-operations-api` | `resource operations: [...]` on deeply nested resources (redirect + custom read) |
-| `http-fastapi-body-unions-nested-api` | Tagged unions and nested structures in input/output bodies |
-| `http-fastapi-mixed-input-bindings-api` | POST with `@httpHeader`, `@httpLabel`, and `@httpPayload` together |
-| `http-fastapi-operation-errors-api` | Operation-level `@httpError` unions on protocol methods (no exceptions) |
-| `http-fastapi-operation-httpproblem-errors-api` | Operation-level `@httpProblem` error unions |
-| `http-fastapi-output-bindings-api` | Output `@httpPayload` flattening, `@httpHeader` redirects, `@httpProblem` implied Content-Type |
-| `http-fastapi-string-alias-enum-imports-api` | String aliases, enum query defaults and nested-only route typing |
-| `http-fastapi-httpx-combined-api` | Mixed payloads, defaultable documents, strict enums, nested constraints and shared HTTPX response models |
-| `http-fastapi-httpx-payloads-api` | Signed JSON with header/query/label signatures, raw bytes and streaming uploads/downloads |
-| `http-fastapi-routing-api` | Independent REST groups and native model, file range and stream responses |
-| `http-httpx-mixed-input-bindings-api` | Sync httpx client with mixed input bindings |
-| `http-httpx2-auth-client-api` | Sync and async credentials, anonymous access and failures before transport |
-| `http-httpx2-client-api` | Async and sync HTTPX2 clients |
-| `http-fastapi-websocket-api` | `@websocket` server routes, numeric label decoding, message defaults and client |
-| `http-fastapi-websocket-path-params-api` | WebSocket URI path labels and inherited bearer auth |
-| `http-nested-properties-api` | Smithy `@nestedProperties` body flattening with both async and sync clients |
-| `http-union-list-member-api` | Unions and list members in HTTP models |
-| `http-additional-templates-append` | Consumer `additionalTemplatesDirectory` append |
-| `http-additional-templates-override` | Consumer deck `overrides` by bundled id |
-| `http-additional-templates-external` | `enableExternalTemplates` filesystem templates |
-| `http-additional-templates-path-collision` | Duplicate resolved output paths fail |
-
-For example, [the combined fixture](http-fastapi-httpx-combined-api/expected/src/generated/)
-places shared models in `example/`, server wiring and routes in
-`example/warehouse_api/`, clients in `example/warehouse_api/client/` and
-shared HTTP helpers in `smithplates/codegen/http/`.
+The namespace comes from the model. The harness discovers dialects via
+`test_*_derived_sql.py`. Put hand-written runtime assertions at the case
+root, outside `expected/`, with `integration` and dialect markers. For
+checks requiring APIs missing from the pin, use `fresh/test_*.py` as in
+[the union tests](sql-json-model-collections/fresh/).
 
 ## SQL cases (selection)
 
-| Case | What it validates |
-|------|-------------------|
-| `sql-custom-uuid-alias-imports` | Deterministic custom `@sqlUuid` alias declarations and repository imports |
-| `sql-uuid` | Native UUID arguments, named and generated keys, nullable references, JSON values and driver round trips |
-| `sql-derived-crud-auto-managed-columns` | `@sqlAutoUuid` / timestamps / `@sqlAutoIncrement` insert omission |
-| `sql-enums` | Smithy `enum` / `intEnum` DDL + models |
-| `sql-self-referential-foreign-key` | Self-FK inline in `CREATE TABLE` |
-| `sql-additional-templates-*` | Consumer SQL decks (append / override / external) |
-| `sql-derive-*` | Per-derive-trait and join cardinality coverage |
+| Start here | What to check |
+| --- | --- |
+| [Managed columns](sql-derived-crud-auto-managed-columns/) | Generated UUIDs, timestamps and auto-increment keys omitted from inserts |
+| [UUIDs](sql-uuid/) and [custom aliases](sql-custom-uuid-alias-imports/) | Native values, nullable references, keys, driver round trips and imports |
+| [Migration engine](sql-migration-engine/test_migrations.py) | Bootstrap, automatic additions, manual migration history and catalog drift |
+| [Self-reference](sql-self-referential-foreign-key/) and [dependent table](sql-self-referential-foreign-key-with-dependent/) | Inline foreign keys and DDL ordering |
+| `sql-derive-*` | Individual CRUD operations, optional joins, one-to-many, one-to-one and transitive joins |
+| [Document](sql-document-json-column/) and [nested structures](sql-json-nested-structure-closure/) | JSON column types and transitively required models |
 
 ### SQL JSON collections
 
-`sql-json-model-collections` covers collection-only structure and union helpers,
-map-only value model imports, nested map/list protocol annotations, and both
-dialects' CRUD and transaction boundaries. Its [runtime tests](sql-json-model-collections/test_runtime_imports.py)
-resolve type hints and round-trip nested values.
+- [Model collections](sql-json-model-collections/test_runtime_imports.py)
+  check structure and union helpers reachable only through lists or maps,
+  nested annotations, imports and transaction boundaries.
+- [Scalar collections](sql-json-scalar-collections/test_runtime_collections.py)
+  round-trip timestamps with offsets, exact decimals, binary values, unusual
+  keys and transitions between null, empty and populated collections.
 
-`sql-json-scalar-collections` covers timestamp, decimal, and blob list/map values,
-nested collections, nullable columns, and SQLite/PostgreSQL CRUD. Its additional
-runtime tests exercise exact decimal precision, arbitrary binary bytes, unusual
-map keys, timezone offsets, and NULL/empty/nonempty collection transitions.
+## HTTP cases
+
+Look under `plugins.smithplates.python.http` for `server`, `client` or
+both. In the [combined case](http-fastapi-httpx-combined-api/),
+`expected/src/generated/example/` holds the shared models. `warehouse_api/`
+contains server wiring, `apis/` and `client/`. Shared helpers live under
+`expected/src/generated/smithplates/codegen/http/`.
+
+For an executable HTTP fixture, add `test_*.py` and `mypy-files.txt` at
+the case root. The latter enables harness discovery and names the files
+for strict mypy. A case without it still participates in golden comparison.
+
+| Question | Fixtures |
+| --- | --- |
+| Which credentials win? | [FastAPI verifier](http-fastapi-auth-api/) and [HTTPX2 credentials](http-httpx2-auth-client-api/) |
+| How do clients differ? | [HTTPX2 sync and async](http-httpx2-client-api/), [sync HTTPX mixed inputs](http-httpx-mixed-input-bindings-api/), [combined constraints and responses](http-fastapi-httpx-combined-api/) |
+| How are errors represented? | [Service errors and Unit input](http-fastapi-service-errors-api/), [operation unions](http-fastapi-operation-errors-api/), [problem unions](http-fastapi-operation-httpproblem-errors-api/) |
+| How are arguments ordered and decoded? | [Parameter order and timestamps](http-fastapi-parameter-order-api/), [mixed bindings](http-fastapi-mixed-input-bindings-api/), [aliases and enum defaults](http-fastapi-string-alias-enum-imports-api/) |
+| What goes on the wire? | [Nested properties](http-nested-properties-api/), [body unions](http-fastapi-body-unions-nested-api/), [list members](http-union-list-member-api/), [signed and streaming payloads](http-fastapi-httpx-payloads-api/) |
+| Where are routes and responses generated? | [Nested resources](http-fastapi-resource-nested-api/), [custom operations](http-fastapi-resource-custom-operations-api/), [routing and file responses](http-fastapi-routing-api/), [headers and redirects](http-fastapi-output-bindings-api/) |
+| How do WebSockets handle labels and auth? | [Messages and defaults](http-fastapi-websocket-api/) and [handshake and path parameters](http-fastapi-websocket-path-params-api/) |
+
+## Consumer decks
+
+`http-additional-templates-*` and `sql-additional-templates-*` cover appends,
+overrides by bundled ID and external templates. Projection preserves the
+original settings in `scala-settings.json` and points `additionalTemplatesDirectory`
+at the [ported templates](../../../rust/generator/templates/external/).
+The [collision case](http-additional-templates-path-collision/) passes only
+if generation exits nonzero, reports `Duplicate resolved output path` on
+stderr and writes no files. It has no successful output to execute.

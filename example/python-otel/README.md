@@ -1,27 +1,38 @@
 # Two services, one trace
 
-Use the [installed CLI](../../docs/usage/rust-install.md), JDK 17, Java
-Smithy CLI 1.71.0 or Coursier, uv, Python 3.12+, Docker and curl.
-Start at the repository root:
+Send a request through a FastAPI gateway, an HTTPX client and a second
+FastAPI service to SQLite. Check that the spans share a trace ID and that
+metrics still count requests when sampling is off.
+
+## Generate the services
+
+Use the [example build tools](../README.md#build-tools), Python 3.12+,
+`uv`, Docker and curl with `--json` support. The Petstore `all` build skips
+this demo. Start at the repository root:
 
 ```bash
-SMITHPLATES_BIN="$(command -v smithplates)" ./scripts/run-example-build.sh python-otel
 cd example/python-otel
+./generate.sh
 uv sync --locked
 ```
 
-The script renders [`smithy-build.json.template`](smithy-build.json.template)
-and runs the Rust CLI through Java Smithy's `run::smithplates`.
-Omit `SMITHPLATES_BIN` to build the local generator with Cargo.
-Generated files stay in `build/smithy/source/smithplates/`.
+Use `example/python-otel/` as the working directory in **every terminal**
+below. Generation reads [model/](model/) and [the settings template](smithy-build.json.template).
+It replaces `build/smithy/`. The generated Python package and migrations
+stay in `build/smithy/source/smithplates/`, not in the application directory.
 
-Run the remaining commands from `example/python-otel/` in each terminal.
-The shared [model](model/) includes other integration cases; this demo uses
-two HTTP operations and a SQLite read.
+[demo.py](demo.py) owns the SDK providers, exporters, authentication and
+`lookup` span. Each service installs providers once in its own process.
+The apps mount generated routers with FastAPI's native telemetry disabled
+to avoid duplicate observations.
 
-Start the collector in one terminal. The detailed exporter prints local test
-data including SDK resource attributes. Use a clean environment without
-production `OTEL_*` settings or automatic instrumentation.
+## Start the collector and services
+
+Use a local test environment without production `OTEL_*` settings or
+automatic instrumentation. The [collector](collector.yaml) prints detailed
+telemetry, including resource attributes. Keep all three processes running.
+
+**Terminal 1 — collector:**
 
 ```bash
 docker run --rm -p 127.0.0.1:4318:4318 \
@@ -29,21 +40,26 @@ docker run --rm -p 127.0.0.1:4318:4318 \
   otel/opentelemetry-collector:0.130.0 --config=/etc/otelcol/config.yaml
 ```
 
-Run these in **separate terminals**. Each process installs its own SDK once.
-The demo mounts generated routers on host apps with FastAPI native telemetry
-disabled, matching the instrumented generated app factory.
-The backend seeds a temporary SQLite database at startup.
+**Terminal 2 — backend:** startup creates a temporary SQLite database,
+applies the generated schema and inserts one record.
 
 ```bash
 PYTHONPATH=build/smithy/source/smithplates/src .venv/bin/uvicorn demo:backend --factory --port 8001
 ```
 
+**Terminal 3 — gateway:**
+
 ```bash
 PYTHONPATH=build/smithy/source/smithplates/src .venv/bin/uvicorn demo:gateway --factory --port 8000
 ```
 
-Send a sampled parent, then a request with no parent. The request body is
-a JSON string. Both should return `{"value":"sample"}`.
+Wait for both servers to report startup complete. If imports or the schema
+are missing, check the working directory and rerun generation.
+
+## Compare two traces
+
+In a fourth terminal, send a sampled parent, then omit the parent. The
+double quotes inside the shell quotes make the body a JSON string.
 
 ```bash
 curl --json '"example"' -H 'Authorization: Bearer demo' \
@@ -52,20 +68,24 @@ curl --json '"example"' -H 'Authorization: Bearer demo' \
 curl --json '"example"' -H 'Authorization: Bearer demo' http://127.0.0.1:8000/items/1
 ```
 
-Allow a batch interval (about five seconds). Match trace and parent span
-IDs in collector output:
+Both responses should be `{"value":"sample"}`. Allow about five seconds
+for export. If the responses succeed but no data arrives, check the
+collector's port 4318 and the export errors in both Uvicorn terminals.
 
-- The first gateway SERVER span has trace ID `4bf92f3577b34da6a3ce929d0e0e4736`
-  and parent `00f067aa0ba902b7`. The second starts a different trace with no parent.
-- Each chain runs gateway SERVER → handler → handwritten `lookup` → HTTP CLIENT
-  → backend SERVER → handler → repository CLIENT. See [demo.py](demo.py).
-- Expect two `smithplates.db.operations` reads, two
-  `smithplates.db.transaction.commits` and six `smithplates.http.requests`
-  (four server, two client). Each read contributes one returned row. Compare
-  cumulative values once per series.
-- Repeat the first command with flags `00` instead of `01`. With the demo's
-  parent-based sampling, expect one more read and three HTTP observations
-  without additional sampled spans.
+- Find the gateway SERVER span with trace ID `4bf92f3577b34da6a3ce929d0e0e4736`
+  and parent span ID `00f067aa0ba902b7`. The second request starts a different
+  trace with no parent.
+- Follow the parent IDs: gateway SERVER → handler → `lookup` → HTTP CLIENT
+  → backend SERVER → handler → repository CLIENT.
+- Read each cumulative metric series once. Expect two `smithplates.db.operations`
+  reads, one returned row per read, two `smithplates.db.transaction.commits`
+  and six `smithplates.http.requests` (four server, two client).
 
-Stop both servers, then the collector, with Ctrl-C. See the
-[instrument catalog and migration guide](../../docs/usage/python-opentelemetry.md).
+Repeat the first curl with the final `-01` changed to `-00`. Parent-based
+sampling should suppress additional spans, but you should still see one
+more read and three more HTTP observations.
+
+Stop both servers with Ctrl-C before stopping the collector. See the
+[instrument catalog](../../docs/usage/python-opentelemetry.md) for signal
+settings and the [language harnesses](../../language-test-harnesses/) for
+automated checks.
