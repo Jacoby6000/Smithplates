@@ -2,6 +2,9 @@
 # Usage: source "${ROOT}/scripts/lib/resolve-smithy-build-versions.sh" "${ROOT}"
 SMITHY_VERSION=$(<"${1:?repo root required}/scripts/lib/smithy-version")
 export SMITHY_VERSION
+if [[ ${COURSIER:-} == */* && $COURSIER != /* ]]; then
+  COURSIER="$1/$COURSIER"
+fi
 SMITHPLATES_BIN="${SMITHPLATES_BIN:-rust/target/debug/smithplates}"
 if [[ "${SMITHPLATES_BIN}" == */* && "${SMITHPLATES_BIN}" != /* ]]; then
   SMITHPLATES_BIN="$1/${SMITHPLATES_BIN}"

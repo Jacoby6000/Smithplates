@@ -62,14 +62,14 @@ the original five-file host control.
 Use a separate checkout of the original driver and a trusted archive with
 the original five IDLs. That driver used packaged Rust imports, a five-IDL
 host and Ruff comparison without a diagnostic gate. To rebuild, run
-`python3 scripts/distribution/package.py` there once before sampling and
+`python3 scripts/rust-dist/package.py` there once before sampling and
 record the new digest. For a retained archive, set `ARCHIVE` to its
 absolute path:
 
 ```sh
 git worktree add --detach ../smithplates-replay f79044ae64b6b18382545c835bd977589f2dd296
 cd ../smithplates-replay
-python3 -B scripts/benchmark/benchmark.py --samples 3 --archive "$ARCHIVE"
+python3 -B scripts/rust-benchmark/benchmark.py --samples 3 --archive "$ARCHIVE"
 ```
 
 ### Read the Java report

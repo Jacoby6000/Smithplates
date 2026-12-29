@@ -56,6 +56,7 @@ jobs:
       - name: Audit v0.12.1 references and check native and stdin results against Scala goldens
         shell: bash
         run: |
+          bash scripts/tests/preparation.sh
           python3 -B scripts/benchmark/test_scale.py
           scripts/parity/project.sh
           report=$(mktemp -d "$PWD/rust/target/comparison.XXXXXXXX")/report

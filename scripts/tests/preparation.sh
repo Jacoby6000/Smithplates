@@ -59,6 +59,12 @@ SH
   ln -s coursier bin/cs
   [[ $(smithy_classpath smithy-model) == "cs $expected" ]]
   [[ $(COURSIER=coursier smithy_classpath smithy-model) == "coursier $expected" ]]
+  COURSIER=./bin/coursier
+  checkout=$PWD
+  cd templates
+  # shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+  source "$checkout/scripts/lib/resolve-smithy-build-versions.sh" "$checkout"
+  [[ $(smithy_classpath smithy-model) == "coursier $expected" ]]
 )
 
 reject() {
