@@ -6,19 +6,19 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+from pathlib import Path
 from zipfile import ZipFile
-
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 TARGET = ROOT / "rust/target/upgrade"
 PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
+UUID_ADAPTER = "8fe9ea104a312e68d382769d7cb85983da82cd07"
 LOCK_SHA256 = "30a7e83b21164e0a0b3df67c21a6c2b2db3d950433ba466dc6c211cb71f859d9"
 OVERRIDE = "src/generated/petstore/api/petstore/apis/__init__.py"
 
@@ -79,6 +79,18 @@ def migrate(project, binary):
     save(project / "smithy-build-rust.json", config)
 
 
+def migrate_server(server: Path) -> None:
+    for name in ("database.py", "repository_service.py"):
+        path = server / name
+        source = f"example/python/src/server/{name}"
+        if path.read_bytes() != subprocess.check_output(["git", "show", f"{PIN}:{source}"], cwd=ROOT):
+            raise ValueError(f"Unexpected original server file: {path}")
+        revised = subprocess.check_output(["git", "show", f"{UUID_ADAPTER}:{source}"], cwd=ROOT)
+        path.write_bytes(revised)
+        if path.read_bytes() != revised:
+            raise ValueError(f"Failed to install UUID adapter: {path}")
+
+
 def build(project, java, env, name):
     rust = name in {"candidate", "invalid"}
     config = "smithy-build-rust.json" if rust else "smithy-build.json"
@@ -113,14 +125,34 @@ def manifest(root):
     }
 
 
-def compare(reference, actual, expected_changes):
-    changed = {p for p in reference.keys() | actual.keys() if reference.get(p) != actual.get(p)}
-    if changed != expected_changes:
-        raise ValueError(f"Expected differences {sorted(expected_changes)}, found {sorted(changed)}")
+def compare(expected: dict[str, str], actual: dict[str, str], name: str) -> None:
+    missing = expected.keys() - actual.keys()
+    extra = actual.keys() - expected.keys()
+    changed = {p for p in expected.keys() & actual.keys() if expected[p] != actual[p]}
+    if missing or extra or changed:
+        raise ValueError(f"{name}: missing={sorted(missing)}, extra={sorted(extra)}, changed={sorted(changed)}")
 
 
-def exercise(project, output, env):
+def reviewed_outputs() -> tuple[dict[str, str], dict[str, str]]:
+    reference = {}
+    candidate = {}
+    for line in (HERE / "formatted.sha256").read_text().splitlines():
+        original, revised, path = line.split()
+        if path in reference:
+            raise ValueError(f"Duplicate reviewed path: {path}")
+        reference[path] = original
+        candidate[path] = original if revised == "-" else revised
+    if len(reference) != 107 or sum(candidate[p] != reference[p] for p in reference) != 27:
+        raise ValueError("Expected 107 reviewed files with 27 changes")
+    return reference, candidate
+
+
+def exercise(project, output, env, expected, *, raw_reference=None):
     name = output.parents[1].name
+    raw = manifest(output)
+    save(output.parents[1] / "raw-manifest.json", raw)
+    if raw_reference is not None:
+        compare(raw_reference, raw, "raw rollback")
     tools = project / ".venv/bin"
     for args in (["check", "--fix-only"], ["format"]):
         subprocess.run(
@@ -131,6 +163,7 @@ def exercise(project, output, env):
         )
     files = manifest(output)
     save(output.parents[1] / "manifest.json", files)
+    compare(expected, files, name)
     for path in (
         "tests/conftest.py",
         "db/migrations/sqlite/v1_initial_schema.sql",
@@ -143,6 +176,11 @@ def exercise(project, output, env):
     for test in (project / "tests").glob("test_*.py"):
         shutil.copy(test, output / "tests")
     shutil.copy(HERE / "check_app.py", output / "tests/test_upgrade.py")
+    tests = ["tests/test_upgrade.py", "tests/test_api.py", "tests/test_websocket.py", "tests/petstore/db/sqlite"]
+    if name == "candidate":
+        migrate_server(output / "src/server")
+        shutil.copy(HERE / "check_uuid.py", output / "tests/test_uuid.py")
+        tests.append("tests/test_uuid.py")
     # Fail before the WebSocket fixture waits for a server whose startup failed.
     subprocess.run(
         [
@@ -156,23 +194,20 @@ def exercise(project, output, env):
             "--disable-warnings",
             "-p",
             "no:cacheprovider",
-            "tests/test_upgrade.py",
-            "tests/test_api.py",
-            "tests/test_websocket.py",
-            "tests/petstore/db/sqlite",
+            *tests,
         ],
         cwd=output,
         env=dict(env, PETSTORE_GENERATOR=name),
         check=True,
         timeout=120,
     )
-    return files
+    return raw
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scala-only", action="store_true", help="test just the published reference")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     binary = Path(os.environ.get("SMITHPLATES_BIN", ROOT / "rust/target/debug/smithplates")).resolve()
     if not args.scala_only and not (binary.is_file() and os.access(binary, os.X_OK)):
         parser.error(f"Missing executable: {binary}; set SMITHPLATES_BIN or use --scala-only")
@@ -183,9 +218,7 @@ def main():
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(
-            ("SMITHY_", "JAVA_TOOL_", "_JAVA_", "JDK_JAVA_", "PYTEST_", "UV_PROJECT_ENVIRONMENT")
-        )
+        if not k.startswith(("SMITHY_", "JAVA_TOOL_", "_JAVA_", "JDK_JAVA_", "PYTEST_", "UV_PROJECT_ENVIRONMENT"))
     }
     env.update(SMITHY_MAVEN_CACHE=str(run / "maven"), TMPDIR=str(run))
     cp = subprocess.check_output(
@@ -211,14 +244,14 @@ def main():
         check=True,
     )
     reference = build(project, java, env, "reference")
-    raw = manifest(reference)
-    original = exercise(project, reference, env)
+    original, revised = reviewed_outputs()
+    raw = exercise(project, reference, env, original)
     if args.scala_only:
         print(f"Published reference passed ({len(raw)} files).")
         return
 
-    migrate(project, binary)
     try:
+        migrate(project, binary)
         template = project / "custom/routes.askama"
         with template.open("a") as stream:
             stream.write("{% if false %}{{ service.missing_field }}{% endif %}\n")
@@ -227,14 +260,12 @@ def main():
         finally:
             shutil.copy(HERE / "custom/routes.askama", template)
         candidate = build(project, java, env, "candidate")
-        files = exercise(project, candidate, env)
-        compare(original, files, {OVERRIDE})
+        exercise(project, candidate, env, revised)
     finally:
         rollback = build(project, java, env, "rollback")
-        compare(raw, manifest(rollback), set())
-        exercise(project, rollback, env)
+        exercise(project, rollback, env, original, raw_reference=raw)
         print(f"Rollback restored all {len(raw)} files byte-for-byte.", flush=True)
-    print(f"Migration passed: only {OVERRIDE} changed.")
+    print(f"Migration passed: {len(original)} files, 27 reviewed changes.")
 
 
 if __name__ == "__main__":

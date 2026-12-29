@@ -84,7 +84,7 @@ Generate application code **before** stripping codegen traits.
 
 ## 3. Port consumer sources
 
-Skip this step for bundled output. The Rust generator doesn't execute
+Skip template porting for bundled output. The Rust generator doesn't execute
 Scala or load user resources from the JVM classpath.
 
 | Previous customization | Preview equivalent |
@@ -136,3 +136,34 @@ Switch to a fresh copy of the candidate only after the checks pass.
 To roll back, restore the original build, Maven dependency, templates and
 matching generated tree together. Restoring code doesn't reverse database
 changes. Plan and test database recovery separately before applying SQL.
+
+### Python example: keep string IDs on the wire
+
+The original Petstore fails during startup because its seed code passes
+a SQLite string to `create_category_record`. The generated repository
+requires `uuid.UUID`. Update seeders as well as request handlers:
+
+```python
+from uuid import UUID
+
+category = await repositories.categories.create_category_record(
+    name="Dogs", store_id=UUID(store_id)
+)
+category_id = str(category.id)
+```
+
+Parse UUID keys before lookups and writes. Convert returned UUIDs to
+strings for string-valued API fields, including nested records. Preserve
+`None` for a missing owner. Check existing data before deployment: the old
+Petstore used `""` for an absent owner, so the new adapter converts that
+specific value to SQL `NULL`. An empty ID in a new request is invalid.
+Petstore returns 404 for malformed lookup IDs and 422 for malformed
+category or owner references on writes. Choose responses that fit your API.
+
+The [Petstore rehearsal](../contributing/rust-upgrade.md) tested the
+Linux preview from [CI run 52470082641](https://github.com/Jacoby6000/Smithplates/actions/runs/52470082641)
+at `32193fa1` (archive SHA-256
+`422a50cc0527051161c65d48170a4bf70be85d1e4efa2341e5bd303adc12019c`).
+The adapted candidate passed 18 tests. After both success and a forced
+failure, the original build reproduced all 107 files and passed 15 tests.
+This covers SQLite execution and generated PostgreSQL files only.
