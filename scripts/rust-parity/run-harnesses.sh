@@ -31,13 +31,13 @@ if [[ $SMITHPLATES_BIN != /* ]]; then
   SMITHPLATES_BIN="$root/$SMITHPLATES_BIN"
 fi
 unset UV_PROJECT_ENVIRONMENT PYTHONPATH MYPYPATH VIRTUAL_ENV
-unset SMITHYSTACHE_VALIDATE_TARGET SMITHYSTACHE_PYTHON_IMPL SMITHYSTACHE_PYTHON_SERVICE_TYPE
+unset SMITHYSTACHE_PYTHON_IMPL SMITHYSTACHE_PYTHON_SERVICE_TYPE
 unset SMITHPLATES_TEST_POSTGRES_DSN
 
 # The Rust and TypeScript runners locate their fixtures via git rev-parse.
 git init -q "$work"
 git ls-files -z language-test-harnesses example/typescript/package.json \
-  example-harnesses/typescript/lib/common.sh \
+  scripts/lib/typescript.sh \
   'templates/python/tests/conftest.py' 'templates/python/tests/*/mypy-files.txt' \
   'templates/python/tests/*/test_*.py' 'templates/python/tests/*/stubs/*' \
   'templates/python/tests/*/fresh/test_*.py' \

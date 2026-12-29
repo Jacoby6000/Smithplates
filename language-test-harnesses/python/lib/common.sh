@@ -10,7 +10,7 @@ PYPROJECT="${HARNESS_DIR}/pyproject.toml"
 GENERATED_SOURCE_ROOT="src/generated"
 
 ensure_uv_env() {
-  cd "${HARNESS_DIR}"
+  cd "${HARNESS_DIR}" || return 1
   uv sync
 }
 
@@ -134,20 +134,20 @@ discover_python_namespaces() {
 
 resolve_python_namespaces() {
   local namespace_filter="${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-all}"
-  local -a namespaces=()
+  local namespaces
 
   if [[ "${namespace_filter}" == "all" || "${namespace_filter}" == "db" ]]; then
-    mapfile -t namespaces < <(discover_python_namespaces)
+    namespaces="$(discover_python_namespaces)" || return $?
   else
-    namespaces=("${namespace_filter}")
+    namespaces="${namespace_filter}"
   fi
 
-  if [[ ${#namespaces[@]} -eq 0 ]]; then
+  if [[ -z "${namespaces}" ]]; then
     echo "error: no Python namespaces discovered under ${TESTS_ROOT}/*/expected/${GENERATED_SOURCE_ROOT}" >&2
     return 1
   fi
 
-  printf '%s\n' "${namespaces[@]}"
+  printf '%s\n' "${namespaces}"
 }
 
 should_run_sql_golden_case() {
@@ -176,11 +176,14 @@ resolve_python_impls() {
 foreach_python_variant() {
   local callback="$1"
   local failures=0
-  local -a namespaces=()
-  local -a impls=()
+  local namespace_list impl_list impl case_dir
+  local -a namespaces impls
+  local -A matched=()
 
-  mapfile -t namespaces < <(resolve_python_namespaces) || return $?
-  mapfile -t impls < <(resolve_python_impls) || return $?
+  impl_list="$(resolve_python_impls)" || return $?
+  namespace_list="$(resolve_python_namespaces)" || return $?
+  mapfile -t impls <<< "${impl_list}"
+  mapfile -t namespaces <<< "${namespace_list}"
 
   shopt -s nullglob
   for case_dir in "${TESTS_ROOT}"/*/; do
@@ -195,18 +198,25 @@ foreach_python_variant() {
     for namespace in "${namespaces[@]}"; do
       local namespace_root="${case_dir}expected/${GENERATED_SOURCE_ROOT}/${namespace}"
 
-      local impl
       for impl in "${impls[@]}"; do
         local test_dir="${case_dir}expected/test/${namespace}/${impl}"
         if ! variant_has_derived_sql_tests "${namespace_root}" "${impl}" "${test_dir}"; then
           continue
         fi
 
+        matched["${impl}"]=1
         if ! "${callback}" "${case_name}" "${impl}" "${namespace_root}" "${test_dir}"; then
           failures=$((failures + 1))
         fi
       done
     done
+  done
+
+  for impl in "${impls[@]}"; do
+    if [[ -z "${matched[${impl}]:-}" ]]; then
+      echo "error: no Python SQL variants for ${impl} (service: ${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-all})" >&2
+      return 1
+    fi
   done
 
   if [[ ${failures} -gt 0 ]]; then
@@ -218,6 +228,7 @@ foreach_python_variant() {
 foreach_python_http_case() {
   local callback="$1"
   local failures=0
+  local found=0
 
   if [[ "${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-all}" == "db" ]]; then
     return 0
@@ -229,10 +240,16 @@ foreach_python_http_case() {
     if [[ ! -f "${case_dir}mypy-files.txt" ]]; then
       continue
     fi
+    found=1
     if ! "${callback}" "$(basename "${case_dir}")" "${case_dir}"; then
       failures=$((failures + 1))
     fi
   done
+
+  if [[ ${found} -eq 0 ]]; then
+    echo "error: no Python HTTP cases found under ${TESTS_ROOT}/http-*/mypy-files.txt" >&2
+    return 1
+  fi
 
   if [[ ${failures} -gt 0 ]]; then
     echo "${failures} HTTP case(s) failed" >&2
