@@ -89,7 +89,9 @@ expected from one set of inputs; its model may use test-only validation rules.
 
 To verify the [getting started](getting-started.md) examples instead of
 Petstore, run `python3 scripts/rust-java/tutorials.py` from the repository
-root. It needs Java Smithy CLI 1.71.0 (`SMITHY_BIN` or `smithy`), a built
+root. Use Java Smithy CLI 1.71.0 on a [full JDK 17](getting-started.md#1-use-the-released-plugin)
+for the Scala plugin. Put that launcher on `PATH` as `smithy` or set
+`SMITHY_BIN` to its absolute path. You also need a built
 `rust/target/debug/smithplates` or `SMITHPLATES_BIN`, and `uv` with Python
 3.12+. It checks SQLite CRUD and `GET /health` for both the historical
 0.12.1 plugin and Rust CLI, then checks the custom SQL artifact. Look for

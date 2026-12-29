@@ -49,7 +49,9 @@ prefix in diagnostic paths doesn't belong in the settings file.
 ## 2. Replace the JVM plugin
 
 [Install the preview](rust-install.md#verify-and-unpack) in your project.
-Use Java Smithy CLI `1.71.0`. Copy `smithy-build.json` to
+Run Java Smithy CLI `1.71.0` with the [full JDK 17 launcher](getting-started.md#1-use-the-released-plugin)
+for both builds. The historical Scala plugin needs `sun.misc.Unsafe`, which
+the bundled Linux runtime lacks. Copy `smithy-build.json` to
 `smithy-build-rust.json` and edit **only the copy**:
 
 1. Remove the Smithplates Maven dependency. Keep other dependencies,

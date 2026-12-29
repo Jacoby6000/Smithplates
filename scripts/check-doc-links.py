@@ -55,7 +55,8 @@ if __name__ == "__main__":
         ],
         cwd=ROOT,
     )
-    guides = [ROOT / name for name in paths.decode().split("\0") if name]
+    # The index still lists files removed or renamed before staging.
+    guides = [ROOT / name for name in paths.decode().split("\0") if (ROOT / name).is_file()]
     errors = [error for guide in guides for error in check(guide)]
     if errors:
         raise SystemExit("\n".join(errors))
