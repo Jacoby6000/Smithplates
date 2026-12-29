@@ -1,5 +1,5 @@
 //! Python HTTP clients. The selected deck determines transport and sync mode.
-use crate::{View, external::Programs, name, namespace};
+use crate::{View, external::Programs, name, namespace, py_bindings::response};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -344,7 +344,12 @@ impl Validator {
             symbol
         };
         let source = Import::new(v, id);
-        let model = reserve(&source.class_name);
+        // Keep Python's special module names out of the response module's globals.
+        let model = if source.class_name.starts_with("__") {
+            reserve(&format!("_model{}", source.class_name))
+        } else {
+            reserve(&source.class_name)
+        };
         let mapping = reserve(&format!("_v_{model}"));
         let kind = v.shape(id)["type"].as_str();
         let is_enum = matches!(kind, Some("enum" | "intEnum"));
@@ -374,6 +379,7 @@ impl Validator {
 
 struct ResponseBinding<'a> {
     method: String,
+    alias: Option<&'a str>,
     annotation: String,
     validators: Vec<&'a Validator>,
     infer: bool,
@@ -384,6 +390,7 @@ struct ResponseBinding<'a> {
 
 crate::expose!(ResponseBinding<'_> {
     method,
+    alias,
     annotation,
     validators,
     infer,
@@ -409,6 +416,7 @@ impl<'a> ResponseBinding<'a> {
         };
         Self {
             method: op.method.clone(),
+            alias: None,
             annotation: op.response_type(|id| models[id].model.clone(), None),
             infer: entries.len() == 1 && blob_status.is_none(),
             mapping,
@@ -466,9 +474,28 @@ impl Response<'_> {
             }
         }
         let empty_map = fw.fresh("_empty");
-        let bindings = parsed
-            .map(|op| ResponseBinding::new(op, &validators, &empty_map))
-            .collect();
+        let service_errors = response::errors(v, v.shape(v.service))?;
+        let mut first = BTreeMap::new();
+        let mut bindings = Vec::new();
+        for op in parsed {
+            let mut binding = ResponseBinding::new(op, &validators, &empty_map);
+            // Match the operation registry's full wire contract and the typed decoder.
+            let variants = response::variants(v, op.id, v.shape(op.id), false, &service_errors)?;
+            let key = (
+                variants,
+                op.response.map(|b| b.streaming),
+                op.empty_response(),
+                op.success,
+                &op.errors,
+            );
+            match first.entry(key) {
+                Entry::Vacant(entry) => {
+                    entry.insert(op.method.as_str());
+                }
+                Entry::Occupied(entry) => binding.alias = Some(entry.get()),
+            }
+            bindings.push(binding);
+        }
         let page = Response {
             common,
             fw,

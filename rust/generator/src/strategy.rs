@@ -22,6 +22,8 @@ struct Convention {
     style: Style,
     #[serde(default)]
     suffix: String,
+    #[serde(default)]
+    remaps: BTreeMap<String, String>,
 }
 
 fn snake(input: &str) -> String {
@@ -67,7 +69,7 @@ impl Convention {
             }
         };
         out.push_str(&self.suffix);
-        out
+        self.remaps.get(&out).cloned().unwrap_or(out)
     }
 }
 
@@ -341,6 +343,11 @@ mod tests {
         let py = Strategy::new("python").unwrap();
         assert_eq!(py.member("id"), "id_");
         assert_eq!(py.file("id"), "id.py");
+        assert_eq!(py.class("__name__"), "Model__name__");
+        assert_eq!(py.class("__annotations__"), "Model__annotations__");
+        assert_eq!(py.class("__empty__"), "__empty__");
+        assert_eq!(py.function("__name__"), "__name__");
+        assert_eq!(py.file("__name__"), "__name__.py");
         assert_eq!(py.function("_HTTP2Request"), "_http2_request");
         assert_eq!(
             Strategy::new("typescript").unwrap().file("HTTPAuth"),

@@ -9,7 +9,7 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, FindItem, CreateItem
     ]
 }
 
@@ -85,6 +85,11 @@ structure parse_client_response { @required count: Integer }
 @http(method: "GET", uri: "/empty")
 operation GetEmpty { output: __empty__ }
 
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/read-empty")
+operation ReadEmpty { output: __empty__ }
+
 structure __empty__ { @required count: Integer }
 
 @readonly
@@ -105,6 +110,13 @@ operation GetMetadata {
 
 structure dataclass { @required count: Integer }
 
+@readonly
+@tags(["metadata"])
+@http(method: "GET", uri: "/name")
+operation GetName { output: __name__ }
+
+structure __name__ { @required count: Integer }
+
 @error("client")
 @httpError(404)
 structure Missing {
@@ -121,6 +133,23 @@ union ItemBinding {
 @emptySuccess
 @http(method: "GET", uri: "/lookup")
 operation ValidateItem {
+    output := { @required @httpPayload value: ItemBinding }
+    errors: [Missing]
+}
+
+@readonly
+@tags(["events"])
+@emptySuccess
+@http(method: "GET", uri: "/find")
+operation FindItem {
+    output := { @required @httpPayload value: ItemBinding }
+    errors: [Missing]
+}
+
+@tags(["events"])
+@emptySuccess
+@http(method: "POST", uri: "/create", code: 201)
+operation CreateItem {
     output := { @required @httpPayload value: ItemBinding }
     errors: [Missing]
 }

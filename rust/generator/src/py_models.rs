@@ -522,6 +522,7 @@ impl<'a> Module<'a> {
             &Structure {
                 imports: self.imports(false, problem.is_object(), !shadowed.is_empty(), &overrides),
                 class: &self.class,
+                type_name: name(self.id),
                 base,
                 declarations,
                 input: self.input(),
@@ -626,6 +627,7 @@ fn union_alias(names: &[String]) -> String {
 struct Structure<'a> {
     imports: Vec<String>,
     class: &'a str,
+    type_name: &'a str,
     base: String,
     declarations: Vec<String>,
     input: bool,
@@ -639,7 +641,7 @@ struct Variant {
     base: String,
     field: String,
 }
-crate::expose!(Structure<'_> {imports, class, base, declarations, input, request_name, request_base, overrides});
+crate::expose!(Structure<'_> {imports, class, type_name, base, declarations, input, request_name, request_base, overrides});
 crate::expose!(Variant { class, base, field });
 crate::expose!(Union<'_> {imports, class, variants, shared, input, overrides, request_name, request, adapter, suffix});
 

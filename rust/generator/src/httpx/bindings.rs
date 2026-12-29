@@ -264,6 +264,7 @@ fn needs_mask<'a>(v: &'a View<'_>, input: &'a str) -> bool {
 }
 
 pub(super) struct Operation<'a> {
+    pub id: &'a str,
     pub name: &'a str,
     pub method: String,
     pub tag: &'a str,
@@ -392,6 +393,7 @@ impl<'a> Operation<'a> {
             && body != Body::Empty
             && needs_mask(v, input);
         Ok(Self {
+            id,
             name: name(id),
             method: v.strategy.function(name(id)),
             traits,

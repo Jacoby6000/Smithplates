@@ -7,9 +7,12 @@ from typing import get_type_hints
 
 import pytest
 from generated.events.__empty__ import __empty__ as Empty
+from generated.events.__name__ import Model__name__ as Name
 from generated.events.calendar.client import client_response
 from generated.events.calendar.client.events_client import EventsApiClient as AsyncEvents
 from generated.events.calendar.client.events_sync_client import EventsApiClient as SyncEvents
+from generated.events.calendar.client.metadata_client import MetadataApiClient as AsyncMetadata
+from generated.events.calendar.client.metadata_sync_client import MetadataApiClient as SyncMetadata
 from generated.events.calendar.client.operation_bindings import OPERATION_HTTP_BINDINGS
 from generated.events.calendar.model_validation import validate_api_model
 from generated.events.client_response_error import ClientResponseError as ErrorModel
@@ -41,7 +44,7 @@ async def check() -> None:
             return httpx.Response(404, json={"key": "gone"})
         if status == 204:
             return httpx.Response(204)
-        if request.url.path == "/lookup":
+        if request.url.path in ("/lookup", "/find"):
             return httpx.Response(200, json={"label": "abc"})
         if request.url.path == "/color":
             return httpx.Response(200, json="red")
@@ -49,7 +52,7 @@ async def check() -> None:
             return httpx.Response(200)
         if request.url.path in ("/file", "/download"):
             return httpx.Response(200, content=b"raw")
-        if request.url.path in ("/summary", "/item", "/detail", "/binding", "/parser", "/empty"):
+        if request.url.path in ("/summary", "/item", "/detail", "/binding", "/parser", "/empty", "/name"):
             return httpx.Response(200, json={"count": 2})
         if request.url.path.startswith("/items/"):
             assert request.url.raw_path == b"/items/first%20item?item=second&item=third"
@@ -65,6 +68,14 @@ async def check() -> None:
     choice = validate_item_binding({"label": "abc"})
     missing = Missing(key="gone")
     response = httpx.Response(200, json={"label": "abc"}, request=httpx.Request("GET", "https://example.com"))
+    assert client_response.__name__ == "generated.events.calendar.client.client_response"
+    assert "__empty__" not in vars(client_response)
+    assert client_response.validate_item_binding is client_response.find_item_binding
+    assert client_response.create_item_binding is not client_response.find_item_binding
+    created = httpx.Response(201, json={"label": "abc"}, request=response.request)
+    assert client_response.create_item_binding.parse(created) == choice
+    with pytest.raises(KeyError):
+        client_response.find_item_binding.parse(created)
     assert client_response.validate_item_binding.operation is OPERATION_HTTP_BINDINGS["ValidateItem"]
     assert client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["validate_item"]) == choice
     color = httpx.Response(200, json="red", request=response.request)
@@ -72,16 +83,30 @@ async def check() -> None:
     assert client_response.parse_client_response(color, OPERATION_HTTP_BINDINGS["GetColor"]) is Color.RED
     assert isinstance(client_response.get_binding_binding, client_response.ResponseBinding)
     detail = httpx.Response(200, json={"count": 2}, request=response.request)
+    named = client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["GetName"])
+    assert named == Name(count=2)
+    assert OPERATION_HTTP_BINDINGS["GetName"].variant_for(named).type_name == "__name__"
     assert OPERATION_HTTP_BINDINGS["__summary__"] is OPERATION_HTTP_BINDINGS["__Summary__"]
     assert client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["__Summary__"]) == ErrorModel(count=2)
     unknown = responses(ResponseVariantBinding("Unknown", 200, "application/json"))
     with pytest.raises(client_response.ClientResponseError, match="Unknown generated API model type 'Unknown'"):
         client_response.parse_client_response(detail, unknown)
     assert client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["get_empty"]) == Empty(count=2)
+    for binding in (client_response.get_empty_binding, client_response.read_empty_binding):
+        operation = binding.operation
+        model = binding.parse(detail)
+        assert model == Empty(count=2)
+        assert operation.type_name_for_status(200) == "events#__empty__"
+        assert operation.variant_for(model) is operation.variant_for_status(200)
+    assert client_response.get_empty_binding.operation.variant_for(None).status_code == 204
+    with pytest.raises(TypeError):
+        client_response.read_empty_binding.operation.variant_for(None)
+    server = responses(ResponseVariantBinding("__empty__", 200, "application/json"))
+    assert server.variant_for(Empty(count=2)) is server.variant_for_status(200)
     empty = httpx.Response(204, request=response.request)
     for key in ("search", "get_empty", "validate_item"):
         assert client_response.parse_client_response(empty, OPERATION_HTTP_BINDINGS[key]) is None
-    assert client_response.filter_items_binding.validators is client_response.summary_binding.validators
+    assert client_response.filter_items_binding is client_response.summary_binding
     assert (
         client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["file"], blob_status=200)
         == response.content
@@ -92,6 +117,7 @@ async def check() -> None:
         sync = SyncEvents(client, "https://example.com")
         assert sync.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         assert sync.summary() == expected
+        assert SyncMetadata(client, "https://example.com").get_name() == Name(count=2)
         assert sync.__summary__() == ErrorModel(count=2)
         assert sync.get_binding() == BindingModel(count=2)
         assert sync.get_parser() == ParserModel(count=2)
@@ -101,13 +127,13 @@ async def check() -> None:
         with pytest.raises(httpx.HTTPStatusError):
             sync.search()
         assert sync.headers() == HeadersOutput()
-        assert sync.validate_item() == choice
+        assert sync.validate_item() == sync.find_item() == choice
         assert sync.get_color() is Color.RED
         assert sync.file() == b"raw"
         with sync.download() as chunks:
             assert b"".join(chunks) == b"raw"
         status = 404
-        assert sync.validate_item() == sync.file() == missing
+        assert sync.validate_item() == sync.find_item() == sync.file() == missing
         with sync.download() as error:
             assert error == missing
         status = 204
@@ -122,6 +148,7 @@ async def check() -> None:
             await events.search(dates=dates, deadlines=dates, seconds=[0.5, 10.0], times=dates, since=dates[0]) is None
         )
         assert await events.summary() == expected
+        assert await AsyncMetadata(async_client, "https://example.com").get_name() == Name(count=2)
         assert await events.__summary__() == ErrorModel(count=2)
         assert await events.get_binding() == BindingModel(count=2)
         assert await events.get_parser() == ParserModel(count=2)
@@ -131,13 +158,13 @@ async def check() -> None:
         with pytest.raises(httpx.HTTPStatusError):
             await events.search()
         assert await events.headers() == HeadersOutput()
-        assert await events.validate_item() == choice
+        assert await events.validate_item() == await events.find_item() == choice
         assert await events.get_color() is Color.RED
         assert await events.file() == b"raw"
         async with events.download() as stream:
             assert [chunk async for chunk in stream] == [b"raw"]
         status = 404
-        assert await events.validate_item() == await events.file() == missing
+        assert await events.validate_item() == await events.find_item() == await events.file() == missing
         async with events.download() as failure:
             assert failure == missing
         status = 204

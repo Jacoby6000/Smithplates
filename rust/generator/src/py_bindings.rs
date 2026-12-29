@@ -1,7 +1,7 @@
 //! Service-scoped Python HTTP response and authentication tables.
 
 mod auth;
-mod response;
+pub(crate) mod response;
 #[cfg(test)]
 mod tests;
 

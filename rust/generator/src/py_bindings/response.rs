@@ -9,7 +9,7 @@ const STATIC_HEADER: &str = "smithplates.codegen.http#httpStaticHeader";
 type Headers = Vec<(String, String)>;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Variant {
+pub(crate) struct Variant {
     // Equal wire type names can refer to different shapes (e.g. blob aliases).
     model: Option<String>,
     type_name: String,
@@ -226,7 +226,7 @@ fn resolve(
     })
 }
 
-pub(super) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String> {
+pub(crate) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
     for error in owner["errors"].as_array().into_iter().flatten() {
@@ -255,7 +255,7 @@ pub(super) fn errors(v: &View<'_>, owner: &Value) -> Result<Vec<Variant>, String
     Ok(result)
 }
 
-pub(super) fn variants(
+pub(crate) fn variants(
     v: &View<'_>,
     id: &str,
     op: &Value,

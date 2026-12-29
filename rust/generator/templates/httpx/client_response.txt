@@ -186,7 +186,8 @@ def {{ fw.fresh("_bind") }}(  # noqa: UP047
 {% for validator in validators %}{% if validator.is_enum %}{{ validator.function }} = {{ fw.local("TypeAdapter") }}[{{ validator.model }}]({{ validator.model }}).validate_python
 {% endif %}{{ validator.mapping }} = {"{{ validator.type_name }}": {{ validator.function }}}
 {% endfor %}
-{% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
+{% for binding in bindings %}{{ common.binding_name(binding.method) }}{% if let Some(method) = binding.alias %} = {{ common.binding_name(method) }}
+{% else if binding.infer %} = {{ fw.fresh("_bind") }}("{{ binding.method }}", {{ binding.mapping }})
 {% else %}: ResponseBinding[{{ binding.annotation }}] = {{ fw.fresh("_bind") }}(
     "{{ binding.method }}", {{ binding.mapping }}{% if let Some(status) = &binding.blob_status %}, blob=({{ status }}, lambda data: data){% endif %}
 )

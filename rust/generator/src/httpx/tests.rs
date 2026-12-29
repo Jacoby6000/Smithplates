@@ -5,13 +5,20 @@ use std::path::Path;
 
 fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
     let model = model::normalize(&json!({"smithy":"2.0", "shapes": shapes}))?;
+    let operations: Vec<_> = shapes
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, shape)| shape["type"] == "operation")
+        .map(|(id, _)| id.clone())
+        .collect();
     let view = View {
         model: &model,
         language: "python",
         settings,
         output: &Value::Null,
         service: "example#Api",
-        operations: &["example#Submit".into()],
+        operations: &operations,
         models: &[],
         subject: None,
         tag: Some("file-items"),
@@ -23,7 +30,7 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, 
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    render(&view, &mut Programs::default())
+    crate::external::compare_pages(view, render)
 }
 
 fn shapes() -> Value {
@@ -81,11 +88,11 @@ fn response_models_can_share_names_with_binding_helpers() {
         {"target":"example#ClientResponseError"},
         {"target":"example#ClientOperationHttpBinding"}
     ]);
-    for id in [
-        "example#ClientResponseError",
-        "example#ClientOperationHttpBinding",
+    for (id, status) in [
+        ("example#ClientResponseError", 400),
+        ("example#ClientOperationHttpBinding", 409),
     ] {
-        shapes[id] = json!({"type":"structure", "traits":{"smithy.api#error":"client"}});
+        shapes[id] = json!({"type":"structure", "traits":{"smithy.api#error":"client", "smithy.api#httpError":status}});
     }
     let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
     assert!(response.contains("class ClientResponseError(Exception):"));
@@ -105,6 +112,28 @@ fn framework_aliases_avoid_class_mangling_and_reserved_names() {
     };
     assert_eq!(fw.local("_encoded_item"), "__encoded_item___");
     assert_eq!(fw.binding("Mapping"), "Mapping as _Mapping_");
+}
+
+#[test]
+fn typed_blob_aliases_require_matching_static_headers() {
+    let mut shapes = shapes();
+    shapes["example#Result"] = json!({"type":"structure", "members":{
+        "body":{"target":"smithy.api#Blob", "traits":{"smithy.api#httpPayload":{}}}
+    }});
+    for op in ["Upload", "UploadWithHeader"] {
+        let id = format!("example#{op}");
+        shapes[&id] = shapes["example#Submit"].clone();
+        shapes[&id]["traits"]["smithy.api#http"]["uri"] = json!(format!("/{op}"));
+    }
+    shapes["example#Tagged"] = shapes["example#Result"].clone();
+    shapes["example#Tagged"]["traits"] = json!({
+        "smithplates.codegen.http#httpStaticHeader":{"name":"X-Version","value":"2"}
+    });
+    shapes["example#UploadWithHeader"]["output"]["target"] = json!("example#Tagged");
+    let response = generate(&shapes, &json!({}), "client_response.ssp").unwrap();
+    assert!(response.contains("upload_binding = submit_binding"));
+    assert!(response.contains("upload_with_header_binding: ResponseBinding[bytes] = _bind("));
+    assert_eq!(response.matches("blob=(201, lambda data: data)").count(), 2);
 }
 
 #[test]

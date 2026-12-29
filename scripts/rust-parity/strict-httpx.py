@@ -25,15 +25,21 @@ def main(destination):
     destination.mkdir()
     manifest = Path(__file__).with_name("v0.12.1.sha256")
     references = response_digests()
-    models = bindings = clients = 0
+    runtime = "smithplates/codegen/http/bindings.py"
+    runtime_digests = references.pop(runtime)
+    models = bindings = clients = helpers = 0
     for line in manifest.read_text().splitlines():
         _, fixture = line.split("  ")
         if not fixture.startswith("templates/python/tests/http-"):
             continue
-        root = Path(fixture) / "expected/src/generated/example"
-        for path in root.glob("*/**/*.py"):
+        root = Path(fixture) / "expected/src/generated"
+        for path in root.rglob("*.py"):
             data = path.read_bytes()
-            if path.name == "model_validation.py":
+            digests = None
+            if path == root / runtime:
+                digests = runtime_digests
+                helpers += 1
+            elif path.name == "model_validation.py":
                 data = replace_once(
                     data, b"from typing import cast", b"from types import UnionType\nfrom typing import cast"
                 )
@@ -54,19 +60,21 @@ def main(destination):
             elif path.match("client/client_response.py") or (
                 path.match("client/*_client.py") and b"parse_client_response(" in data
             ):
-                original, current = references.pop(str(path))
-                if hashlib.sha256(data).hexdigest() != original:
-                    raise ValueError(f"Changed Scala client: {path}")
-                path = path.with_suffix(".py.sha256")
-                data = (current + "\n").encode()
+                digests = references.pop(str(path))
                 clients += 1
             else:
                 continue
+            if digests:
+                original, current = digests
+                if hashlib.sha256(data).hexdigest() != original:
+                    raise ValueError(f"Changed Scala reference: {path}")
+                path = path.with_suffix(".py.sha256")
+                data = (current + "\n").encode()
             target = destination / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-    if references or (models, bindings, clients) != (25, 9, 25):
-        raise ValueError(f"Unexpected HTTPX changes: {models=}, {bindings=}, {clients=}, {references=}")
+    if references or (models, bindings, clients, helpers) != (25, 9, 25, 24):
+        raise ValueError(f"Unexpected HTTPX changes: {models=}, {bindings=}, {clients=}, {helpers=}, {references=}")
 
 
 if __name__ == "__main__":
