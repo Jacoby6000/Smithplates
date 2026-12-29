@@ -202,7 +202,28 @@ fn sql_and_http_model() -> Value {
 }
 
 #[test]
-fn python_sql_and_http_keep_enum_names() {
+fn python_http_escapes_path_modules_with_a_model_package_override() {
+    let mut input = sql_and_http_model();
+    input["shapes"]["sample#__path__"] = json!({"type":"enum","members":{
+        "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
+    }});
+    input["shapes"]["shared#Item"]["members"]["status"] = json!({"target":"sample#__path__"});
+    let settings = json!({"python":{
+        "sql":{"outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]},
+        "http":{"client":{},"modelsPackageName":"domain.types",
+            "outputs":[{"sourceOutputDir":"http","testOutputDir":"http_tests"}]}
+    }});
+    let files = generate(&input, &settings, Path::new("."))
+        .unwrap()
+        .artifacts;
+    assert!(files.contains_key(Path::new("sql/sample/__path__.py")));
+    assert!(files.contains_key(Path::new("http/sample/model__path__.py")));
+    let item = std::str::from_utf8(&files[Path::new("http/shared/item.py")]).unwrap();
+    assert!(item.contains("from domain.types.model__path__ import __path__"));
+}
+
+#[test]
+fn python_http_class_remapping_preserves_sql_output() {
     let mut input = sql_and_http_model();
     input["shapes"]["sample#__file__"] = json!({"type":"enum","members":{
         "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
@@ -232,7 +253,7 @@ fn python_sql_and_http_keep_enum_names() {
     assert!(
         std::str::from_utf8(model)
             .unwrap()
-            .contains("class __file__(StrEnum):")
+            .contains("class Model__file__(StrEnum):")
     );
 }
 

@@ -58,6 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python HTTP models use [safe import names](docs/usage/http-plugin.md#python-model-imports)
+  for `__path__`, `__name__` and `__file__`. Regenerate into a clean directory
+  and update direct imports. Smithy response keys are unchanged.
+- Python HTTP model validation passes strict mypy with Pydantic 2.13.4 and
+  2.14.4. Generated OpenTelemetry client helpers include type annotations
+  for WebSocket frames and explicitly export the tracing API.
 - Python HTTPX and HTTPX2 clients honor `@timestampFormat` on the list
   member or timestamp target for [repeated query parameters](docs/usage/python-client-bindings.md#repeated-timestamp-queries).
 - HTTPX and HTTPX2 clients use [typed response bindings](docs/usage/python-client-bindings.md#standalone-type-checking)

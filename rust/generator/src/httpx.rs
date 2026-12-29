@@ -575,7 +575,7 @@ impl Response<'_> {
             }
         }
         let (bindings, error_sets) = response_bindings(v, parsed, &validators, &fw)?;
-        // Match route imports: loading __path__.py can block later subpackage imports.
+        // Keep validators in the same order as route imports.
         let mut validators: Vec<_> = validators.values().collect();
         validators.sort_by_key(|validator| &validator.source);
         let mut models: Vec<_> = validators.iter().map(|v| &v.source).collect();

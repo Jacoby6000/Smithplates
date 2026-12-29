@@ -101,6 +101,7 @@ impl Group {
 struct ServiceError<'a> {
     id: &'a str,
     name: &'a str,
+    class: String,
     module: String,
     member: String,
     status: u64,
@@ -110,7 +111,7 @@ struct ServiceError<'a> {
     detail: String,
 }
 
-crate::expose!(ServiceError<'_> { name, module, member, status, problem, kind, title, detail });
+crate::expose!(ServiceError<'_> { name, class, module, member, status, problem, kind, title, detail });
 
 fn errors<'a>(v: &'a View<'_>, shape: &'a Value) -> Result<Vec<ServiceError<'a>>, String> {
     shape["errors"]
@@ -140,6 +141,7 @@ fn errors<'a>(v: &'a View<'_>, shape: &'a Value) -> Result<Vec<ServiceError<'a>>
             Ok(ServiceError {
                 id,
                 name: name(id),
+                class: v.strategy.class(name(id)),
                 module: module(v, id),
                 member: v.strategy.member(name(id)),
                 status,

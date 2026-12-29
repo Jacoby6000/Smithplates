@@ -42,13 +42,41 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> String {
             template,
             id: "",
             package: "server.v2",
-            strategy: &Strategy::new("python").unwrap(),
+            strategy: &Strategy::python_http(&model).unwrap(),
             root: Path::new("."),
         },
         &mut None,
         &mut Programs::default(),
     )
     .unwrap()
+}
+
+#[test]
+fn module_attributes_in_nested_inputs_and_errors_use_model_classes() {
+    let mut model = shapes();
+    model["sample#Receive"]["traits"]["smithy.api#http"]["uri"] = json!("/inbox");
+    model["sample#Receive"]["input"] = json!({"target":"sample#__name__"});
+    model["sample#__name__"] = json!({"type":"structure","members":{
+        "body":{"target":"shared#Reply","traits":{
+            "smithy.api#httpPayload":{}, "smithy.api#nestedProperties":{}
+        }}
+    }});
+    model["sample#__file__"] = json!({"type":"structure","members":{},"traits":{
+        "smithy.api#error":"client","smithy.api#httpError":400
+    }});
+    for id in ["sample#Api", "sample#Receive"] {
+        model[id]["errors"] = json!([{"target":"sample#__file__"}]);
+    }
+    let render = |template| generate(&model, &json!({}), template);
+    let protocol = render("fastapi/route_group_protocol.ssp");
+    assert!(protocol.contains("__name__: Model__name__"));
+    assert!(protocol.contains("-> Reply | Model__file__:"));
+    let routes = render("fastapi/route_group_routes.ssp");
+    assert!(routes.contains("from generated.sample.__name__ import Model__name__"));
+    assert!(routes.contains("__name__=Model__name__("));
+    let exceptions = render("api_exceptions.ssp");
+    assert!(exceptions.contains("from generated.sample.__file__ import Model__file__"));
+    assert!(exceptions.contains("payload: Model__file__ | None"));
 }
 
 #[test]

@@ -157,7 +157,10 @@ It stages 34 revised files and 49 SHA-256 references under `reviewed/` in
 each report. The Scala files and manifest stay unchanged.
 
 * 25 shared `model_validation.py` files accept a model class or `UnionType`.
-  The existing class guard keeps union validation on the Pydantic `TypeAdapter` path.
+  `BaseModel` subclasses use `model_validate`. For other classes and unions,
+  the helper types the `TypeAdapter` constructor as accepting those two inputs.
+  Mypy 2.1 rejects `UnionType` for Pydantic 2.14's `TypeForm` parameter and
+  requires an experimental flag to use `TypeForm` directly.
 * Nine client `operation_bindings.py` files explicitly export
   `ClientOperationHttpBinding` as an alias of the shared class.
 * One digest pair covers all 24 copies of `smithplates/codegen/http/bindings.py`.
@@ -173,6 +176,18 @@ The script checks the replacement counts. Both comparisons still require the
 complete tracked path set and exact formatted bytes. A missing typing change
 or an unrelated edit fails. The [standalone test](rust-generator.md) also
 checks the inferred types and exercises responses outside the pinned cases.
+
+To check the shared validator alone, run from `rust/` with `uv` installed:
+
+```sh
+cargo test --locked --test cli -- --ignored --exact python_model_validation_across_locks
+```
+
+The test generates one HTTPX package with telemetry disabled. It runs the
+standard harness's strict mypy with `--python-executable` and a separate
+cache for each lock (`python` and `python-otel`). Both interpreters run
+[the same checks](../../rust/generator/tests/check_validation.py) for a
+structure, both union branches and an invalid payload.
 
 ## Execute the Rust generator's output
 

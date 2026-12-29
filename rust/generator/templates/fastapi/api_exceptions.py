@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 {% if s.problems %}from {{ s.problem_module }} import HttpProblem
-{% endif %}{% for error in s.errors %}{% if !error.problem %}from {{ error.module }} import {{ error.name }}
+{% endif %}{% for error in s.errors %}{% if !error.problem %}from {{ error.module }} import {{ error.class }}
 {% endif %}{% endfor %}
 
 class NotImplementedApiError(Exception):
@@ -40,6 +40,6 @@ class {{ error.name }}ApiError(Exception):
 class {{ error.name }}ApiError(Exception):
     """Raised for Smithy service error {{ error.name }}."""
 
-    def __init__(self, payload: {{ error.name }} | None = None) -> None:
+    def __init__(self, payload: {{ error.class }} | None = None) -> None:
         self.payload = payload
 {% endif %}{% endfor %}

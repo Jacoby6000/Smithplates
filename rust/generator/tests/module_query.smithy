@@ -11,10 +11,13 @@ service Search {
 
 enum __file__ {
     OPEN = "open"
+    CLOSED = "closed"
 }
 
 @readonly @tags(["files"]) @http(method: "GET", uri: "/find")
 operation Find {
-    input := { @required @httpQuery("status") status: __file__ }
+    input := {
+        @httpQuery("status") status: __file__ = "closed"
+    }
     output := { @required label: String }
 }

@@ -90,6 +90,69 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+#[ignore = "requires uv and both Python harness locks"]
+fn python_model_validation_across_locks() {
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let settings = json!({"python":{"http":{
+        "client":{"httpLibrary":"httpx"},
+        "outputs":[{"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+    }}});
+    fs::write(root.join("settings.json"), settings.to_string()).unwrap();
+    success(pipe(
+        command(root).args(["--settings", "settings.json", "--output", "out"]),
+        MODEL,
+    ));
+    let src = root.join("out/src");
+    fs::write(
+        src.join("check_validation.py"),
+        include_str!("check_validation.py"),
+    )
+    .unwrap();
+
+    let harnesses = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../language-test-harnesses");
+    let python = |name: &str| {
+        root.join(name).join(if cfg!(windows) {
+            "Scripts/python.exe"
+        } else {
+            "bin/python"
+        })
+    };
+    let run = |name: &str| {
+        let mut cmd = Command::new(python(name));
+        cmd.current_dir(&src)
+            .arg("-B")
+            .env_remove("MYPYPATH")
+            .env_remove("PYTHONPATH")
+            .env("PYTHONOPTIMIZE", "0");
+        cmd
+    };
+    for name in ["python", "python-otel"] {
+        success(
+            Command::new("uv")
+                .current_dir(harnesses.join(name))
+                .env("UV_PROJECT_ENVIRONMENT", root.join(name))
+                .args(["sync", "--locked", "--all-extras"])
+                .output()
+                .unwrap(),
+        );
+        success(
+            run("python")
+                .args(["-m", "mypy", "--explicit-package-bases", "--config-file"])
+                .arg(harnesses.join("python/pyproject.toml"))
+                .arg("--python-executable")
+                .arg(python(name))
+                .arg("--cache-dir")
+                .arg(root.join(format!("mypy-{name}")))
+                .args(["generated", "check_validation.py"])
+                .output()
+                .unwrap(),
+        );
+        success(run(name).arg("check_validation.py").output().unwrap());
+    }
+}
+
+#[test]
 fn inspect_uses_the_planned_view_without_publishing_or_evaluating() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
@@ -442,7 +505,7 @@ fn java_query_timestamps_reach_httpx() {
     for library in ["httpx", "httpx2"] {
         let mut settings = json!({"python":{"http":{
             "client":{"mode":"both","httpLibrary":library},
-            "outputs":[{"services":["Calendar","Choices"],"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
+            "outputs":[{"services":["Calendar","Choices","Files","Search"],"sourceOutputDir":"src/generated","testOutputDir":"tests"}]
         }}});
         let generate = |settings: &Value, output: &str| {
             fs::write(root.join("settings.json"), settings.to_string()).unwrap();
@@ -453,6 +516,10 @@ fn java_query_timestamps_reach_httpx() {
             root.join(output).join("src")
         };
         let src = generate(&settings, library);
+        // Filtering out Archive must not free its filename for paths#__path__.
+        assert!(!src.join("generated/paths/model__path__.py").exists());
+        assert!(src.join("generated/paths/model__path___.py").is_file());
+        assert!(!src.join("generated/paths/__path__.py").exists());
         fs::write(
             src.join("response_types.py"),
             format!(
@@ -472,10 +539,24 @@ from generated.events.id import id_ as Color
 from generated.events.item_binding import ItemBinding
 from generated.events.missing import Missing
 from generated.events.summary_output import SummaryOutput
+from generated.filters.__file__ import Model__file___ as Status
+from generated.filters.find_output import FindOutput
+from generated.filters.search.client.files_client import FilesApiClient as Search
+from generated.filters.search.client.files_sync_client import FilesApiClient as SyncSearch
+from generated.sample.__file__ import Model__file___ as File
+from generated.sample.__name__ import Model__name__ as Name
 from generated.sample.choices.client import client_response as choices
+from generated.sample.files.client import client_response as files
+from generated.sample.files.client.files_client import FilesApiClient
+from generated.sample.files.client.files_sync_client import FilesApiClient as SyncFiles
+from generated.sample.files.client.metadata_client import MetadataApiClient
+from generated.sample.files.client.metadata_sync_client import MetadataApiClient as SyncMetadata
 from generated.sample.id import id_ as Choice
+from generated.sample.model__file__ import Model__file__
 
 def check(response: Response) -> None:
+    assert_type(files.read_binding.parse(response), File)
+    assert_type(files.get_name_binding.parse(response), Name)
     assert_type(bindings.__summary___binding__.parse(response), ErrorModel)
     assert_type(bindings.get_empty_binding.parse(response), Empty | None)
     assert_type(bindings.read_empty_binding.parse(response), Empty)
@@ -491,6 +572,18 @@ def check(response: Response) -> None:
     assert_type(bindings.headers_binding.parse(response), HeadersOutput | Missing | Busy)
     assert_type(bindings.file_binding.parse(response), bytes | Missing | Busy)
     assert_type(bindings.download_binding.parse(response), Missing | Busy)
+
+async def check_models(
+    read: FilesApiClient, sync_read: SyncFiles, metadata: MetadataApiClient,
+    sync_metadata: SyncMetadata, search: Search, sync_search: SyncSearch,
+) -> None:
+    file = assert_type(await read.read(), File)
+    assert_type(file.other, Model__file__ | None)
+    assert_type(sync_read.read(), File)
+    assert_type(await metadata.get_name(), Name)
+    assert_type(sync_metadata.get_name(), Name)
+    assert_type(await search.find(Status.OPEN), FindOutput)
+    assert_type(sync_search.find(Status.OPEN), FindOutput)
 
 async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
     assert_type(sync.read_bytes(), BytesModel)
@@ -534,7 +627,15 @@ async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
                 .unwrap(),
         );
 
-        // Mypy predefines __name__ and __file__ in the model modules themselves.
+        // Only Files reaches Model__file__, which also reserves that class for Search.
+        settings["python"]["http"]["outputs"][0]["services"] = json!(["Search"]);
+        let filtered = generate(&settings, &format!("{library}-filtered"));
+        assert!(!filtered.join("generated/sample").exists());
+        assert_eq!(
+            files(&filtered.join("generated/filters")),
+            files(&src.join("generated/filters"))
+        );
+
         settings["python"]["http"]["server"] = json!({});
         settings["python"]["http"]["outputs"][0]["services"] = json!(["Files", "Search"]);
         let combined = generate(&settings, &format!("{library}-combined"));
@@ -546,6 +647,20 @@ async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
                 .output()
                 .unwrap(),
         );
+
+        settings["python"]["http"]["outputs"][0]["services"] = json!(["Archive"]);
+        let archive = generate(&settings, &format!("{library}-archive"));
+        assert!(!archive.join("generated/paths/__path__.py").exists());
+        for order in ["parent-first", "nested-first"] {
+            success(
+                uv(&archive)
+                    .arg("python")
+                    .arg(generator.join("tests/paths.py"))
+                    .args([library, order])
+                    .output()
+                    .unwrap(),
+            );
+        }
     }
 }
 

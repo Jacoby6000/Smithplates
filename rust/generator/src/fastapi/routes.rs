@@ -55,19 +55,23 @@ fn method<'a>(val: &Validation<'_>, op: &'a Operation<'_>, native: bool) -> Meth
         params.push(format!("{}: {ty}{suffix}", m.local));
     }
     if op.document().is_some() {
-        params.push(format!("{}: {}", op.input_name, name(op.input)));
+        params.push(format!(
+            "{}: {}",
+            op.input_name,
+            val.v.strategy.class(name(op.input))
+        ));
     }
     let mut results = vec![];
     if let Some(id) = op.output {
         results.push(match op.response_blob {
             Some(b) if b.streaming => stream,
             Some(_) => fw.builtin("bytes"),
-            None => name(id).into(),
+            None => val.v.strategy.class(name(id)),
         });
     }
     for error in &op.errors {
-        if !results.iter().any(|n| n == error.name) {
-            results.push(error.name.into());
+        if !results.contains(&error.class) {
+            results.push(error.class.clone());
         }
     }
     if op.output.is_none() {
@@ -132,7 +136,8 @@ fn parameter(val: &Validation<'_>, op: &Operation<'_>, m: &Member<'_>) -> String
     }
 }
 
-fn call(op: &Operation<'_>, fw: &Framework, group: &Group) -> String {
+fn call(op: &Operation<'_>, val: &Validation<'_>, group: &Group) -> String {
+    let fw = &val.fw;
     let mut args = vec![];
     if op.auth {
         args.push(format!("{0}={0}", op.auth_name));
@@ -148,7 +153,7 @@ fn call(op: &Operation<'_>, fw: &Framework, group: &Group) -> String {
             args.push(format!(
                 "{}={}(\n                **{{{}: {}}}\n            )",
                 op.input_name,
-                name(op.input),
+                val.v.strategy.class(name(op.input)),
                 Value::from(m.wire),
                 m.local
             ));
@@ -323,7 +328,10 @@ impl<'a> Route<'a> {
             default_body = !required;
             let mut taken = fw.reserved.clone();
             taken.extend(fw.inputs.values().cloned());
-            payload = fresh(&format!("_{}Body", v.strategy.class(name(op.id))), &taken);
+            payload = fresh(
+                &format!("_{}Body", v.strategy.base_class(name(op.id))),
+                &taken,
+            );
             for m in op.flat() {
                 let default = fw.default(v, m);
                 let field = format!("field_{}", m.raw);
@@ -381,9 +389,10 @@ impl<'a> Route<'a> {
         let response = if op.response_blob.is_some() {
             fw.get("Response")
         } else {
-            op.output.map_or("None", name).into()
+            op.output
+                .map_or_else(|| "None".into(), |id| v.strategy.class(name(id)))
         };
-        let call = call(op, fw, group);
+        let call = call(op, val, group);
         let result = if otel.traces {
             "_otel_result".into()
         } else {
@@ -504,28 +513,28 @@ pub(super) fn render(
         );
         if let Some((param, _)) = op.document() {
             reserved.insert(param.into());
-            ids.insert(name(op.input), op.input);
+            ids.insert(v.strategy.class(name(op.input)), op.input);
         }
         for m in op.parameters.iter().chain(&op.fields) {
             for id in referenced(v, m.id()) {
-                ids.insert(name(id), id);
+                ids.insert(v.strategy.class(name(id)), id);
             }
         }
         if let Some(id) = op.output
             && op.response_blob.is_none()
         {
-            ids.insert(name(id), id);
+            ids.insert(v.strategy.class(name(id)), id);
         }
         for e in &op.errors {
-            ids.insert(e.name, e.id);
+            ids.insert(e.class.clone(), e.id);
         }
     }
-    reserved.extend(ids.keys().map(|n| n.to_string()));
+    reserved.extend(ids.keys().cloned());
     let val = Validation::new(v, ops, Framework::new(reserved, true), schema);
     let fw = &val.fw;
     let imports = |symbols: &Names| {
         ids.iter()
-            .map(|(&name, &id)| Import {
+            .map(|(name, &id)| Import {
                 name,
                 module: module(v, id),
                 request: val.is_input(id) && symbols.contains(&fw.request(name)),

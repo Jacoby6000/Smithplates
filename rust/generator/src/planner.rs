@@ -66,12 +66,15 @@ pub fn generate(
     let mut output_names = OutputNames::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
-        // A pre-existing Java HTTP deck owns its conventions independently
-        // of the built-in SQL target.
-        let java_http = if language == "java"
+        // HTTP-specific naming must not affect the SQL deck.
+        let http_strategy = if language == "python" && settings["http"].is_object() {
+            Some(Strategy::python_http(model)?)
+        } else if language == "java"
             && crate::settings::java_entities(settings)
             && settings["http"].is_object()
         {
+            // A pre-existing Java HTTP deck owns its conventions independently
+            // of the built-in SQL target.
             let http = serde_json::json!({
                 "http": settings["http"],
                 "enableExternalTemplates": settings["enableExternalTemplates"]
@@ -198,7 +201,7 @@ pub fn generate(
                         strategy: if sql {
                             &strategy
                         } else {
-                            java_http.as_ref().unwrap_or(&strategy)
+                            http_strategy.as_ref().unwrap_or(&strategy)
                         },
                         section,
                         target,
@@ -569,8 +572,8 @@ impl Plan<'_> {
             }
         } else {
             set("serviceName", name(service));
-            set("serviceClassName", &self.strategy.class(name(service)));
-            set("serviceFileName", &self.strategy.file(name(service)));
+            set("serviceClassName", &self.strategy.base_class(name(service)));
+            set("serviceFileName", &self.strategy.base_file(name(service)));
             set("serviceModuleName", &self.strategy.member(name(service)));
             set("serviceShapeId", service);
             set("serviceNamespace", namespace(service));
@@ -603,8 +606,16 @@ impl Plan<'_> {
         if let Some(id) = g.subject {
             let kind = &a.binding.kind;
             set(&format!("{kind}Name"), name(id));
-            set(&format!("{kind}ClassName"), &self.strategy.class(name(id)));
-            set(&format!("{kind}FileName"), &self.strategy.file(name(id)));
+            let (class, file) = if kind == "model" {
+                (self.strategy.class(name(id)), self.strategy.file(name(id)))
+            } else {
+                (
+                    self.strategy.base_class(name(id)),
+                    self.strategy.base_file(name(id)),
+                )
+            };
+            set(&format!("{kind}ClassName"), &class);
+            set(&format!("{kind}FileName"), &file);
             set(&format!("{kind}ShapeId"), id);
             set(&format!("{kind}Namespace"), namespace(id));
         }

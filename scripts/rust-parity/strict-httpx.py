@@ -41,9 +41,20 @@ def main(destination):
                 helpers += 1
             elif path.name == "model_validation.py":
                 data = replace_once(
-                    data, b"from typing import cast", b"from types import UnionType\nfrom typing import cast"
+                    data,
+                    b"from typing import cast",
+                    b"from collections.abc import Callable\nfrom types import UnionType\nfrom typing import cast",
+                )
+                data = replace_once(
+                    data,
+                    b"from pydantic import BaseModel, TypeAdapter",
+                    b"from pydantic import BaseModel, TypeAdapter\n\n"
+                    b"# DESNOTE(jbarber, 2026-12-28): Mypy 2.1 cannot match UnionType to "
+                    b"Pydantic 2.14's TypeForm parameter.\n"
+                    b"_model_adapter = cast(Callable[[type[object] | UnionType], TypeAdapter[object]], TypeAdapter)",
                 )
                 data = replace_once(data, b"model_type: type[object]", b"model_type: type[object] | UnionType")
+                data = replace_once(data, b"TypeAdapter(model_type)", b"_model_adapter(model_type)")
                 models += 1
             elif path.match("client/operation_bindings.py"):
                 data = replace_once(

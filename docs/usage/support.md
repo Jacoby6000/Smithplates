@@ -40,6 +40,9 @@ endpoint. Its URI comes from `@http`; it gets separate WebSocket code and no
 REST route. See [HTTP modeling](http-plugin.md) and [WebSockets](http-plugin.md#websockets).
 
 Python HTTP models use Pydantic 2. See the [tested Python dependencies](../../language-test-harnesses/python/pyproject.toml).
+The [shared validator check](../contributing/rust-parity.md#python-http-typing-changes)
+covers Pydantic 2.13.4 and 2.14.4 with strict mypy and no experimental flags.
+
 Python and TypeScript clients include a registry, route-group clients,
 operation bindings and shared models. FastAPI generates the matching route
 modules, service protocols and app factory. The Rust client exposes async

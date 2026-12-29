@@ -4,18 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import Context
 from functools import cache
 from time import monotonic
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from opentelemetry import context, metrics
 
 from . import _otel, _otel_http
 
+if TYPE_CHECKING:
+    from pydantic import TypeAdapter
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
+    from starlette.websockets import WebSocket
+    from websockets.asyncio.client import ClientConnection
+
 _SCOPE = "smithplates.websocket"
 _SESSION = "smithplates.websocket.session"
+_T = TypeVar("_T")
 Frame = str | bytes
 
 
@@ -54,8 +62,8 @@ def _outcome(error: BaseException) -> str:
     return "error"
 
 
-def _parent(fields):
-    headers = {}
+def _parent(fields: Iterable[tuple[str, str]]) -> context.Context:
+    headers: dict[str, str] = {}
     for name, value in fields:
         key = name.lower()
         if key == "traceparent" and key in headers:
@@ -66,7 +74,10 @@ def _parent(fields):
 
 
 class _Session:
-    def __init__(self, side, service, operation, route, *, traces, metrics, carrier=None):
+    def __init__(
+        self, side: _otel_http.Side, service: str, operation: str, route: str,
+        *, traces: bool, metrics: bool, carrier: Carrier | None = None,
+    ) -> None:
         self.http = _otel_http.Observation(side, service, operation, route, "GET", metrics=metrics)
         self.labels = {
             "smithplates.websocket.side": side,
@@ -76,11 +87,11 @@ class _Session:
         self.traces = traces
         self.carrier = carrier if traces else None
         self.instruments = _instruments() if metrics else None
-        self.handshake = None
+        self.handshake: _otel.trace.Span | None = None
         self.pending = True
-        self.started = None
+        self.started: float | None = None
 
-    def upgrade(self, status=None, cause=None):
+    def upgrade(self, status: int | None = None, cause: _otel_http.Cause | None = None) -> None:
         if not self.pending:
             return
         self.pending = False
@@ -100,7 +111,7 @@ class _Session:
             if self.instruments:
                 self.instruments.active.add(1, self.labels)
 
-    def finish(self, outcome="closed"):
+    def finish(self, outcome: str = "closed") -> None:
         if self.started is None:
             return
         elapsed = monotonic() - self.started
@@ -112,20 +123,20 @@ class _Session:
             if outcome != "closed":
                 self.instruments.errors.add(1, labels)
 
-    def error(self, outcome):
+    def error(self, outcome: str) -> None:
         if self.labels["smithplates.websocket.side"] == "server":
             self.finish(outcome)
         elif self.instruments:
             self.instruments.errors.add(1, {**self.labels, "smithplates.websocket.outcome": outcome})
 
-    def frame(self, direction, frame):
+    def frame(self, direction: str, frame: Frame) -> None:
         if self.instruments:
             labels = {**self.labels, "smithplates.websocket.direction": direction}
             size = len(frame.encode("utf-8")) if isinstance(frame, str) else len(frame)
             self.instruments.messages.add(1, labels)
             self.instruments.size.record(size, labels)
 
-    async def frames(self, socket):
+    async def frames(self, socket: WebSocket) -> AsyncIterator[Frame]:
         while self.started is not None:
             event = await socket.receive()
             if event["type"] == "websocket.disconnect":
@@ -133,7 +144,7 @@ class _Session:
             yield _data(event)
 
     @contextmanager
-    def incoming(self, frame):
+    def incoming(self, frame: Frame) -> Iterator[Frame]:
         if self.carrier is None:
             # Frameworks can have a connection-wide current span. Unrelated
             # messages must not inherit it, even without a message codec.
@@ -153,7 +164,7 @@ class _Session:
         with _otel.span(_SCOPE, "websocket receive", _otel.trace.SpanKind.CONSUMER, self.labels, context=parent):
             yield payload
 
-    def validate(self, payload, adapter):
+    def validate(self, payload: Frame, adapter: TypeAdapter[_T]) -> _T:
         try:
             return adapter.validate_python(json.loads(payload))
         except Exception:
@@ -161,12 +172,12 @@ class _Session:
             raise
 
     @contextmanager
-    def outgoing(self, frame):
+    def outgoing(self, frame: Frame) -> Iterator[Frame]:
         if self.carrier is None:
             yield frame
             return
         with _otel.span(_SCOPE, "websocket send", _otel.trace.SpanKind.PRODUCER, self.labels):
-            headers = {}
+            headers: dict[str, str] = {}
             _otel.inject(headers)
             yield self.carrier.encode(frame, headers)
 
@@ -176,14 +187,14 @@ _monitors: set[asyncio.Task[None]] = set()
 
 
 class _Client:
-    def __init__(self, socket, session):
+    def __init__(self, socket: ClientConnection, session: _Session) -> None:
         self.socket = socket
         self.session = session
         task = asyncio.create_task(self._monitor(), context=Context())
         _monitors.add(task)
         task.add_done_callback(_monitors.discard, context=Context())
 
-    async def _monitor(self):
+    async def _monitor(self) -> None:
         try:
             await self.socket.wait_closed()
         except asyncio.CancelledError:
@@ -195,7 +206,7 @@ class _Client:
             self.session.finish(_closed(self.socket.close_code))
 
     @asynccontextmanager
-    async def _io(self):
+    async def _io(self) -> AsyncIterator[None]:
         from websockets.exceptions import ConnectionClosed
 
         try:
@@ -207,31 +218,34 @@ class _Client:
             self.session.error(_outcome(error))
             raise
 
-    async def send(self, frame):
+    async def send(self, frame: Frame) -> None:
         async with self._io():
             with self.session.outgoing(frame) as wire:
                 await self.socket.send(wire)
                 self.session.frame("send", wire)
 
     @asynccontextmanager
-    async def receive_scoped(self, adapter):
+    async def receive_scoped(self, adapter: TypeAdapter[_T]) -> AsyncIterator[_T]:
         async with self._io():
             wire = await self.socket.recv()
             self.session.frame("receive", wire)
         with self.session.incoming(wire) as payload:
             yield self.session.validate(payload, adapter)
 
-    async def receive(self, adapter):
+    async def receive(self, adapter: TypeAdapter[_T]) -> _T:
         async with self.receive_scoped(adapter) as message:
             return message
 
-    async def close(self):
+    async def close(self) -> None:
         async with self._io():
             await self.socket.close()
         self.session.finish(_closed(self.socket.close_code))
 
 
-async def connect(url, service, operation, route, *, traces, metrics, carrier, headers=None) -> _Client:
+async def connect(
+    url: str, service: str, operation: str, route: str,
+    *, traces: bool, metrics: bool, carrier: Carrier | None, headers: Mapping[str, str] | None = None,
+) -> _Client:
     from websockets.asyncio.client import connect as open_socket
     from websockets.exceptions import InvalidStatus
 
@@ -259,16 +273,20 @@ async def connect(url, service, operation, route, *, traces, metrics, carrier, h
     return _Client(socket, session)
 
 
-def _data(message):
-    return message["text"] if message.get("text") is not None else message["bytes"]
+def _data(message: Message) -> Frame:
+    frame: Frame = message["text"] if message.get("text") is not None else message["bytes"]
+    return frame
 
 
 @asynccontextmanager
-async def _server(scope, receive, send, service, operation, route, *, traces, metrics):
+async def _server(
+    scope: Scope, receive: Receive, send: Send, service: str, operation: str, route: str,
+    *, traces: bool, metrics: bool,
+) -> AsyncIterator[tuple[Receive, Send]]:
     session = _Session("server", service, operation, route, traces=traces, metrics=metrics)
     scope[_SESSION] = session
 
-    async def read():
+    async def read() -> Message:
         event = await receive()
         if event["type"] == "websocket.receive":
             session.frame("receive", _data(event))
@@ -277,7 +295,7 @@ async def _server(scope, receive, send, service, operation, route, *, traces, me
             session.finish(_closed(event.get("code")))
         return event
 
-    async def write(event):
+    async def write(event: Message) -> None:
         kind = event["type"]
         if kind == "websocket.send":
             try:
@@ -325,7 +343,9 @@ async def _server(scope, receive, send, service, operation, route, *, traces, me
 class Middleware:
     """Optional outer boundary for denials before the generated endpoint runs."""
 
-    def __init__(self, app, *, service, routes, traces, metrics):
+    def __init__(
+        self, app: ASGIApp, *, service: str, routes: Mapping[str, str], traces: bool, metrics: bool,
+    ) -> None:
         from starlette.routing import compile_path
 
         self.app = app
@@ -334,7 +354,7 @@ class Middleware:
         self.traces = traces
         self.metrics = metrics
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket" and _SESSION not in scope:
             for pattern, route, operation in self.routes:
                 if pattern.fullmatch(scope["path"]):
@@ -348,10 +368,14 @@ class Middleware:
 
 
 @asynccontextmanager
-async def endpoint(websocket, service, operation, route, *, traces, metrics, carrier):
+async def endpoint(
+    websocket: WebSocket, service: str, operation: str, route: str,
+    *, traces: bool, metrics: bool, carrier: Carrier | None,
+) -> AsyncIterator[tuple[WebSocket, _Session]]:
     from starlette.websockets import WebSocket
 
     scope = websocket.scope
+    session: _Session
     if _SESSION in scope:
         session = scope[_SESSION]
         session.carrier = carrier if traces else None

@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +104,10 @@ pub struct Strategy {
     pub comment_prefix: String,
     naming_strategy: Naming,
     type_syntax: Syntax,
+    #[serde(skip)]
+    model_classes: BTreeMap<String, String>,
+    #[serde(skip)]
+    path_module: Option<String>,
 }
 
 impl Strategy {
@@ -150,6 +154,46 @@ impl Strategy {
         let config = crate::resources::asset(&format!("{language}/base_config.json"))
             .ok_or_else(|| format!("unsupported language: {language}"))?;
         Self::from_json(std::str::from_utf8(config).map_err(|e| e.to_string())?)
+    }
+
+    pub(crate) fn python_http(model: &Value) -> Result<Self, String> {
+        let mut strategy = Self::new("python")?;
+        let shapes = model["shapes"].as_object().ok_or("missing shapes")?;
+        if !shapes
+            .keys()
+            .map(|id| name(id))
+            .any(|s| matches!(s, "__name__" | "__file__") || s.eq_ignore_ascii_case("__path__"))
+        {
+            return Ok(strategy);
+        }
+        // Reserve both classes and modules before applying service filters.
+        let mut classes = BTreeSet::new();
+        let mut files = BTreeSet::new();
+        for (id, shape) in shapes {
+            if matches!(
+                shape["type"].as_str(),
+                Some("structure" | "union" | "enum" | "intEnum")
+            ) {
+                classes.insert(strategy.base_class(name(id)));
+                files.insert(strategy.base_file(name(id)));
+            }
+        }
+        for key in ["__name__", "__file__"] {
+            if classes.contains(key) {
+                let class = crate::py_models::fresh_avoiding(format!("Model{key}"), |s| {
+                    classes.contains(s)
+                });
+                strategy.model_classes.insert(key.into(), class);
+            }
+        }
+        // Importing __path__.py replaces the package's search path.
+        if files.contains("__path__.py") {
+            let stem = crate::py_models::fresh_avoiding("model__path__".into(), |stem| {
+                files.contains(&format!("{stem}.py"))
+            });
+            strategy.path_module = Some(format!("{stem}.py"));
+        }
+        Ok(strategy)
     }
 
     pub fn from_json(config: &str) -> Result<Self, String> {
@@ -205,7 +249,15 @@ impl Strategy {
             .unwrap_or(result)
     }
 
+    /// Model class name, including any projection-specific collision resolution.
     pub fn class(&self, input: &str) -> String {
+        self.model_classes
+            .get(input)
+            .cloned()
+            .unwrap_or_else(|| self.base_class(input))
+    }
+    /// Services, operations and members use only the configured convention.
+    pub(crate) fn base_class(&self, input: &str) -> String {
         self.format(&self.naming_strategy.class_names, input)
     }
     pub fn member(&self, input: &str) -> String {
@@ -218,6 +270,15 @@ impl Strategy {
         self.format(&self.naming_strategy.constant_names, input)
     }
     pub fn file(&self, input: &str) -> String {
+        let file = self.base_file(input);
+        if file == "__path__.py"
+            && let Some(module) = &self.path_module
+        {
+            return module.clone();
+        }
+        file
+    }
+    pub(crate) fn base_file(&self, input: &str) -> String {
         self.format(&self.naming_strategy.file_names, input)
     }
     pub fn separator(&self) -> &str {
@@ -350,6 +411,25 @@ mod tests {
             Strategy::new("rust").unwrap().package("foo.Type"),
             "foo::type_"
         );
+    }
+
+    #[test]
+    fn only_python_http_escapes_the_resolved_package_path_filename() {
+        let mut model = json!({"shapes":{"sample#__Path__":{"type":"structure"}}});
+        let http = Strategy::python_http(&model).unwrap();
+        assert_eq!(http.file("__Path__"), "model__path__.py");
+        assert_eq!(http.class("__Path__"), "__Path__");
+        assert_eq!(http.file("__other__"), "__other__.py");
+        assert_eq!(
+            Strategy::new("python").unwrap().file("__Path__"),
+            "__path__.py"
+        );
+
+        model["shapes"]["sample#Model__Path__"] = json!({"type":"union"});
+        model["shapes"]["other#Model__path___"] = json!({"type":"enum"});
+        let http = Strategy::python_http(&model).unwrap();
+        assert_eq!(http.file("__Path__"), "model__path____.py");
+        assert_eq!(http.file("Model__Path__"), "model__path__.py");
     }
 
     #[test]
