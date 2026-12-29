@@ -87,12 +87,18 @@ pub fn run(plan: &Plan, installed: Option<OsString>) -> Result {
                 }
             }
             Task::Project => check(&mut script("scripts/rust-parity/project.sh"))?,
-            Task::Compare(ref pattern) => check(
-                script("scripts/rust-parity/compare.sh")
-                    .arg("--report-dir")
-                    .arg(&report)
-                    .arg(pattern),
-            )?,
+            Task::Compare(ref pattern) => {
+                std::fs::create_dir_all(report.parent().unwrap()).map_err(|error| {
+                    eprintln!("error: cannot prepare {}: {error}", report.display());
+                    ExitCode::FAILURE
+                })?;
+                check(
+                    script("scripts/rust-parity/compare.sh")
+                        .arg("--report-dir")
+                        .arg(&report)
+                        .arg(pattern),
+                )?;
+            }
             Task::Fresh(languages) => check(
                 script("scripts/rust-parity/run-harnesses.sh")
                     .arg(&report)
