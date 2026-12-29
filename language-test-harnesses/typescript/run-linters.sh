@@ -2,13 +2,14 @@
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-source "${ROOT}/example-harnesses/typescript/lib/common.sh"
+source "${ROOT}/scripts/lib/typescript.sh"
 
-ensure_example_env
+TYPESCRIPT_PROJECT="${ROOT}/example/typescript"
+ensure_typescript_dependencies "${TYPESCRIPT_PROJECT}"
 
 shopt -s nullglob
 for config in "${ROOT}"/templates/typescript/tests/*/tsconfig.json; do
   case_dir="$(dirname "${config}")"
   echo "==> $(basename "${case_dir}") / typescript tsc --noEmit"
-  "${EXAMPLE_ROOT}/node_modules/.bin/tsc" --noEmit --project "${config}"
+  "${TYPESCRIPT_PROJECT}/node_modules/.bin/tsc" --noEmit --project "${config}"
 done
