@@ -133,6 +133,30 @@ For validation script changes, run `bash scripts/tests/validation.sh`.
 It uses temporary fixtures and stub tools to check failure handling,
 empty selections and missing example linters.
 
+## Reproduce generator CI
+
+Use a clean x86-64 Linux checkout with full Git history. Install the
+[target tools](../../CONTRIBUTING.md#tools-by-target), Python 3.11.4+,
+Python 3.12 through `uv`, and [Bubblewrap with user namespaces](rust-distribution.md).
+Allow Maven and Python package downloads. From `rust/`, run:
+
+```bash
+cargo xtask ci
+```
+
+This runs the [workflow checks](../../.github/workflows/rust-generator.yml)
+locally. It rebuilds the examples and writes preview archives under
+`rust/target/dist/`. It does not publish them.
+
+- Check the task runner, generator, all projected fixtures and fresh harnesses.
+- Run the script regressions, benchmark eligibility tests and the Python
+  [upgrade and rollback](rust-upgrade.md), including a forced failure.
+- Check the Java CLI, clean trait assembly, validated variants and five guides.
+  A [second assembler](rust-traits.md#reproduce-the-clean-builds) is optional.
+- Rebuild offline, replay every projection with the extracted CLI, and use the
+  verified standalone executable for Petstore. Run all three clients and reject
+  changed or untracked example files.
+
 Run [host comparisons](rust-generator.md#host-checks), [tutorials](docs-maintenance.md#run-the-tutorials)
 and [offline installation](rust-distribution.md) separately. To reproduce
 a packaged CLI failure, use the same executable, inputs and environment

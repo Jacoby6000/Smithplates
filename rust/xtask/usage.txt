@@ -9,6 +9,7 @@ From rust/, run cargo xtask followed by a command:
   examples {build|lint|test|check} [all|python|typescript]
                        Build also accepts python-otel and openapi-reference-python
   docs                 Check guide links, embeds and executable tutorials
+  ci                   Run Linux verification, including packaging and Petstore
 
 Actions: lint (alias build), test. Default: lint,test.
 Targets: all (default), core (all except examples), generator (alias plugin), templates, python,
