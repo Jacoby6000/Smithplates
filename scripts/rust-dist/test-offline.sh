@@ -7,7 +7,8 @@ version=${3:?pass the distribution version}
 pages=${4:?pass the source distribution template directory}
 standalone=$(realpath "${5:?pass the standalone CLI}")
 manifest=${6:-}
-dist="$(dirname "$0")/../../rust/target/dist"
+root=$(cd "$(dirname "$0")/../.." && pwd)
+dist="$root/rust/target/dist"
 mkdir -p "$dist"
 work=$(mktemp -d "$dist/offline.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -87,9 +88,10 @@ if [[ -n $manifest ]]; then
     while read -r name; do
         cp "$directory/$name" "$work/imports/"
     done < "$work/models"
-    classpath=$("${COURSIER:-coursier}" fetch --classpath software.amazon.smithy:smithy-cli:1.71.0)
-    java -cp "$classpath" software.amazon.smithy.cli.SmithyCli ast --no-config \
-        "$work/imports" "$project/model.json" > "$work/projected.json"
+    # shellcheck source=scripts/lib/resolve-smithy-build-versions.sh
+    source "$root/scripts/lib/resolve-smithy-build-versions.sh" "$root"
+    resolve_smithy "$root"
+    "${SMITHY[@]}" ast --no-config "$work/imports" "$project/model.json" > "$work/projected.json"
     jq -e '.shapes | has("smithplates.codegen.http#httpService") and
         has("smithplates.codegen.http#jsonRoot") and has("smithplates.codegen.http#modelPolicy") and
         has("smithplates.codegen.sql#sqlTable") and has("smithplates.codegen.sql#sqlService")' \

@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+usage() {
+  echo "Usage: $0 [--report-dir PATH] ['language/fixture-glob']" >&2
+  exit 2
+}
+
+report=''
+pattern=''
+while (( $# )); do
+  case "$1" in
+    --report-dir)
+      [[ -z $report && -n ${2:-} && $2 != -* && $2 != *[[:cntrl:]]* && /$2/ != */../* ]] || usage
+      report=$(realpath -ms -- "$2")
+      shift
+      ;;
+    -*) usage ;;
+    *) [[ -z $pattern ]] || usage; pattern=${1:-'*'} ;;
+  esac
+  shift
+done
+pattern=${pattern:-'*'}
+
 cd "$(dirname "$0")/../.."
 export LC_ALL=C SMITHY_ROOT_DIR="$PWD"
-export UV_PROJECT_ENVIRONMENT="$PWD/rust/target/rust-parity/venv"
-export RUFF_CACHE_DIR="$PWD/rust/target/rust-parity/ruff"
 binary=${SMITHPLATES_BIN:-rust/target/debug/smithplates}
-if (( $# > 1 )); then
-  echo "Usage: $0 ['language/fixture-glob']" >&2
-  exit 2
-fi
-if [[ ! -x "$binary" ]]; then
+if ! command -v -- "$binary" >/dev/null; then
   echo "Missing executable: $binary" >&2
   exit 2
 fi
@@ -103,11 +119,18 @@ compare() {
   return "$different"
 }
 
-mkdir -p rust/target/rust-parity
-report=$(mktemp -d "$PWD/rust/target/rust-parity/run.XXXXXXXX")
+if [[ -z $report ]]; then
+  mkdir -p rust/target/rust-parity
+  report=$(mktemp -d "$PWD/rust/target/rust-parity/run.XXXXXXXX")
+elif [[ $report != "$(realpath -m -- "$report")" ]] || ! mkdir -m 700 -- "$report"; then
+  echo "Report must be a new directory without symlinks: $report" >&2
+  exit 2
+fi
 echo "Report: $report"
+scratch=$(mktemp -d "$report/.scratch.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export UV_PROJECT_ENVIRONMENT="$scratch/venv" RUFF_CACHE_DIR="$scratch/ruff"
 python3 scripts/rust-parity/strict-httpx.py "$report/reviewed"
-pattern=${1:-'*'}
 total=0 failed=0
 for source in templates/{java,python,rust,typescript}/tests/*/smithy; do
   fixture=${source%/smithy}

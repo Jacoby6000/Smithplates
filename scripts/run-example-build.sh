@@ -36,20 +36,7 @@ prepare_generator() {
     exit 1
   fi
 
-  local classpath smithy_bin="${SMITHY_BIN:-smithy}"
-  if [[ -n "${SMITHY_BIN:-}" ]] || command -v smithy >/dev/null; then
-    if [[ "${smithy_bin}" == */* && "${smithy_bin}" != /* ]]; then
-      smithy_bin="${ROOT}/${smithy_bin}"
-    fi
-    SMITHY=("${smithy_bin}")
-  else
-    classpath="$(coursier fetch --classpath "software.amazon.smithy:smithy-cli:${SMITHY_VERSION}")"
-    SMITHY=(java -cp "${classpath}" software.amazon.smithy.cli.SmithyCli)
-  fi
-  if [[ "$("${SMITHY[@]}" --version)" != "${SMITHY_VERSION}" ]]; then
-    echo "error: expected Java Smithy CLI ${SMITHY_VERSION}" >&2
-    exit 1
-  fi
+  resolve_smithy "$ROOT"
 }
 
 run_smithy_build() {
