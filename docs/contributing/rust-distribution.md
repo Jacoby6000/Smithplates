@@ -25,9 +25,16 @@ Apple silicon example:
 python3 scripts/distribution/package.py --smoke aarch64-apple-darwin
 ```
 
-Check the generator job for Linux x86-64. Same-repository PRs that change
-packaging, Rust or bundled resources also run the other four jobs on
-[native runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+The generator job verifies Linux x86-64 on every PR. PRs from the same
+repository also run smoke tests on the other four
+[native runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+if they change any of these paths:
+
+- `.github/workflows/rust-native.yml` or `.github/workflows/rust-distribution.yml`
+- `LICENSE` or `scripts/distribution/**`
+- `rust/**` except `rust/xtask/**`, `rust/generator/tests/**` and `rust/traits/tests/**`
+- `templates/*/base_config.json` or `templates/*/src/**`
+
 The host tuple and runner architecture must agree.
 
 | Runner | Required native host | Standalone file |

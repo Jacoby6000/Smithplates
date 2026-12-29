@@ -5,8 +5,12 @@ on:
     paths:
       - .github/workflows/rust-native.yml
       - .github/workflows/rust-distribution.yml
+      - LICENSE
       - scripts/distribution/**
       - rust/**
+      - '!rust/xtask/**'
+      - '!rust/generator/tests/**'
+      - '!rust/traits/tests/**'
       - templates/*/base_config.json
       - templates/*/src/**
 
