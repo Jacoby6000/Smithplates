@@ -334,7 +334,8 @@ sbtn smithplatesSqlDdlRendererPostgresIt/test
 ./validate --target rust
 ./language-test-harnesses/python-otel/run-tests.sh
 ./scripts/run-example-build.sh all
-(cd rust && cargo xtask examples check all)
+./scripts/run-example-linters.sh all
+SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 ./scripts/run-example-tests.sh all
 ./example/tests/run-tests.sh typescript python
 ```
 

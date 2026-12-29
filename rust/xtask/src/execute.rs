@@ -46,16 +46,22 @@ fn runner(action: Action) -> &'static str {
 }
 
 pub fn run(plan: &Plan, installed: Option<OsString>) -> Result {
-    let local = root().join("rust/target/debug/smithplates");
+    let local = format!(
+        "rust/target/debug/smithplates{}",
+        std::env::consts::EXE_SUFFIX
+    );
+    let local = Path::new(&local);
     let binary = installed.as_deref().unwrap_or(local.as_os_str());
     let id = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let report = root().join(format!("rust/target/rust-parity/run.{id}"));
+    let report = format!("rust/target/rust-parity/run.{id}");
     let script = |path: &str| {
-        let mut cmd = Command::new(root().join(path));
-        cmd.current_dir(root()).env("SMITHPLATES_BIN", binary);
+        let mut cmd = Command::new("bash");
+        cmd.current_dir(root())
+            .arg(path)
+            .env("SMITHPLATES_BIN", binary);
         cmd
     };
     for task in &plan.tasks {
@@ -88,10 +94,12 @@ pub fn run(plan: &Plan, installed: Option<OsString>) -> Result {
             }
             Task::Project => check(&mut script("scripts/parity/project.sh"))?,
             Task::Compare(ref pattern) => {
-                std::fs::create_dir_all(report.parent().unwrap()).map_err(|error| {
-                    eprintln!("error: cannot prepare {}: {error}", report.display());
-                    ExitCode::FAILURE
-                })?;
+                std::fs::create_dir_all(root().join("rust/target/rust-parity")).map_err(
+                    |error| {
+                        eprintln!("error: cannot prepare {report}: {error}");
+                        ExitCode::FAILURE
+                    },
+                )?;
                 check(
                     script("scripts/parity/compare.sh")
                         .arg("--report-dir")

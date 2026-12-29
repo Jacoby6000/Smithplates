@@ -11,7 +11,7 @@ From rust/, run cargo xtask followed by a command:
   docs                 Check guide links, embeds and executable tutorials
 
 Actions: lint (alias build), test. Default: lint,test.
-Targets: all (default), generator (alias plugin), templates, python,
+Targets: all (default), core (all except examples), generator (alias plugin), templates, python,
          python/db, python/db/sqlite, python/db/postgres, typescript, rust,
          examples, examples/python, examples/typescript.
 The rust target checks generated clients. The generator target checks the workspace.
