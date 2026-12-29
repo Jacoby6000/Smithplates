@@ -102,7 +102,8 @@ uses one naming and type configuration across targets. See the
 [Rust configuration](../../templates/rust/base_config.json) for the schema.
 The optional `namingStrategy.modelNameRemaps` object replaces individual
 names before applying the class and file naming conventions. For example,
-[Python](../../templates/python/base_config.json) protects implicit module attributes.
+[Python HTTP](../../templates/python/base_config.json) protects implicit module
+attributes. Python SQL keeps its existing class and module names.
 
 External `.askama`, `.txt` and `.j2` templates use the same checked syntax.
 The generator preserves literal text, including final newlines, and adds no

@@ -6,5 +6,6 @@ from enum import {{ base }}
 
 
 class {{ class }}({{ base }}):
-{% for (key, value) in values %}    {{ key }} = {{ value }}
+{% if class != type_name %}    __smithplates_response_type__ = "{{ type_name }}"
+{% endif %}{% for (key, value) in values %}    {{ key }} = {{ value }}
 {% endfor -%}

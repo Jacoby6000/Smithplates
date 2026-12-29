@@ -3,6 +3,7 @@ use crate::{View, external::Programs, name, namespace, py_bindings::response};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::rc::Rc;
 
 mod bindings;
 mod route;
@@ -378,8 +379,21 @@ impl Validator {
 }
 
 struct ResponseBinding<'a> {
-    method: String,
+    method: &'a str,
     alias: Option<&'a str>,
+    decoder: Rc<Decoder<'a>>,
+}
+
+// Keep the decoder fields available directly on each external template binding.
+impl<'a> std::ops::Deref for ResponseBinding<'a> {
+    type Target = Decoder<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.decoder
+    }
+}
+
+struct Decoder<'a> {
     annotation: String,
     validators: Vec<&'a Validator>,
     infer: bool,
@@ -399,7 +413,7 @@ crate::expose!(ResponseBinding<'_> {
     blob_status
 });
 
-impl<'a> ResponseBinding<'a> {
+impl<'a> Decoder<'a> {
     fn new(op: &Operation<'_>, models: &'a BTreeMap<&str, Validator>, empty_map: &str) -> Self {
         let validators: Vec<_> = op.response_models().map(|id| &models[id]).collect();
         let blob_status = op.response.filter(|b| !b.streaming).map(|_| op.status);
@@ -415,8 +429,6 @@ impl<'a> ResponseBinding<'a> {
             _ => format!("{{**{}}}", entries.join(", **")),
         };
         Self {
-            method: op.method.clone(),
-            alias: None,
             annotation: op.response_type(|id| models[id].model.clone(), None),
             infer: entries.len() == 1 && blob_status.is_none(),
             mapping,
@@ -425,6 +437,38 @@ impl<'a> ResponseBinding<'a> {
             blob_status,
         }
     }
+}
+
+fn response_bindings<'a>(
+    v: &View<'_>,
+    parsed: impl Iterator<Item = &'a Operation<'a>>,
+    validators: &'a BTreeMap<&str, Validator>,
+    empty_map: &str,
+) -> Result<Vec<ResponseBinding<'a>>, String> {
+    let service_errors = response::errors(v, v.shape(v.service))?;
+    let mut first = BTreeMap::new();
+    let mut bindings = Vec::new();
+    for op in parsed {
+        // Match the operation registry's full wire contract and the typed decoder.
+        let variants = response::variants(v, op.id, v.shape(op.id), false, &service_errors)?;
+        let key = (
+            variants,
+            op.response.map(|b| b.streaming),
+            op.empty_response(),
+            op.success,
+            &op.errors,
+        );
+        let method = op.method.as_str();
+        let (original, decoder) = first
+            .entry(key)
+            .or_insert_with(|| (method, Rc::new(Decoder::new(op, validators, empty_map))));
+        bindings.push(ResponseBinding {
+            method,
+            alias: (method != *original).then_some(*original),
+            decoder: Rc::clone(decoder),
+        });
+    }
+    Ok(bindings)
 }
 
 impl Response<'_> {
@@ -473,29 +517,7 @@ impl Response<'_> {
                 }
             }
         }
-        let empty_map = fw.fresh("_empty");
-        let service_errors = response::errors(v, v.shape(v.service))?;
-        let mut first = BTreeMap::new();
-        let mut bindings = Vec::new();
-        for op in parsed {
-            let mut binding = ResponseBinding::new(op, &validators, &empty_map);
-            // Match the operation registry's full wire contract and the typed decoder.
-            let variants = response::variants(v, op.id, v.shape(op.id), false, &service_errors)?;
-            let key = (
-                variants,
-                op.response.map(|b| b.streaming),
-                op.empty_response(),
-                op.success,
-                &op.errors,
-            );
-            match first.entry(key) {
-                Entry::Vacant(entry) => {
-                    entry.insert(op.method.as_str());
-                }
-                Entry::Occupied(entry) => binding.alias = Some(entry.get()),
-            }
-            bindings.push(binding);
-        }
+        let bindings = response_bindings(v, parsed, &validators, &fw.fresh("_empty"))?;
         let page = Response {
             common,
             fw,

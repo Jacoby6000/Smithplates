@@ -201,6 +201,39 @@ fn sql_and_http_model() -> Value {
     input
 }
 
+#[test]
+fn python_http_module_names_leave_sql_enums_unchanged() {
+    let mut input = sql_and_http_model();
+    input["shapes"]["sample#__file__"] = json!({"type":"enum","members":{
+        "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
+    }});
+    input["shapes"]["shared#Item"]["members"]["status"] = json!({"target":"sample#__file__"});
+    let mut settings = json!({"python":{"sql":{
+        "outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]
+    }}});
+    let run = |settings: &Value| {
+        generate(&input, settings, Path::new("."))
+            .unwrap()
+            .artifacts
+    };
+    let sql = run(&settings);
+    let source = |path: &str| std::str::from_utf8(&sql[Path::new(path)]).unwrap();
+    assert!(source("sql/sample/__file__.py").contains("class __file__(StrEnum):"));
+    assert!(source("sql/sample/models/inventory_models.py").contains(".__file__ import __file__"));
+
+    settings["python"]["http"] = json!({
+        "client":{},"outputs":[{"sourceOutputDir":"http","testOutputDir":"http_tests"}]
+    });
+    let mixed = run(&settings);
+    for (path, bytes) in sql {
+        assert_eq!(mixed[&path], bytes, "changed {}", path.display());
+    }
+    let model = &mixed[Path::new("http/sample/model__file__.py")];
+    let model = std::str::from_utf8(model).unwrap();
+    assert!(model.contains("class Model__file__(StrEnum):"));
+    assert!(model.contains(r#"__smithplates_response_type__ = "__file__""#));
+}
+
 fn rust_sql_models_config() -> Value {
     json!({"rust":{
         "enableExternalTemplates":true, "templateSourcesDirectory":"pages",

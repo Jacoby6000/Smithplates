@@ -118,7 +118,12 @@ impl Strategy {
         if matches!(language, "python" | "typescript" | "rust")
             || (language == "java" && crate::settings::java_entities(settings))
         {
-            return Self::new(language);
+            let mut strategy = Self::new(language)?;
+            if language == "python" && settings["sql"].is_object() {
+                // Python SQL models keep their original class and module names.
+                strategy.naming_strategy.model_name_remaps.clear();
+            }
+            return Ok(strategy);
         }
         if settings["enableExternalTemplates"] != true {
             return Err(format!(

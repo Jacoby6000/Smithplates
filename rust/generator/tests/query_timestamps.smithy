@@ -9,7 +9,8 @@ service Calendar {
     version: "1"
     operations: [
         Search, Summary, ValidateItem, Headers, File, Download, GetColor, GetItem, GetMetadata, FilterItems,
-        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, GetPath, FindItem, CreateItem
+        __Summary__, GetBinding, GetParser, GetEmpty, ReadEmpty, GetName, GetPath, FindItem, CreateItem,
+        GetChoice
     ]
 }
 
@@ -164,6 +165,18 @@ operation CreateItem {
 enum id {
     RED = "red"
     BLUE = "blue"
+}
+
+union __spec__ {
+    label: String
+    count: Integer
+}
+
+@readonly
+@tags(["events"])
+@http(method: "GET", uri: "/choice")
+operation GetChoice {
+    output := { @required @httpPayload value: __spec__ }
 }
 
 @readonly

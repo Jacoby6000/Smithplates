@@ -107,10 +107,11 @@ fn module_path(v: &View<'_>, id: &str) -> String {
 #[template(path = "py_models/enum.py", escape = "none")]
 struct Enum<'a> {
     class: String,
+    type_name: &'a str,
     base: &'static str,
     values: BTreeMap<&'a str, String>,
 }
-crate::expose!(Enum<'_> {class, base, values});
+crate::expose!(Enum<'_> {class, type_name, base, values});
 
 fn enumeration(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String, String> {
     let shape = v.shape(id);
@@ -133,6 +134,7 @@ fn enumeration(v: &View<'_>, id: &str, programs: &mut Programs) -> Result<String
         "py_models/enum.py",
         &Enum {
             class: v.strategy.class(name(id)),
+            type_name: name(id),
             base: if int { "IntEnum" } else { "StrEnum" },
             values,
         },
@@ -591,6 +593,7 @@ impl<'a> Module<'a> {
                 &Union {
                     imports: self.imports(true, false, aliases, &fields),
                     class: &self.class,
+                    type_name: name(self.id),
                     variants,
                     shared: union_alias(&names),
                     input: self.input(),
@@ -643,13 +646,14 @@ struct Variant {
 }
 crate::expose!(Structure<'_> {imports, class, type_name, base, declarations, input, request_name, request_base, overrides});
 crate::expose!(Variant { class, base, field });
-crate::expose!(Union<'_> {imports, class, variants, shared, input, overrides, request_name, request, adapter, suffix});
+crate::expose!(Union<'_> {imports, class, type_name, variants, shared, input, overrides, request_name, request, adapter, suffix});
 
 #[derive(Template)]
 #[template(path = "py_models/union.py", escape = "none")]
 struct Union<'a> {
     imports: Vec<String>,
     class: &'a str,
+    type_name: &'a str,
     variants: Vec<Variant>,
     shared: String,
     input: bool,

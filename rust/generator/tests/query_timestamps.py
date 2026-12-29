@@ -22,6 +22,7 @@ from generated.events.item_binding import ItemBinding, validate_item_binding
 from generated.events.missing import Missing
 from generated.events.model__name__ import Model__name__ as Name
 from generated.events.model__path__ import Model__path__ as PathModel
+from generated.events.model__spec__ import Model__spec__Label
 from generated.events.parse_client_response import parse_client_response as ParserModel
 from generated.events.response_binding import ResponseBinding as BindingModel
 from generated.events.summary_output import SummaryOutput
@@ -45,7 +46,7 @@ async def check() -> None:
             return httpx.Response(404, json={"key": "gone"})
         if status == 204:
             return httpx.Response(204)
-        if request.url.path in ("/lookup", "/find"):
+        if request.url.path in ("/lookup", "/find", "/choice"):
             return httpx.Response(200, json={"label": "abc"})
         if request.url.path == "/color":
             return httpx.Response(200, json="red")
@@ -81,7 +82,15 @@ async def check() -> None:
     assert client_response.parse_client_response(response, OPERATION_HTTP_BINDINGS["validate_item"]) == choice
     color = httpx.Response(200, json="red", request=response.request)
     assert {"id"} == client_response._ENUM_RESPONSES
-    assert client_response.parse_client_response(color, OPERATION_HTTP_BINDINGS["GetColor"]) is Color.RED
+    for binding, wire, expected_model, key in (
+        (client_response.get_color_binding, color, Color.RED, "id"),
+        (client_response.get_choice_binding, response, Model__spec__Label(label="abc"), "__spec__"),
+    ):
+        operation = binding.operation
+        assert operation.type_name_for_status(200) == key
+        for value in (binding.parse(wire), client_response.parse_client_response(wire, operation)):
+            assert type(value) is type(expected_model) and value == expected_model
+            assert operation.variant_for(value) is operation.variant_for_status(200)
     assert isinstance(client_response.get_binding_binding, client_response.ResponseBinding)
     detail = httpx.Response(200, json={"count": 2}, request=response.request)
     named = client_response.parse_client_response(detail, OPERATION_HTTP_BINDINGS["GetName"])
@@ -131,6 +140,7 @@ async def check() -> None:
         assert sync.headers() == HeadersOutput()
         assert sync.validate_item() == sync.find_item() == choice
         assert sync.get_color() is Color.RED
+        assert sync.get_choice() == Model__spec__Label(label="abc")
         assert sync.file() == b"raw"
         with sync.download() as chunks:
             assert b"".join(chunks) == b"raw"
@@ -162,6 +172,7 @@ async def check() -> None:
         assert await events.headers() == HeadersOutput()
         assert await events.validate_item() == await events.find_item() == choice
         assert await events.get_color() is Color.RED
+        assert await events.get_choice() == Model__spec__Label(label="abc")
         assert await events.file() == b"raw"
         async with events.download() as stream:
             assert [chunk async for chunk in stream] == [b"raw"]

@@ -4,6 +4,17 @@ use serde_json::json;
 use std::path::Path;
 
 fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
+    with_view(shapes, settings, template, |view| {
+        crate::external::compare_pages(view, render)
+    })
+}
+
+fn with_view<T>(
+    shapes: &Value,
+    settings: &Value,
+    template: &str,
+    check: impl FnOnce(View<'_>) -> Result<T, String>,
+) -> Result<T, String> {
     let model = model::normalize(&json!({"smithy":"2.0", "shapes": shapes}))?;
     let operations: Vec<_> = shapes
         .as_object()
@@ -30,7 +41,7 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, 
         strategy: &Strategy::new("python")?,
         root: Path::new("."),
     };
-    crate::external::compare_pages(view, render)
+    check(view)
 }
 
 fn shapes() -> Value {
@@ -112,6 +123,42 @@ fn framework_aliases_avoid_class_mangling_and_reserved_names() {
     };
     assert_eq!(fw.local("_encoded_item"), "__encoded_item___");
     assert_eq!(fw.binding("Mapping"), "Mapping as _Mapping_");
+}
+
+#[test]
+fn aliases_share_decoder_fields_with_external_pages() -> Result<(), String> {
+    use crate::external::record::{Access, Data};
+
+    let mut shapes = shapes();
+    shapes["example#Api"]["errors"] = json!([{"target":"example#Missing"}]);
+    shapes["example#Missing"] = json!({"type":"structure","traits":{
+        "smithy.api#error":"client","smithy.api#httpError":404
+    }});
+    shapes["example#Upload"] = shapes["example#Submit"].clone();
+    shapes["example#Upload"]["traits"]["smithy.api#http"]["uri"] = json!("/upload/{itemId}");
+    with_view(&shapes, &json!({}), "client_response.ssp", |v| {
+        let common = Common::new(&v)?;
+        let mut fw = Framework::default();
+        let validators = ["example#Result", "example#Missing"]
+            .map(|id| (id, Validator::new(&v, &common, &mut fw, id)))
+            .into();
+        let ops = v
+            .operations
+            .iter()
+            .map(|id| Operation::new(&v, id, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        let bindings = response_bindings(&v, ops.iter(), &validators, "_empty")?;
+        let alias = &bindings[1];
+        assert_eq!(alias.alias, Some("submit"));
+        assert!(Rc::ptr_eq(&bindings[0].decoder, &alias.decoder));
+        assert_eq!(alias.field("annotation").as_str(), "Result | Missing");
+        assert_eq!(
+            alias.field("mapping").as_str(),
+            "{**_v_Result, **_v_Missing}"
+        );
+        assert!(matches!(alias.field("validators"), Data::List(values) if values.len() == 2));
+        Ok(())
+    })
 }
 
 #[test]
