@@ -1,0 +1,8 @@
+{"smithy":"2.0","shapes":{
+  "example#Inventory":{"type":"service","version":"1","operations":[{"target":"example#Read"}],
+    "traits":{"smithplates.codegen.http#httpService":{}}},
+  "example#Read":{"type":"operation","input":{"target":"smithy.api#Unit"},
+    "output":{"target":"example#Item"},"traits":{"smithy.api#readonly":{},
+    "smithy.api#tags":["items"],"smithy.api#http":{"method":"GET","uri":"/item","code":200}}},
+  "example#Item":{"type":"structure","members":{"title":{"target":"smithy.api#String"}}}
+}}

@@ -8,22 +8,13 @@ from pathlib import Path
 import assets
 
 
-MODEL = b"""{"smithy":"2.0","shapes":{
-  "example#Inventory":{"type":"service","version":"1","operations":[{"target":"example#Read"}],
-    "traits":{"smithplates.codegen.http#httpService":{}}},
-  "example#Read":{"type":"operation","input":{"target":"smithy.api#Unit"},
-    "output":{"target":"example#Item"},"traits":{"smithy.api#readonly":{},
-    "smithy.api#tags":["items"],"smithy.api#http":{"method":"GET","uri":"/item","code":200}}},
-  "example#Item":{"type":"structure","members":{"title":{"target":"smithy.api#String"}}}
-}}"""
-
-
 def run(stage: Path, install: Path, version: str, host: str) -> None:
     inventory = assets.verify(stage, version, host)
     for name, member in assets.members(host).items():
         if (stage / name).read_bytes() != (install / member).read_bytes():
             raise ValueError(f"{name} differs from archived {member}")
 
+    model = Path(__file__).with_name("smoke-model.json").read_bytes()
     project = stage / "consumer project"
     custom = project / "custom templates"
     custom.mkdir(parents=True)
@@ -55,7 +46,7 @@ def run(stage: Path, install: Path, version: str, host: str) -> None:
             (custom / "name.txt").write_text(prefix + " {{ service.id }}", encoding="utf-8")
             subprocess.run(
                 [cli, "--settings", settings, "--output", output],
-                cwd=output, env=env, input=MODEL, check=True,
+                cwd=output, env=env, input=model, check=True,
             )
             summary = (output / "src/summary.txt").read_text(encoding="utf-8")
             if summary.strip() != f"{prefix} example#Inventory":
