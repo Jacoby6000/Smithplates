@@ -2,7 +2,7 @@
 name = "smithplates-rust-client-tests"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.101"
 publish = false
 
 [dependencies]

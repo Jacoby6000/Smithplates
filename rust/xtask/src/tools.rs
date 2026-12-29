@@ -1,8 +1,8 @@
 use crate::plan::Plan;
 use std::{env, io, path::Path, process::Command};
 
-fn version(name: &str) -> io::Result<String> {
-    let arg = if name == "coursier" {
+fn version(tool: &str, name: &str) -> io::Result<String> {
+    let arg = if tool == "coursier" {
         "version"
     } else {
         "--version"
@@ -12,19 +12,19 @@ fn version(name: &str) -> io::Result<String> {
         .unwrap()
         .parent()
         .unwrap();
-    let mut command = if let Some(client) = name.strip_prefix("client/") {
+    let mut command = if let Some(client) = tool.strip_prefix("client/") {
         let mut cmd = Command::new(client);
         cmd.current_dir(root.join("language-test-harnesses/rust"))
             .env_remove("RUSTUP_TOOLCHAIN");
         cmd
     } else {
         let mut cmd = Command::new(name);
-        if !matches!(name, "cargo" | "rustc" | "cargo-clippy" | "rustfmt") {
+        if !matches!(tool, "cargo" | "rustc" | "cargo-clippy" | "rustfmt") {
             cmd.current_dir(root);
         }
         cmd
     };
-    let output = command.arg(arg).output()?;
+    let output = command.env("RUSTUP_AUTO_INSTALL", "0").arg(arg).output()?;
     if !output.status.success() {
         return Err(io::Error::other(output.status.to_string()));
     }
@@ -47,14 +47,15 @@ fn check(tool: &str) -> Result<String, String> {
     } else {
         tool
     };
-    let found = match version(name) {
+    let found = match version(tool, name) {
         Ok(text) => text,
         Err(err)
             if tool == "smithy"
                 && override_path.is_none()
                 && err.kind() == io::ErrorKind::NotFound =>
         {
-            version("coursier").map_err(|e| format!("Smithy CLI or Coursier required: {e}"))?;
+            version("coursier", "coursier")
+                .map_err(|e| format!("Smithy CLI or Coursier required: {e}"))?;
             return Ok("via Coursier".into());
         }
         Err(err) => return Err(format!("{name}: {err}")),

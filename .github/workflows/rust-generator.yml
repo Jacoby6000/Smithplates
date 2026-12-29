@@ -44,7 +44,9 @@ jobs:
           }
           PROFILE
           fi
-          rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+      - name: Install the workspace toolchain
+        working-directory: rust
+        run: rustup toolchain install --no-self-update
       - name: Check the contributor task runner
         working-directory: rust
         run: |
