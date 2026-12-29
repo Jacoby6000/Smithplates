@@ -7,9 +7,9 @@ RUN mkdir -p /etc/nix && \
     echo "filter-syscalls = false" >> /etc/nix/nix.conf && \
     git config --global --add safe.directory /smithystache
 
-WORKDIR /smithystache
-
-# Warm the shell and generator toolchain. The checkout is mounted at runtime.
+# Keep the verified flake outside the runtime mount. Nix can then enter the
+# warmed shell without counting revisions in a shallow worktree snapshot.
+WORKDIR /smithystache-shell
 COPY flake.nix flake.lock ./
 COPY rust/rust-toolchain.toml rust/
 
@@ -22,5 +22,6 @@ RUN nix develop --accept-flake-config -c bash -euc '\
     cd rust; \
     rustup toolchain install --no-self-update'
 
-ENTRYPOINT ["nix", "develop", "--accept-flake-config", "-c"]
+WORKDIR /smithystache
+ENTRYPOINT ["nix", "develop", "path:/smithystache-shell", "--accept-flake-config", "-c"]
 CMD ["./validate"]

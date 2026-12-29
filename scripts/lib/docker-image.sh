@@ -61,8 +61,8 @@ smithystache_ensure_docker_image() (
 )
 
 # DESNOTE(jbarber, 2026-12-29): Linked worktrees point outside the bind mount.
-# Nix and parity checks need HEAD and the index, including staged blobs. Limit
-# the shallow repository to this worktree; the shared directory contains others.
+# Parity checks need HEAD and the index. Include staged blobs from this
+# worktree only; the shared Git directory contains other worktrees' data.
 smithystache_docker_git_snapshot() (
   local snapshot=$1 head
   unset GIT_DIR GIT_COMMON_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY
