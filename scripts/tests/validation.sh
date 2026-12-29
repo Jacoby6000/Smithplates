@@ -41,6 +41,23 @@ touch "$http/expected/src/demo.py" "$http/test_demo.py"
 echo expected/src/demo.py >"$http/mypy-files.txt"
 
 "$python/run-linters.sh"
+export REAL_FIND
+REAL_FIND=$(command -v find)
+cat >bin/find <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == *"/$FAIL_CASE/"* ]]; then
+  echo partial.py
+  echo "partial discovery: $FAIL_CASE" >&2
+  exit 1
+fi
+exec "$REAL_FIND" "$@"
+EOF
+chmod +x bin/find
+for suite in http-demo sql-demo; do
+  expect_failure "partial discovery: $suite" env FAIL_CASE="$suite" "$python/run-linters.sh"
+done
+expect_failure 'partial discovery: sql-demo' env FAIL_CASE=sql-demo "$python/run-tests.sh"
+rm bin/find
 for stage in 'ruff check' 'ruff format' mypy; do
   expect_failure "failed: $stage" env FAIL_STAGE="$stage" "$python/run-linters.sh"
 done

@@ -20,13 +20,13 @@ collect_python_files() {
   local test_dir="$3"
 
   if [[ -d "${namespace_root}/models" ]]; then
-    find "${namespace_root}/models" -name '*.py' -type f
+    find "${namespace_root}/models" -name '*.py' -type f || return 1
   fi
-  find "${namespace_root}" -maxdepth 1 -name '*.py' -type f
+  find "${namespace_root}" -maxdepth 1 -name '*.py' -type f || return 1
   if [[ -d "${namespace_root}/${impl}" ]]; then
-    find "${namespace_root}/${impl}" -name '*.py' -type f
+    find "${namespace_root}/${impl}" -name '*.py' -type f || return 1
   fi
-  find "${test_dir}" -maxdepth 1 -name 'test_*.py' -type f
+  find "${test_dir}" -maxdepth 1 -name 'test_*.py' -type f || return 1
   find "${test_dir}/../../../.." -maxdepth 1 -name 'test_*.py' -type f
 }
 

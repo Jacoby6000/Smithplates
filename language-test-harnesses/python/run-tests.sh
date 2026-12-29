@@ -31,7 +31,10 @@ run_variant_tests() {
   configure_case_env "${db_root}" "${impl}" "${test_dir}"
   echo "==> pytest ${label}"
   local -a runtime_tests=()
-  mapfile -t runtime_tests < <(find "${test_dir}/../../../.." -maxdepth 1 -name 'test_*.py' -type f)
+  local files
+  files=$(find "${test_dir}/../../../.." -maxdepth 1 -name 'test_*.py' -type f) || return 1
+  runtime_tests=()
+  if [[ -n $files ]]; then mapfile -t runtime_tests <<< "$files"; fi
   uv run pytest "${common_args[@]}" -m "integration and ${impl}" "${test_dir}" "${runtime_tests[@]}"
 }
 
