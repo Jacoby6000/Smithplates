@@ -30,5 +30,5 @@ repos:
         name: Reusable documentation component sync
         entry: python3 scripts/docs/sync_reusable_components.py --check
         language: system
-        files: ^(docs/reusable-components/|scripts/docs/sync_reusable_components\.py|.*\.md)$
+        files: '^(docs/reusable-components/[^/]+|scripts/docs/sync_reusable_components\.py|.*\.md)$'
         pass_filenames: false

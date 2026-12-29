@@ -75,7 +75,7 @@ Install the golden comparison tools plus the tools for your language.
 | Work | Additional tools |
 | --- | --- |
 | Generator and local CLI builds | rustup and a C linker as above |
-| Golden comparisons, including one fixture | Generator tools, Python 3, JDK 17, `coursier` and `jq`. Python comparisons also need `uv`. |
+| Golden comparisons, including one fixture | Generator tools, Python 3.9+, GNU `diff`, JDK 17, `coursier` and `jq`. Python comparisons also need `uv`. |
 | Python | `uv`, Python 3.12+ for telemetry, Docker for PostgreSQL and telemetry. SQLite needs no Docker. |
 | TypeScript | Node.js 22 and npm |
 | Generated Rust | rustup with the [client harness toolchain](language-test-harnesses/rust/rust-toolchain.toml) |

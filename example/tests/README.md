@@ -104,11 +104,17 @@ Implement the relevant executable under `targets/<name>/`. The
   server, waits for health, writes the context JSON and PID, and prints
   the base URL to stdout. The runner uses the PID for cleanup.
 - **Client:** `run-case.sh <case-file> <server-context-file>` executes the
-  ordered steps, checks responses and exits nonzero on failure. Compare
-  the [Python](targets/python/run_case.py) and [TypeScript](targets/typescript/run_case.ts)
-  adapters, which send HTTP and use generated operation bindings and response
-  parsers, with the [OpenAPI adapter](targets/openapi-reference-python/run_case.py),
-  which dispatches to `DefaultApi` methods.
+  ordered steps, checks responses and exits nonzero on failure.
+
+The [shared Python runner](lib/http_case.py) reads the case and server
+context once, resolves variables, sends raw requests without following
+redirects, applies captures and checks expectations. Each Python adapter
+runs in its own `uv` project, reuses one session for the case's `client`
+steps and converts responses and errors to `StepResult`.
+The [Smithplates adapter](targets/python/run_case.py) uses generated
+operation bindings and response parsing. The [OpenAPI adapter](targets/openapi-reference-python/run_case.py)
+calls `DefaultApi` methods. [TypeScript](targets/typescript/run_case.ts)
+implements the case format independently.
 
 Start with `health-check`, then run the complete suite to exercise seeded
 IDs, captures and redirects.

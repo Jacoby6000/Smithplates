@@ -2,6 +2,7 @@
 # Run each executable with only its ELF dependencies, distribution and consumer files.
 set -euo pipefail
 install=$(realpath "${1:?pass the unpacked binary distribution directory}")
+archive=$install/bin/smithplates
 consumer=$(realpath "${2:?pass the separate Rust host executable}")
 version=${3:?pass the distribution version}
 pages=${4:?pass the source distribution template directory}
@@ -27,9 +28,9 @@ run() {
             --setenv SMITHY_PROJECTION_NAME source --setenv SMITHY_ARTIFACT_NAME smithplates
             --setenv SMITHY_INCLUDES_PRELUDE false)
     fi
-    while read -r file; do
+    while IFS= read -r file; do
         mounts+=(--ro-bind "$file" "$file")
-    done < <(ldd "$executable" | awk '$2 == "=>" {print $3} $1 ~ /^\// {print $1}')
+    done <<< "${libraries[$executable]}"
     bwrap --unshare-all --clearenv --dev /dev --proc /proc "${mounts[@]}" \
         --ro-bind "$executable" "/opt/test program" \
         --ro-bind "$project" /project --chdir "$cwd" \
@@ -39,7 +40,7 @@ run() {
 }
 
 cli() {
-    run "$install/bin/smithplates" "$work/output" "$@"
+    run "$archive" "$work/output" "$@"
 }
 
 compare_standalone() {
@@ -69,16 +70,7 @@ generate() {
     compare_standalone settings.json "$work/output/generated"
 }
 
-cat > "$project/model.json" <<'JSON'
-{"smithy":"2.0","shapes":{
-  "example#Inventory":{"type":"service","version":"1","operations":[{"target":"example#Read"}],
-    "traits":{"smithplates.codegen.http#httpService":{}}},
-  "example#Read":{"type":"operation","input":{"target":"smithy.api#Unit"},
-    "output":{"target":"example#Item"},"traits":{"smithy.api#readonly":{},
-    "smithy.api#tags":["items"],"smithy.api#http":{"method":"GET","uri":"/item","code":200}}},
-  "example#Item":{"type":"structure","members":{"title":{"target":"smithy.api#String"}}}
-}}
-JSON
+cp "$root/scripts/distribution/smoke-model.json" "$project/model.json"
 if [[ -n $manifest ]]; then
     directory=$(dirname "$manifest")
     executable=$(jq -er '.plugins[0].targets["x86_64-unknown-linux-gnu"].asset' "$manifest")
@@ -98,6 +90,17 @@ if [[ -n $manifest ]]; then
         "$work/projected.json" > /dev/null
     mv "$work/projected.json" "$project/model.json"
 fi
+declare -A libraries
+for executable in "$archive" "$standalone" "$consumer"; do
+    libraries["$executable"]=$(LC_ALL=C ldd "$executable" | awk -F ' => | [(]0x' '
+        /=>[[:space:]]+not found/ { print > "/dev/stderr"; exit 1 }
+        { sub(/^[[:space:]]+/, "") }
+        $2 ~ /^\// { print $2 }
+        $1 ~ /^\// { print $1 }
+    ')
+    : "${libraries[$executable]:?No libraries found for $executable}"
+done
+
 cat > "$project/settings.json" <<'JSON'
 {"typescript":{"enableExternalTemplates":true,"http":{
   "client":{"httpLibrary":"fetch","additionalTemplatesDirectory":"custom"},

@@ -33,6 +33,7 @@ cat > bin/smithplates <<'SH'
 set -eu
 [[ $1 == --settings && -s $2 && $3 == --output ]]
 if [[ $2 == rust/target/fixtures/* ]]; then
+  if [[ $FIXTURE == interrupted ]]; then kill -TERM "$$"; fi
   cp -R "$FIXTURE/expected/." "$4/"
 else
   grep -Fxq projected
@@ -90,6 +91,27 @@ reject "$compare" --report-dir failed 'missing/*'
 grep -q 'No fixtures match' failure.log
 SMITHPLATES_BIN=false reject "$compare" 'java/*'
 grep -q 'Generator exited 1' rust/target/rust-parity/run.*/java/sql-entities/diff
+FIXTURE=interrupted reject "$compare" --report-dir interrupted 'java/*'
+[[ $(< interrupted/java/sql-entities/status) == 143 && ! -e interrupted/passed ]]
+
+# A zero generator status cannot mask a changed byte or an untracked output.
+mkdir bad
+cp -R templates/java/tests/sql-entities/expected bad/
+echo changed > bad/expected/db/v1_initial_schema.sql
+touch bad/expected/extra
+FIXTURE=bad reject "$compare" --report-dir mismatch 'java/*'
+case_dir=mismatch/java/sql-entities
+[[ $(< "$case_dir/status") == 0 && ! -e mismatch/passed ]]
+grep -Fxq 'Extra: extra' "$case_dir/diff"
+grep -Fxq '+changed' "$case_dir/diff"
+
+ln -s missing bad/expected/$'broken\xff'
+FIXTURE=bad reject "$compare" --report-dir unsafe 'java/*'
+case_dir=unsafe/java/sql-entities
+cmp "$report/java/sql-entities/expected.paths" "$case_dir/expected.paths"
+LC_ALL=C grep -Fxq $'broken\xff' "$case_dir/actual.paths"
+grep -q '1 failed out of 1' failure.log
+[[ ! -e "$case_dir/format.log" && ! -e unsafe/passed ]]
 
 SMITHYSTACHE_VALIDATE_TARGET=templates scripts/parity/run-harnesses.sh "$report" python-otel
 staged=(rust/target/rust-parity/harness.*/language-test-harnesses/python-otel)

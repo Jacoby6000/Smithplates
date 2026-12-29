@@ -9,5 +9,5 @@ fi
 target=${0%/*}
 [[ $0 == */* ]] || target=.
 project="$target/../../../openapi-reference-python"
-export PYTHONPATH="$project/src/generated/client${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$project/src/generated/client:$target/../../lib${PYTHONPATH:+:$PYTHONPATH}"
 exec uv run --project "$project" python "$target/run_case.py" "$@"

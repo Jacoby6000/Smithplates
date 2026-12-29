@@ -164,7 +164,7 @@ impl Plan {
                     tools.extend(["bash", "git", "python3", "java", "javac", "coursier", "jq"])
                 }
                 Compare(pattern) => {
-                    tools.extend(["diff", "sha256sum", "find", "sort"]);
+                    tools.extend(["diff", "realpath"]);
                     if pattern == "*" || pattern.starts_with("python/") {
                         tools.insert("uv");
                     }
@@ -173,7 +173,7 @@ impl Plan {
                     }
                 }
                 Fresh(languages) => {
-                    tools.extend(["tar", "realpath"]);
+                    tools.extend(["tar", "find"]);
                     for lang in *languages {
                         language_tools(&mut tools, lang, true);
                     }
@@ -202,7 +202,7 @@ fn language_tools(tools: &mut BTreeSet<&'static str>, lang: &str, test: bool) {
     tools.extend(["bash", "git"]);
     match lang {
         "python" | "python/db" | "python-otel" => {
-            tools.insert("uv");
+            tools.extend(["uv", "find"]);
             if test {
                 tools.insert("docker");
             }

@@ -3,23 +3,24 @@
 
 import argparse
 import collections
-import difflib
 import fnmatch
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import variants
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "parity"))
+from compare import COLLISION, compare, formatters, tree
+
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "rust/target/rust-java"
-COLLISION = "python/http-additional-templates-path-collision"
 
 
 def settings(fixture):
@@ -51,85 +52,15 @@ def run(command, log, *, cwd=ROOT, stdin=None, env=None):
     return result.returncode
 
 
-def tree(root):
-    if not root.is_dir() or root.is_symlink():
-        raise ValueError(f"missing or unsafe output directory: {root}")
-    files = set()
-    for path in root.rglob("*"):
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
-            raise ValueError(f"unexpected file type: {path}")
-        if path.is_file():
-            files.add(path.relative_to(root))
-    return files
-
-
-def compare(expected, actual, log, reviewed=None):
-    if reviewed is not None:
-        paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=expected)
-        wanted = {Path(os.fsdecode(p)) for p in paths.split(b"\0") if p}
-    else:
-        wanted = tree(expected)
-    found = tree(actual)
-    if not wanted:
-        raise ValueError(f"empty reference tree: {expected}")
-    with log.open("wb") as diff:
-        for path in sorted(wanted - found):
-            diff.write(f"Missing: {path}\n".encode())
-        for path in sorted(found - wanted):
-            diff.write(f"Extra: {path}\n".encode())
-        for path in sorted(wanted & found):
-            reference = expected / path
-            right = (actual / path).read_bytes()
-            if reviewed is not None and (digest := reviewed / f"{path}.sha256").is_file():
-                if hashlib.sha256(right).hexdigest() == digest.read_text().strip():
-                    continue
-                diff.write(f"Changed typed client: {path}\n".encode())
-            if reviewed is not None and (reviewed / path).is_file():
-                reference = reviewed / path
-            left = reference.read_bytes()
-            if left != right:
-                diff.writelines(
-                    difflib.diff_bytes(
-                        difflib.unified_diff,
-                        left.splitlines(True),
-                        right.splitlines(True),
-                        os.fsencode(reference),
-                        os.fsencode(actual / path),
-                    )
-                )
-    if log.stat().st_size:
-        raise ValueError(f"output mismatch; see {log.name}")
-    return len(found)
-
-
 def normalize(language, output, case):
     harness = ROOT / "language-test-harnesses" / language
-    if language == "rust":
-        files = sorted(output.rglob("*.rs"))
-        if files and run(
-            ["rustfmt", "--edition", "2024", *files], case / "rustfmt.log", cwd=harness
-        ):
-            raise ValueError("rustfmt failed; see rustfmt.log")
-    elif language == "python":
-        env = dict(
-            os.environ,
-            UV_PROJECT_ENVIRONMENT=str(TARGET / "venv"),
-            RUFF_CACHE_DIR=str(TARGET / "ruff"),
-        )
-        for args in (["check", "--fix"], ["format"]):
-            log = case / f"ruff-{args[0]}.log"
-            command = [
-                "uv",
-                "run",
-                "--locked",
-                "ruff",
-                *args,
-                "--config",
-                "pyproject.toml",
-                output,
-            ]
-            if run(command, log, cwd=harness, env=env):
-                raise ValueError(f"Ruff failed; see {log.name}")
+    env = dict(
+        os.environ, UV_PROJECT_ENVIRONMENT=str(TARGET / "venv"), RUFF_CACHE_DIR=str(TARGET / "ruff")
+    )
+    for name, command in formatters(language, output):
+        log = case / f"{name}.log"
+        if run(command, log, cwd=harness, env=env):
+            raise ValueError(f"Formatter failed; see {log.name}")
 
 
 def check(key, case, smithy, binary, invalid, reviewed, *, variant=False):
@@ -224,10 +155,7 @@ def check(key, case, smithy, binary, invalid, reviewed, *, variant=False):
     formatted = case / "formatted"
     shutil.copytree(generated, formatted)
     normalize(language, formatted, case)
-    expected = fixture / "expected"
-    count = compare(
-        expected, formatted, case / "golden.diff", reviewed / expected.relative_to(ROOT)
-    )
+    count = compare(fixture.relative_to(ROOT) / "expected", formatted, case / "golden.diff", reviewed)
     return "PASS", f"{count} files"
 
 

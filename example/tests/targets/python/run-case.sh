@@ -9,5 +9,5 @@ fi
 target=${0%/*}
 [[ $0 == */* ]] || target=.
 project="$target/../../../python"
-export PYTHONPATH="$project/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$project/src:$target/../../lib${PYTHONPATH:+:$PYTHONPATH}"
 exec uv run --project "$project" python "$target/run_case.py" "$@"
