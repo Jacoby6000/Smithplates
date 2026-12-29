@@ -5,11 +5,13 @@ Use [upgrade.py](../../scripts/rust-upgrade/upgrade.py) to test the
 Petstore application. It changes the generator and one route initializer,
 then restores the JVM build. It does not roll back a database.
 
-**Current limit:** the script still requires every other formatted file to
-match `0.12.1`. It stages the old server, not today's UUID-aware adapter.
-The [SQL UUID and HTTP changes](rust-parity.md#reviewed-output-changes)
-can fail application tests or that comparison. Treat either as an unresolved
-release check, even if rollback succeeds.
+**Current limit:** [the upgrade fails at `c387b259`](https://github.com/Jacoby6000/Smithplates/issues/179).
+The original server seeds a category with a string. The generated SQLite
+repository expects `uuid.UUID`, so `test_generated_client` fails on startup.
+Of the 107 formatted files, 27 differ, including the initializer. Review
+the [SQL UUID and HTTP changes](rust-parity.md#reviewed-output-changes).
+Rollback restored all 107 original files and passed 15 tests. The candidate
+still needs to pass its own checks.
 
 ## Run against a known executable
 

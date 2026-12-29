@@ -40,7 +40,9 @@ git show "$pin:modules/smithplates-sql-ir/src/main/resources/META-INF/smithy/smi
   cmp - rust/traits/models/smithplates.codegen.sql.smithy
 ```
 
-Expect `cmp` to report EOF on the pinned input. Do not strip the extension,
+Expect `cmp` to report EOF on the pinned input. Track the
+[comparison criteria for extended traits](https://github.com/Jacoby6000/Smithplates/issues/178).
+Do not strip the extension,
 repack a binary or substitute CLI-only timings for a release comparison.
 
 For a historical replay, use a trusted archive with the original IDLs, GNU
