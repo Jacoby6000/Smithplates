@@ -65,11 +65,12 @@ smithystache_ensure_docker_image() (
 # Parity checks need HEAD and the index. Include staged blobs from this
 # worktree only; the shared Git directory contains other worktrees' data.
 smithystache_docker_git_snapshot() (
-  local snapshot=$1 head
+  local snapshot=$1 head format
   unset GIT_DIR GIT_COMMON_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY
   cd "$ROOT" || return 1
   head=$(git rev-parse --verify HEAD) || return 1
-  git init -q --template= "$snapshot" || return 1
+  format=$(git rev-parse --show-object-format) || return 1
+  GIT_DEFAULT_REF_FORMAT=files git init -q --object-format="$format" --template= "$snapshot" || return 1
   printf '%s\n' "$head" > "$snapshot/.git/HEAD" || return 1
   cp "$snapshot/.git/HEAD" "$snapshot/.git/shallow" || return 1
   git rev-list --single-worktree --indexed-objects --objects --no-object-names -1 "$head" |
