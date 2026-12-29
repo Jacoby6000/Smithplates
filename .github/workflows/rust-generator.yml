@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -18,34 +22,11 @@ jobs:
           persist-credentials: false
           # Benchmark and rollback tests read the pinned reference and migration commits.
           fetch-depth: 0
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3
-        with:
-          apps: ''
-          requireChecksum: true
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: ./.github/actions/setup-linux
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Install test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap jq
-          if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
-            sudo apparmor_parser -r <<'PROFILE'
-          abi <abi/4.0>,
-          profile bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-          }
-          PROFILE
-          fi
-      - name: Install the workspace toolchain
-        working-directory: rust
-        run: rustup toolchain install --no-self-update
-      - name: Verify the generator, fixtures, Java host, installation and examples
+      - name: Run cargo xtask ci
         working-directory: rust
         run: cargo xtask ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
