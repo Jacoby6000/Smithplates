@@ -3,7 +3,7 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-ensure_example_env
+ensure_typescript_dependencies "${EXAMPLE_ROOT}"
 cd "${EXAMPLE_ROOT}"
 
 mapfile -t ts_files < <(collect_example_typescript_files)

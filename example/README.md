@@ -66,7 +66,7 @@ From the repository root with the tools above and Docker running:
 ```
 
 Validation builds the checkout's Rust CLI, regenerates the three Petstore
-projects and runs their [example harnesses](../example-harnesses/). Expect
+projects and runs their [validation scripts](scripts/). Expect
 the Python and OpenAPI HTTP cases, database tests and TypeScript checks to
 pass. The [TypeScript-to-Python cases](typescript/README.md#cross-implementation-tests)
 and [telemetry demo](python-otel/) are separate runs. To regenerate without

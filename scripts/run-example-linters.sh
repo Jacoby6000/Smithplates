@@ -9,7 +9,7 @@ cd "${ROOT}"
 
 run_example_harness_linters() {
   local project="$1"
-  local linter="${ROOT}/example-harnesses/${project}/run-linters.sh"
+  local linter="${ROOT}/example/scripts/${project}/run-linters.sh"
   if [[ ! -x "${linter}" ]]; then
     echo "error: missing example linter script: ${linter}" >&2
     exit 1
@@ -19,18 +19,8 @@ run_example_harness_linters() {
 }
 
 run_all() {
-  local found=0
-  shopt -s nullglob
-  for linter in example-harnesses/*/run-linters.sh; do
-    found=1
-    local project
-    project="$(basename "$(dirname "${linter}")")"
-    run_example_harness_linters "${project}"
-  done
-  if [[ ${found} -eq 0 ]]; then
-    echo "error: no example-harnesses/*/run-linters.sh scripts found" >&2
-    exit 1
-  fi
+  run_example_harness_linters python
+  run_example_harness_linters typescript
 }
 
 mode="${1:-all}"
