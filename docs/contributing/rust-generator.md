@@ -48,6 +48,13 @@ the imports locally so the models keep their original names and paths.
 Keep this case separate from the pinned `http-httpx-mixed-input-bindings-api`
 projection, whose outer `@timestampFormat` fails Smithy validation.
 
+The [model import check](../../rust/generator/tests/paths.py) loads `__path__`
+and a nested model in both orders in fresh interpreters before loading the
+FastAPI app or client. `Strategy::python_http` reserves filenames from the
+full projection so service filters cannot change the escaped module name.
+Use `Strategy::file` for both output paths and imports. SQL uses its own
+strategy.
+
 ## Stage boundaries
 
 | Owner | Input and responsibility |

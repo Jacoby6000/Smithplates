@@ -26,8 +26,8 @@ from generated.events.missing import Missing
 from generated.events.parse_client_response import parse_client_response as ParserModel
 from generated.events.response_binding import ResponseBinding as BindingModel
 from generated.events.summary_output import SummaryOutput
-from generated.paths.__path__ import __path__ as PathModel
 from generated.paths.details.result import Result
+from generated.paths.model__path___ import __path__ as PathModel
 from generated.sample.choices.client import client_response as choices
 from generated.sample.choices.client.choices_client import ChoicesApiClient as AsyncChoices
 from generated.sample.choices.client.choices_sync_client import ChoicesApiClient as SyncChoices

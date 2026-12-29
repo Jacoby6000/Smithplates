@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +104,8 @@ pub struct Strategy {
     pub comment_prefix: String,
     naming_strategy: Naming,
     type_syntax: Syntax,
+    #[serde(skip)]
+    file_remaps: BTreeMap<String, String>,
 }
 
 impl Strategy {
@@ -150,6 +152,27 @@ impl Strategy {
         let config = crate::resources::asset(&format!("{language}/base_config.json"))
             .ok_or_else(|| format!("unsupported language: {language}"))?;
         Self::from_json(std::str::from_utf8(config).map_err(|e| e.to_string())?)
+    }
+
+    pub(crate) fn python_http(model: &Value) -> Result<Self, String> {
+        let mut strategy = Self::new("python")?;
+        // Importing __path__.py replaces the parent package's search path.
+        // Reserve filenames before filtering so separate outputs agree.
+        let files: BTreeSet<_> = model["shapes"]
+            .as_object()
+            .ok_or("missing shapes")?
+            .keys()
+            .map(|id| strategy.file(name(id)))
+            .collect();
+        if files.contains("__path__.py") {
+            let stem = crate::py_models::fresh_avoiding("model__path__".into(), |stem| {
+                files.contains(&format!("{stem}.py"))
+            });
+            strategy
+                .file_remaps
+                .insert("__path__.py".into(), format!("{stem}.py"));
+        }
+        Ok(strategy)
     }
 
     pub fn from_json(config: &str) -> Result<Self, String> {
@@ -218,7 +241,8 @@ impl Strategy {
         self.format(&self.naming_strategy.constant_names, input)
     }
     pub fn file(&self, input: &str) -> String {
-        self.format(&self.naming_strategy.file_names, input)
+        let file = self.format(&self.naming_strategy.file_names, input);
+        self.file_remaps.get(&file).cloned().unwrap_or(file)
     }
     pub fn separator(&self) -> &str {
         &self.naming_strategy.package_separator
@@ -350,6 +374,25 @@ mod tests {
             Strategy::new("rust").unwrap().package("foo.Type"),
             "foo::type_"
         );
+    }
+
+    #[test]
+    fn only_python_http_escapes_the_resolved_package_path_filename() {
+        let mut model = json!({"shapes":{"sample#__Path__":{"type":"structure"}}});
+        let http = Strategy::python_http(&model).unwrap();
+        assert_eq!(http.file("__Path__"), "model__path__.py");
+        assert_eq!(http.class("__Path__"), "__Path__");
+        assert_eq!(http.file("__other__"), "__other__.py");
+        assert_eq!(
+            Strategy::new("python").unwrap().file("__Path__"),
+            "__path__.py"
+        );
+
+        model["shapes"]["sample#Model__Path__"] = json!({"type":"union"});
+        model["shapes"]["other#Model__path___"] = json!({"type":"enum"});
+        let http = Strategy::python_http(&model).unwrap();
+        assert_eq!(http.file("__Path__"), "model__path____.py");
+        assert_eq!(http.file("Model__Path__"), "model__path__.py");
     }
 
     #[test]

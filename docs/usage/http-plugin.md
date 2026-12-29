@@ -426,6 +426,21 @@ In an additional deck, put service-bound model helpers under `models/` relative 
 
 For a write-only server, use `{ "services": ["Catalog"], "tags": ["write"], "targets": ["server"], "sourceOutputDir": "writer" }`. The generated factory, service protocol and operation bindings see only matching operations. No match emits no files. Different subsets of the same service still use the same import names; install them in separate environments.
 
+### Python model imports
+
+Python uses `__path__` to find subpackages. If a model would produce
+`__path__.py`, Python HTTP now writes `model__path__.py`. Regenerate into
+a clean directory and update direct imports. For `sample#__path__`, use:
+
+```python
+from generated.sample.model__path__ import __path__ as PathModel
+```
+
+The class and response key stay `__path__`. If another shape already maps
+to `model__path__.py`, the generator adds underscores before `.py` until
+the filename is free. It checks the full projection before applying output
+filters. Remove any old `__path__.py`; importing it breaks nested imports.
+
 ## Generated server output
 
 Paths start at `--output` or the Smithy alias directory (for example

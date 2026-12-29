@@ -453,6 +453,10 @@ fn java_query_timestamps_reach_httpx() {
             root.join(output).join("src")
         };
         let src = generate(&settings, library);
+        // Filtering out Archive must not free its filename for paths#__path__.
+        assert!(!src.join("generated/paths/model__path__.py").exists());
+        assert!(src.join("generated/paths/model__path___.py").is_file());
+        assert!(!src.join("generated/paths/__path__.py").exists());
         fs::write(
             src.join("response_types.py"),
             format!(
@@ -546,6 +550,20 @@ async def check_bytes(sync: SyncEvents, events: AsyncEvents) -> None:
                 .output()
                 .unwrap(),
         );
+
+        settings["python"]["http"]["outputs"][0]["services"] = json!(["Archive"]);
+        let archive = generate(&settings, &format!("{library}-archive"));
+        assert!(!archive.join("generated/paths/__path__.py").exists());
+        for order in ["parent-first", "nested-first"] {
+            success(
+                uv(&archive)
+                    .arg("python")
+                    .arg(generator.join("tests/paths.py"))
+                    .args([library, order])
+                    .output()
+                    .unwrap(),
+            );
+        }
     }
 }
 

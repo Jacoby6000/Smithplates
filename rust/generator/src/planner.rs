@@ -66,9 +66,10 @@ pub fn generate(
     let mut output_names = OutputNames::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
         let strategy = Strategy::configured(language, settings, root)?;
-        // A pre-existing Java HTTP deck owns its conventions independently
-        // of the built-in SQL target.
-        let java_http = if language == "java"
+        // HTTP-specific naming must not affect the SQL deck.
+        let http_strategy = if language == "python" && settings["http"].is_object() {
+            Some(Strategy::python_http(model)?)
+        } else if language == "java"
             && crate::settings::java_entities(settings)
             && settings["http"].is_object()
         {
@@ -198,7 +199,7 @@ pub fn generate(
                         strategy: if sql {
                             &strategy
                         } else {
-                            java_http.as_ref().unwrap_or(&strategy)
+                            http_strategy.as_ref().unwrap_or(&strategy)
                         },
                         section,
                         target,
