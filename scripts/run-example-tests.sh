@@ -11,7 +11,7 @@ run_example_harness_tests() {
   local project="$1"
   local build_target="$2"
   "${ROOT}/scripts/run-example-build.sh" "${build_target}"
-  local runner="${ROOT}/example-harnesses/${project}/run-tests.sh"
+  local runner="${ROOT}/example/scripts/${project}/run-tests.sh"
   if [[ ! -x "${runner}" ]]; then
     echo "error: missing example test script: ${runner}" >&2
     exit 1

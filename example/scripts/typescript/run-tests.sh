@@ -4,7 +4,7 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-ensure_example_env
+ensure_typescript_dependencies "${EXAMPLE_ROOT}"
 cd "${EXAMPLE_ROOT}"
 
 echo "==> example/typescript typecheck"

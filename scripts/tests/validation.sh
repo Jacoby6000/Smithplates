@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Exercise the harness entry points with tiny fixtures and stubbed tools.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git init -q "$work"
+python=language-test-harnesses/python
+typescript=language-test-harnesses/typescript
+cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
+  scripts/lib/typescript.sh scripts/run-example-linters.sh "$work"
+cd "$work"
+mkdir bin
+export PATH="$work/bin:$PATH"
+unset SMITHYSTACHE_PYTHON_SERVICE_TYPE SMITHYSTACHE_PYTHON_IMPL FAIL_STAGE
+
+expect_failure() {
+  local message=$1
+  shift
+  if "$@" >output 2>&1 || ! grep -Fq "$message" output; then
+    cat output >&2
+    echo "Expected '$message' and a nonzero exit from: $*" >&2
+    exit 1
+  fi
+}
+
+cat >bin/uv <<'EOF'
+#!/usr/bin/env bash
+if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/http-demo/"* ]]; then
+  echo "failed: $FAIL_STAGE" >&2
+  exit 1
+fi
+EOF
+chmod +x bin/uv
+sql=templates/python/tests/sql-demo/expected
+http=templates/python/tests/http-demo
+mkdir -p "$sql/src/generated/demo" "$sql/test/demo"/{sqlite,postgres} "$http/expected/src"
+touch "$sql/test/demo"/{sqlite,postgres}/test_demo_derived_sql.py
+touch "$http/expected/src/demo.py" "$http/test_demo.py"
+echo expected/src/demo.py >"$http/mypy-files.txt"
+
+"$python/run-linters.sh"
+export REAL_FIND
+REAL_FIND=$(command -v find)
+cat >bin/find <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == *"/$FAIL_CASE/"* ]]; then
+  echo partial.py
+  echo "partial discovery: $FAIL_CASE" >&2
+  exit 1
+fi
+exec "$REAL_FIND" "$@"
+EOF
+chmod +x bin/find
+for suite in http-demo sql-demo; do
+  expect_failure "partial discovery: $suite" env FAIL_CASE="$suite" "$python/run-linters.sh"
+done
+expect_failure 'partial discovery: sql-demo' env FAIL_CASE=sql-demo "$python/run-tests.sh"
+rm bin/find
+for stage in 'ruff check' 'ruff format' mypy; do
+  expect_failure "failed: $stage" env FAIL_STAGE="$stage" "$python/run-linters.sh"
+done
+SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo "$python/run-tests.sh"
+expect_failure 'unknown Python impl filter: typo' env SMITHYSTACHE_PYTHON_IMPL=typo "$python/run-tests.sh"
+expect_failure 'no Python SQL' env SMITHYSTACHE_PYTHON_SERVICE_TYPE=missing "$python/run-tests.sh"
+
+rm "$http/expected/src/demo.py"
+expect_failure 'no Python files to lint' "$python/run-linters.sh"
+touch "$http/expected/src/demo.py"
+: >"$http/mypy-files.txt"
+expect_failure 'no mypy files' "$python/run-linters.sh"
+echo expected/src/demo.py >"$http/mypy-files.txt"
+rm "$http/test_demo.py"
+expect_failure 'no Python HTTP tests' "$python/run-tests.sh"
+rm "$http/mypy-files.txt"
+expect_failure 'no Python HTTP cases' "$python/run-linters.sh"
+export SMITHYSTACHE_PYTHON_SERVICE_TYPE=db
+"$python/run-tests.sh"
+SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+rm "$sql/test/demo/postgres/test_demo_derived_sql.py"
+SMITHYSTACHE_PYTHON_IMPL=sqlite "$python/run-tests.sh"
+expect_failure 'no Python SQL' env SMITHYSTACHE_PYTHON_IMPL=postgres "$python/run-tests.sh"
+expect_failure 'no Python SQL' "$python/run-linters.sh"
+rm -r "$sql/src"
+expect_failure 'no Python namespaces' "$python/run-tests.sh"
+echo 'PASS Python filters, required suites and HTTP lint failures'
+
+modules=example/typescript/node_modules
+fixture=templates/typescript/tests/http-demo
+mkdir -p "$modules"/{axios,.bin} "$fixture"
+printf '#!/usr/bin/env bash\nexit 0\n' >bin/pass
+chmod +x bin/pass
+cp bin/pass bin/npm
+cp bin/pass "$modules/.bin/tsc"
+cp bin/pass "$modules/.bin/tsx"
+expect_failure 'no TypeScript' "$typescript/run-linters.sh"
+expect_failure 'no TypeScript' "$typescript/run-tests.sh"
+touch "$fixture/tsconfig.json"
+"$typescript/run-linters.sh"
+expect_failure 'no TypeScript tests' "$typescript/run-tests.sh"
+touch "$fixture/demo.test.ts"
+"$typescript/run-tests.sh"
+echo 'PASS TypeScript fixture and test discovery'
+
+for project in python typescript; do
+  mkdir -p "example/scripts/$project"
+  cp bin/pass "example/scripts/$project/run-linters.sh"
+done
+scripts/run-example-linters.sh all
+rm example/scripts/typescript/run-linters.sh
+scripts/run-example-linters.sh python
+expect_failure 'missing example linter script' scripts/run-example-linters.sh all
+echo 'PASS required example linters'

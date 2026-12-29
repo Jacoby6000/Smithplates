@@ -92,7 +92,7 @@ first failing check:
 | Missing inputs or no `status` | Check the projection and fixture name. A failure before any case starts can come from staging `reviewed/`. |
 | Nonzero `status` | Inspect `stderr` and `stdout`. Only `python/http-additional-templates-path-collision` should fail: two entries resolve to `app_factory.py`. Require `Duplicate resolved output path` on stderr and no files, not just any error. |
 | Missing or extra files | Compare `expected.paths` with `actual.paths`. Inspect the output deck and track new expected paths only after review. |
-| Formatter failure | Read `format.log`. Python uses locked Ruff 0.15.16; Rust uses the harness's 1.93.0 toolchain, not the generator's toolchain. |
+| Formatter failure | Read `format.log`. Python uses locked Ruff 0.15.16; Rust uses `rustfmt` from the [client harness toolchain](../../language-test-harnesses/rust/rust-toolchain.toml). |
 | Changed contents | Compare `output/` with `expected/` and the [reviewed changes](#reviewed-output-changes) below. Inspect `changes` for SQL union cases. |
 
 The comparator formats `output/` in place. To see raw imports before Ruff
@@ -140,7 +140,7 @@ Keep both the `Report:` and `Harness:` paths.
 | --- | --- |
 | `java` | `javac --release 17 -Xlint:all -Werror` with Jakarta Persistence 3.2.0, then assertions in [Check.java](../../language-test-harnesses/java/Check.java). This tests JPA entities, not Java Smithy assembly. |
 | `python` | Ruff, mypy and pytest for HTTP, SQLite and PostgreSQL. The runner clears filters and `SMITHPLATES_TEST_POSTGRES_DSN` for disposable containers. It adds SQL `fresh/test_*.py` for new APIs, including warning-as-error union serialization tests. |
-| `typescript` | npm installs in the isolated example. `tsc` and `tsx` cover all four fixtures, including the default fetch receiver, injected transports, auth, Axios and simulated WebSocket frames. |
+| `typescript` | The [shared setup script](../../scripts/lib/typescript.sh) installs dependencies from the staged [package.json](../../example/typescript/package.json). `tsc` and `tsx` cover all four fixtures, including the default fetch receiver, injected transports, auth, Axios and simulated WebSocket frames. |
 | `rust` | rustfmt, Clippy, locked Cargo checks and loopback tests. Normal and fresh compilation both use copies of the report module. |
 | `python-otel` | No comparator fixture. [build-telemetry.sh](../../scripts/parity/build-telemetry.sh) projects `example/python-otel/model` with Smithy CLI 1.71.0 and all five IDLs. It runs the selected CLI per variant, checks helpers against bundled bytes, then runs API-only and SDK tests. Default CLI: `rust/target/debug/smithplates`. |
 
@@ -169,7 +169,7 @@ example/tests/run-tests.sh openapi-reference-python python
 [CI](../../.github/workflows/rust-generator.yml) selects the packaged CLI,
 runs `scripts/run-example-linters.sh all`, then
 `SMITHYSTACHE_EXAMPLE_BUILD_DONE=1 scripts/run-example-tests.sh all` and
-`example/tests/run-tests.sh typescript python`. The [Python harness](../../example-harnesses/python/run-tests.sh)
+`example/tests/run-tests.sh typescript python`. The [Python harness](../../example/scripts/python/run-tests.sh)
 already exercises both Python clients. Compare fresh exports with
 `openapi/openapi.json`, not the pin's obsolete `out/` export, which lacks
 `/pets/events`. At the pin, inspect that difference with
