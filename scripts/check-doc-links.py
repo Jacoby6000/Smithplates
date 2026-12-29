@@ -8,7 +8,9 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-INTERNAL = re.compile(r"\bAGENTS\.md\b|\.(?:agents|cursor|opencode|ai-doc-reference)/", re.I)
+INTERNAL = re.compile(
+    r"\bAGENTS\.md\b|(?<![\w.-])\.(?:agents|cursor|opencode|ai-doc-reference)(?![\w.-])", re.I
+)
 
 
 def prose(path):
