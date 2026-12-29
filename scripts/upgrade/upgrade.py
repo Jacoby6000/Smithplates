@@ -222,9 +222,10 @@ def main(argv=None):
     }
     env.update(SMITHY_MAVEN_CACHE=str(run / "maven"), TMPDIR=str(run))
     smithy = (ROOT / "scripts/lib/smithy-version").read_text().strip()
+    coursier = os.getenv("COURSIER") or shutil.which("cs") or "coursier"
     cp = subprocess.check_output(
         [
-            os.getenv("COURSIER") or shutil.which("cs") or "coursier",
+            ROOT / coursier if "/" in coursier else coursier,
             "fetch",
             "--classpath",
             f"software.amazon.smithy:smithy-cli:{smithy}",
