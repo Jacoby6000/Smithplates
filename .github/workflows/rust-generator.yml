@@ -47,6 +47,12 @@ jobs:
       - name: Install the workspace toolchain
         working-directory: rust
         run: rustup toolchain install --no-self-update
+      - name: Check the contributor task runner
+        working-directory: rust
+        run: |
+          cargo fmt --manifest-path xtask/Cargo.toml --check
+          cargo clippy --manifest-path xtask/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path xtask/Cargo.toml --locked
       - name: Check the workspace and all bundled templates
         working-directory: rust
         run: |
@@ -58,6 +64,7 @@ jobs:
       - name: Audit v0.12.1 references and check native and stdin results against Scala goldens
         shell: bash
         run: |
+          bash scripts/tests/preparation.sh
           python3 -B scripts/benchmark/test_scale.py
           scripts/parity/project.sh
           report=$(mktemp -d "$PWD/rust/target/comparison.XXXXXXXX")/report

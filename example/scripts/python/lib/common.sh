@@ -2,13 +2,11 @@
 # Shared helpers for Python example validation scripts.
 # shellcheck shell=bash
 
-_harness_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HARNESS_DIR="$(cd "${_harness_lib_dir}/.." && pwd)"
-REPO_ROOT="$(cd "${HARNESS_DIR}/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 EXAMPLE_ROOT="${REPO_ROOT}/example/python"
 
 ensure_example_env() {
-  cd "${EXAMPLE_ROOT}"
+  cd "${EXAMPLE_ROOT}" || return 1
   uv sync
 }
 
@@ -62,7 +60,7 @@ run_example_linters() {
     relative_files+=("${path#"${EXAMPLE_ROOT}/"}")
   done
 
-  cd "${EXAMPLE_ROOT}"
+  cd "${EXAMPLE_ROOT}" || return 1
 
   echo "==> ${label} ruff check"
   if ! uv run --group dev ruff check --config pyproject.toml "${relative_files[@]}"; then
