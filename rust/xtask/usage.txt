@@ -1,0 +1,17 @@
+Usage: ./validate [lint,test|lint|test] [--target TARGET] [--dry-run]
+Set SMITHYSTACHE_VALIDATE_BACKEND=local|nix|docker (default: local).
+
+From rust/, run cargo xtask followed by a command:
+  validate [OPTIONS]   Run the same checks as ./validate
+  plan [OPTIONS]       Show the ordered steps without running them
+  doctor [OPTIONS]     Check tools for the selected steps
+  golden [GLOB]        Project all inputs and compare matching fixtures
+  examples {build|lint|test|check} [all|python|typescript]
+                       Build also accepts python-otel and openapi-reference-python
+  docs                 Check guide links, embeds and executable tutorials
+
+Actions: lint (alias build), test. Default: lint,test.
+Targets: all (default), generator (alias plugin), templates, python,
+         python/db, python/db/sqlite, python/db/postgres, typescript, rust,
+         examples, examples/python, examples/typescript.
+The rust target checks generated clients. The generator target checks the workspace.

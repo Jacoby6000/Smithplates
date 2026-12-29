@@ -9,7 +9,7 @@ python=language-test-harnesses/python
 typescript=language-test-harnesses/typescript
 cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
   scripts/lib/typescript.sh validate rust/.cargo/config.toml rust/rust-toolchain.toml \
-  rust/xtask/{Cargo.toml,Cargo.lock,src/*.rs} "$work"
+  scripts/lib/smithy-version rust/xtask/{Cargo.toml,Cargo.lock,usage.txt,src/*.rs} "$work"
 cd "$work"
 mkdir bin
 export PATH="$work/bin:$PATH"

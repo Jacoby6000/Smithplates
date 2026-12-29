@@ -5,20 +5,7 @@ mod tools;
 use plan::{Action, Plan, Target, Task, actions};
 use std::{env, process::ExitCode};
 
-const HELP: &str = "\
-cargo xtask validate [lint,test|lint|test] [--target TARGET] [--dry-run]
-  ./validate accepts the same options at the repository root.
-  Set SMITHYSTACHE_VALIDATE_BACKEND=local|nix|docker for ./validate.
-  plan     Show validation steps in execution order
-  doctor   Check the tools required by the selected steps
-  golden [GLOB]    Project all inputs and compare matching fixtures
-  examples {build|lint|test|check} [all|python|typescript]
-  docs     Check guide links, embeds and executable tutorials
-
-Targets: all (default), generator (alias plugin), templates, python,
-         python/db, python/db/sqlite, python/db/postgres, typescript, rust,
-         examples, examples/python, examples/typescript
-Actions: lint (alias build), test. Default: lint,test";
+const HELP: &str = include_str!("../usage.txt");
 
 fn validation(args: &[String]) -> Result<Plan, String> {
     let mut args = args.iter();
