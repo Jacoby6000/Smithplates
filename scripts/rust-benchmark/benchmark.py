@@ -3,6 +3,7 @@
 
 import argparse
 import datetime
+import difflib
 import hashlib
 import json
 import os
@@ -19,6 +20,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "rust/target/benchmark"
 PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
+SQL = "smithplates.codegen.sql.smithy"
+MANUAL_MIGRATION_SHA = "5872592d98f35205b4a1b4a7e59e375600a4fb8165ee1de955f9a14f8bd43544"
+PETSTORE_SHA = "9796a77001b27f498cd0b7edfecaf3f1ff88d1783cbb1ff6931fc913a67586f0"
+MAVEN_MODELS_SHA = "92a80282d3b9f81aee34c7325ff05ab79c774fc753de204e8a2006be5b3fd2bd"
 SMITHY = "1.71.0"
 MAVEN = {
     "dependencies": ["com.jacoby6000:smithplates-plugin:0.12.1"],
@@ -42,6 +47,10 @@ def size(files):
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 def inputs(run):
@@ -109,6 +118,20 @@ def measure(args, directory, env):
     }
 
 
+def maven_models(jars):
+    models = {}
+    for path in jars:
+        with zipfile.ZipFile(path) as jar:
+            index = "META-INF/smithy/manifest"
+            if index not in jar.namelist():
+                continue
+            for name in jar.read(index).decode().splitlines():
+                if name in models:
+                    raise ValueError(f"Duplicate Smithy import: {name}")
+                models[name] = jar.read("META-INF/smithy/" + name)
+    return models
+
+
 def install_scala(run, java, env, host_jars):
     project = run / "scala"
     project.mkdir()
@@ -140,6 +163,7 @@ def install_scala(run, java, env, host_jars):
         "plugin_jars": size(p for p in jars if p not in overlap),
         "download": size(p for p in cache.rglob("*") if p.suffix in {".jar", ".pom", ".sha1"}),
         "installed": size(cache.rglob("*")),
+        "cache_sha256": digest(manifest(cache)),
         "lock_sha256": sha(project / "smithy-lock.json"),
     }
 
@@ -150,8 +174,6 @@ def install_rust(archive, run, env):
     install = measure(["tar", "-xzf", archive, "--strip-components=1"], dest, env)
     if install["exit"]:
         raise RuntimeError(f"Release install failed: {dest}/build.log")
-    if manifest(run / "models") != manifest(dest / "models"):
-        raise ValueError("Release IDL differs from reference")
     binary = dest / "bin/smithplates"
     return {
         "install": install,
@@ -167,7 +189,50 @@ def manifest(root):
     return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-def sample(run, directory, case, target, settings, java, env):
+def release_policy(run, settings):
+    pinned = manifest(run / "models")
+    installed = manifest(run / "rust/models")
+    fixture = {"sources": {d: manifest(run / d) for d in ("api", "db")}, "python": settings}
+    result = {
+        "fixture": fixture,
+        "fixture_sha256": digest(fixture),
+        "pinned": pinned,
+        "installed": installed,
+        "installed_diff": differences(pinned, installed),
+    }
+    if result["fixture_sha256"] != PETSTORE_SHA:
+        result["error"] = "Petstore sources or settings differ from the reviewed fixture"
+    elif installed == pinned:
+        result["policy"] = "exact"
+    elif installed == {**pinned, SQL: MANUAL_MIGRATION_SHA} and (
+        (run / "rust/models" / SQL).read_bytes().startswith((run / "models" / SQL).read_bytes())
+    ):
+        result["policy"] = "unused sqlManualMigration extension"
+    else:
+        result["error"] = "Unreviewed release IDL change"
+    return result
+
+
+def matched_inputs(run, settings):
+    result = release_policy(run, settings)
+    try:
+        models = maven_models((run / "maven").rglob("*.jar"))
+    except (KeyError, ValueError, zipfile.BadZipFile) as error:
+        result["error"] = f"Invalid Maven Smithy imports: {error}"
+        return result
+    imports = {name: hashlib.sha256(data).hexdigest() for name, data in models.items()}
+    result.update(imports=imports, imports_sha256=digest(imports))
+    traits = {name: value for name, value in imports.items() if name.startswith("smithplates.")}
+    if result["imports_sha256"] != MAVEN_MODELS_SHA or result["pinned"] != traits:
+        result["error"] = "Maven or pinned Smithy imports differ from the reference"
+    if "error" not in result:
+        (run / "imports").mkdir()
+        for name, data in models.items():
+            (run / "imports" / name).write_bytes(data)
+    return result
+
+
+def sample(run, directory, case, target, settings, java, env, imports):
     directory.mkdir()
     features = CASES[case]
     config = {"version": "1.0", "sources": [str(run / name) for name in features.values()]}
@@ -176,19 +241,19 @@ def sample(run, directory, case, target, settings, java, env):
         config["maven"] = MAVEN
         config["plugins"] = {"smithplates": options}
         shutil.copy(run / "scala/smithy-lock.json", directory)
-    elif target == "rust":
-        config["imports"] = [str(run / "rust/models")]
+    else:
+        config["imports"] = [str(imports)]
+    if target == "rust":
         save(directory / "settings.json", options)
         config["plugins"] = {
             "run::smithplates": {
                 "command": [str(run / "rust/bin/smithplates"), "--settings", "settings.json"]
             }
         }
-    else:
-        config["imports"] = [str(run / "models")]
     save(directory / "smithy-build.json", config)
     plugin = "model" if target == "host" else "smithplates"
     result = measure([*java, "build", "--plugin", plugin, "--output", "out"], directory, env)
+    result["log_sha256"] = sha(directory / "build.log")
     output = directory / "out/source" / plugin
     files = manifest(output)
     result["output"] = size(output / p for p in files)
@@ -198,23 +263,7 @@ def sample(run, directory, case, target, settings, java, env):
     return result
 
 
-def compare(run, case):
-    trees = {}
-    for target in ("scala", "rust"):
-        directory = run / f"{case}-{target}-1"
-        output = directory / "normalized"
-        shutil.copytree(directory / "out/source/smithplates", output)
-        with (directory / "ruff.log").open("wb") as log:
-            for args in (["check", "--fix-only"], ["format"]):
-                subprocess.run(
-                    ["ruff", *args, "--no-cache", "--config", run / "pyproject.toml", output],
-                    cwd=run,
-                    check=True,
-                    stdout=log,
-                    stderr=log,
-                )
-        trees[target] = manifest(output)
-    scala, rust = trees["scala"], trees["rust"]
+def differences(scala, rust):
     return {
         "missing": sorted(scala.keys() - rust.keys()),
         "extra": sorted(rust.keys() - scala.keys()),
@@ -222,15 +271,79 @@ def compare(run, case):
     }
 
 
+def normalize(directory):
+    output = directory / "normalized"
+    shutil.copytree(directory / "out/source/smithplates", output)
+    with (directory / "ruff.log").open("wb") as log:
+        for args in (["check", "--fix-only"], ["format"]):
+            subprocess.run(
+                ["ruff", *args, "--no-cache", "--config", directory.parent / "pyproject.toml", output],
+                cwd=directory.parent,
+                check=True,
+                stdout=log,
+                stderr=log,
+            )
+    files = manifest(output)
+    save(directory / "normalized.json", files)
+    return files
+
+
+def diagnostics(directory, artifacts):
+    # Smithy counts plugin artifacts, but run:: writes directly to disk.
+    summary = f"Summary: Smithy built 1 projection(s), 1 plugin(s), and {artifacts} artifacts\n"
+    return (directory / "build.log").read_bytes().removesuffix(summary.encode()).splitlines(keepends=True)
+
+
+def compare(run, case):
+    scala, rust = (run / f"{case}-{target}-1" for target in ("scala", "rust"))
+    left, right = (manifest(d / "out/source/smithplates") for d in (scala, rust))
+    diff = difflib.diff_bytes(difflib.unified_diff, diagnostics(scala, len(left)), diagnostics(rust, 0))
+    result = {"raw": differences(left, right), "diagnostics": b"".join(diff).decode(errors="replace")}
+    if not left or not right:
+        return result
+    try:
+        result["normalized"] = differences(normalize(scala), normalize(rust))
+    except subprocess.CalledProcessError as error:
+        result["ruff_error"] = str(error)
+        return result
+    result["normalized_sha256"] = {
+        "scala": sha(scala / "normalized.json"),
+        "rust": sha(rust / "normalized.json"),
+    }
+    return result
+
+
 def summarize(rows):
     hashes = {row["output"].get("sha256") for row in rows}
+    logs = {row["log_sha256"] for row in rows}
     if len(hashes) != 1 or None in hashes or any(row["exit"] for row in rows):
+        return None
+    if len(logs) != 1 or hashlib.sha256(b"").hexdigest() in logs:
         return None
     return {
         key: {"min": min(data), "median": statistics.median(data), "max": max(data)}
         for key in ("ms", "tree_kib", "host_kib", "children_kib")
         if (data := [row[key] for row in rows])
     }
+
+
+def evaluate(case, report, comparison):
+    reasons = []
+    if not report["cache_stable"]:
+        reasons.append("Maven cache changed")
+    for target in ("host", "scala", "rust"):
+        key = f"{case}-{target}"
+        if key not in report["summary"] or len(report["samples"][key]) != report["rounds"]:
+            reasons.append(f"{target}: incomplete, failed, empty or inconsistent output or log")
+    if "normalized" not in comparison or any(comparison["normalized"].values()):
+        reasons.append("Normalized outputs unavailable or different")
+    if comparison["diagnostics"]:
+        reasons.append("Diagnostics differ")
+    result = {**comparison, "eligible": not reasons, "reasons": reasons}
+    if not reasons:
+        scala, rust = (report["summary"][f"{case}-{t}"]["ms"]["median"] for t in ("scala", "rust"))
+        result["scala_over_rust"] = scala / rust
+    return result
 
 
 def main():
@@ -273,14 +386,23 @@ def main():
         "python": platform.python_version(),
         "coursier": command(coursier, "version"),
         "scala": install_scala(run, java, env, {p.name: sha(p) for p in jars}),
+        "rounds": args.samples,
         "samples": {},
         "summary": {},
         "comparison": {},
     }
     targets = ["host", "scala"]
+    imports = run / "models"
     if args.archive:
         report["ruff"] = command("ruff", "--version")
         report["rust"] = install_rust(args.archive.resolve(), run, env)
+        report["inputs"] = matched_inputs(run, settings)
+        if error := report["inputs"].get("error"):
+            report["comparison"] = {case: {"eligible": False, "reasons": [error]} for case in CASES}
+            save(run / "results.json", report)
+            print(error)
+            return 1
+        imports = run / "imports"
         targets.append("rust")
     save(run / "results.json", report)
     for n in range(args.samples):
@@ -289,30 +411,35 @@ def main():
             for target in targets[shift:] + targets[:shift]:
                 key = f"{case}-{target}"
                 directory = run / f"{key}-{n + 1}"
-                result = sample(run, directory, case, target, settings, java, env)
+                result = sample(run, directory, case, target, settings, java, env, imports)
                 report["samples"].setdefault(key, []).append(result)
                 print(directory.name, result, flush=True)
                 save(run / "results.json", report)
     report["cache_after_generation"] = size((run / "maven").rglob("*"))
-    failed = report["cache_after_generation"] != report["scala"]["installed"]
+    report["cache_stable"] = (
+        report["cache_after_generation"] == report["scala"]["installed"]
+        and digest(manifest(run / "maven")) == report["scala"]["cache_sha256"]
+    )
+    failed = not report["cache_stable"]
     if failed:
-        print("Maven cache size changed during generation; inspect downloaded artifacts")
+        print("Maven cache changed during generation; inspect downloaded artifacts")
     for key, rows in report["samples"].items():
         summary = summarize(rows)
         if summary is None:
-            print(f"{key}: failed, empty or inconsistent output; inspect sample logs")
+            print(f"{key}: failed, empty or inconsistent output or log; inspect sample logs")
             failed = True
         else:
             report["summary"][key] = summary
     save(run / "results.json", report)
-    for case in CASES:
-        if all(f"{case}-{target}" in report["summary"] for target in ("scala", "rust")):
-            diff = compare(run, case)
-            report["comparison"][case] = diff
-            failed |= any(diff.values())
+    if args.archive:
+        for case in CASES:
+            result = evaluate(case, report, compare(run, case))
+            report["comparison"][case] = result
+            failed |= not result["eligible"]
     save(run / "results.json", report)
     print(json.dumps(report["summary"], indent=2))
-    print("Differences:", report["comparison"])
+    for case, result in report["comparison"].items():
+        print(case, result.get("scala_over_rust", result["reasons"]))
     return int(failed)
 
 
