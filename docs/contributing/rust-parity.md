@@ -141,11 +141,13 @@ Keep both the `Report:` and `Harness:` paths.
 | `java` | `javac --release 17 -Xlint:all -Werror` with Jakarta Persistence 3.2.0, then assertions in [Check.java](../../language-test-harnesses/java/Check.java). This tests JPA entities, not Java Smithy assembly. |
 | `python` | Ruff, mypy and pytest for HTTP, SQLite and PostgreSQL. The runner clears filters and `SMITHPLATES_TEST_POSTGRES_DSN` for disposable containers. It adds SQL `fresh/test_*.py` for new APIs, including warning-as-error union serialization tests. |
 | `typescript` | The [shared setup script](../../scripts/lib/typescript.sh) installs dependencies from the staged [package.json](../../example/typescript/package.json). `tsc` and `tsx` cover all four fixtures, including the default fetch receiver, injected transports, auth, Axios and simulated WebSocket frames. |
-| `rust` | rustfmt, Clippy, locked Cargo checks and loopback tests. Normal and fresh compilation both use copies of the report module. |
+| `rust` | One isolated crate checks the staged module with rustfmt, Clippy and `cargo check --locked`, then runs the loopback suite once with `cargo test --locked`. |
 | `python-otel` | No comparator fixture. [build-telemetry.sh](../../scripts/parity/build-telemetry.sh) projects `example/python-otel/model` with Smithy CLI 1.71.0 and all five IDLs. It runs the selected CLI per variant, checks helpers against bundled bytes, then runs API-only and SDK tests. Default CLI: `rust/target/debug/smithplates`. |
 
-If staging fails, check each selected language for missing or unsuccessful
-generation, unsafe files and missing derived SQL tests. Otherwise inspect
+Rust replay requires the `passed` file written after a successful comparison.
+For older or interrupted reports, rerun `./validate --target rust`.
+If staging fails, check for unsafe files, incomplete Rust modules and
+missing derived SQL tests. Otherwise inspect
 `logs/<language>-run-tests.log` and, for Python, TypeScript and Rust,
 `logs/<language>-run-linters.log`. Require both comparator and harness exit
 zero. The harness skips the collision case and does not check byte parity.

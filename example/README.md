@@ -43,10 +43,10 @@ and [HTTP cases](tests/). The telemetry demo has its own model and build.
 
 ## Build tools
 
-Regenerate only when you need new output. Start with a clean working tree:
-the build replaces generated files, and the Python build runs Ruff on the
-entire `tests/` directory. Edit `smithy-build.json.template`, not the
-rendered `smithy-build.json` or files under `build/smithy/`.
+Start with a clean working tree. The builder clears `build/smithy/` for
+every selected project before generating the first one. It replaces generated
+files and runs Ruff on Python's entire `tests/` directory. Edit
+`smithy-build.json.template` to change the rendered `smithy-build.json`.
 
 - Use Bash 4+, Git, Python 3 and JDK 17. The build checks Java Smithy CLI
   **1.71.0**. It uses `SMITHY_BIN`, then `smithy` on `PATH`, or `coursier`

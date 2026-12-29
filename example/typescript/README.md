@@ -5,19 +5,17 @@ It has no server or SQL output.
 
 ## Typecheck
 
-Check the committed code with Node.js 22 and npm from `example/typescript/`:
+With Bash 4+, Node.js 22 and npm, check the committed code from `example/typescript/`:
 
 ```bash
-npm install
-npm run typecheck
-npx tsx --test tests/*.test.ts
+../scripts/typescript/run-tests.sh
 ```
 
-Expect no TypeScript diagnostics and a passing `loads generated client module`
-test. The [smoke test](tests/smoke.test.ts) imports `PetsApiClient`; it
-doesn't send requests. If `generated/*` fails to resolve, check the path
-mapping in [tsconfig.json](tsconfig.json) and run `tsc` through the project
-script rather than passing individual files.
+The runner installs missing dependencies, type-checks with the local `tsc`
+and runs the [smoke test](tests/smoke.test.ts) with `tsx`. Expect
+`loads generated client module` to pass. It imports `PetsApiClient` without
+sending requests. For type checking alone, run `../scripts/typescript/run-linters.sh`.
+If `generated/*` fails to resolve, check [tsconfig.json](tsconfig.json).
 
 ## What it generates
 

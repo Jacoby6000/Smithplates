@@ -129,9 +129,10 @@ any new, changed or missing files rather than accepting regeneration by default.
 
 ## Checks outside the default suite
 
-For validation script changes, run `bash scripts/tests/validation.sh`.
-It uses temporary fixtures and stub tools to check failure handling,
-empty selections and missing example linters.
+For validation script changes, run `bash scripts/tests/validation.sh` for
+fixture selection and linter failures. Run `bash scripts/tests/preparation.sh`
+for comparison reports, Rust staging and telemetry builds. Both use temporary
+fixtures and stub tools.
 
 ## Reproduce generator CI
 

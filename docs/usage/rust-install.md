@@ -32,9 +32,8 @@ on Linux ARM64, macOS and Windows don't provide downloads.
 2. Under **Artifacts**, download `smithplates-linux-x86_64-<commit SHA>`.
    Extract the ZIP into a new `download/` directory in your project. You
    need the **`-gnu.tar.gz`** archive and its `.sha256` file, not `-src.tar.gz`.
-3. In the run's **verify** job, open **Verify installation, template edits
-   and all projections offline**. Find the digest beside the Linux archive's
-   filename. From your **project root**, run:
+3. In the run's **verify** job, open **Run cargo xtask ci**. Find the
+   digest beside the Linux archive's filename. From your **project root**, run:
 
 ```sh
 dist=smithplates-0.1.0-x86_64-unknown-linux-gnu

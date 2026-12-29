@@ -48,6 +48,10 @@ git ls-files -z language-test-harnesses example/typescript/package.json \
 
 stage() {
   local language=$1 case_dir key run destination path
+  if [[ $language == python-otel ]]; then
+    cp scripts/parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
+    return
+  fi
   for case_dir in templates/"$language"/tests/*/smithy; do
     case_dir=${case_dir%/smithy}
     key=$language/${case_dir##*/}
@@ -56,6 +60,10 @@ stage() {
     destination="$work/$case_dir/expected"
     if [[ ! -f $run/status || $(< "$run/status") != 0 || ! -d $run/output ]]; then
       echo "Missing or failed generation: $key" >&2
+      return 1
+    fi
+    if [[ $language == rust && ( ! -f $report/passed || ! -f $run/diff || -s $run/diff ) ]]; then
+      echo "Incomplete or failed comparison: $key. Rerun ./validate --target rust" >&2
       return 1
     fi
     if [[ -n $(find "$run/output" ! -type d ! -type f -print -quit) ]]; then
@@ -68,38 +76,24 @@ stage() {
     if [[ $language == python && -d $work/$case_dir/fresh ]]; then
       mv "$work/$case_dir"/fresh/test_*.py "$work/$case_dir/"
     fi
-    # Missing generated tests otherwise silently disappear from harness discovery.
-    while IFS= read -r path; do
-      if [[ ! -f "$work/$path" ]]; then
-        echo "Missing generated test: $path" >&2
+    # Require all Rust sources before Cargo and all derived SQL tests before discovery.
+    local required=("$case_dir/expected/test/*/test_*_derived_sql.py")
+    if [[ $language == rust ]]; then required=(--error-unmatch "$case_dir/expected"); fi
+    git ls-files "${required[@]}" | while IFS= read -r path; do
+      if [[ ! -f $work/$path || ( $language == rust && ! -s $work/$path ) ]]; then
+        echo "Missing generated file: $path" >&2
         return 1
       fi
-    done < <(git ls-files "$case_dir/expected/test/*/test_*_derived_sql.py")
+    done
   done
-}
-
-prepare() {
-  case $1 in
-    python-otel)
-      cp scripts/parity/build-telemetry.sh "$work/scripts/build-python-otel.sh"
-      ;;
-    rust)
-      stage rust
-      local fixture="$work/templates/rust/tests/http-json-client-api"
-      mkdir -p "$fixture/out/source"
-      cp -R "$fixture/expected" "$fixture/out/source/smithplates"
-      # Both copies of this harness live below the generator's Cargo workspace.
-      printf '\n[workspace]\n' >> "$work/language-test-harnesses/rust/Cargo.toml"
-      ;;
-    *) stage "$1" ;;
-  esac
+  if [[ $language == rust ]]; then touch "$work/language-test-harnesses/rust/.staged"; fi
 }
 
 failed=0
 for language in "$@"; do
   echo "==> $language"
   set +e
-  (set -e; prepare "$language")
+  (set -e; stage "$language")
   status=$?
   set -e
   if (( status != 0 )); then

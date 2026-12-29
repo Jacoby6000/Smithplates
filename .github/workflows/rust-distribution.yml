@@ -17,15 +17,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3
-        with:
-          apps: ''
-          requireChecksum: true
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Check the revision and distribution version
         id: release
@@ -49,27 +40,7 @@ jobs:
               print(f"base=smithplates-{version}", file=output)
           PY
 
-      - name: Install the workspace toolchain
-        working-directory: rust
-        run: |
-          rustup toolchain install --no-self-update
-          rustc -Vv
-          test "$(rustc --print host-tuple)" = x86_64-unknown-linux-gnu
-
-      - name: Check Bubblewrap user namespaces
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap jq
-          if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
-            # Ubuntu can restrict user namespaces. Grant access only to the packaged bwrap.
-            sudo apparmor_parser -r <<'PROFILE'
-          abi <abi/4.0>,
-          profile bwrap /usr/bin/bwrap flags=(unconfined) {
-            userns,
-          }
-          PROFILE
-            bwrap --unshare-all --ro-bind / / -- /usr/bin/true
-          fi
+      - uses: ./.github/actions/setup-linux
 
       - name: Build and verify archives, standalone assets and executable manifest
         env:
@@ -78,35 +49,23 @@ jobs:
           uv run --no-project --with jsonschema==4.26.0 scripts/distribution/test_manifest.py
           uv run --no-project --with jsonschema==4.26.0 scripts/distribution/package.py --verify --manifest
 
-      - name: Verify archive names and SHA-256 digests
+      - name: Verify release files and record digests
         shell: bash
-        working-directory: rust/target/dist
         env:
           BASE: ${{ steps.release.outputs.base }}
         run: |
-          for archive in "$BASE-x86_64-unknown-linux-gnu.tar.gz" "$BASE-src.tar.gz"; do
+          target=x86_64-unknown-linux-gnu
+          # The manifest verifier also checks the inventory, executable and five IDLs.
+          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/manifest.py \
+            rust/target/dist "${BASE#smithplates-}" "$target"
+          cd rust/target/dist || exit 1
+          test -x "smithplates-$target"
+          for archive in "$BASE-$target.tar.gz" "$BASE-src.tar.gz"; do
             sha256sum "$archive" | diff -u "$archive.sha256" -
             cat "$archive.sha256"
           done
-
-      - name: Verify standalone assets and record the inventory digest
-        working-directory: rust/target/dist
-        env:
-          BASE: ${{ steps.release.outputs.base }}
-        run: |
-          python3 ../../../scripts/distribution/assets.py . "${BASE#smithplates-}" x86_64-unknown-linux-gnu
-          test -x smithplates-x86_64-unknown-linux-gnu
-          sha256sum smithplates-assets.json
-          cat smithplates-assets.json
-
-      - name: Verify the executable manifest and record its digest
-        env:
-          BASE: ${{ steps.release.outputs.base }}
-        run: |
-          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/manifest.py \
-            rust/target/dist "${BASE#smithplates-}" x86_64-unknown-linux-gnu
-          sha256sum rust/target/dist/rusty-smithy.json
-          cat rust/target/dist/rusty-smithy.json
+          sha256sum smithplates-assets.json rusty-smithy.json
+          cat smithplates-assets.json rusty-smithy.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

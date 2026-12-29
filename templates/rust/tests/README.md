@@ -27,11 +27,10 @@ To compile and test fresh output as well, run:
 ./validate --target rust
 ```
 
-Expect `PASS rust run-linters` and `PASS rust run-tests`. The runner stages
-the generated module for both Cargo compilation paths, checks formatting,
-runs Clippy with warnings denied and runs locked loopback tests. If a direct
-script reports a missing fresh module, use the validation command above.
-For failures, read `logs/rust-*.log` in the printed `Harness:` directory.
+Expect `PASS rust run-linters` and `PASS rust run-tests`. One isolated crate
+imports the report's module from its staged `expected/` tree. It checks
+formatting, denies Clippy warnings and runs the locked loopback suite once.
+Read `logs/rust-*.log` in the printed `Harness:` directory on failure.
 `./validate --target plugin` tests the generator workspace instead.
 
 ## Trace a binding

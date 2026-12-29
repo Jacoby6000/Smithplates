@@ -1,0 +1,36 @@
+name: Set up Linux verification
+description: Install the pinned Rust toolchain and dependencies for offline package checks.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3
+      with:
+        apps: ''
+        requireChecksum: true
+    - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+    - name: Install the workspace toolchain
+      shell: bash
+      working-directory: rust
+      run: |
+        rustup toolchain install --no-self-update
+        rustc -Vv
+        test "$(rustc --print host-tuple)" = x86_64-unknown-linux-gnu
+    - name: Check Bubblewrap user namespaces
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y bubblewrap jq
+        if ! bwrap --unshare-all --ro-bind / / -- /usr/bin/true; then
+          # Ubuntu can restrict user namespaces. Grant access only to the packaged bwrap.
+          sudo apparmor_parser -r <<'PROFILE'
+        abi <abi/4.0>,
+        profile bwrap /usr/bin/bwrap flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+          bwrap --unshare-all --ro-bind / / -- /usr/bin/true
+        fi

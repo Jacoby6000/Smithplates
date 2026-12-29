@@ -6,8 +6,8 @@ produce different evidence:
 
 | Workflow | What to use |
 | --- | --- |
-| [Native package dry run](../../.github/workflows/rust-native.yml) | One smoke test per native host. No downloads. |
-| [Rust generator](../../.github/workflows/rust-generator.yml) | Fixture and example checks; preview archives and checksums in `smithplates-linux-x86_64-<commit SHA>`. |
+| [Native package dry run](../../.github/workflows/rust-native.yml) | Linux ARM64, both macOS architectures and Windows x64 smoke tests. No downloads. |
+| [Rust generator](../../.github/workflows/rust-generator.yml) | Linux x86-64 smoke test, fixture and example checks; preview archives and checksums in `smithplates-linux-x86_64-<commit SHA>`. |
 | [Rust distribution](../../.github/workflows/rust-distribution.yml) | Archives, checksums, standalone executable, five IDLs, inventory and dry-run manifest in `smithplates-X.Y.Z-linux-x86_64-<commit SHA>`. |
 
 Both upload jobs run the native smoke test during `--verify` on the bytes
@@ -25,8 +25,9 @@ Apple silicon example:
 python3 scripts/distribution/package.py --smoke aarch64-apple-darwin
 ```
 
-The PR matrix runs on [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-for same-repository changes to packaging, Rust or bundled resources.
+Check the generator job for Linux x86-64. Same-repository PRs that change
+packaging, Rust or bundled resources also run the other four jobs on
+[native runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 The host tuple and runner architecture must agree.
 
 | Runner | Required native host | Standalone file |
@@ -85,7 +86,7 @@ step, not just the presence of archives left by earlier runs:
 | Missing deck, helper or notice | [package.py](../../scripts/distribution/package.py) assembles the workspace, including `generator/resources/`, then builds the CLI from that archive. Check `sources`, `check_resources` and dependency licenses. |
 | Non-reproducible archive or inventory | Compare toolchain, linker and compression tools. The second clean build uses the same snapshot, a fresh target and `--frozen`, then runs the embedding example. Both archives and inventories must match byte for byte. Every standalone file must match the archive; missing and same-length modified copies must fail verification. |
 | Version or IDL mismatch | The [offline consumer](../../scripts/distribution/consumer.rs) builds in its own workspace from a copy of the source lockfile and unpacked path dependencies. Compare every shipped IDL with the embedded trait strings and check both crate versions against the CLI. |
-| Namespace or offline failure | Check `bwrap --unshare-all --ro-bind / / -- /usr/bin/true`. The Ubuntu 24.04 distribution job retries with an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary runner. A failed retry stops the job. |
+| Namespace or offline failure | Check `bwrap --unshare-all --ro-bind / / -- /usr/bin/true`. The [Linux setup](../../.github/actions/setup-linux/action.yml) retries with an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary runner. A failed retry stops the job. |
 | Different generated files | Inspect [test-offline.sh](../../scripts/distribution/test-offline.sh). The archived CLI, standalone CLI without the archive, and separate offline Rust consumer must agree on paths and bytes, including binary data, repeated runs and include edits. Invalid edits must preserve the last good output. |
 
 ### Executable manifest
@@ -119,7 +120,7 @@ matching `.sha256` beside it. The script checks the entire checksum line,
 including the filename. Each process sees runtime libraries, distribution,
 settings, consumer templates, stdin and output, but no network or toolchain.
 The host formats and compares the files. Inspect the printed `Report:`
-directory for failing fixtures. This is a separate generator workflow step.
+directory for failing fixtures. `cargo xtask ci` runs this check after packaging.
 
 ## Start a build
 
@@ -156,13 +157,10 @@ If the ref, protection or version is wrong, stop. Do not replace a tag.
    sha256sum smithplates-assets.json rusty-smithy.json
    ```
 
-3. Require `OK` for both expected archives. Compare filenames and digests
-   with **Verify archive names and SHA-256 digests** in the trusted run.
-   A checksum shipped alongside a file cannot establish its origin.
-   See [verify and unpack](../usage/rust-install.md#verify-and-unpack).
-4. Match the inventory and manifest hashes to **Verify standalone assets
-   and record the inventory digest** and **Verify the executable manifest
-   and record its digest** in that same run. Stop on any mismatch.
+3. Require `OK` for both archives. Compare the filenames and all four
+   digests with **Verify release files and record digests** in the trusted
+   run. Stop on any mismatch. A checksum shipped alongside a file cannot
+   establish its origin. See [verify and unpack](../usage/rust-install.md#verify-and-unpack).
 
 ### Verify standalone files
 

@@ -20,21 +20,11 @@ VARIABLE_PATTERN = re.compile(r"\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 SERVER_VARIABLE_PATTERN = re.compile(r"^\$\{server\.([a-zA-Z_][a-zA-Z0-9_]*)\}$")
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case_file", type=Path)
-    parser.add_argument("base_url", type=str)
-    parser.add_argument(
-        "--context",
-        type=Path,
-        required=True,
-        help="Server context JSON written by the server target start-server.sh",
-    )
-    return parser.parse_args()
-
-
 def load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a JSON object in {path}")
+    return data
 
 
 def merge_variables(
@@ -256,9 +246,7 @@ def assert_step_expectations(
     for header_name, expected_value in expected_headers.items():
         actual_value = header_value(result.headers, header_name)
         if actual_value != expected_value:
-            raise AssertionError(
-                f"{step_id}: header {header_name}: expected {expected_value!r}, got {actual_value!r}"
-            )
+            raise AssertionError(f"{step_id}: header {header_name}: expected {expected_value!r}, got {actual_value!r}")
 
     if "json" in expect_spec:
         if result.response_json is None:
@@ -272,13 +260,18 @@ def assert_step_expectations(
             raise AssertionError(f"{step_id}: body expected {expected_body!r}, got {result.response_body!r}")
 
 
-async def run_case(case_file: Path, base_url: str, context_file: Path) -> None:
+async def run_case(case_file: Path, context_file: Path) -> None:
     case = load_json(case_file)
     if case.get("schema") != "smithystache.example.test-case/v1":
         raise ValueError(f"unsupported test case schema in {case_file}")
 
     context = load_json(context_file)
-    server_variables = context.get("variables") or {}
+    base_url = context.get("base_url")
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("server context requires a nonempty base_url string")
+    server_variables = context.get("variables", {})
+    if not isinstance(server_variables, dict):
+        raise ValueError("server context variables must be an object")
     variables = merge_variables(case.get("variables"), server_variables)
 
     async with httpx.AsyncClient(follow_redirects=False) as client:
@@ -300,10 +293,13 @@ async def run_case(case_file: Path, base_url: str, context_file: Path) -> None:
 
 
 def main() -> int:
-    args = parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case_file", type=Path)
+    parser.add_argument("context_file", type=Path)
+    args = parser.parse_args()
     try:
-        asyncio.run(run_case(args.case_file, args.base_url, args.context))
-    except (AssertionError, ValueError, httpx.HTTPError) as error:
+        asyncio.run(run_case(args.case_file, args.context_file))
+    except (AssertionError, OSError, ValueError, httpx.HTTPError) as error:
         print(f"{args.case_file.name}: {error}", file=sys.stderr)
         return 1
     print(f"{args.case_file.name}: ok")
