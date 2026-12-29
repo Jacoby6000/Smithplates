@@ -1,0 +1,170 @@
+"""Compare generated files with tracked goldens or another unformatted tree."""
+
+from collections import defaultdict
+from functools import cache
+import hashlib
+from itertools import islice
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+COLLISION = "python/http-additional-templates-path-collision"
+SQL_UNIONS = {
+    "python/sql-derive-select-one-join-json-columns",
+    "python/sql-json-model-collections",
+    "python/sql-json-nested-structure-closure",
+    "python/sql-json-structs-containing-unions",
+}
+
+
+@cache
+def tracked():
+    paths = subprocess.check_output(["git", "ls-files", "-z", ":(glob)templates/*/tests/*/expected/**"])
+    files = defaultdict(set)
+    for path in os.fsdecode(paths).split("\0")[:-1]:
+        *parts, name = path.split("/", 5)
+        files[Path(*parts)].add(name)
+    return files
+
+
+def tree(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"missing or unsafe output directory: {root}")
+    files = set()
+    for path in root.iterdir():
+        if path.is_dir():
+            files.update(f"{path.name}/{name}" for name in tree(path))
+        elif path.is_file() and not path.is_symlink():
+            files.add(path.name)
+        else:
+            raise ValueError(f"unexpected file type: {path}")
+    return files
+
+
+def formatters(language, output):
+    if language == "rust":
+        files = sorted(output.rglob("*.rs"))
+        if files:
+            yield "rustfmt", ["rustfmt", "--edition", "2024", *files]
+    elif language == "python":
+        for args in (["check", "--fix"], ["format"]):
+            yield f"ruff-{args[0]}", [
+                "uv", "run", "--locked", "ruff", *args, "--config", "pyproject.toml", output
+            ]
+
+
+def difference(left, right, *options):
+    result = subprocess.run(["diff", *options, left, right], stdout=subprocess.PIPE)
+    if result.returncode != 1 or not result.stdout:
+        raise ValueError(f"could not compare {left} with {right}")
+    return result.stdout
+
+
+def compare(expected, actual, log, reviewed=None, delta=None):
+    """Raw comparisons use the entire reference tree without golden exceptions."""
+    wanted = tracked()[expected] if reviewed else tree(expected)
+    found = tree(actual)
+    if not wanted:
+        raise ValueError(f"empty reference tree: {expected}")
+    changes = bytearray()
+    with log.open("wb") as diff:
+        for path in sorted(wanted - found):
+            diff.write(os.fsencode(f"Missing: {path}\n"))
+        for path in sorted(found - wanted):
+            diff.write(os.fsencode(f"Extra: {path}\n"))
+        for path in sorted(wanted & found):
+            left, right = expected / path, actual / path
+            data = right.read_bytes()
+            if reviewed:
+                digest = reviewed / f"{left}.sha256"
+                if digest.is_file():
+                    if hashlib.sha256(data).hexdigest() == digest.read_text().strip():
+                        continue
+                    diff.write(os.fsencode(f"Changed typed client: {path}\n"))
+                elif (reviewed / left).is_file():
+                    left = reviewed / left
+            if left.read_bytes() == data:
+                continue
+            if delta:
+                # The reviewed SQL patches use GNU diff's zero-context hunk boundaries.
+                labels = ["--label", f"scala/{path}", "--label", f"rust/{path}"]
+                changes.extend(difference(left, right, "-U0", *labels))
+            else:
+                diff.write(difference(left, right, "-u"))
+        if delta:
+            recorded = log.parent / "changes"
+            recorded.write_bytes(changes)
+            if not delta.stat().st_size:
+                raise ValueError(f"empty SQL reference: {delta}")
+            if delta.read_bytes() != changes:
+                diff.write(difference(delta, recorded, "-u"))
+    if log.stat().st_size:
+        raise ValueError(f"output mismatch; see {log.name}")
+    return len(found)
+
+
+def check(binary, report, key):
+    case = report / key
+    inputs = Path("rust/target/fixtures") / key
+    model, settings = inputs / "model.json", inputs / "settings.json"
+    if not all(p.is_file() and p.stat().st_size for p in (model, settings)):
+        raise ValueError(f"Missing {inputs} inputs. Run scripts/parity/project.sh first.")
+    output = case / "output"
+    output.mkdir()
+    stderr = case / "stderr"
+    with model.open("rb") as source, (case / "stdout").open("wb") as out, stderr.open("wb") as err:
+        status = subprocess.run(
+            [binary, "--settings", settings, "--output", output], stdin=source, stdout=out, stderr=err
+        ).returncode
+    (case / "status").write_text(f"{status}\n")
+    if key == COLLISION:
+        if not status or b"Duplicate resolved output path" not in stderr.read_bytes() or tree(output):
+            raise ValueError(f"Expected 'Duplicate resolved output path' and no files; exit {status}")
+        return
+    if status:
+        raise ValueError(f"Generator exited {status}; see stderr")
+
+    language, name = key.split("/")
+    expected = Path("templates") / language / "tests" / name / "expected"
+    found = tree(output)
+    for label, paths in (("expected", tracked()[expected]), ("actual", found)):
+        (case / f"{label}.paths").write_bytes(b"".join(os.fsencode(p) + b"\n" for p in sorted(paths)))
+    harness = Path("language-test-harnesses") / language
+    with (case / "format.log").open("wb") as log:
+        for _, command in formatters(language, output):
+            if subprocess.run(command, cwd=harness, stdout=log, stderr=subprocess.STDOUT).returncode:
+                raise ValueError("Formatter failed; see format.log")
+    delta = Path("scripts/parity/sql-unions") / f"{name}.diff" if key in SQL_UNIONS else None
+    compare(expected, output, case / "diff", report / "reviewed", delta)
+    if found != tracked()[expected]:
+        raise ValueError("Generated paths differed before formatting; see expected.paths and actual.paths")
+
+
+def main(binary, report, keys):
+    failed = 0
+    for key in keys:
+        case = report / key
+        case.mkdir(parents=True)
+        diff = case / "diff"
+        diff.touch()
+        try:
+            check(binary, report, key)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            failed += 1
+            if not diff.stat().st_size:
+                diff.write_text(f"{error}\n")
+            print(f"FAIL {key} (see {key}/diff)")
+            for path, limit in ((diff, 40), (case / "stderr", 12), (case / "format.log", 12)):
+                if path.is_file():
+                    with path.open(errors="replace") as stream:
+                        sys.stdout.writelines(islice(stream, limit))
+        else:
+            print(f"PASS {key}", flush=True)
+    print(f"{failed} failed out of {len(keys)}")
+    return int(failed != 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], Path(sys.argv[2]), sys.argv[3:]))

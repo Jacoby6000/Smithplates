@@ -16,8 +16,8 @@ no Scala reference. The counts describe the inputs, not a completed run.
 
 ## Reproduce the comparison
 
-Use a clean checkout with Python 3, Bash 4+, Git, GNU tools including
-findutils, JDK 17, `coursier`, `jq`, `uv` and rustup. From the root:
+Use a clean checkout with Python 3.9+, Bash 4+, Git, GNU `diff` and
+`realpath`, JDK 17, `coursier`, `jq`, `uv` and rustup. From the root:
 
 ```bash
 scripts/parity/project.sh
@@ -48,7 +48,8 @@ the library, not that override.
    generates into the selected report directory. Use a new path with an
    existing parent. Omit `--report-dir` to create a directory under
    `rust/target/rust-parity/run.*/`.
-   It checks the entire tracked `expected/` tree, including migrations,
+   The [file checker](../../scripts/parity/compare.py) reads the tracked
+   paths from Git once and compares the entire `expected/` tree, including migrations,
    root fixtures and shared helpers outside the Scala variant filters.
    Missing, extra, changed or nonregular files fail. To narrow a rerun,
    pass one quoted glob: `scripts/parity/compare.sh 'python/sql-*'`.

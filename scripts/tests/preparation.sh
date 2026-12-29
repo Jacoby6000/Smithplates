@@ -91,6 +91,17 @@ grep -q 'No fixtures match' failure.log
 SMITHPLATES_BIN=false reject "$compare" 'java/*'
 grep -q 'Generator exited 1' rust/target/rust-parity/run.*/java/sql-entities/diff
 
+# A zero generator status cannot mask a changed byte or an untracked output.
+mkdir bad
+cp -R templates/java/tests/sql-entities/expected bad/
+echo changed > bad/expected/db/v1_initial_schema.sql
+touch bad/expected/extra
+FIXTURE=bad reject "$compare" --report-dir mismatch 'java/*'
+case_dir=mismatch/java/sql-entities
+[[ $(< "$case_dir/status") == 0 && ! -e mismatch/passed ]]
+grep -Fxq 'Extra: extra' "$case_dir/diff"
+grep -Fxq '+changed' "$case_dir/diff"
+
 SMITHYSTACHE_VALIDATE_TARGET=templates scripts/parity/run-harnesses.sh "$report" python-otel
 staged=(rust/target/rust-parity/harness.*/language-test-harnesses/python-otel)
 for variant in default httpx2 metrics traces; do
