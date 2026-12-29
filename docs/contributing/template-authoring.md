@@ -94,7 +94,7 @@ across namespaces.
 
 From the repository root:
 
-1. Check the [pinned manifest](../../scripts/rust-parity/v0.12.1.sha256).
+1. Check the [pinned manifest](../../scripts/parity/v0.12.1.sha256).
    **Do not overwrite a pinned tree with fresh output.** The audit runs
    before comparison. Use a new fixture for new behavior or document an
    exact [reviewed difference](rust-parity.md#reviewed-output-changes).
@@ -129,7 +129,7 @@ For template performance changes, use the [paired benchmark](rust-benchmark.md).
 Define its supported settings and rejection cases first. Add the strategy,
 deck, renderer and assets. Check resource discovery in `build.rs` and
 [source packaging](rust-distribution.md). Wire fixtures into
-[projection](../../scripts/rust-parity/project.sh), [comparison](../../scripts/rust-parity/compare.sh)
-and the [harness runner](../../scripts/rust-parity/run-harnesses.sh).
+[projection](../../scripts/parity/project.sh), [comparison](../../scripts/parity/compare.sh)
+and the [harness runner](../../scripts/parity/run-harnesses.sh).
 Verify the new target appears in validation and CI. Update the
 [support matrix](../usage/support.md), configuration and examples.

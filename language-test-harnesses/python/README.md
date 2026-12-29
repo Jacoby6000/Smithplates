@@ -11,7 +11,7 @@ Use Bash 4+, Git, Python 3.12 and `uv`. Validation also needs the
 | `./validate --target python/db/postgres` | All SQL comparisons, PostgreSQL lint and tests on checked-in output. Requires Docker. |
 | `./validate --target python/db` | Same SQL comparison, both dialects on checked-in output. |
 
-Use the full Python target for generator changes. The [staging runner](../../scripts/rust-parity/run-harnesses.sh)
+Use the full Python target for generator changes. The [staging runner](../../scripts/parity/run-harnesses.sh)
 also copies `fresh/test_*.py` into the case root for APIs absent from the
 historical fixtures. A direct harness run won't exercise those tests.
 

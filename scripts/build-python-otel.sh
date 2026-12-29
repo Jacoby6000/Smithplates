@@ -2,8 +2,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=run-example-build.sh
-source "${ROOT}/scripts/run-example-build.sh"
+cd "$ROOT"
+# shellcheck source=scripts/lib/smithy-build.sh
+source "$ROOT/scripts/lib/smithy-build.sh"
 # shellcheck source=scripts/lib/python-otel.sh
 source "$ROOT/scripts/lib/python-otel.sh"
 

@@ -52,7 +52,7 @@ compare() {
   local key=$1 expected=$2 run=$3
   local input="rust/target/fixtures/$key" actual="$run/output" status=0
   if [[ ! -s "$input/model.json" || ! -s "$input/settings.json" ]]; then
-    echo "Missing $input inputs. Run scripts/rust-parity/project.sh first."
+    echo "Missing $input inputs. Run scripts/parity/project.sh first."
     return 1
   fi
   mkdir "$actual" || return 1
@@ -90,7 +90,7 @@ compare() {
   case "$key" in
     python/sql-derive-select-one-join-json-columns|python/sql-json-model-collections|\
     python/sql-json-nested-structure-closure|python/sql-json-structs-containing-unions)
-      delta="scripts/rust-parity/sql-unions/${key#python/}.diff"
+      delta="scripts/parity/sql-unions/${key#python/}.diff"
       : > "$run/changes" || return 1
       ;;
   esac
@@ -130,7 +130,7 @@ echo "Report: $report"
 scratch=$(mktemp -d "$report/.scratch.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export UV_PROJECT_ENVIRONMENT="$scratch/venv" RUFF_CACHE_DIR="$scratch/ruff"
-python3 scripts/rust-parity/strict-httpx.py "$report/reviewed"
+python3 scripts/parity/strict-httpx.py "$report/reviewed"
 total=0 failed=0
 for source in templates/{java,python,rust,typescript}/tests/*/smithy; do
   fixture=${source%/smithy}

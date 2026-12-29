@@ -11,8 +11,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
-MANIFEST = Path("scripts/rust-parity/v0.12.1.sha256")
-SCALA = "scripts/rust-parity/v0.12.1"
+MANIFEST = Path("scripts/parity/v0.12.1.sha256")
+SCALA = "scripts/parity/v0.12.1"
 FETCH_CLIENTS = {
     f"templates/typescript/tests/{fixture}/expected/src/generated/example/{client}"
     for fixture, client in (
