@@ -41,9 +41,10 @@ git diff -- docs
 ```
 
 The [sync script](../../scripts/docs/sync_reusable_components.py) replaces the
-first marked block per page. A missing or misspelled start marker skips
-the page entirely. Preview the diagram at normal width: `--check` compares
-text but does not render Mermaid.
+first marked block for each component on each page, including untracked pages.
+It skips a component on pages without its exact start marker. The pre-commit
+hook runs `--check` even when you stage only a Mermaid source. Preview the
+diagram at normal width: `--check` compares text but does not render Mermaid.
 
 ## Avoid drift
 
