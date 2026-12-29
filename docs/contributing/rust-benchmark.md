@@ -26,43 +26,51 @@ paired-build target through every position.
 python3 scripts/rust-benchmark/benchmark.py --scala-only --samples 3
 ```
 
-**Check archive compatibility first.** `install_rust` requires every
-packaged IDL to match the pin byte for byte. The current SQL IDL appends
-`sqlManualMigration` definitions after the original 4,267 bytes.
-`Release IDL differs from reference` stops the paired run **before timing
-generation**, even when the [fixture audit](rust-parity.md#audit-the-references)
-passes. To confirm the difference without executing the package, compare
-the pin with the matching checkout:
-
-```sh
-pin=e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1
-git show "$pin:modules/smithplates-sql-ir/src/main/resources/META-INF/smithy/smithplates.codegen.sql.smithy" |
-  cmp - rust/traits/models/smithplates.codegen.sql.smithy
-```
-
-Expect `cmp` to report EOF on the pinned input. Track the
-[comparison criteria for extended traits](https://github.com/Jacoby6000/Smithplates/issues/178).
-Do not strip the extension,
-repack a binary or substitute CLI-only timings for a release comparison.
-
-For a historical replay, use a trusted archive with the original IDLs, GNU
-tar, gzip and exactly Ruff 0.15.16 on `PATH`. To build a comparison archive,
-use a separate checkout with matching inputs (the original benchmark
-landed at `f79044ae`) and its pinned toolchain. Build once outside the
-samples. A rebuild is a new measurement; record its own digest.
+For a paired build, put GNU tar, gzip and Ruff 0.15.16 on `PATH`.
+[Verify the archive](rust-distribution.md#download-and-verify) before use:
+the driver extracts and executes it. Keep the producing revision with the
+verification record. `results.json` records the driver's checkout.
 
 ```sh
 python3 -B scripts/rust-benchmark/test_benchmark.py
-python3 scripts/rust-dist/package.py
-host=$(cd rust && rustc --print host-tuple)
-python3 scripts/rust-benchmark/benchmark.py --samples 3 \
-  --archive "rust/target/dist/smithplates-0.1.0-$host.tar.gz"
+python3 -B scripts/rust-benchmark/benchmark.py --samples 3 \
+  --archive rust/target/dist/smithplates-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-For an existing archive, skip packaging and supply its verified path to
-`--archive`. The script extracts and executes it. Keep its producing
-revision and [verification record](rust-distribution.md#download-and-verify);
-`results.json` identifies the driver's checkout, not the archive's origin.
+### Which imports qualify?
+
+The archive must contain the five original IDL paths and bytes. One
+exception applies to the pinned Petstore sources and Python settings:
+[`smithplates.codegen.sql.smithy`](https://github.com/Jacoby6000/Smithplates/blob/32193fa13d2686b213171f0e252d55a2f0bafea4/rust/traits/models/smithplates.codegen.sql.smithy#L128-L159)
+may retain the original 4,267-byte prefix and append exactly the reviewed
+`sqlManualMigration`, `SqlMigrationTables` and `SqlMigrationAction`
+definitions. None occurs in the fixture or settings. The driver pins
+the entire extended file and the fixture by SHA-256. Another suffix,
+changed baseline, missing or extra path, or different fixture fails
+before generation. The archive and extracted package stay intact.
+
+Scala discovers five Smithplates IDLs and five transitive AWS and RPC
+IDLs through `META-INF/smithy/manifest` in the locked JARs. The driver
+checks the whole import manifest and compares the five Smithplates files
+with Git. The paired host and Rust builds import copies of those same ten
+files from `imports/`. This measures the packaged executable on the common
+model. It does not exercise the new migration trait. `--scala-only` keeps
+the original five-file host control.
+
+### Replay the original comparison
+
+Use a separate checkout of the original driver and a trusted archive with
+the original five IDLs. That driver used packaged Rust imports, a five-IDL
+host and Ruff comparison without a diagnostic gate. To rebuild, run
+`python3 scripts/rust-dist/package.py` there once before sampling and
+record the new digest. For a retained archive, set `ARCHIVE` to its
+absolute path:
+
+```sh
+git worktree add --detach ../smithplates-replay f79044ae64b6b18382545c835bd977589f2dd296
+cd ../smithplates-replay
+python3 -B scripts/rust-benchmark/benchmark.py --samples 3 --archive "$ARCHIVE"
+```
 
 ### Read the Java report
 
@@ -71,20 +79,26 @@ Use the printed `Results: rust/target/benchmark/run.*/` directory. Keep
 
 1. **No report:** inspect `scala/build.log`, `scala/smithy-lock.json` and
    `rust/build.log`. Installation precedes the first report write. Check
-   the lock digest below, renderer classes and archive IDLs.
-2. **Missing summary:** inspect `<case>-<target>-<round>/build.log`,
-   `out/` and `manifest.json`. Every sample must succeed, produce files and
-   repeat the same raw hashes within its row. A changed Maven cache count
-   or byte total also fails the run.
-3. **Output mismatch:** check `comparison` for `missing`, `extra` and
-   `changed` paths. Compare round one's `normalized/` copies and `ruff.log`.
-   Ruff `check --fix-only` and `format` can remove unused imports; check
-   raw output too. SQL stays byte-exact. Require empty difference lists
-   for all three cases and exit zero. Run [execution checks](rust-parity.md)
-   separately.
-4. **Report timings:** retain platform, tool versions, archive and binary
-   SHA-256, sizes, individual observations and min/median/max. Report load
-   and interrupted rounds. Compare targets within one run, not across JDKs.
+   the lock digest below and renderer classes.
+2. **Inputs:** compare `inputs.pinned`, `installed`, `installed_diff` and
+   `imports`. An input error makes all three cases ineligible.
+3. **Samples:** inspect `<case>-<target>-<round>/build.log`, `out/` and
+   `manifest.json`. All rounds of each target, including the host, must
+   succeed with nonempty, repeatable raw manifests and logs. A change in
+   Maven cache paths, bytes or file count disqualifies every case.
+4. **Comparison:** `raw` and `normalized` list missing, extra and changed
+   paths relative to Scala. Identical raw repeats allow one comparison
+   using round one's copies. Inspect `normalized/`, `normalized.json` and
+   `ruff.log`. Ruff `check --fix-only` and `format` can remove unused
+   imports; review raw differences too. SQL stays byte-exact. `diagnostics`
+   compares combined stdout and stderr, omitting only the expected final
+   Smithy artifact summary (Scala file count, zero for direct `run::` writes).
+   Warnings count. Run [execution checks](rust-parity.md) separately.
+5. **Decision:** check `comparison.<case>.eligible` and `reasons`. Only a
+   complete, stable case with equal normalized trees and diagnostics gets
+   `scala_over_rust` (median wall ms divided by median wall ms). Any
+   ineligible case gives exit 1. Retain versions, hashes, sizes, observations,
+   load and interruptions. Compare targets within one run.
 
 Use fresh `com.jacoby6000:smithplates-plugin:0.12.1` output as the reference.
 The pin tracks 103 files under `src/generated`, `db/migrations`,
@@ -92,18 +106,68 @@ The pin tracks 103 files under `src/generated`, `db/migrations`,
 `body_validation.py`, `client_auth.py` and `server_auth.py` under
 `src/generated/smithplates/codegen/http/`.
 
+### Linux package check, 2026-12-29
+
+The paired command above used `smithplates 0.1.0` from
+[CI run 52470082641](https://github.com/Jacoby6000/Smithplates/actions/runs/52470082641)
+at `32193fa13d2686b213171f0e252d55a2f0bafea4`. Linux 6.18.67 x86-64,
+16 available CPUs, OpenJDK 17.0.21.1+2, Smithy 1.71.0, Coursier 2.1.27,
+Python 3.14.7, Ruff 0.15.16, concurrent builds. Scala 0.12.1 had 284
+HTTP and 166 SQL precompiled classes and the [recorded lock digest](#recorded-scala-baseline-2026-12-26).
+All 27 processes exited zero with stable manifests and logs per target.
+The Maven cache stayed unchanged (321 files, 55,326,091 bytes).
+
+| Case | Validated shapes | Files each | Changed raw | Changed after Ruff | Eligible |
+| --- | ---: | ---: | ---: | ---: | --- |
+| HTTP | 642 | 77 | 14 | 8 | No |
+| SQL | 551 | 30 | 18 | 18 | No |
+| Combined | 739 | 107 | 32 | 26 | No |
+
+No paths were missing or extra. Differences included HTTP response
+decoding in `client_response.py` and `str` versus `uuid.UUID` in
+`category_repository_protocol.py`. Only Scala logged the three SLF4J
+lines about a missing provider. Both checks failed in each case:
+driver exit 1, no timing ratios.
+
+SHA-256 inputs and outputs below. `fixture` covers source manifests and
+Python settings; `imports` covers all ten matched IDLs. Both hash UTF-8
+`json.dumps(value, sort_keys=True)`. Raw and normalized hashes cover
+the saved `manifest.json` and `normalized.json` files respectively.
+
+```text
+archive         422a50cc0527051161c65d48170a4bf70be85d1e4efa2341e5bd303adc12019c
+executable      3f7854872eb67ea182b9f5a2e5f526254297d2ea46c2069d531211909807d9e8
+installed SQL   5872592d98f35205b4a1b4a7e59e375600a4fb8165ee1de955f9a14f8bd43544
+matched SQL     9370b3383baa1af09a71eda2065d31792511b8bde86ae9091753d593c0e3887d
+fixture         9796a77001b27f498cd0b7edfecaf3f1ff88d1783cbb1ff6931fc913a67586f0
+imports         92a80282d3b9f81aee34c7325ff05ab79c774fc753de204e8a2006be5b3fd2bd
+
+HTTP Scala raw  11f23f4cd9d15e5c31cfdbd5778b4774870dd2b85e1fd09c2e1b01c60252284f
+HTTP Rust raw   502abf6221f16119d02a19d3a653ea16aa1e302f69da9d121558f9c374a55d2c
+HTTP Scala Ruff 4e195b2b2d1ff8aad3b5d1483484e66a070c4608c5f2f4b72337f9879906797e
+HTTP Rust Ruff  61baf9378b453e35f66cb3aa635ebf23049c3fe41c2bd0bbfeaa985eca0e83e0
+SQL Scala raw   027a0f13622ce6ca0eae39e8fe619815ac0cacabf435d69ffcb382650cbcc82a
+SQL Rust raw    32aea40b5bc8f47e9d7424bc3f9ec6089e19744e67e7c06127434fa15e32fbb2
+SQL Scala Ruff  7df9c5bbac8babed39823003238be268f4ef9c15c9f4c932026dcd58f9089e7d
+SQL Rust Ruff   d8a96aa7025f08a7cdda1da5f27d536e4e8e274087674b1e232efd3f71c858fc
+Both Scala raw  3c398cc3961d25dc7a1197bf0b55d9630a3953223b479083ed9c59df22a11a8f
+Both Rust raw   d405ce1c8126af115ad84ffac066a0060a512258646fd06b9223b0d23cc16fad
+Both Scala Ruff 1f67a4c7dfd55ada0b5757338bde887f618cfed7a7fed6f66f5bb1d3d4ab9cde
+Both Rust Ruff  597bc8801992c2df6de0071d476f1ae1c32d1b4878820dba8dd9c0f98a634a75
+```
+
 ## Measurement boundaries
 
 - **Workload:** `http` uses `petstore/api`, FastAPI and async HTTPX.
   `sql` uses `petstore/db`, SQLite and PostgreSQL. `combined` uses both
   source directories and settings. Keep the original output roots.
 - **Control:** Coursier resolves Java Smithy 1.71.0 once, outside timing.
-  Each `host` JVM imports five IDLs and runs only `model`. This includes
+  Each `host` JVM imports the control IDLs and runs only `model`. This includes
   startup, assembly, validation and writing JSON to disk. Rust receives
   JSON over stdin. Do not subtract the control from either build.
 - **Generation:** each sample starts `java` in a fresh project with empty
   output and warm filesystem caches. Only `--plugin smithplates` runs for
-  Scala (locked plugin) and Rust (packaged imports and a `run::smithplates`
+  Scala (locked plugin) and Rust (matched imports and a `run::smithplates`
   child). Wall time includes process launch through observed exit, plugin
   initialization, serialization and writes. It excludes packaging, formatting,
   comparison and tests.
