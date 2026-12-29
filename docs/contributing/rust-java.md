@@ -9,7 +9,8 @@ precomputed projections.
 ## Run
 
 Use Git, Python 3.10+, Java Smithy CLI **1.71.0**, `uv` for the locked
-Python formatter and the Rust harness's 1.93.0 `rustfmt`. From the root:
+Python formatter and `rustfmt` from the [client harness toolchain](../../language-test-harnesses/rust/rust-toolchain.toml).
+From the root:
 
 ```sh
 (cd rust && cargo build --locked --bin smithplates)
