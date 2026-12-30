@@ -1,9 +1,12 @@
 """Exercise cache misses and hits without requiring a client build."""
 
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 import os
 from pathlib import Path
 import shutil
+from subprocess import CompletedProcess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,6 +22,53 @@ def write(path, data=b"dependency"):
 
 
 class WorkspaceDownloads(unittest.TestCase):
+    def test_charge_key_generation_to_save_hit_and_miss_only(self):
+        version = b'name = "smithplates"\nversion = "1.0.0"\n'
+        manifest = b"[package]\n" + version
+        files = {
+            "generator/Cargo.toml": manifest,
+            "traits/Cargo.toml": manifest,
+            "Cargo.lock": b"[[package]]\n" + version,
+        }
+        # Simulate one second per key, two per restore and four per fetch.
+        elapsed = 0
+
+        def key(workspace):
+            nonlocal elapsed
+            elapsed += 1
+            return hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest()
+
+        def restore(*args):
+            nonlocal elapsed
+            elapsed += 2
+            return 1
+
+        def cargo(command, *, env, **kwargs):
+            nonlocal elapsed
+            home = Path(env["CARGO_HOME"])
+            self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], str(home / "target"))
+            self.assertEqual(env["CARGO_TARGET_DIR"], str(home / "target"))
+            if "--offline" in command:
+                return CompletedProcess(command, 1, stderr="--locked")
+            if home.name == "cold":
+                write(home / "registry/cache/index.crates.io-abc/dep-1.0.crate")
+            elapsed += 4
+
+        self.enterContext(patch("measure_downloads.time.monotonic", lambda: elapsed))
+        self.enterContext(patch("measure_downloads.snapshot", return_value=files))
+        self.enterContext(patch("measure_downloads.package.rustc", return_value="host"))
+        self.enterContext(patch("measure_downloads.key", key))
+        self.enterContext(patch("measure_downloads.restore", restore))
+        self.enterContext(patch("measure_downloads.subprocess.run", cargo))
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output:
+            measure_downloads.measure(Path(tmp))
+        log = output.getvalue()
+        self.assertIn("cold: fetch 4.000s", log)
+        self.assertIn("key + pack 1.000s", log)
+        self.assertRegex(log, r"warm: 1 restored; .*total 7\.000s")
+        self.assertRegex(log, r"changed-lock: 0 restored; .*total 5\.000s")
+        self.assertEqual(elapsed, 4 + 1 + 7 + 5)
+
     def test_stale_and_unlocked_downloads_never_reach_cargo(self):
         checksums = {"dep-1.0.crate": hashlib.sha256(b"correct").hexdigest()}
         with tempfile.TemporaryDirectory() as tmp:

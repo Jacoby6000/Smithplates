@@ -72,10 +72,19 @@ between homes. Each must match the lock's checksum. The script checks
 that a stale manifest fails with a warm home, a version change misses
 the cache and the checkout's package inputs stay identical.
 
-Three local Linux x86-64 runs had median totals of 1.61 s cold, 1.16 s
-warm and 1.58 s with the changed lock. The warm total includes keying,
-reading and verifying 36 archives (7,581,151 bytes). Saving took another
-0.13 s. That leaves about 0.32 s for hosted transfer and action overhead
-over one save and one hit. Measure those costs before enabling this cache.
+The cold baseline times only `cargo fetch`. Three local Linux x86-64
+runs measured these costs:
+
+| Operation | Timed work | Samples (s) | Median (s) |
+| --- | --- | --- | ---: |
+| Cold | Fetch into an empty Cargo home | 1.542, 1.483, 1.495 | 1.495 |
+| Save | Compute the key and pack 36 archives (7,581,151 bytes) | 0.133, 0.133, 0.156 | 0.133 |
+| Hit | Compute the key, restore and verify the archives, then fetch | 1.121, 1.161, 1.168 | 1.161 |
+| Changed lock | Compute the key, miss and fetch | 1.620, 1.582, 1.580 | 1.582 |
+
+At those medians, one save and one hit leave
+`1.495 - 1.161 - 0.133 = 0.201 s` for hosted transfer and action overhead.
+Measure those costs before enabling the cache.
+
 The distribution job always starts in its own checkout with fresh targets
 for both builds and the offline consumer.

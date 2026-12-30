@@ -55,6 +55,11 @@ def restore(archive, home, checksums):
     return count
 
 
+def cargo_env(home):
+    target = str(home / "target")
+    return dict(os.environ, CARGO_HOME=str(home), CARGO_TARGET_DIR=target, CARGO_BUILD_BUILD_DIR=target)
+
+
 def measure(root):
     files = snapshot()
     workspace = root / "workspace"
@@ -65,7 +70,10 @@ def measure(root):
     host = package.rustc("host-tuple")
     command = ["cargo", "fetch", "--locked", "--target", host, "--manifest-path", workspace / "Cargo.toml"]
 
-    def fetch(label, hit):
+    def fetch(home):
+        subprocess.run(command, cwd=package.RUST, env=cargo_env(home), check=True)
+
+    def cached_fetch(label, *, hit):
         home = root / label
         start = time.monotonic()
         archive = root / key(workspace)
@@ -73,12 +81,16 @@ def measure(root):
             raise ValueError(f"unexpected cache state: {label}")
         count = restore(archive, home, locked(workspace)) if hit else 0
         prepared = time.monotonic()
-        subprocess.run(command, cwd=package.RUST, env=dict(os.environ, CARGO_HOME=str(home)), check=True)
+        fetch(home)
         end = time.monotonic()
-        print(f"{label}: {count} restored; key + restore {prepared-start:.3f}s; "
+        operation = "restore" if hit else "lookup"
+        print(f"{label}: {count} restored; key + {operation} {prepared-start:.3f}s; "
               f"fetch {end-prepared:.3f}s; total {end-start:.3f}s", flush=True)
 
-    fetch("cold", False)
+    start = time.monotonic()
+    fetch(root / "cold")
+    print(f"cold: fetch {time.monotonic()-start:.3f}s", flush=True)
+
     start = time.monotonic()
     archive = root / key(workspace)
     downloads = root / "cold/registry/cache"
@@ -87,8 +99,8 @@ def measure(root):
             entries.write(path, path.relative_to(downloads))
     if not entries.namelist():
         raise ValueError("no crates.io downloads")
-    print(f"save: {archive.stat().st_size} bytes; {time.monotonic()-start:.3f}s", flush=True)
-    fetch("warm", True)
+    print(f"save: {archive.stat().st_size} bytes; key + pack {time.monotonic()-start:.3f}s", flush=True)
+    cached_fetch("warm", hit=True)
 
     # Change the local package version, keeping external downloads identical.
     version = package.release_version(files)
@@ -104,13 +116,13 @@ def measure(root):
         if name == "generator/Cargo.toml":
             # Even a warm home must reject a manifest that disagrees with the lock.
             result = subprocess.run(
-                [*command, "--offline"], cwd=package.RUST, env=dict(os.environ, CARGO_HOME=str(root / "warm")),
+                [*command, "--offline"], cwd=package.RUST, env=cargo_env(root / "warm"),
                 stderr=subprocess.PIPE, text=True,
             )
             if not result.returncode or "--locked" not in result.stderr:
                 raise ValueError(f"expected a locked resolution error: {result.stderr}")
             print("warm: rejected the mismatched manifest", flush=True)
-    fetch("changed-lock", False)
+    cached_fetch("changed-lock", hit=False)
     if snapshot() != files:
         raise ValueError("checkout package inputs changed")
 
