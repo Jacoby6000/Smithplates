@@ -43,7 +43,7 @@ def expected(directory: Path, version: str, target: str) -> dict:
         "name": "Smithplates",
         "authors": ["Jacob Barber"],
         "description": "Generate HTTP services and clients, SQL schemas and JPA entities from Smithy models.",
-        "documentation": "https://github.com/Jacoby6000/Smithplates/blob/main/docs/usage/README.md",
+        "documentation": "https://github.com/Smithplates/Smithplates/blob/main/docs/usage/README.md",
         "keywords": ["http", "jpa", "sql"],
         "languages": list(assets.BUNDLED_LANGUAGES),
         "license": "MIT",
