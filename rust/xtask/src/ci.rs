@@ -11,6 +11,7 @@ use std::{
 
 fn regressions(binary: &Path) -> Result {
     check(command("bash").arg("scripts/ci/test_jobs.sh"))?;
+    check(command("python3").args(["-B", "scripts/ci/test_cargo_cache.py"]))?;
     for suite in ["validation", "preparation", "docker-image-cache"] {
         check(command("bash").arg(format!("scripts/tests/{suite}.sh")))?;
     }

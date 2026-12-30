@@ -51,12 +51,45 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Identify the locked Rust client dependencies
+        id: client
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        run: python3 scripts/ci/cargo_cache.py key >> "$GITHUB_OUTPUT"
+      - name: Restore Rust client dependencies
+        id: restore
+        if: steps.client.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: &client-deps
+          path: ${{ runner.temp }}/smithplates-client/deps
+          key: ${{ steps.client.outputs.key }}
       - name: Compare projections and run fresh harnesses
         id: test
         working-directory: rust
+        env:
+          SMITHPLATES_CLIENT_CACHE: ${{ steps.client.outputs.key && format('{0}/smithplates-client', runner.temp) || '' }}
+          SMITHPLATES_CLIENT_MATCH: ${{ steps.restore.outputs.cache-hit == 'true' && steps.restore.outputs.cache-matched-key || '' }}
         run: |
           cargo xtask ci templates
           echo "checked=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Select locked dependencies from this run
+        id: collect
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.test.outcome == 'success' && steps.restore.outcome == 'success' &&
+          steps.restore.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.client.outputs.key }}
+        run: python3 scripts/ci/cargo_cache.py save "$RUNNER_TEMP/smithplates-client" "$KEY"
+      - name: Save Rust client dependencies
+        if: steps.collect.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: *client-deps
 
   verify:
     needs: [workspace, templates]

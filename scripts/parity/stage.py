@@ -1,8 +1,9 @@
+import os
 import shutil
+import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
-from subprocess import CalledProcessError
 
 from compare import COLLISION, tracked, tree
 
@@ -43,10 +44,12 @@ def stage(report: Path, work: Path, language: str, fixtures: list[str]) -> None:
                 test.rename(work / case / test.name)
     if rust:
         (work / "language-test-harnesses/rust/.staged").touch()
+        if os.getenv("SMITHPLATES_CLIENT_CACHE"):
+            subprocess.run([sys.executable, "scripts/ci/cargo_cache.py", "stage", work], check=True)
 
 
 if __name__ == "__main__":
     try:
         stage(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4:])
-    except (OSError, ValueError, CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

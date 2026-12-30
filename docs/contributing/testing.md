@@ -164,6 +164,8 @@ job checks both results and commit IDs, then runs `distribution` in a new
 checkout. It uploads the verified archives and checksums only on success.
 Local archives stay under `rust/target/dist/`. To check the command coverage
 without running the suites, run `bash scripts/ci/test_jobs.sh` from the root.
+See [Cargo caches](cargo-caches.md) for the Rust client cache boundary and
+local measurements.
 
 Run [host comparisons](rust-generator.md#host-checks), [tutorials](docs-maintenance.md#run-the-tutorials)
 and [offline installation](rust-distribution.md) separately. To reproduce
