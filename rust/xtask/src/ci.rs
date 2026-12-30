@@ -1,14 +1,16 @@
 use crate::{
     execute::{self, Result, cargo, check, command, root},
-    plan::{Action, Plan, Target},
+    plan::{Action, Plan, Target, Task},
     tools,
 };
 use std::{
     path::Path,
     process::{Command, ExitCode},
+    time::Instant,
 };
 
 fn regressions(binary: &Path) -> Result {
+    check(command("bash").arg("scripts/ci/test_jobs.sh"))?;
     for suite in ["validation", "preparation", "docker-image-cache"] {
         check(command("bash").arg(format!("scripts/tests/{suite}.sh")))?;
     }
@@ -125,19 +127,64 @@ fn petstore() -> Result {
     Ok(())
 }
 
-pub fn run() -> Result {
-    let actions = [Action::Lint, Action::Test];
-    for action in actions {
+const ACTIONS: [Action; 2] = [Action::Lint, Action::Test];
+
+fn workspace() -> Result {
+    for action in ACTIONS {
         execute::check_workspace(action, Some("--manifest-path=xtask/Cargo.toml"))?;
     }
-    execute::run(&Plan::validation(Target::Generator, &actions), None)?;
+    let mut generator = Plan::validation(Target::Generator, &ACTIONS);
+    generator.tasks.extend([Task::BuildCli, Task::Project]);
+    execute::run(&generator, None)?;
     check(cargo().args(["run", "--locked", "-p", "smithplates", "--example", "embed"]))?;
-    execute::run(&Plan::validation(Target::Templates, &actions), None)?;
     check(cargo().args(["test", "--locked", "--test", "embedding", "--", "--ignored"]))?;
     let binary = root().join("rust/target/debug/smithplates");
     regressions(&binary)?;
-    java(&binary)?;
+    java(&binary)
+}
+
+fn templates() -> Result {
+    execute::run(&Plan::validation(Target::Templates, &ACTIONS), None)
+}
+
+fn distribution() -> Result {
+    check(&mut command("scripts/parity/project.sh"))?;
     check(&mut command("scripts/distribution/verify-linux.sh"))?;
     check(&mut command("scripts/distribution/check-fixtures.sh"))?;
     petstore()
+}
+
+type Job = (&'static str, fn() -> Result);
+const JOBS: [Job; 3] = [
+    ("workspace", workspace),
+    ("templates", templates),
+    ("distribution", distribution),
+];
+
+pub fn run(args: &[String], dry: bool) -> std::result::Result<ExitCode, String> {
+    let jobs = match args {
+        [] => &JOBS[..],
+        [name] => {
+            let job = JOBS
+                .iter()
+                .find(|(key, _)| key == name)
+                .ok_or_else(|| format!("unknown CI job: {name}"))?;
+            std::slice::from_ref(job)
+        }
+        _ => return Err("expected one CI job".into()),
+    };
+    for (name, job) in jobs {
+        if dry {
+            println!("{name}");
+            continue;
+        }
+        eprintln!("==> CI: {name}");
+        let start = Instant::now();
+        let result = job();
+        eprintln!("CI: {name} took {:.1}s", start.elapsed().as_secs_f64());
+        if let Err(code) = result {
+            return Ok(code);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
