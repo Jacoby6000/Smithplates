@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import benchmark as bench
@@ -35,6 +36,15 @@ class BenchmarkTest(unittest.TestCase):
         log = self.run_dir / "build.log"
         log.touch()
         self.assertIsNone(bench.summarize([{**row, "log_sha256": bench.sha(log)} for row in (first, second)]))
+
+    def test_local_git_attributes_cannot_change_pinned_inputs(self):
+        attrs = self.run_dir / "attributes"
+        attrs.write_text("*.smithy text eol=crlf\napi.smithy export-ignore\n")
+        with patch.dict(
+            os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.attributesFile", GIT_CONFIG_VALUE_0=str(attrs)
+        ):
+            settings = bench.inputs(self.run_dir)
+        self.assertEqual(bench.release_policy(self.run_dir, settings)["fixture_sha256"], bench.PETSTORE_SHA)
 
     def test_only_reviewed_unused_extension_on_pinned_fixture(self):
         settings = bench.inputs(self.run_dir)

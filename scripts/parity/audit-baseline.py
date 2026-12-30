@@ -9,7 +9,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from reference import PIN, TRAITS, pinned_zip
+from reference import PIN, pinned
 
 
 MANIFEST = Path("scripts/parity/v0.12.1.sha256")
@@ -75,13 +75,13 @@ def group(path):
 
 
 def pinned_files():
-    with pinned_zip("templates", "modules", "example") as archive:
-        for path in archive.namelist():
-            if fnmatchcase(path, TRAITS):
-                yield f"rust/traits/models/{Path(path).name}", archive.read(path)
-            elif not path.endswith("/") and group(path):
-                # The released plugin copied this resource verbatim; its golden was stale.
-                yield path, archive.read(RESOURCE if path == ROUTING else path)
+    files = pinned("templates", "modules", "example")
+    for path, data in files.items():
+        if path.startswith("modules/"):
+            yield f"rust/traits/models/{Path(path).name}", data
+        elif group(path):
+            # The released plugin copied this resource verbatim; its golden was stale.
+            yield path, files[RESOURCE] if path == ROUTING else data
 
 
 def tracked_files(roots):

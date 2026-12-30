@@ -12,7 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from reference import MAVEN, PIN, ROOT, UUID_ADAPTER, differences, manifest, pinned_zip, save, sha
+from reference import MAVEN, PIN, ROOT, UUID_ADAPTER, differences, manifest, pinned, save, sha
 
 
 HERE = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ OVERRIDE = "src/generated/petstore/api/petstore/apis/__init__.py"
 
 def stage(run):
     # Only application-owned files. Each build must supply even the root SQL fixture.
-    with pinned_zip(
+    files = pinned(
         "petstore-smithy-spec/petstore",
         "python/smithy-build.json.template",
         "python/pyproject.toml",
@@ -32,8 +32,11 @@ def stage(run):
         "python/tests/test_api.py",
         "python/tests/test_websocket.py",
         tree=f"{PIN}:example",
-    ) as archive:
-        archive.extractall(run)
+    )
+    for name, data in files.items():
+        path = run / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     project = run / "python"
     config = json.loads((project / "smithy-build.json.template").read_text())
     config["maven"] = MAVEN

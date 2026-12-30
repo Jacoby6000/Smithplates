@@ -1,12 +1,12 @@
 """Historical inputs and file manifests for compatibility checks."""
 
+from fnmatch import fnmatchcase
 import hashlib
 import io
 import json
 from pathlib import Path
 import subprocess
 import sys
-from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,10 +20,24 @@ MAVEN = {
 }
 
 
-def pinned_zip(*paths: str, tree: str = PIN) -> ZipFile:
-    # Keep the pinned LF bytes even in a checkout configured for CRLF.
-    cmd = ["git", "-c", "core.autocrlf=false", "archive", "--format=zip", tree, *paths]
-    return ZipFile(io.BytesIO(subprocess.check_output(cmd, cwd=ROOT)))
+def pinned(*paths: str, tree: str = PIN) -> dict[str, bytes]:
+    # Git archive applies local EOL and export attributes. Read the original blobs.
+    listing = subprocess.check_output(["git", "ls-tree", "-rz", tree, "--", *paths], cwd=ROOT)
+    blobs = {}
+    for row in listing.split(b"\0")[:-1]:
+        info, path = row.split(b"\t", 1)
+        name = path.decode()
+        if not name.startswith("modules/") or fnmatchcase(name, TRAITS):
+            blobs[name] = info.split()[2]
+    ids = b"".join(oid + b"\n" for oid in blobs.values())
+    data = io.BytesIO(subprocess.check_output(["git", "cat-file", "--batch"], input=ids, cwd=ROOT))
+    files = {}
+    for name, oid in blobs.items():
+        actual, kind, size = data.readline().split()
+        files[name] = data.read(int(size))
+        if actual != oid or kind != b"blob" or data.read(1) != b"\n":
+            raise ValueError(f"Invalid Git blob: {name}")
+    return files
 
 
 def save(path: Path, data: object) -> None:

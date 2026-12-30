@@ -19,7 +19,7 @@ import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from reference import MAVEN, PIN, ROOT, TRAITS, differences, manifest, pinned_zip, save, sha
+from reference import MAVEN, PIN, ROOT, differences, manifest, pinned, save, sha
 
 
 TARGET = ROOT / "rust/target/benchmark"
@@ -48,17 +48,15 @@ def inputs(run):
     model = "example/petstore-smithy-spec/petstore"
     config = "example/python/smithy-build.json.template"
     harness = "language-test-harnesses/python/pyproject.toml"
-    with pinned_zip(model, TRAITS, config, harness) as archive:
-        for name in archive.namelist():
-            if not name.endswith(".smithy"):
-                continue
+    files = pinned(model, "modules", config, harness)
+    for name, data in files.items():
+        if name.endswith(".smithy"):
             path = Path(name)
             dest = run / "models" / path.name if name.startswith("modules/") else run / path.relative_to(model)
             dest.parent.mkdir(exist_ok=True)
-            dest.write_bytes(archive.read(name))
-        (run / "pyproject.toml").write_bytes(archive.read(harness))
-        template = json.loads(archive.read(config))
-    return template["plugins"]["smithplates"]["python"]
+            dest.write_bytes(data)
+    (run / "pyproject.toml").write_bytes(files[harness])
+    return json.loads(files[config])["plugins"]["smithplates"]["python"]
 
 
 def rss(pid):
