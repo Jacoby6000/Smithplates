@@ -59,6 +59,8 @@ creates and drops a disposable database. The isolated runner clears
 For a direct dialect run with that variable set, use a test server with
 permission to create and drop databases. Keep HTTP setup out of the
 generator-owned root `conftest.py` copied into the Python example.
+Run the [PostgreSQL isolation probe](../../language-test-harnesses/python/README.md#check-postgresql-isolation)
+to check concurrent setup and teardown after success and failure.
 
 ### Java mappings
 
