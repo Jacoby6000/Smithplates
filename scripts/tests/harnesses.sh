@@ -11,6 +11,7 @@ cp -R "$root/scripts" .
 runner=scripts/parity/run-harnesses.sh
 export PATH="$work/bin:$PATH"
 export SMITHPLATES_BIN=/bin/false
+unset SMITHPLATES_CLIENT_CACHE SMITHPLATES_CLIENT_MATCH
 cat > bin/docker <<'SH'
 #!/bin/sh
 touch "$SMITHY_ROOT_DIR/results/docker"
@@ -30,6 +31,9 @@ results="$SMITHY_ROOT_DIR/results"
 [[ -z ${SMITHPLATES_TEST_POSTGRES_DSN-}${SMITHYSTACHE_PYTHON_IMPL-}${SMITHYSTACHE_PYTHON_SERVICE_TYPE-} ]]
 if [[ $suite != python-otel ]]; then
   [[ $(< "templates/$suite/tests/demo/expected/input") == "fresh $suite" ]]
+fi
+if [[ $suite == rust && $MODE == overlap ]]; then
+  [[ -f language-test-harnesses/rust/.staged && -s $SMITHPLATES_CLIENT_CACHE/work ]]
 fi
 if [[ $suite == python* ]]; then
   [[ -f language-test-harnesses/python/uv.lock ]]
@@ -79,10 +83,14 @@ for suite in python python-otel java typescript rust; do
   touch "report/$suite/demo/diff"
 done
 touch report/passed language-test-harnesses/python/uv.lock
+# Exercise the cache hook during staging with stub toolchain version probes.
+cp "$root"/language-test-harnesses/rust/{Cargo.toml,Cargo.lock,rust-toolchain.toml} language-test-harnesses/rust/
+for tool in rustc cargo cc; do ln -s "$(type -P true)" "bin/$tool"; done
 git add templates language-test-harnesses
 
 export MODE=overlap SMITHPLATES_HARNESS_JOBS=2
-UV_PROJECT_ENVIRONMENT=shared MYPY_CACHE_DIR=shared RUFF_CACHE_DIR=shared PYTEST_ADDOPTS=--collect-only \
+SMITHPLATES_CLIENT_CACHE="$work/cache" UV_PROJECT_ENVIRONMENT=shared MYPY_CACHE_DIR=shared \
+  RUFF_CACHE_DIR=shared PYTEST_ADDOPTS=--collect-only \
   SMITHPLATES_TEST_POSTGRES_DSN=external SMITHYSTACHE_PYTHON_IMPL=sqlite SMITHYSTACHE_PYTHON_SERVICE_TYPE=db \
   "$runner" report python python-otel java typescript rust
 [[ $(< results/python) != "$(< results/python-otel)" ]]

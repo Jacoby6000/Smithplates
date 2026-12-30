@@ -2,6 +2,7 @@
 # Exercise both telemetry entry points and comparison reports without a toolchain build.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+unset SMITHPLATES_CLIENT_CACHE SMITHPLATES_CLIENT_MATCH
 bash "$root/scripts/tests/harnesses.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
