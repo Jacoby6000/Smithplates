@@ -273,12 +273,20 @@ fn publish(output: &Path, artifacts: &BTreeMap<PathBuf, Vec<u8>>) -> io::Result<
     let stage = builder.prefix(".smithplates-").tempdir_in(&base.path)?;
     let staging_dir = Directory::open(stage.path())?;
     let tree = staging_dir.path.join("new");
+    let mut previous: Option<&Path> = None;
     for (relative, bytes) in artifacts {
+        let error = |e| io::Error::other(format!("{}: {e}", relative.display()));
         let path = tree.join(relative);
-        fs::create_dir_all(path.parent().unwrap())
-            .and_then(|()| File::create_new(&path))
+        // Component order keeps each subtree contiguous, including files
+        // that follow a nested directory in their shared parent.
+        let parent = relative.parent().unwrap();
+        if !previous.is_some_and(|p| p.starts_with(parent)) {
+            fs::create_dir_all(path.parent().unwrap()).map_err(error)?;
+        }
+        previous = Some(relative);
+        File::create_new(&path)
             .and_then(|mut file| file.write_all(bytes))
-            .map_err(|e| io::Error::other(format!("{}: {e}", relative.display())))?;
+            .map_err(error)?;
     }
     if let Some(name) = missing {
         return fs::rename(tree, base.path.join(name));
@@ -413,6 +421,41 @@ mod tests {
             ]);
             assert!(publish(&out, &artifacts).is_err(), "{path}");
             assert_eq!(tmp.path().read_dir().unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn publish_revisits_parents_between_nested_siblings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        let mut artifacts = BTreeMap::new();
+        for name in ["a/b/c/one", "a/b/c/two", "a/b/d", "a/bb/β/δ", "a/z", "z"] {
+            artifacts.insert(PathBuf::from(name), name.as_bytes().to_vec());
+        }
+        publish(&out, &artifacts).unwrap();
+        fs::write(out.join("a/b/keep"), b"keep").unwrap();
+        fs::write(out.join("a/b/c/one"), b"old").unwrap();
+        publish(&out, &artifacts).unwrap();
+        for (path, bytes) in artifacts {
+            assert_eq!(fs::read(out.join(path)).unwrap(), bytes);
+        }
+        assert_eq!(fs::read(out.join("a/b/keep")).unwrap(), b"keep");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn staging_distinguishes_non_utf8_parents() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = [0xfe, 0xff].map(|byte| {
+            let parent = PathBuf::from(std::ffi::OsStr::from_bytes(&[byte]));
+            (parent.join("file"), vec![byte])
+        });
+        let artifacts = BTreeMap::from(artifacts);
+        publish(tmp.path(), &artifacts).unwrap();
+        for (path, bytes) in artifacts {
+            assert_eq!(fs::read(tmp.path().join(path)).unwrap(), bytes);
         }
     }
 
