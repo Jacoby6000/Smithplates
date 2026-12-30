@@ -8,6 +8,7 @@ import unittest
 import zipfile
 
 import benchmark as bench
+from reference import REVIEWED_SQL
 
 
 class BenchmarkTest(unittest.TestCase):
@@ -47,7 +48,7 @@ class BenchmarkTest(unittest.TestCase):
         sql = installed / bench.SQL
         baseline = sql.read_bytes()
         reviewed = subprocess.check_output(
-            ["git", "show", f"32193fa13d2686b213171f0e252d55a2f0bafea4:rust/traits/models/{bench.SQL}"],
+            ["git", "show", f"{REVIEWED_SQL}:rust/traits/models/{bench.SQL}"],
             cwd=bench.ROOT,
         )
         self.assertTrue(reviewed.startswith(baseline))

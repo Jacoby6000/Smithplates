@@ -2,56 +2,41 @@
 """Build, migrate and roll back the Python Petstore with Java Smithy."""
 
 import argparse
-import hashlib
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from reference import MAVEN, PIN, ROOT, UUID_ADAPTER, differences, manifest, pinned_zip, save, sha
+
+
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
 TARGET = ROOT / "rust/target/upgrade"
-PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
-UUID_ADAPTER = "8fe9ea104a312e68d382769d7cb85983da82cd07"
 LOCK_SHA256 = "30a7e83b21164e0a0b3df67c21a6c2b2db3d950433ba466dc6c211cb71f859d9"
 OVERRIDE = "src/generated/petstore/api/petstore/apis/__init__.py"
 
 
-def save(path, data):
-    path.write_text(json.dumps(data, indent=2) + "\n")
-
-
 def stage(run):
     # Only application-owned files. Each build must supply even the root SQL fixture.
-    archive = subprocess.check_output(
-        [
-            "git",
-            "archive",
-            f"{PIN}:example",
-            "petstore-smithy-spec/petstore",
-            "python/smithy-build.json.template",
-            "python/pyproject.toml",
-            "python/uv.lock",
-            "python/src/server",
-            "python/tests/test_api.py",
-            "python/tests/test_websocket.py",
-        ],
-        cwd=ROOT,
-    )
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(run, filter="data")
+    with pinned_zip(
+        "petstore-smithy-spec/petstore",
+        "python/smithy-build.json.template",
+        "python/pyproject.toml",
+        "python/uv.lock",
+        "python/src/server",
+        "python/tests/test_api.py",
+        "python/tests/test_websocket.py",
+        tree=f"{PIN}:example",
+    ) as archive:
+        archive.extractall(run)
     project = run / "python"
     config = json.loads((project / "smithy-build.json.template").read_text())
-    config["maven"] = {
-        "dependencies": ["com.jacoby6000:smithplates-plugin:0.12.1"],
-        "repositories": [{"url": "https://repo.maven.apache.org/maven2"}],
-    }
+    config["maven"] = MAVEN
     save(project / "smithy-build.json", config)
     return project
 
@@ -74,7 +59,7 @@ def migrate(project, binary):
     config["imports"] = [f"tools/{Path(bundle).stem}/models"]
     installed = project / "tools/smithplates"
     shutil.copy(binary, installed)
-    print(f"CLI: {binary} (SHA-256 {hashlib.sha256(installed.read_bytes()).hexdigest()})", flush=True)
+    print(f"CLI: {binary} (SHA-256 {sha(installed)})", flush=True)
     config["plugins"] = {"run::smithplates": {"command": [str(installed), "--settings", "settings.json"]}}
     save(project / "smithy-build-rust.json", config)
 
@@ -117,20 +102,10 @@ def build(project, java, env, name):
     raise RuntimeError(f"Unexpected Smithy result: {log}\n{log.read_text()[-3000:]}")
 
 
-def manifest(root):
-    return {
-        str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
-
-
 def compare(expected: dict[str, str], actual: dict[str, str], name: str) -> None:
-    missing = expected.keys() - actual.keys()
-    extra = actual.keys() - expected.keys()
-    changed = {p for p in expected.keys() & actual.keys() if expected[p] != actual[p]}
-    if missing or extra or changed:
-        raise ValueError(f"{name}: missing={sorted(missing)}, extra={sorted(extra)}, changed={sorted(changed)}")
+    delta = differences(expected, actual)
+    if any(delta.values()):
+        raise ValueError(f"{name}: " + ", ".join(f"{key}={paths}" for key, paths in delta.items()))
 
 
 def reviewed_outputs() -> tuple[dict[str, str], dict[str, str]]:
@@ -237,7 +212,7 @@ def main(argv=None):
     java = ["java", "-cp", cp, "software.amazon.smithy.cli.SmithyCli"]
     subprocess.run([*java, "lock"], cwd=project, env=env, check=True, timeout=180)
     lock = project / "smithy-lock.json"
-    if hashlib.sha256(lock.read_bytes()).hexdigest() != LOCK_SHA256:
+    if sha(lock) != LOCK_SHA256:
         raise ValueError(f"{lock} differs from the v0.12.1 benchmark")
     subprocess.run(
         ["uv", "sync", "--quiet", "--locked", "--python", "3.12", "--no-install-project"],
