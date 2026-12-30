@@ -14,10 +14,12 @@ the entry's inventory and installs it into a new target.
 
 The key covers `$CARGO_HOME` (default `~/.cargo`) and the `.cargo`
 directories along the staged client's path. Cargo prefers `config` over
-`config.toml` in each directory. A change to global `build.rustflags`
-invalidates the entry. Configurations with `include` build cold. The
-helper always reads and writes the private harness target, regardless
-of inherited target or build directories.
+`config.toml` in each directory. The key covers each selected file's
+contents and location because moving a config can change how Cargo
+resolves relative paths. Locations inside the checkout are relative
+to its root; external locations are hashed. Configurations with
+`include` build cold. The helper always reads and writes the private
+harness target, regardless of inherited target or build directories.
 
 Cargo 1.101 groups debug artifacts under `debug/build/<package>`. The
 helper selects the checksummed crates.io package names from the client

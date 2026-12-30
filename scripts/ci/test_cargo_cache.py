@@ -198,6 +198,44 @@ class ClientCache(unittest.TestCase):
         write(crate / "local/config", b'[build]\nrustflags = ["-Copt-level=2"]\n')
         self.assertNotEqual(cache.key(crate), inherited)
 
+    def test_moved_config_invalidates_lookup_and_staged_keys(self):
+        target = cache.ROOT / "rust/target"
+        staging = target / "rust-parity"
+        checkout = cache.ROOT / cache.CLIENT
+        staged = self.harness("checkout/rust/target/rust-parity/harness.rust.test") / cache.CLIENT
+        config = target / ".cargo/config.toml"
+        write(config, b'[build]\nrustc-wrapper = "./wrapper"\n')
+        original = cache.key(checkout)
+        self.assertEqual(cache.key(staged), original)
+
+        moved = staging / ".cargo/config.toml"
+        moved.parent.mkdir()
+        config.rename(moved)
+        self.assertNotEqual(cache.key(checkout), original)
+        self.assertEqual(cache.key(staged), cache.key(checkout))
+
+    def test_equivalent_checkout_configs_share_a_key(self):
+        config = Path("rust/target/.cargo/config.toml")
+        data = b'[build]\nrustc-wrapper = "./wrapper"\n'
+        write(cache.ROOT / config, data)
+        original = cache.key(cache.ROOT / cache.CLIENT)
+
+        other = self.harness("another/checkout")
+        write(other / config, data)
+        with patch.object(cache, "ROOT", other):
+            self.assertEqual(cache.key(other / cache.CLIENT), original)
+
+    def test_distinct_cargo_home_paths_invalidate_key(self):
+        data = b'[build]\nrustc-wrapper = "./wrapper"\n'
+        crate = cache.ROOT / cache.CLIENT
+        write(Path(os.environ["CARGO_HOME"]) / "config.toml", data)
+        original = cache.key(crate)
+
+        other = self.root / "other-cargo"
+        write(other / "config.toml", data)
+        with patch.dict(os.environ, CARGO_HOME=str(other)):
+            self.assertNotEqual(cache.key(crate), original)
+
     def test_config_includes_disable_reuse(self):
         self.populate()
         work = self.harness("new")

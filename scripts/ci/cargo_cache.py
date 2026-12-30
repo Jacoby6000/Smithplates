@@ -27,13 +27,19 @@ def config_hashes(crate):
     parents = (*reversed(staging.parents), staging, *reversed(crate.parents), crate)
     for directory in dict.fromkeys([cargo_home, *(parent / ".cargo" for parent in parents)]):
         for name in ("config", "config.toml"):  # Cargo prefers the extensionless file.
+            path = directory / name
             try:
-                data = (directory / name).read_bytes()
+                data = path.read_bytes()
             except FileNotFoundError:
                 continue
             if "include" in tomllib.loads(data.decode()):
                 raise ValueError("Cargo configuration includes require a cold build")
-            yield hashlib.sha256(data).hexdigest()
+            # Cargo resolves relative paths from the config location.
+            if path.is_relative_to(ROOT):
+                location = ("checkout", path.relative_to(ROOT).as_posix())
+            else:
+                location = ("external", hashlib.sha256(os.fsencode(path)).hexdigest())
+            yield location, hashlib.sha256(data).hexdigest()
             break
 
 
