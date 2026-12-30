@@ -81,4 +81,7 @@ If another guide uses `smithplates` without the `./tools/` prefix, run
 - **Projected Smithy 2.0 JSON:** [run the CLI directly](rust-run.md#run-directly).
 
 Only [Rust hosts](rust-embedding.md) need the `-src.tar.gz` workspace.
-For package verification, see [Rust distribution](../contributing/rust-distribution.md).
+For a protected `rust-vX.Y.Z` release, [verify the public assets](../contributing/rust-distribution.md#approve-publication-and-registration)
+against the tag run. The standalone CLI, five IDLs and `rusty-smithy.json`
+accompany the archives. The verification inventory `smithplates-assets.json`
+is available only in the [build evidence](../contributing/rust-distribution.md#download-and-verify).

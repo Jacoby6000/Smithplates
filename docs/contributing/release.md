@@ -22,6 +22,9 @@ run the paired Petstore benchmark or the upgrade and rollback drill.
 5. Run the [Petstore upgrade and rollback](rust-upgrade.md) with that
    archive's executable and the matching checkout. Require application
    tests, the reviewed override and raw rollback equality.
+6. Check the catalog's default branch, `main`. Require passing trusted
+   validation, an active registration workflow and enabled issue intake
+   for registration requests. Record the catalog commit and validation run.
 
 **Stop** on a missing check, unexpected difference or failing test. The
 paired benchmark requires the original trait bytes; the upgrade drill
@@ -31,13 +34,17 @@ Scala-only runs and native smoke tests cannot clear these checks.
 
 ## Tag and publish
 
-After approval, a release maintainer follows the
-[protected tag and artifact checks](rust-distribution.md#start-a-build).
-Verify the **tag run**, not a branch build. The read-only
-[distribution workflow](../../.github/workflows/rust-distribution.yml)
-uploads an Actions artifact. Manually attach only the CLI and source
-archives and their checksum files to the GitHub release. Verify the public
-downloads against the same run. Stop on a mismatch. Never move a release tag.
+Keep `SMITHPLATES_RELEASES_ENABLED` disabled and do not create a tag while
+any check is outstanding.
+After candidate approval, confirm [repository enrollment](rust-distribution.md#enroll-the-repository)
+and authorize the [protected tag](rust-distribution.md#start-a-build)
+separately. Use the original **tag run** for both
+[environment approvals](rust-distribution.md#approve-publication-and-registration):
+verify the package before approving draft creation and publication. Check
+the immutable release against the `publish` job summary and verify all 11
+public assets before requesting catalog review. If a draft remains or any
+check fails, [stop and investigate](rust-distribution.md#recover-from-a-failure)
+without rerunning the workflow. Never move a release tag.
 
 ## Maven Central
 

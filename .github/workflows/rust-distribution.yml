@@ -8,11 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   package:
     if: github.event_name == 'workflow_dispatch' || github.event.created
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.publication.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,3 +89,85 @@ jobs:
             rust/target/dist/smithplates.codegen.http.smithy
             rust/target/dist/smithplates.codegen.sql.service.smithy
             rust/target/dist/smithplates.codegen.sql.smithy
+
+      - name: Upload the verified release files
+        if: github.event_name == 'push'
+        id: publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.release.outputs.base }}-publication-${{ github.sha }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            rust/target/dist/${{ steps.release.outputs.base }}-x86_64-unknown-linux-gnu.tar.gz
+            rust/target/dist/${{ steps.release.outputs.base }}-x86_64-unknown-linux-gnu.tar.gz.sha256
+            rust/target/dist/${{ steps.release.outputs.base }}-src.tar.gz
+            rust/target/dist/${{ steps.release.outputs.base }}-src.tar.gz.sha256
+            rust/target/dist/rusty-smithy.json
+            rust/target/dist/smithplates-x86_64-unknown-linux-gnu
+            rust/target/dist/smithplates.codegen.http.client-bindings.smithy
+            rust/target/dist/smithplates.codegen.http.model-policies.smithy
+            rust/target/dist/smithplates.codegen.http.smithy
+            rust/target/dist/smithplates.codegen.sql.service.smithy
+            rust/target/dist/smithplates.codegen.sql.smithy
+
+  publish:
+    needs: package
+    if: &release-tag >-
+      vars.SMITHPLATES_RELEASES_ENABLED == 'true' &&
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/rust-v') && github.ref_protected &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      github.run_attempt == '1' &&
+      github.server_url == 'https://github.com' &&
+      github.repository == 'Smithplates/Smithplates' &&
+      github.repository_id == '1259949268' && github.repository_owner_id == '375451887' &&
+      github.event.repository.visibility == 'public' && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: plugin-release
+    permissions:
+      contents: write
+    outputs:
+      release-id: ${{ steps.publish.outputs.release-id }}
+      published-at: ${{ steps.publish.outputs.published-at }}
+      manifest-sha256: ${{ steps.publish.outputs.manifest-sha256 }}
+    steps:
+      - id: publish
+        uses: Smithplates/rusty-smithy-registry-impl/actions/publish-release@256a0025bf48437953bacbaa8c151bfb511fa2ab
+        with:
+          repository: Smithplates/Smithplates
+          repository-id: '1259949268'
+          owner-id: '375451887'
+          workflow: rust-distribution.yml
+          tag-prefix: rust-v
+          artifact-id: ${{ needs.package.outputs.artifact-id }}
+          models: |
+            smithplates.codegen.http.client-bindings.smithy
+            smithplates.codegen.http.model-policies.smithy
+            smithplates.codegen.http.smithy
+            smithplates.codegen.sql.service.smithy
+            smithplates.codegen.sql.smithy
+          plugin: smithplates
+          archives: 'true'
+
+  request-registration:
+    needs: publish
+    if: *release-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: registry-request
+    permissions:
+      contents: read
+    steps:
+      - uses: Smithplates/rusty-smithy-registry-impl/actions/request-registration@256a0025bf48437953bacbaa8c151bfb511fa2ab
+        with:
+          repository: Smithplates/Smithplates
+          repository-id: '1259949268'
+          owner-id: '375451887'
+          workflow: rust-distribution.yml
+          tag-prefix: rust-v
+          release-id: ${{ needs.publish.outputs.release-id }}
+          published-at: ${{ needs.publish.outputs.published-at }}
+          manifest-sha256: ${{ needs.publish.outputs.manifest-sha256 }}
+          registry-issue-token: ${{ secrets.REGISTRY_ISSUE_TOKEN }}

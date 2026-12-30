@@ -42,7 +42,9 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
   foreign keys in DDL dependency ordering.
 * Use the [parity guide](docs/contributing/rust-parity.md) for the pinned
   Scala baseline and [distribution guide](docs/contributing/rust-distribution.md)
-  for protected Rust tags and offline verification.
+  for protected Rust tags and offline verification. Keep the inventory in
+  build evidence only. Publication and registration run in separate protected
+  jobs without a checkout. Manual runs are rehearsals.
 
 ## Decisions log
 
