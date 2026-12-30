@@ -49,4 +49,26 @@ One local Linux x86-64 trial with two CPUs and warm registry downloads:
 122.87 s cold, 9.92 s on a hit including 1.11 s to verify and stage 96
 dependencies. Preparing 268,636,979 bytes took 1.40 s. Local tar with
 Zstandard level 1 took 0.90 s to pack 90,734,821 bytes and 0.43 s to
-extract. Hosted transfer time and runner contention can change the result.
+extract. Changing `RUSTFLAGS` took 107.42 s and recompiled 77 crates.
+The hit compiled only the client. All three runs passed the same 22 tests.
+Adding `compile_error!` to a disposable copy of the generated client
+failed both Clippy and `cargo check` on a hit. Hosted transfer time and
+runner contention can change the result.
+
+## Workspace downloads
+
+The workflow leaves workspace downloads uncached. To measure them, run
+`python3 -B scripts/ci/measure_downloads.py` from the root with crates.io
+access. It uses the package's source snapshot, three empty Cargo homes
+and `cargo fetch --locked` for the host. Only `.crate` archives travel
+between homes. Each must match the lock's checksum. The script checks
+that a stale manifest fails with a warm home, a version change misses
+the cache and the checkout's package inputs stay identical.
+
+Three local Linux x86-64 runs had median totals of 1.61 s cold, 1.16 s
+warm and 1.58 s with the changed lock. The warm total includes keying,
+reading and verifying 36 archives (7,581,151 bytes). Saving took another
+0.13 s. That leaves about 0.32 s for hosted transfer and action overhead
+over one save and one hit. Measure those costs before enabling this cache.
+The distribution job always starts in its own checkout with fresh targets
+for both builds and the offline consumer.

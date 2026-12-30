@@ -1,18 +1,40 @@
 """Exercise cache misses and hits without requiring a client build."""
 
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import cargo_cache as cache
+import measure_downloads
 
 
 def write(path, data=b"dependency"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+
+
+class WorkspaceDownloads(unittest.TestCase):
+    def test_stale_and_unlocked_downloads_never_reach_cargo(self):
+        checksums = {"dep-1.0.crate": hashlib.sha256(b"correct").hexdigest()}
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "cache"
+            home = Path(tmp) / "home"
+            entry = "index.crates.io-abc/dep-1.0.crate"
+            for name in (entry, "index.crates.io-abc/unknown.crate", "../config.toml"):
+                with ZipFile(archive, "w") as z:
+                    z.writestr(name, b"changed")
+                with self.assertRaises(ValueError):
+                    measure_downloads.restore(archive, home, checksums)
+                self.assertFalse(home.exists())
+            with ZipFile(archive, "w") as z:
+                z.writestr(entry, b"correct")
+            self.assertEqual(measure_downloads.restore(archive, home, checksums), 1)
+            self.assertEqual((home / "registry/cache" / entry).read_bytes(), b"correct")
 
 
 class ClientCache(unittest.TestCase):
