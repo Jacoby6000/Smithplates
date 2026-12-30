@@ -7,6 +7,14 @@ on:
       - .github/workflows/rust-distribution.yml
       - LICENSE
       - scripts/distribution/**
+      - '!scripts/distribution/check-fixtures.sh'
+      - '!scripts/distribution/verify-linux.sh'
+      - '!scripts/distribution/test-offline.sh'
+      - '!scripts/distribution/consumer.rs'
+      - '!scripts/distribution/manifest.py'
+      - '!scripts/distribution/test_manifest.py'
+      - '!scripts/distribution/schemas/v1/common.schema.json'
+      - '!scripts/distribution/schemas/v1/release.schema.json'
       - rust/**
       - '!rust/xtask/**'
       - '!rust/generator/tests/**'
