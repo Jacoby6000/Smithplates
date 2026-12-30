@@ -25,7 +25,7 @@ on Linux ARM64, macOS and Windows don't provide downloads.
 
 ## Verify and unpack
 
-1. Sign in to GitHub and open [Actions → Rust generator](https://github.com/Jacoby6000/Smithplates/actions/workflows/rust-generator.yml).
+1. Sign in to GitHub and open [Actions → Rust generator](https://github.com/Smithplates/Smithplates/actions/workflows/rust-generator.yml).
    Choose a successful run for a commit you trust. Verify the repository,
    branch and full commit SHA before using its code. Prefer a reviewed
    `main` build over an unfamiliar pull request.

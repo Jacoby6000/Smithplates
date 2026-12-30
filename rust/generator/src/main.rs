@@ -6,6 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+mod staged;
 
 const USAGE: &str = "\
 usage: smithplates --settings FILE [--output DIR] < projected-model.json
@@ -94,8 +95,10 @@ fn run() -> Result<(), String> {
     }
     if let Some(path) = inspect {
         let path = path.to_str().ok_or("expected a UTF-8 output path")?;
-        let contexts = smithplates::Generator::new(&settings, &root)
-            .and_then(|generator| generator.inspect(&model, path))
+        let contexts = smithplates::providers::Composition::new(&settings, &root)?
+            .bundled()
+            .ok_or("inspection requires a bundled target")?
+            .inspect(&model, path)
             .map_err(|e| e.to_string())?;
         return serde_json::to_writer_pretty(io::stdout().lock(), &contexts)
             .map_err(|e| format!("stdout: {e}"));
@@ -105,12 +108,15 @@ fn run() -> Result<(), String> {
         let bytes = serde_json::to_vec(&staged).map_err(|e| format!("model.json: {e}"))?;
         BTreeMap::from([(PathBuf::from("model.json"), bytes)])
     } else {
-        let generator = smithplates::Generator::new(&settings, &root).map_err(|e| e.to_string())?;
-        let generation = generator.generate(&model).map_err(|e| e.to_string())?;
+        let composition = smithplates::providers::Composition::new(&settings, &root)?;
+        let mut staged = staged::Staged::new();
+        let generation = composition.generate(&model, |request| staged.load(request))?;
         // A documented drop of the last table can leave no snapshot or forward SQL.
         if generation.artifacts.is_empty()
             && generation.warnings.is_empty()
-            && generator.migration_diff_enabled()
+            && composition
+                .bundled()
+                .is_some_and(|g| g.migration_diff_enabled())
         {
             return Ok(());
         }

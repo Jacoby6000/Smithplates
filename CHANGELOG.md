@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Combine [approved provider output](docs/usage/configuration.md#installed-providers)
+  with bundled targets in one generation. Embedded callers supply provider
+  results through `smithplates::providers::Composition`.
 - Generate [forward SQLite and PostgreSQL migrations](docs/usage/sql-plugin.md#forward-migrations)
   from projected model changes with `python.sql.migrationDiff`. Use
   `@sqlManualMigration` to supply SQL or record completed work.

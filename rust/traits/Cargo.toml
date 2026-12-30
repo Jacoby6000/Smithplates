@@ -4,7 +4,7 @@ edition = "2024"
 version = "0.1.0"
 license = "MIT"
 description = "Smithplates Smithy trait definitions and supplemental validation"
-repository = "https://github.com/Jacoby6000/Smithplates"
+repository = "https://github.com/Smithplates/Smithplates"
 include = ["src/", "models/"]
 
 [dependencies]
