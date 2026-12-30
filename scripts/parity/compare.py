@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator
 from functools import cache
 import hashlib
 from itertools import islice
@@ -59,16 +58,32 @@ def tree(root: Path, inventory: Path | None = None) -> set[str]:
     return files
 
 
-def formatters(language: str, output: Path) -> Iterator[tuple[str, list[str | Path]]]:
-    if language == "rust":
-        files = sorted(output.rglob("*.rs"))
-        if files:
-            yield "rustfmt", ["rustfmt", "--edition", "2024", *files]
-    elif language == "python":
-        for args in (["check", "--fix"], ["format"]):
-            yield f"ruff-{args[0]}", [
-                "uv", "run", "--locked", "ruff", *args, "--config", "pyproject.toml", output
-            ]
+class Formatters:
+    def __init__(self, **env: str) -> None:
+        self.env = dict(os.environ, **env)
+        self.ruff: Path | None = None
+
+    def normalize(self, language: str, output: Path, case: Path, *, separate_logs: bool = False) -> None:
+        harness = Path("language-test-harnesses") / language
+
+        def run(name: str, *command: str | Path) -> None:
+            log = case / (f"{name}.log" if separate_logs else "format.log")
+            with log.open("ab") as stream:
+                result = subprocess.run(command, cwd=harness, env=self.env, stdout=stream, stderr=subprocess.STDOUT)
+            if result.returncode:
+                raise ValueError(f"Formatter failed; see {log.name}")
+
+        if language == "rust":
+            files = sorted(output.rglob("*.rs"))
+            if files:
+                run("rustfmt", "rustfmt", "--edition", "2024", *files)
+        elif language == "python":
+            if self.ruff is None:
+                run("ruff-check", "uv", "sync", "--locked")
+                executable = "Scripts/ruff.exe" if os.name == "nt" else "bin/ruff"
+                self.ruff = Path(self.env.get("UV_PROJECT_ENVIRONMENT", ".venv")) / executable
+            run("ruff-check", self.ruff, "check", "--fix", "--config", "pyproject.toml", output)
+            run("ruff-format", self.ruff, "format", "--config", "pyproject.toml", output)
 
 
 def difference(left: Path, right: Path, *options: str) -> bytes:
@@ -124,7 +139,7 @@ def compare(expected: Path, actual: Path, log: Path, reviewed: Path | None = Non
     return len(found)
 
 
-def check(binary: str, report: Path, key: str) -> None:
+def check(binary: str, report: Path, key: str, formatters: Formatters) -> None:
     case = report / key
     inputs = Path("rust/target/fixtures") / key
     model, settings = inputs / "model.json", inputs / "settings.json"
@@ -151,11 +166,8 @@ def check(binary: str, report: Path, key: str) -> None:
     expected = Path("templates") / language / "tests" / name / "expected"
     write_paths(case / "expected.paths", tracked()[expected])
     found = tree(output, case / "actual.paths")
-    harness = Path("language-test-harnesses") / language
-    with (case / "format.log").open("wb") as log:
-        for _, command in formatters(language, output):
-            if subprocess.run(command, cwd=harness, stdout=log, stderr=subprocess.STDOUT).returncode:
-                raise ValueError("Formatter failed; see format.log")
+    (case / "format.log").touch()
+    formatters.normalize(language, output, case)
     delta = Path("scripts/parity/sql-unions") / f"{name}.diff" if key in SQL_UNIONS else None
     compare(expected, output, case / "diff", report / "reviewed", delta)
     if found != tracked()[expected]:
@@ -164,13 +176,14 @@ def check(binary: str, report: Path, key: str) -> None:
 
 def main(binary: str, report: Path, keys: list[str]) -> int:
     failed = 0
+    formatters = Formatters()
     for key in keys:
         case = report / key
         case.mkdir(parents=True)
         diff = case / "diff"
         diff.touch()
         try:
-            check(binary, report, key)
+            check(binary, report, key, formatters)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             failed += 1
             with diff.open("ab") as log:
