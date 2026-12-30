@@ -6,10 +6,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 git init -q
-mkdir -p bin report results
+mkdir -p bin report results cargo-home
 cp -R "$root/scripts" .
 runner=scripts/parity/run-harnesses.sh
 export PATH="$work/bin:$PATH"
+export CARGO_HOME="$work/cargo-home"
 export SMITHPLATES_BIN=/bin/false
 unset SMITHPLATES_CLIENT_CACHE SMITHPLATES_CLIENT_MATCH
 cat > bin/docker <<'SH'
@@ -61,6 +62,21 @@ if [[ $task == run-linters ]]; then
   case "$MODE" in
     signal) kill -TERM "$$" ;;
     shell-status) exit 130 ;;
+    orphan-TERM)
+      trap 'touch "$results/leader.stopped"; exit 0' TERM
+      (
+        trap '' TERM
+        echo "$BASHPID" > "$results/descendant"
+        exec sleep 30
+      ) &
+      for ((i=0; i<500; i++)); do
+        [[ -s $results/descendant ]] && break
+        sleep .02
+      done
+      [[ -s $results/descendant ]]
+      kill -TERM "$PPID"
+      wait
+      ;;
     interrupt-INT|interrupt-TERM)
       trap 'touch "$results/$suite.stopped"; exit 0' INT TERM
       if [[ $suite == typescript ]]; then
@@ -141,6 +157,26 @@ for signal in INT TERM; do
   grep -Fxq "Harness run interrupted by SIG$signal" output
   rm results/{python.stopped,typescript.stopped,typescript.ready}
 done
+: > results/tasks
+status=0
+MODE=orphan-TERM SMITHPLATES_HARNESS_JOBS=1 "$runner" report python java > output 2>&1 || status=$?
+[[ $status == 143 ]]
+[[ -f results/leader.stopped ]]
+[[ $(< results/tasks) == 'python run-linters' ]]
+grep -Fxq 'private python run-linters' output
+grep -Fxq 'Harness run interrupted by SIGTERM' output
+# Orphans may remain as zombies until the host's init reaps them.
+descendant=$(< results/descendant)
+for ((i=0; i<50; i++)); do
+  state=$(ps -o stat= -p "$descendant" || true)
+  [[ -z $state || $state == Z* ]] && break
+  sleep .02
+done
+if [[ -n $state && $state != Z* ]]; then
+  kill -KILL "$descendant"
+  echo 'Interrupted harness left a live descendant' >&2
+  exit 1
+fi
 echo 'PASS interrupted tasks stop active groups and skip tests and pending suites'
 
 export MODE=failures

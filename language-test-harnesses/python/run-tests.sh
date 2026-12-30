@@ -28,7 +28,7 @@ run_variant_tests() {
   local case_dir=$1 impl=$2 test_dir=$4 files
   local -a runtime_tests=()
   echo "==> pytest ${case_dir##*/} / $impl"
-  files=$(find "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f) || return 1
+  files=$(find "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f) || return "$?"
   if [[ -n $files ]]; then
     mapfile -t runtime_tests <<< "$files" || return 1
   fi

@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import suppress
@@ -67,15 +68,16 @@ class Interruption:
                 raise subprocess.CalledProcessError(child.returncode, child.args)
             return
 
-        # Each task owns its process group, including tools launched by the shell.
+        # The leader can exit before the tools launched by the shell.
         with suppress(ProcessLookupError):
             os.killpg(child.pid, self.signum)
-        try:
-            child.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            with suppress(ProcessLookupError):
-                os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                child.poll()
+                os.killpg(child.pid, 0)
+                time.sleep(0.05)
+            os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=2)
         raise subprocess.CalledProcessError(-self.signum, child.args)
 
 
@@ -118,11 +120,12 @@ def run_suite(report: Path, work: Path, language: str, stop: Interruption) -> Su
             script = work / "language-test-harnesses" / language / f"{task}.sh"
             with (logs / f"{language}-{task}.log").open("wb") as log:
                 try:
-                    with subprocess.Popen(
+                    # Popen's context manager waits without a deadline on exit.
+                    child = subprocess.Popen(
                         [script], cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
-                    ) as child:
-                        stop.wait(child)
-                except (OSError, subprocess.CalledProcessError) as error:
+                    )
+                    stop.wait(child)
+                except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
                     log.write(os.fsencode(f"\n{error}\n"))
                     results.append((task, False))
                 else:

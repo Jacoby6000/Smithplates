@@ -141,7 +141,8 @@ SMITHPLATES_HARNESS_JOBS=1 scripts/parity/run-harnesses.sh "$REPORT"
 launched by `./validate`, including the Docker backend. Each suite finishes
 lint before running tests. A lint failure still runs the tests. A staging
 failure skips that suite. The runner reports all failures and exits nonzero.
-`SIGINT` or `SIGTERM` stops active tasks and cancels pending suites.
+`SIGINT` or `SIGTERM` cancels pending suites and signals active process
+groups. Processes still in those groups after two seconds receive `SIGKILL`.
 
 [run-harnesses.sh](../../scripts/parity/run-harnesses.sh) copies tracked
 test code and inputs into one `rust/target/rust-parity/harness.<suite>.*/`
