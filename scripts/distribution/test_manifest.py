@@ -77,7 +77,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(document["keywords"], ["http", "jpa", "sql"])
         self.assertEqual(
             document["documentation"],
-            "https://github.com/Jacoby6000/Smithplates/blob/main/docs/usage/README.md",
+            "https://github.com/Smithplates/Smithplates/blob/main/docs/usage/README.md",
         )
         self.assertIn("JPA entities", document["description"])
 
