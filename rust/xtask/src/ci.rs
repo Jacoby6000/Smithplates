@@ -29,6 +29,40 @@ fn regressions(binary: &Path) -> Result {
     Ok(())
 }
 
+fn matrices(ordinary: impl FnOnce() -> Result, variants: impl FnOnce() -> Result + Send) -> Result {
+    std::thread::scope(|scope| {
+        let other = scope.spawn(variants);
+        let result = ordinary();
+        // Join even after a launch error or failed validation. Keep both reports.
+        result.and(other.join().unwrap())
+    })
+}
+
+#[test]
+fn matrices_wait_for_both_and_fail_on_either_error() {
+    use std::{sync::mpsc, time::Duration};
+    let fail = Err(ExitCode::FAILURE);
+    for (left, right) in [
+        (Ok(()), Ok(())),
+        (Ok(()), fail),
+        (fail, Ok(())),
+        (fail, fail),
+    ] {
+        let (tx, rx) = mpsc::channel();
+        let result = matrices(
+            || {
+                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                left
+            },
+            || {
+                tx.send(()).unwrap();
+                right
+            },
+        );
+        assert_eq!(result, left.and(right));
+    }
+}
+
 fn java(binary: &Path) -> Result {
     // The clean trait assembly test only passes PATH and a disposable HOME.
     let cli = root().join("rust/target/smithy-java");
@@ -41,23 +75,22 @@ fn java(binary: &Path) -> Result {
             .args(["--standalone", "--force", "-o"])
             .arg(&cli),
     )?;
-    let check_host = |cmd: &mut Command| {
-        check(
-            cmd.env("SMITHY_BIN", &cli)
-                .env("SMITHY", &cli)
-                .env("SMITHPLATES_BIN", binary),
-        )
+    let host = |mut cmd: Command| {
+        cmd.env("SMITHY_BIN", &cli)
+            .env("SMITHY", &cli)
+            .env("SMITHPLATES_BIN", binary);
+        cmd
     };
-    check_host(cargo().args(["test", "--locked", "--test", "cli", "--", "--ignored"]))?;
-    check_host(
-        cargo()
+    check(host(cargo()).args(["test", "--locked", "--test", "cli", "--", "--ignored"]))?;
+    check(
+        host(cargo())
             .args(["test", "--locked", "-p", "smithplates-traits"])
             .args(["--test", "hosts"])
             .args(["--", "--ignored", "--exact", "clean_java"]),
     )?;
-    check_host(&mut command("scripts/java/smoke.py"))?;
-    check_host(command("scripts/java/smoke.py").arg("--variants"))?;
-    check_host(&mut command("scripts/docs/check-docs.sh"))
+    let smoke = || host(command("scripts/java/smoke.py"));
+    matrices(|| check(&mut smoke()), || check(smoke().arg("--variants")))?;
+    check(&mut host(command("scripts/docs/check-docs.sh")))
 }
 
 fn petstore() -> Result {
