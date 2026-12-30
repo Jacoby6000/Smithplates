@@ -13,8 +13,9 @@ From the repository root with the [projection and build tools](../templates/READ
 ```
 
 This builds the local generator, compares all fixtures, then runs five
-harnesses. Run only trusted output: the harnesses execute generated code
-and can start containers.
+harnesses, up to two at a time. Set `SMITHPLATES_HARNESS_JOBS=1` to run
+serially. Run only trusted output: the harnesses execute generated code
+and can start containers. See [resource measurements](../docs/contributing/rust-parity.md#choosing-the-suite-limit).
 
 | Scope | Checks | Focused command from the repository root |
 | --- | --- | --- |
@@ -34,12 +35,13 @@ fresh generation.
 
 1. Find `Report:` in the output. Expect `0 failed out of …`. For a failed
    comparison, open `<language>/<fixture>/diff` and `stderr` there.
-2. Find `Harness:`. The [runner](../scripts/parity/run-harnesses.sh)
-   copies tracked harnesses and case tests to an isolated directory under
+2. Find `Harness:` for each selected suite. The [runner](../scripts/parity/run-harnesses.sh)
+   copies its tracked harness and case tests to a private directory under
    `rust/target/rust-parity/`. It fills the staged `expected/` directories
    from the report's `output/` trees. It doesn't replace checkout fixtures.
 3. Expect `PASS` for each selected task. For `FAIL`, open the printed
-   `logs/<language>-run-tests.log` or `logs/<language>-run-linters.log`.
+   `logs/<language>-stage.log`, `logs/<language>-run-tests.log` or
+   `logs/<language>-run-linters.log`.
    `Missing or failed generation` means the report lacks a successful
    output for a required case.
 

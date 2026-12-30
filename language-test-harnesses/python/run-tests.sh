@@ -6,8 +6,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
 export PYTHONUNBUFFERED=1
 
-basetemp="${REPO_ROOT}/target/language-test-harnesses/python/pytest-tmp"
-mkdir -p "${basetemp}"
+scratch="${REPO_ROOT}/target/language-test-harnesses/python"
+mkdir -p "$scratch"
+# Pytest empties --basetemp before use, including in concurrent focused runs.
+basetemp=$(mktemp -d "$scratch/pytest.XXXXXXXX")
+trap 'rm -rf "$basetemp"' EXIT
 ensure_uv_env
 
 common_args=(
@@ -17,7 +20,8 @@ common_args=(
 )
 
 if [[ $# -gt 0 ]]; then
-  exec uv run pytest "${common_args[@]}" "$@"
+  uv run pytest "${common_args[@]}" "$@"
+  exit
 fi
 
 run_variant_tests() {

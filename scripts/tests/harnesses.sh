@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Exercise the real scheduler, report staging and pytest arguments with local tools.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+git init -q
+mkdir -p bin report results
+cp -R "$root/scripts" .
+runner=scripts/parity/run-harnesses.sh
+export PATH="$work/bin:$PATH"
+export SMITHPLATES_BIN=/bin/false
+cat > bin/docker <<'SH'
+#!/bin/sh
+touch "$SMITHY_ROOT_DIR/results/docker"
+exit 1
+SH
+chmod +x bin/docker
+
+cat > task <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+suite=$(basename "$(dirname "$0")")
+task=$(basename "$0" .sh)
+results="$SMITHY_ROOT_DIR/results"
+[[ $(git rev-parse --show-toplevel) == "$PWD" && $PWD != "$SMITHY_ROOT_DIR" ]]
+[[ $TMPDIR == "$TMP" && $TEMP == "$TMP" && -d $TMPDIR && $UV_LOCKED == 1 ]]
+[[ -z ${UV_PROJECT_ENVIRONMENT-}${MYPY_CACHE_DIR-}${RUFF_CACHE_DIR-}${PYTEST_ADDOPTS-} ]]
+[[ -z ${SMITHPLATES_TEST_POSTGRES_DSN-}${SMITHYSTACHE_PYTHON_IMPL-}${SMITHYSTACHE_PYTHON_SERVICE_TYPE-} ]]
+if [[ $suite != python-otel ]]; then
+  [[ $(< "templates/$suite/tests/demo/expected/input") == "fresh $suite" ]]
+fi
+if [[ $suite == python* ]]; then
+  [[ -f language-test-harnesses/python/uv.lock ]]
+  if [[ ! -e project ]]; then
+    mkdir language-test-harnesses/python/.venv
+    touch project
+    if [[ $MODE == overlap ]]; then
+      echo "$PWD" > "$results/$suite"
+      # The first two jobs must both start before either can finish.
+      for ((i=0; i<500; i++)); do
+        [[ -s $results/python && -s $results/python-otel ]] && break
+        sleep .02
+      done
+      [[ -s $results/python && -s $results/python-otel ]]
+    fi
+  fi
+elif [[ $MODE == overlap ]]; then
+  [[ -e $results/python.done || -e $results/python-otel.done ]]
+fi
+echo "$suite $task" >> "$results/tasks"
+echo "private $suite $task"
+if [[ $task == run-linters ]]; then
+  echo "$TMPDIR" > linted
+  if [[ $MODE == failures && $suite == python ]]; then exit 3; fi
+else
+  if [[ $suite != java && $suite != python-otel ]]; then
+    [[ $(< linted) == "$TMPDIR" ]]
+  fi
+  touch "$results/$suite.done"
+  if [[ $MODE == failures && $suite == typescript ]]; then
+    echo 'no tests collected' >&2
+    exit 5
+  fi
+fi
+SH
+chmod +x task
+for suite in python python-otel java typescript rust; do
+  dest=language-test-harnesses/$suite
+  mkdir -p "$dest"
+  cp task "$dest/run-tests.sh"
+  if [[ $suite != java && $suite != python-otel ]]; then cp task "$dest/run-linters.sh"; fi
+  if [[ $suite == python-otel ]]; then continue; fi
+  mkdir -p "templates/$suite/tests/demo/"{smithy,expected} "report/$suite/demo/output"
+  echo tracked > "templates/$suite/tests/demo/expected/input"
+  echo "fresh $suite" > "report/$suite/demo/output/input"
+  echo 0 > "report/$suite/demo/status"
+  touch "report/$suite/demo/diff"
+done
+touch report/passed language-test-harnesses/python/uv.lock
+git add templates language-test-harnesses
+
+export MODE=overlap SMITHPLATES_HARNESS_JOBS=2
+UV_PROJECT_ENVIRONMENT=shared MYPY_CACHE_DIR=shared RUFF_CACHE_DIR=shared PYTEST_ADDOPTS=--collect-only \
+  SMITHPLATES_TEST_POSTGRES_DSN=external SMITHYSTACHE_PYTHON_IMPL=sqlite SMITHYSTACHE_PYTHON_SERVICE_TYPE=db \
+  "$runner" report python python-otel java typescript rust
+[[ $(< results/python) != "$(< results/python-otel)" ]]
+[[ $(wc -l < results/tasks) == 8 ]]
+grep -Fxq 'private python run-tests' "$(< results/python)/logs/python-run-tests.log"
+
+export MODE=serial
+: > results/tasks
+SMITHPLATES_HARNESS_JOBS=1 "$runner" report python java python-otel
+[[ $(< results/tasks) == $'python run-linters\npython run-tests\njava run-tests\npython-otel run-tests' ]]
+
+export MODE=failures
+rmdir templates/java/tests/demo/smithy
+if "$runner" report python typescript java rust > output 2>&1; then exit 1; fi
+grep -q 'FAIL python run-linters:' output
+grep -Fxq 'PASS python run-tests' output
+grep -q 'FAIL typescript run-tests:' output
+grep -Fxq 'no tests collected' output
+grep -q 'FAIL java stage:' output
+grep -Fxq 'No fixtures for java' output
+grep -Fxq 'PASS rust run-tests' output
+: > results/tasks
+for jobs in '' 0 -1 3 many; do
+  if SMITHPLATES_HARNESS_JOBS=$jobs "$runner" report rust > output 2>&1; then exit 1; fi
+  grep -q SMITHPLATES_HARNESS_JOBS output
+done
+for suite in rust bogus; do
+  if "$runner" report rust "$suite" > output 2>&1; then exit 1; fi
+done
+[[ ! -s results/tasks && ! -e results/docker ]]
+
+cp -R "$root"/language-test-harnesses/python/{lib,run-tests.sh} language-test-harnesses/python/
+cat > bin/uv <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [[ $1 == sync ]]; then exit 0; fi
+[[ $1 == run && $2 == pytest && $5 == --basetemp=* && -d ${5#*=} ]]
+echo "${5#*=}" >> "$RESULTS"
+[[ ${!#} != fail ]]
+SH
+chmod +x bin/uv
+export RESULTS="$work/results/basetemp"
+language-test-harnesses/python/run-tests.sh pass &
+first=$!
+if language-test-harnesses/python/run-tests.sh fail; then exit 1; fi
+wait "$first"
+[[ $(sort -u "$RESULTS" | wc -l) == 2 ]]
+while IFS= read -r path; do [[ ! -e $path ]]; done < "$RESULTS"
+echo 'PASS isolated language suites, failure reporting and pytest scratch directories'

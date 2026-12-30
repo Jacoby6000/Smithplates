@@ -29,7 +29,8 @@ Expect passing lifecycle, commit and rollback tests. Supplying pytest
 arguments bypasses discovery. Use absolute paths because the script changes
 to `language-test-harnesses/python/` for `uv sync`. For `ModuleNotFoundError`,
 check that `PYTHONPATH` points to this case's `expected/src`, not `src/generated`
-or another case's modules.
+or another case's modules. Each invocation creates a private pytest
+`--basetemp` and removes it on success or failure.
 
 ## Linters (`run-linters.sh`)
 
