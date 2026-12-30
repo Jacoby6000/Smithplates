@@ -137,17 +137,20 @@ or a busy Docker daemon, run in the requested order with:
 SMITHPLATES_HARNESS_JOBS=1 scripts/parity/run-harnesses.sh "$REPORT"
 ```
 
-`SMITHPLATES_HARNESS_JOBS` accepts `1` or `2` and also applies to fresh
-suites launched by `./validate`. Each suite finishes lint before running
-tests. A lint failure still runs the tests. A staging failure skips that
-suite. The runner waits for every selected suite and fails if any step failed.
+`SMITHPLATES_HARNESS_JOBS` accepts `1` or `2` and applies to fresh suites
+launched by `./validate`, including the Docker backend. Each suite finishes
+lint before running tests. A lint failure still runs the tests. A staging
+failure skips that suite. The runner reports all failures and exits nonzero.
+`SIGINT` or `SIGTERM` stops active tasks and cancels pending suites.
 
 [run-harnesses.sh](../../scripts/parity/run-harnesses.sh) copies tracked
 test code and inputs into one `rust/target/rust-parity/harness.<suite>.*/`
 per suite. Keep `Report:` and each `Harness:` path. Temporary directories,
-builds, virtual environments and logs are separate. Telemetry has its own
-copy of the Python project for mypy. For fixture suites, only the report's
-`<language>/<fixture>/output/` supplies the staged `expected/` tree.
+builds, virtual environments and logs are separate. Rust sets both
+`CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` to its private target directory.
+Telemetry has its own copy of the Python project for mypy. For fixture suites,
+only the report's `<language>/<fixture>/output/` supplies the staged `expected/`
+tree.
 
 | Suite | What runs and where to look |
 | --- | --- |

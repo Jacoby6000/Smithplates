@@ -58,6 +58,25 @@ echo "private $suite $task"
 if [[ $task == run-linters ]]; then
   echo "$TMPDIR" > linted
   if [[ $MODE == failures && $suite == python ]]; then exit 3; fi
+  case "$MODE" in
+    signal) kill -TERM "$$" ;;
+    shell-status) exit 130 ;;
+    interrupt-INT|interrupt-TERM)
+      trap 'touch "$results/$suite.stopped"; exit 0' INT TERM
+      if [[ $suite == typescript ]]; then
+        touch "$results/typescript.ready"
+      elif [[ $suite == python ]]; then
+        for ((i=0; i<500; i++)); do
+          [[ -f $results/typescript.ready ]] && break
+          sleep .02
+        done
+        [[ -f $results/typescript.ready ]]
+        kill "-${MODE#interrupt-}" "$PPID"
+      fi
+      sleep 12
+      exit 1
+      ;;
+  esac
 else
   if [[ $suite != java && $suite != python-otel ]]; then
     [[ $(< linted) == "$TMPDIR" ]]
@@ -102,9 +121,33 @@ export MODE=serial
 SMITHPLATES_HARNESS_JOBS=1 "$runner" report python java python-otel
 [[ $(< results/tasks) == $'python run-linters\npython run-tests\njava run-tests\npython-otel run-tests' ]]
 
+for mode in signal shell-status; do
+  : > results/tasks
+  status=0
+  MODE=$mode SMITHPLATES_HARNESS_JOBS=1 "$runner" report python java rust > output 2>&1 || status=$?
+  if [[ $mode == signal ]]; then [[ $status == 143 ]]; else [[ $status == 130 ]]; fi
+  grep -q 'FAIL python run-linters:' output
+  [[ $(< results/tasks) == 'python run-linters' ]]
+  if grep -q '^==> java' output; then exit 1; fi
+done
+for signal in INT TERM; do
+  : > results/tasks
+  status=0
+  MODE=interrupt-$signal "$runner" report python typescript java rust > output 2>&1 || status=$?
+  if [[ $signal == INT ]]; then [[ $status == 130 ]]; else [[ $status == 143 ]]; fi
+  [[ -f results/python.stopped && -f results/typescript.stopped ]]
+  [[ $(sort results/tasks) == $'python run-linters\ntypescript run-linters' ]]
+  [[ $(grep -c '^Harness: ' output) == 2 ]]
+  grep -Fxq "Harness run interrupted by SIG$signal" output
+  rm results/{python.stopped,typescript.stopped,typescript.ready}
+done
+echo 'PASS interrupted tasks stop active groups and skip tests and pending suites'
+
 export MODE=failures
 rmdir templates/java/tests/demo/smithy
-if "$runner" report python typescript java rust > output 2>&1; then exit 1; fi
+status=0
+"$runner" report python typescript java rust > output 2>&1 || status=$?
+[[ $status == 1 ]]
 grep -q 'FAIL python run-linters:' output
 grep -Fxq 'PASS python run-tests' output
 grep -q 'FAIL typescript run-tests:' output

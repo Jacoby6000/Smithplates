@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 ROOT="$tmp/main checkout"
 mkdir -p "$ROOT"/{rust,scripts/lib,scripts/tests} "$tmp/bin"
 cd "$ROOT"
-cp "$source_root"/{Dockerfile,.dockerignore,flake.nix,flake.lock} .
+cp "$source_root"/{Dockerfile,.dockerignore,flake.nix,flake.lock,validate} .
 cp "$source_root/rust/rust-toolchain.toml" rust/
 cp "$source_root/scripts/lib/smithy-version" scripts/lib/
 cp "$source_root"/scripts/lib/{docker-image,dev-shell-fingerprint}.sh scripts/lib/
@@ -61,7 +61,9 @@ case "$1" in
         *:/smithystache/.git:ro) cat "${arg%:/smithystache/.git:ro}" > "$FAKE/gitfile" ;;
       esac
     done
-    if [[ ${!#} == ./scripts/lib/dev-shell-fingerprint.sh ]]; then
+    if [[ $* == *'cargo xtask socket '* ]]; then
+      echo "${FAKE_SOCKET:-required}"
+    elif [[ ${!#} == ./scripts/lib/dev-shell-fingerprint.sh ]]; then
       printf 'cargo\n%s\n' "${fault:-rustc}"
     fi
     ;;
@@ -92,6 +94,23 @@ run=(run --rm --pull=never --platform linux/amd64)
 printf '%s\n' "${run[@]}" -v "$ROOT:/smithystache" -w /smithystache "$FAKE_ID" ./validate test "two words" | cmp - "$tmp/run"
 if fault=run smithystache_docker_run -- ./validate; then exit 1; else [[ $? == 23 ]]; fi
 echo "PASS verified reuse and command forwarding by immutable ID"
+
+unset SMITHPLATES_HARNESS_JOBS
+for jobs in default serial; do
+  opts=(-v /var/run/docker.sock:/var/run/docker.sock)
+  if [[ $jobs == serial ]]; then
+    export SMITHPLATES_HARNESS_JOBS=1
+    opts+=(-e SMITHPLATES_HARNESS_JOBS=1)
+  fi
+  SMITHYSTACHE_VALIDATE_BACKEND=docker ./validate test --target templates
+  printf '%s\n' "${run[@]}" "${opts[@]}" -v "$ROOT:/smithystache" -w /smithystache \
+    "$FAKE_ID" env SMITHYSTACHE_VALIDATE_BACKEND=local ./validate test --target templates | cmp - "$tmp/run"
+done
+unset SMITHPLATES_HARNESS_JOBS
+FAKE_SOCKET=none SMITHPLATES_HARNESS_JOBS=1 SMITHYSTACHE_VALIDATE_BACKEND=docker ./validate test --target rust
+printf '%s\n' "${run[@]}" -e SMITHPLATES_HARNESS_JOBS=1 -v "$ROOT:/smithystache" -w /smithystache \
+  "$FAKE_ID" env SMITHYSTACHE_VALIDATE_BACKEND=local ./validate test --target rust | cmp - "$tmp/run"
+echo "PASS Docker validation preserves default and serial harness selection"
 
 for input in Dockerfile .dockerignore flake.nix flake.lock rust/rust-toolchain.toml scripts/lib/{docker-image.sh,smithy-version}; do
   echo '# changed' >> "$input"

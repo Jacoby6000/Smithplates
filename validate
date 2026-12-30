@@ -23,13 +23,16 @@ case "${SMITHYSTACHE_VALIDATE_BACKEND:-local}" in
     source scripts/lib/docker-image.sh
     # Ask the same planner inside the image so the host needs no Rust installation.
     socket=$(smithystache_docker_run -- bash -ec 'cd rust; exec cargo xtask socket "$@"' _ "$@")
-    mounts=()
+    options=()
     case "$socket" in
-      required) mounts=(-v /var/run/docker.sock:/var/run/docker.sock) ;;
+      required) options+=(-v /var/run/docker.sock:/var/run/docker.sock) ;;
       none) ;;
       *) echo "Unexpected Docker socket selection: $socket" >&2; exit 1 ;;
     esac
-    smithystache_docker_run "${mounts[@]}" -- env SMITHYSTACHE_VALIDATE_BACKEND=local ./validate "$@"
+    if [[ ${SMITHPLATES_HARNESS_JOBS+x} ]]; then
+      options+=(-e "SMITHPLATES_HARNESS_JOBS=$SMITHPLATES_HARNESS_JOBS")
+    fi
+    smithystache_docker_run "${options[@]}" -- env SMITHYSTACHE_VALIDATE_BACKEND=local ./validate "$@"
     exit 0
     ;;
   *) echo "error: SMITHYSTACHE_VALIDATE_BACKEND must be local, nix or docker" >&2; exit 2 ;;

@@ -2,16 +2,20 @@
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextlib import suppress
 from glob import glob
 from pathlib import Path
 
 from stage import stage
 
+SuiteResults = list[tuple[str, bool]]
+INTERRUPTS = (signal.SIGINT, signal.SIGTERM)
 INPUTS = {
     "python": (
         "templates/python/tests/conftest.py",
@@ -31,6 +35,50 @@ INPUTS = {
 }
 
 
+class Interruption:
+    """Share the first interrupt from the runner or a child across suites."""
+
+    def __init__(self) -> None:
+        self.signum = 0
+
+    def is_set(self) -> bool:
+        return self.signum != 0
+
+    def request(self, signum: int, _frame: object = None) -> None:
+        if not self.signum:
+            self.signum = signum
+
+    def observe(self, status: int) -> None:
+        for signum in INTERRUPTS:
+            # A shell can report 128 + signal when its child was interrupted.
+            if status in (-signum, 128 + signum):
+                self.request(signum)
+
+    def wait(self, child: subprocess.Popen[bytes]) -> None:
+        while not self.signum:
+            try:
+                status = child.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                continue
+            self.observe(status)
+            break
+        if not self.signum:
+            if child.returncode:
+                raise subprocess.CalledProcessError(child.returncode, child.args)
+            return
+
+        # Each task owns its process group, including tools launched by the shell.
+        with suppress(ProcessLookupError):
+            os.killpg(child.pid, self.signum)
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+        raise subprocess.CalledProcessError(-self.signum, child.args)
+
+
 def prepare(report: Path, work: Path, language: str) -> None:
     # Rust and TypeScript locate their fixtures via git rev-parse.
     subprocess.run(["git", "init", "-q", work], check=True)
@@ -47,11 +95,15 @@ def prepare(report: Path, work: Path, language: str) -> None:
         stage(report, work, language, sorted(glob(f"templates/{language}/tests/*/smithy")))
 
 
-def run_suite(report: Path, work: Path, language: str) -> list[tuple[str, bool]]:
+def run_suite(report: Path, work: Path, language: str, stop: Interruption) -> SuiteResults:
+    if stop.is_set():
+        return []
     logs = work / "logs"
     try:
         prepare(report, work, language)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            stop.observe(error.returncode)
         (logs / f"{language}-stage.log").write_bytes(os.fsencode(f"{error}\n"))
         return [("stage", False)]
 
@@ -61,10 +113,15 @@ def run_suite(report: Path, work: Path, language: str) -> list[tuple[str, bool]]
     with tempfile.TemporaryDirectory(dir=None if language == "typescript" else work) as tmp:
         env = dict(os.environ, TMPDIR=tmp, TMP=tmp, TEMP=tmp)
         for task in tasks:
+            if stop.is_set():
+                break
             script = work / "language-test-harnesses" / language / f"{task}.sh"
             with (logs / f"{language}-{task}.log").open("wb") as log:
                 try:
-                    subprocess.run([script], cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+                    with subprocess.Popen(
+                        [script], cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                    ) as child:
+                        stop.wait(child)
                 except (OSError, subprocess.CalledProcessError) as error:
                     log.write(os.fsencode(f"\n{error}\n"))
                     results.append((task, False))
@@ -76,15 +133,29 @@ def run_suite(report: Path, work: Path, language: str) -> list[tuple[str, bool]]
 def main(report: Path, jobs: int, languages: list[str]) -> int:
     root = Path.cwd() / "rust/target/rust-parity"
     failed = False
+    stop = Interruption()
+    for signum in INTERRUPTS:
+        signal.signal(signum, stop.request)
+    pending = deque(languages)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        suites = {}
-        for language in languages:
-            work = Path(tempfile.mkdtemp(prefix=f"harness.{language}.", dir=root))
-            (work / "logs").mkdir()
-            print(f"==> {language}\nHarness: {work}", flush=True)
-            suites[pool.submit(run_suite, report, work, language)] = language, work
-        for future in as_completed(suites):
-            language, work = suites[future]
+        suites: dict[Future[SuiteResults], tuple[str, Path]] = {}
+        while pending or suites:
+            if stop.is_set():
+                pending.clear()
+                for future in list(suites):
+                    if future.cancel():
+                        del suites[future]
+                if not suites:
+                    break
+            elif pending and len(suites) < jobs:
+                language = pending.popleft()
+                work = Path(tempfile.mkdtemp(prefix=f"harness.{language}.", dir=root))
+                (work / "logs").mkdir()
+                print(f"==> {language}\nHarness: {work}", flush=True)
+                suites[pool.submit(run_suite, report, work, language, stop)] = language, work
+                continue
+            future = next(as_completed(suites))
+            language, work = suites.pop(future)
             try:
                 results = future.result()
             except OSError as error:
@@ -100,6 +171,9 @@ def main(report: Path, jobs: int, languages: list[str]) -> int:
                     with log.open(errors="replace") as stream:
                         sys.stderr.writelines(deque(stream, maxlen=15))
                     failed = True
+    if stop.is_set():
+        print(f"Harness run interrupted by {signal.Signals(stop.signum).name}", file=sys.stderr)
+        return 128 + stop.signum
     return int(failed)
 
 

@@ -141,13 +141,22 @@ FIXTURE=templates/rust/tests/http-json-client-api "$compare" --report-dir rust-r
 rm bin/cargo
 cat > bin/cargo <<'SH'
 #!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+[ "$root" != "$SMITHY_ROOT_DIR" ]
+[ "$CARGO_TARGET_DIR" = "$root/target/language-test-harnesses/rust" ]
+[ "$CARGO_BUILD_BUILD_DIR" = "$CARGO_TARGET_DIR" ]
+echo "$CARGO_BUILD_BUILD_DIR" >> "$SMITHY_ROOT_DIR/build-dirs.log"
 echo "$*" >> "$SMITHY_ROOT_DIR/cargo.log"
 SH
 chmod +x bin/cargo
 runner=scripts/parity/run-harnesses.sh
+export CARGO_TARGET_DIR="$work/shared-target" CARGO_BUILD_BUILD_DIR="$work/shared-build"
 SMITHY_ROOT_DIR="$work" reject language-test-harnesses/rust/run-tests.sh
+grep -Fq 'Rust client not staged' failure.log
 "$runner" rust-report rust
 [[ $(<cargo.log) == $'fmt --check\nclippy --locked --all-targets -- -D warnings\ncheck --locked\ntest --locked' ]]
+[[ $(sort -u build-dirs.log | wc -l) == 1 ]]
 rm cargo.log
 
 # Keep running Rust after Python rejects missing tests under test/<namespace>/<dialect>.
@@ -159,6 +168,7 @@ echo 0 > rust-report/python/sql-migration-engine/status
 reject "$runner" rust-report python rust
 grep -q 'Missing generated file: .*_derived_sql.py' failure.log
 grep -Fxq 'PASS rust run-tests' failure.log
+[[ $(sort -u build-dirs.log | wc -l) == 2 ]]
 rm cargo.log
 
 run=rust-report/$key
