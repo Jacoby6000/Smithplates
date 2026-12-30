@@ -1,8 +1,9 @@
 //! Python FastAPI service, REST route group and WebSocket templates.
-use crate::{View, external::Programs, name, namespace};
+use crate::{View, external::Programs, name, namespace, planner::OperationCache};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 mod operation;
 mod routes;
@@ -11,7 +12,6 @@ mod tests;
 mod validation;
 mod websocket;
 use operation::*;
-pub(crate) use validation::RequestSchema;
 use validation::*;
 
 type Names = BTreeSet<String>;
@@ -113,7 +113,7 @@ struct ServiceError<'a> {
 
 crate::expose!(ServiceError<'_> { name, class, module, member, status, problem, kind, title, detail });
 
-fn errors<'a>(v: &'a View<'_>, shape: &'a Value) -> Result<Vec<ServiceError<'a>>, String> {
+fn errors<'a>(v: &View<'_>, shape: &'a Value) -> Result<Vec<ServiceError<'a>>, String> {
     shape["errors"]
         .as_array()
         .into_iter()
@@ -213,7 +213,7 @@ crate::expose!(Service<'_> {
 });
 
 impl<'a> Service<'a> {
-    fn new(v: &'a View<'_>, ops: &[Operation<'_>], otel: Telemetry) -> Result<Self, String> {
+    fn new(v: &'a View<'_>, ops: &[Rc<Operation<'_>>], otel: Telemetry) -> Result<Self, String> {
         let service = v.shape(v.service);
         let traits = &service["traits"];
         let id = name(v.service);
@@ -249,7 +249,7 @@ impl<'a> Service<'a> {
             optional: has(service, "smithplates.codegen.http#optionalRouteGroups"),
             native: has(service, "smithplates.codegen.http#nativeResponses"),
             signed,
-            signed_json: ops.iter().any(Operation::signed_json),
+            signed_json: ops.iter().any(|op| op.signed_json()),
             buffered: signed
                 || ops
                     .iter()
@@ -268,20 +268,34 @@ fn text(mut body: String) -> String {
     body
 }
 
+pub(crate) struct Cache<'a> {
+    operations: OperationCache<'a, Operation<'a>>,
+    schema: Option<RequestSchema>,
+}
+
+impl<'a> Cache<'a> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            operations: OperationCache::new(model),
+            schema: None,
+        }
+    }
+}
+
 pub fn render(
     v: &View<'_>,
-    cache: &mut Option<RequestSchema>,
+    cache: &mut Cache<'_>,
     programs: &mut Programs,
 ) -> Result<String, String> {
+    let Cache { operations, schema } = cache;
     let otel = Telemetry::new(v.settings);
-    let mut ops = v
-        .operations
-        .iter()
-        .map(|id| Operation::new(v, id, otel.enabled))
-        .collect::<Result<Vec<_>, _>>()?;
-    ops.sort_by_key(|op| (op.tag, name(op.id)));
-    let s = &Service::new(v, &ops, otel)?;
-    let schema = move || match cache {
+    let ops = operations.select(
+        v,
+        |shapes, id| Operation::new(v, shapes, id, otel.enabled),
+        |op| (op.tag, name(op.id)),
+    )?;
+    let s = &Service::new(v, ops, otel)?;
+    let schema = move || match schema {
         Some(schema) => Ok(&*schema),
         slot => RequestSchema::new(v).map(|schema| &*slot.insert(schema)),
     };
@@ -307,9 +321,9 @@ pub fn render(
             s.name
         )),
         "fastapi/route_group_protocol.ssp" | "fastapi/route_group_routes.ssp" => {
-            routes::render(v, s, &ops, schema()?, programs)
+            routes::render(v, s, ops, schema()?, programs)
         }
-        "fastapi/websocket_routes.ssp" => websocket::render(v, s, &ops, schema()?, programs),
+        "fastapi/websocket_routes.ssp" => websocket::render(v, s, ops, schema()?, programs),
         other => Err(format!("Unknown FastAPI template: {other}")),
     }
 }

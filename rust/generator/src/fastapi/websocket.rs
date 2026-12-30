@@ -96,7 +96,7 @@ fn message_field(val: &Validation<'_>, op: &Operation<'_>, m: &Member<'_>) -> St
 pub(super) fn render(
     v: &View<'_>,
     s: &Service<'_>,
-    ops: &[Operation<'_>],
+    ops: &[Rc<Operation<'_>>],
     schema: &RequestSchema,
     programs: &mut Programs,
 ) -> Result<String, String> {

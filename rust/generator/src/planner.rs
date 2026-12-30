@@ -7,8 +7,9 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -632,9 +633,65 @@ impl Plan<'_> {
     }
 }
 
+/// One renderer in one output plan. Operations can belong to several services
+/// with different auth and errors, and a group can select a subset of them.
+pub(crate) struct OperationCache<'a, T> {
+    shapes: &'a Value,
+    services: BTreeMap<String, ServiceOperations<'a, T>>,
+}
+
+struct ServiceOperations<'a, T> {
+    by_id: HashMap<&'a str, Rc<T>>,
+    ordered: BTreeMap<Vec<String>, Vec<Rc<T>>>,
+}
+
+impl<'a, T> OperationCache<'a, T> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            shapes: &model["shapes"],
+            services: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn select(
+        &mut self,
+        v: &View<'_>,
+        build: impl Fn(&'a Value, &'a str) -> Result<T>,
+        key: impl Fn(&T) -> (&'a str, &'a str),
+    ) -> Result<&[Rc<T>]> {
+        let service = self
+            .services
+            .entry(v.service.to_owned())
+            .or_insert_with(|| ServiceOperations {
+                by_id: HashMap::new(),
+                ordered: BTreeMap::new(),
+            });
+        if !service.ordered.contains_key(v.operations) {
+            // Build in the first requesting view's order so failures precede sorting.
+            let shapes = self.shapes.as_object().ok_or("missing shapes")?;
+            let mut ops = Vec::with_capacity(v.operations.len());
+            for id in v.operations {
+                if let Some(op) = service.by_id.get(id.as_str()) {
+                    ops.push(Rc::clone(op));
+                } else {
+                    let (id, _) = shapes
+                        .get_key_value(id)
+                        .ok_or_else(|| format!("{}: unresolved operation {id}", v.service))?;
+                    let op = Rc::new(build(self.shapes, id)?);
+                    service.by_id.insert(id, Rc::clone(&op));
+                    ops.push(op);
+                }
+            }
+            ops.sort_by_key(|op| key(op));
+            service.ordered.insert(v.operations.to_vec(), ops);
+        }
+        Ok(&service.ordered[v.operations])
+    }
+}
+
 struct RenderCache<'a> {
     py_models: crate::py_models::ValidationCache,
-    fastapi: Option<crate::fastapi::RequestSchema>,
+    fastapi: crate::fastapi::Cache<'a>,
     sql_models: crate::sql_models::Cache<'a>,
 }
 
@@ -642,7 +699,7 @@ impl<'a> RenderCache<'a> {
     fn new(model: &'a Value) -> Self {
         Self {
             py_models: Default::default(),
-            fastapi: None,
+            fastapi: crate::fastapi::Cache::new(model),
             sql_models: crate::sql_models::Cache::new(model),
         }
     }

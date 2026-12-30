@@ -68,9 +68,9 @@ fn payload(shape: &Value) -> Option<&Value> {
         .find(|field| has(field, "smithy.api#httpPayload"))
 }
 
-fn blob<'a>(v: &'a View<'_>, container: &'a Value) -> Option<Blob<'a>> {
+fn blob<'a>(shapes: &'a Value, container: &'a Value) -> Option<Blob<'a>> {
     let field = payload(container)?;
-    let shape = v.shape(target(field));
+    let shape = &shapes[target(field)];
     if shape["type"] != "blob" && target(field) != "smithy.api#Blob" {
         return None;
     }
@@ -121,8 +121,8 @@ pub(super) struct Operation<'a> {
 }
 
 impl<'a> Operation<'a> {
-    pub fn new(v: &'a View<'_>, id: &'a str, otel: bool) -> Result<Self, String> {
-        let op = v.shape(id);
+    pub fn new(v: &View<'_>, shapes: &'a Value, id: &'a str, otel: bool) -> Result<Self, String> {
+        let op = &shapes[id];
         let service = v.shape(v.service);
         let traits = &op["traits"];
         let http = &traits["smithy.api#http"];
@@ -136,7 +136,7 @@ impl<'a> Operation<'a> {
             .ok_or_else(|| format!("{id}: expected route tag"))?;
         let method = v.strategy.function(name(id));
         let input = target(&op["input"]);
-        let shape = v.shape(input);
+        let shape = &shapes[input];
         let mut input_name = v.strategy.member(name(input));
         let (mut parameters, mut fields): (Vec<_>, Vec<_>) = members(shape)
             .filter(|_| shape["type"] == "structure")
@@ -148,7 +148,7 @@ impl<'a> Operation<'a> {
                 path.find(&format!("{{{}}}", m.raw)).unwrap_or(usize::MAX),
             )
         });
-        let request_blob = blob(v, shape);
+        let request_blob = blob(shapes, shape);
         let signature =
             payload(shape).and_then(|f| f["traits"]["smithplates.codegen.http#signedBy"].as_str());
         if let Some(key) = signature {
@@ -178,8 +178,8 @@ impl<'a> Operation<'a> {
             Body::Document
         };
         let out = target(&op["output"]);
-        let container = v.shape(out);
-        let response_blob = blob(v, container);
+        let container = &shapes[out];
+        let response_blob = blob(shapes, container);
         let output = if out == "smithy.api#Unit" {
             None
         } else if !ws && !members(container).any(|(_, f)| has(f, "smithy.api#httpHeader")) {
