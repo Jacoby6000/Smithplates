@@ -14,13 +14,14 @@ resolve_target() {
 }
 
 select_cases() {
-  local LC_ALL=C file name
+  local LC_ALL=C file name had_dotglob=0
   local -A requested=()
   for name in "$@"; do
     requested["$name.case.json"]=1
   done
 
   CASE_NAMES=()
+  shopt -q dotglob && had_dotglob=1
   shopt -s dotglob
   for file in "$TESTS_ROOT"/cases/*.case.json; do
     name=${file##*/}
@@ -30,5 +31,6 @@ select_cases() {
     [[ -f $file && ! -L $file ]] || continue
     CASE_NAMES+=("${name%.case.json}")
   done
+  (( had_dotglob )) || shopt -u dotglob
   (( ${#CASE_NAMES[@]} ))
 }
