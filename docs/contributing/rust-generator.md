@@ -21,6 +21,10 @@ through these stages. `Diagnostic.stage` distinguishes `settings`, `model`,
 | Which files belong to this entry? | [Deck](../../rust/generator/src/deck.rs), [strategy](../../rust/generator/src/strategy.rs), `Plan::run` | Resolve variants, overrides, target ownership, groups and names before rendering. Check destinations after substitution. |
 | What goes into each file? | [Typed pages](../../rust/generator/templates/), [external interpreter](../../rust/generator/src/external.rs) | A `View` keeps the full projection alongside the selected IDs, subject or tag. Some renderers read projected traits directly. [JPA](../../rust/generator/src/jpa.rs) uses a table context instead. |
 
+The CLI passes ownership of the projection to `generate_owned` or `inspect_owned`.
+The borrowed methods share the projection when it needs no changes. Both paths
+validate shapes in input order and resolve all mixins before applying changes.
+
 For a wrong value, compare the projection with the [planned view](../usage/rust-inspect.md).
 `Generator::inspect` returns matching template contexts without evaluating
 the templates. It does not verify the resulting code or describe copied

@@ -729,8 +729,11 @@ fn imports_and_output_names_follow_effective_mixins() {
         json!({"type":"service","mixins":[{"target":"sample#Base"}]});
     input["shapes"]["shared#Fields"] = input["shapes"]["shared#Item"].take();
     input["shapes"]["shared#Fields"]["traits"] = json!({"smithy.api#mixin":{}});
-    input["shapes"]["shared#Item"] =
-        json!({"type":"structure","mixins":[{"target":"shared#Fields"}]});
+    let decimal = "123456789012345678901234567890.1234567890123456789";
+    input["shapes"]["shared#Fields"]["members"]["text"]["traits"]["sample#exact"] =
+        serde_json::from_str(decimal).unwrap();
+    input["shapes"]["shared#Item"] = json!({"type":"structure","mixins":[{"target":"shared#Fields"}],
+            "members":{"amount":{"target":"smithy.api#Integer"}}});
     let mut output = template();
     output["binding"] = json!({"type":"model","filters":[{"kind":"structure"}]});
     output["outputPath"] = "{{smithyNamespaceDir}}/{{modelFileName}}".into();
@@ -740,10 +743,21 @@ fn imports_and_output_names_follow_effective_mixins() {
         "{{ service.name }}{% for field in model.fields %}:{{ field.ty }}{% endfor %}",
     )
     .unwrap();
-    let result = generate(&input, &config(), root).unwrap();
+    let generator = smithplates::Generator::new(&config(), root).unwrap();
+    let path = "src/shared/item.py";
+    let original = input.to_string();
+    let result = generator.generate(&input).unwrap();
     assert_eq!(
-        result.artifacts[Path::new("src/shared/item.py")],
-        b"Inventory:str"
+        result.artifacts[Path::new(path)],
+        b"Inventory:str:int | None"
+    );
+    let contexts = generator.inspect(&input, path).unwrap().to_string();
+    assert!(contexts.contains(decimal));
+    assert_eq!(input.to_string(), original);
+    assert_eq!(generator.generate_owned(input.clone()).unwrap(), result);
+    assert_eq!(
+        generator.inspect_owned(input, path).unwrap().to_string(),
+        contexts
     );
 }
 

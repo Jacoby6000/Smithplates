@@ -95,7 +95,7 @@ fn run() -> Result<(), String> {
     if let Some(path) = inspect {
         let path = path.to_str().ok_or("expected a UTF-8 output path")?;
         let contexts = smithplates::Generator::new(&settings, &root)
-            .and_then(|generator| generator.inspect(&model, path))
+            .and_then(|generator| generator.inspect_owned(model, path))
             .map_err(|e| e.to_string())?;
         return serde_json::to_writer_pretty(io::stdout().lock(), &contexts)
             .map_err(|e| format!("stdout: {e}"));
@@ -106,7 +106,7 @@ fn run() -> Result<(), String> {
         BTreeMap::from([(PathBuf::from("model.json"), bytes)])
     } else {
         let generator = smithplates::Generator::new(&settings, &root).map_err(|e| e.to_string())?;
-        let generation = generator.generate(&model).map_err(|e| e.to_string())?;
+        let generation = generator.generate_owned(model).map_err(|e| e.to_string())?;
         // A documented drop of the last table can leave no snapshot or forward SQL.
         if generation.artifacts.is_empty()
             && generation.warnings.is_empty()
