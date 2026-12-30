@@ -1,6 +1,9 @@
 """Compare generated files with tracked goldens or another unformatted tree."""
 
+from __future__ import annotations
+
 from collections import defaultdict
+from collections.abc import Iterator
 from functools import cache
 import hashlib
 from itertools import islice
@@ -21,20 +24,20 @@ SQL_UNIONS = {
 
 
 @cache
-def tracked():
+def tracked() -> dict[Path, set[str]]:
     paths = subprocess.check_output(["git", "ls-files", "-z", ":(glob)templates/*/tests/*/expected/**"])
-    files = defaultdict(set)
+    files: dict[Path, set[str]] = defaultdict(set)
     for path in os.fsdecode(paths).split("\0")[:-1]:
         *parts, name = path.split("/", 5)
         files[Path(*parts)].add(name)
     return files
 
 
-def write_paths(inventory, paths):
+def write_paths(inventory: Path, paths: set[str]) -> None:
     inventory.write_bytes(b"".join(path + b"\n" for path in sorted(map(os.fsencode, paths))))
 
 
-def tree(root, inventory=None):
+def tree(root: Path, inventory: Path | None = None) -> set[str]:
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"missing or unsafe output directory: {root}")
     files = set()
@@ -56,7 +59,7 @@ def tree(root, inventory=None):
     return files
 
 
-def formatters(language, output):
+def formatters(language: str, output: Path) -> Iterator[tuple[str, list[str | Path]]]:
     if language == "rust":
         files = sorted(output.rglob("*.rs"))
         if files:
@@ -68,14 +71,14 @@ def formatters(language, output):
             ]
 
 
-def difference(left, right, *options):
+def difference(left: Path, right: Path, *options: str) -> bytes:
     result = subprocess.run(["diff", *options, left, right], stdout=subprocess.PIPE)
     if result.returncode != 1 or not result.stdout:
         raise ValueError(f"could not compare {left} with {right}")
     return result.stdout
 
 
-def compare(expected, actual, log, reviewed=None, delta=None):
+def compare(expected: Path, actual: Path, log: Path, reviewed: Path | None = None, delta: Path | None = None) -> int:
     """Raw comparisons use the entire reference tree without golden exceptions."""
     if reviewed and (not expected.is_dir() or expected.resolve() != expected.absolute()):
         raise ValueError(f"missing or unsafe reference directory: {expected}")
@@ -121,7 +124,7 @@ def compare(expected, actual, log, reviewed=None, delta=None):
     return len(found)
 
 
-def check(binary, report, key):
+def check(binary: str, report: Path, key: str) -> None:
     case = report / key
     inputs = Path("rust/target/fixtures") / key
     model, settings = inputs / "model.json", inputs / "settings.json"
@@ -159,7 +162,7 @@ def check(binary, report, key):
         raise ValueError("Generated paths differed before formatting; see expected.paths and actual.paths")
 
 
-def main(binary, report, keys):
+def main(binary: str, report: Path, keys: list[str]) -> int:
     failed = 0
     for key in keys:
         case = report / key

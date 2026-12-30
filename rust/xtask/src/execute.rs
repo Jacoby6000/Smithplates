@@ -30,12 +30,31 @@ pub fn root() -> &'static Path {
         .unwrap()
 }
 
-pub fn cargo(args: &[&str]) -> Result {
-    check(
-        Command::new("cargo")
-            .current_dir(root().join("rust"))
-            .args(args),
-    )
+pub(crate) fn command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(root());
+    cmd
+}
+
+pub(crate) fn cargo() -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(root().join("rust"));
+    cmd
+}
+
+pub(crate) fn check_workspace(action: Action, manifest_arg: Option<&str>) -> Result {
+    let scope = manifest_arg.unwrap_or("--workspace");
+    match action {
+        Action::Lint => {
+            check(cargo().args(["fmt", manifest_arg.unwrap_or("--all"), "--check"]))?;
+            check(
+                cargo()
+                    .args(["clippy", scope, "--all-targets", "--locked"])
+                    .args(["--", "-D", "warnings"]),
+            )
+        }
+        Action::Test => check(cargo().args(["test", scope, "--locked"])),
+    }
 }
 
 fn runner(action: Action) -> &'static str {
@@ -58,40 +77,20 @@ pub fn run(plan: &Plan, installed: Option<OsString>) -> Result {
         .as_nanos();
     let report = format!("rust/target/rust-parity/run.{id}");
     let script = |path: &str| {
-        let mut cmd = Command::new("bash");
-        cmd.current_dir(root())
-            .arg(path)
-            .env("SMITHPLATES_BIN", binary);
+        let mut cmd = command("bash");
+        cmd.arg(path).env("SMITHPLATES_BIN", binary);
         cmd
     };
     for task in &plan.tasks {
         eprintln!("==> {task:?}");
         match *task {
-            Task::Generator(Action::Lint) => {
-                cargo(&["fmt", "--all", "--check"])?;
-                cargo(&[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--locked",
-                    "--",
-                    "-D",
-                    "warnings",
-                ])?;
-            }
-            Task::Generator(Action::Test) => cargo(&["test", "--workspace", "--locked"])?,
-            Task::BuildCli => {
-                if installed.is_none() {
-                    cargo(&[
-                        "build",
-                        "--locked",
-                        "--bin",
-                        "smithplates",
-                        "--target-dir",
-                        "target",
-                    ])?;
-                }
-            }
+            Task::Generator(action) => check_workspace(action, None)?,
+            Task::BuildCli if installed.is_some() => continue,
+            Task::BuildCli => check(
+                cargo()
+                    .args(["build", "--locked", "--bin", "smithplates"])
+                    .args(["--target-dir", "target"]),
+            )?,
             Task::Project => check(&mut script("scripts/parity/project.sh"))?,
             Task::Compare(ref pattern) => {
                 std::fs::create_dir_all(root().join("rust/target/rust-parity")).map_err(

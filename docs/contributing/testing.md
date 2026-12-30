@@ -136,8 +136,12 @@ fixtures and stub tools.
 
 ## Reproduce generator CI
 
-Use a clean x86-64 Linux checkout with full Git history. Install the
-[target tools](../../CONTRIBUTING.md#tools-by-target), Python 3.11.4+,
+Use a clean x86-64 Linux checkout. For a shallow clone, run
+`python3 scripts/lib/reference.py --fetch` at the root first. This fetches
+the [three pinned commits](../../scripts/lib/reference.py) for the benchmark
+and rollback tests from `origin` and leaves `HEAD` in place.
+
+Install the [target tools](../../CONTRIBUTING.md#tools-by-target), Python 3.11.4+,
 Python 3.12 through `uv`, and [Bubblewrap with user namespaces](rust-distribution.md).
 Allow Maven and Python package downloads. From `rust/`, run:
 

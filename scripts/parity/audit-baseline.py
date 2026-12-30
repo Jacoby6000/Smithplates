@@ -2,15 +2,16 @@
 
 import argparse
 import hashlib
-import io
 import os
 import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
-from zipfile import ZipFile
 
-PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from reference import PIN, pinned
+
+
 MANIFEST = Path("scripts/parity/v0.12.1.sha256")
 SCALA = "scripts/parity/v0.12.1"
 FETCH_CLIENTS = {
@@ -27,7 +28,6 @@ ROUTING = (
     "smithplates/codegen/http/request_validation.py"
 )
 RESOURCE = "templates/python/src/http/server/request_validation.py"
-TRAITS = "modules/*/src/main/resources/META-INF/smithy/*.smithy"
 TREES = (
     "rust/traits/models",
     "example/petstore-smithy-spec/petstore",
@@ -75,14 +75,13 @@ def group(path):
 
 
 def pinned_files():
-    command = ["git", "archive", "--format=zip", PIN, "templates", "modules", "example"]
-    with ZipFile(io.BytesIO(subprocess.check_output(command))) as archive:
-        for path in archive.namelist():
-            if fnmatchcase(path, TRAITS):
-                yield f"rust/traits/models/{Path(path).name}", archive.read(path)
-            elif not path.endswith("/") and group(path):
-                # The released plugin copied this resource verbatim; its golden was stale.
-                yield path, archive.read(RESOURCE if path == ROUTING else path)
+    files = pinned("templates", "modules", "example")
+    for path, data in files.items():
+        if path.startswith("modules/"):
+            yield f"rust/traits/models/{Path(path).name}", data
+        elif group(path):
+            # The released plugin copied this resource verbatim; its golden was stale.
+            yield path, files[RESOURCE] if path == ROUTING else data
 
 
 def tracked_files(roots):

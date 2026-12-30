@@ -170,54 +170,21 @@ function operationBinding(operationId: string): (typeof OPERATION_HTTP_BINDINGS)
   return binding;
 }
 
-async function executeRawRequest(baseUrl: string, requestSpec: Record<string, unknown>): Promise<StepResult> {
-  const method = requestSpec.method as string;
-  const path = requestSpec.path as string;
-  const url = `${baseUrl.replace(/\/+$/, "")}${path}`;
-  const headers: Record<string, string> = { ...((requestSpec.headers as Record<string, string>) || {}) };
-  const jsonBody = requestSpec.json as Record<string, unknown> | undefined;
-
-  if (jsonBody !== undefined && !("content-type" in headers) && !("Content-Type" in headers)) {
-    headers["Content-Type"] = "application/json";
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  if (!text) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
   }
-
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: jsonBody ? JSON.stringify(jsonBody) : undefined,
-    redirect: "manual",
-  });
-
-  const responseText = await response.text();
-  let responseJson: Record<string, unknown> | null = null;
-  if (responseText) {
-    try {
-      const parsed = JSON.parse(responseText);
-      if (isRecord(parsed)) responseJson = parsed;
-    } catch {
-      responseJson = null;
-    }
-  }
-
-  const responseHeaders: Record<string, string> = {};
-  response.headers.forEach((value, key) => {
-    responseHeaders[key] = value;
-  });
-
-  return {
-    status: response.status,
-    headers: responseHeaders,
-    responseJson,
-    responseBody: responseText || null,
-  };
 }
 
-async function executeClientRequest(baseUrl: string, requestSpec: Record<string, unknown>): Promise<StepResult> {
-  const operationId = requestSpec.operationId as string | undefined;
-  if (!operationId) {
-    throw new Error(`request for ${requestSpec.method} ${requestSpec.path} is missing operationId`);
-  }
-
+async function executeRequest(
+  baseUrl: string,
+  requestSpec: Record<string, unknown>,
+  operationId: string | undefined,
+): Promise<StepResult> {
   const method = requestSpec.method as string;
   const path = requestSpec.path as string;
   const url = `${baseUrl.replace(/\/+$/, "")}${path}`;
@@ -241,29 +208,25 @@ async function executeClientRequest(baseUrl: string, requestSpec: Record<string,
     responseHeaders[key] = value;
   });
 
-  const binding = operationBinding(operationId);
-  const normalized = {
-    status: response.status,
-    headers: responseHeaders,
-    text: () => Promise.resolve(responseText),
-    json: async () => JSON.parse(responseText),
-  };
-
   let responseJson: Record<string, unknown> | null = null;
-  try {
-    const model = await parseClientResponse(normalized, binding);
-    if (model !== null && typeof model === "object") {
-      responseJson = model as Record<string, unknown>;
-    }
-  } catch {
-    if (responseText) {
-      try {
-        const parsed = JSON.parse(responseText);
-        if (isRecord(parsed)) responseJson = parsed;
-      } catch {
-        responseJson = null;
+  if (operationId) {
+    const binding = operationBinding(operationId);
+    const normalized = {
+      status: response.status,
+      headers: responseHeaders,
+      text: () => Promise.resolve(responseText),
+      json: async () => JSON.parse(responseText),
+    };
+    try {
+      const model = await parseClientResponse(normalized, binding);
+      if (model !== null && typeof model === "object") {
+        responseJson = model as Record<string, unknown>;
       }
+    } catch {
+      responseJson = parseJsonObject(responseText);
     }
+  } else {
+    responseJson = parseJsonObject(responseText);
   }
 
   return {
@@ -349,15 +312,17 @@ async function runCase(caseFile: string, contextFile: string): Promise<void> {
     const expectSpec = (step.expect as Record<string, unknown>) || {};
 
     const transport = (requestSpec.transport as string) || "client";
-    let result: StepResult;
-    if (transport === "raw") {
-      result = await executeRawRequest(baseUrl, requestSpec);
-    } else if (transport === "client") {
-      result = await executeClientRequest(baseUrl, requestSpec);
-    } else {
+    let operationId: string | undefined;
+    if (transport === "client") {
+      operationId = requestSpec.operationId as string | undefined;
+      if (!operationId) {
+        throw new Error(`request for ${requestSpec.method} ${requestSpec.path} is missing operationId`);
+      }
+    } else if (transport !== "raw") {
       throw new Error(`${stepId}: unsupported request transport '${transport}'`);
     }
 
+    const result = await executeRequest(baseUrl, requestSpec, operationId);
     applyCaptures(stepId, step, result, variables);
     assertStepExpectations(stepId, expectSpec, result, variables);
   }

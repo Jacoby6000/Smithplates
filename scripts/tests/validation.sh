@@ -28,6 +28,10 @@ expect_failure() {
 
 cat >bin/uv <<'EOF'
 #!/usr/bin/env bash
+case ${2:-} in
+  ruff) printf '%s\n' "$@" >>"ruff.$3" ;;
+  mypy) echo "$PYTHONPATH" >>mypy.paths ;;
+esac
 if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/$FAIL_CASE"* ]]; then
   echo "failed: $FAIL_STAGE" >&2
   exit 1
@@ -37,11 +41,18 @@ chmod +x bin/uv
 sql=templates/python/tests/sql-demo/expected
 http=templates/python/tests/http-demo
 mkdir -p "$sql/src/generated/demo" "$sql/test/demo"/{sqlite,postgres} "$http/expected/src"
+touch "$sql/src/generated/demo/shared model.py"
 touch "$sql/test/demo"/{sqlite,postgres}/test_demo_derived_sql.py
 touch "$http/expected/src/demo.py" "$http/test_demo.py"
 echo expected/src/demo.py >"$http/mypy-files.txt"
 
 "$python/run-linters.sh"
+printf '%s\n' "$work/$sql/src" "$work/$sql/src" "$work/$http/expected/src" | diff -u - "$python/mypy.paths"
+find "$work/templates" -name '*.py' | sort >python-files
+for stage in check format; do
+  [[ $(grep -cx ruff "$python/ruff.$stage") == 1 ]]
+  grep '\.py$' "$python/ruff.$stage" | sort | diff -u python-files -
+done
 export REAL_FIND
 REAL_FIND=$(command -v find)
 cat >bin/find <<'EOF'

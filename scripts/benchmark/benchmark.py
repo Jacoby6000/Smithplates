@@ -12,23 +12,22 @@ import platform
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
 
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from reference import MAVEN, PIN, ROOT, differences, manifest, pinned, save, sha
+
+
 TARGET = ROOT / "rust/target/benchmark"
-PIN = "e0093bbb6ce43dee8ef3a2d6eb9151bb0037e7e1"
 SQL = "smithplates.codegen.sql.smithy"
 MANUAL_MIGRATION_SHA = "5872592d98f35205b4a1b4a7e59e375600a4fb8165ee1de955f9a14f8bd43544"
 PETSTORE_SHA = "9796a77001b27f498cd0b7edfecaf3f1ff88d1783cbb1ff6931fc913a67586f0"
 MAVEN_MODELS_SHA = "92a80282d3b9f81aee34c7325ff05ab79c774fc753de204e8a2006be5b3fd2bd"
 SMITHY = (ROOT / "scripts/lib/smithy-version").read_text().strip()
-MAVEN = {
-    "dependencies": ["com.jacoby6000:smithplates-plugin:0.12.1"],
-    "repositories": [{"url": "https://repo.maven.apache.org/maven2"}],
-}
 CASES = {"http": {"http": "api"}, "sql": {"sql": "db"}, "combined": {"http": "api", "sql": "db"}}
 
 
@@ -36,17 +35,9 @@ def command(*args, cwd=ROOT):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
 
-def save(path, value):
-    path.write_text(json.dumps(value, indent=2) + "\n")
-
-
 def size(files):
     sizes = [path.stat().st_size for path in files if path.is_file()]
     return {"files": len(sizes), "bytes": sum(sizes)}
-
-
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def digest(value):
@@ -54,24 +45,18 @@ def digest(value):
 
 
 def inputs(run):
-    def pinned(name):
-        return subprocess.check_output(["git", "show", f"{PIN}:{name}"], cwd=ROOT)
-
     model = "example/petstore-smithy-spec/petstore"
-    for path in command("git", "ls-tree", "-r", "--name-only", PIN, model, "modules").splitlines():
-        if not path.endswith(".smithy"):
-            continue
-        if path.startswith(model + "/"):
-            dest = run / Path(path).relative_to(model)
-        elif "/src/main/resources/META-INF/smithy/" in path:
-            dest = run / "models" / Path(path).name
-        else:
-            continue
-        dest.parent.mkdir(exist_ok=True)
-        dest.write_bytes(pinned(path))
-    (run / "pyproject.toml").write_bytes(pinned("language-test-harnesses/python/pyproject.toml"))
-    template = json.loads(pinned("example/python/smithy-build.json.template"))
-    return template["plugins"]["smithplates"]["python"]
+    config = "example/python/smithy-build.json.template"
+    harness = "language-test-harnesses/python/pyproject.toml"
+    files = pinned(model, "modules", config, harness)
+    for name, data in files.items():
+        if name.endswith(".smithy"):
+            path = Path(name)
+            dest = run / "models" / path.name if name.startswith("modules/") else run / path.relative_to(model)
+            dest.parent.mkdir(exist_ok=True)
+            dest.write_bytes(data)
+    (run / "pyproject.toml").write_bytes(files[harness])
+    return json.loads(files[config])["plugins"]["smithplates"]["python"]
 
 
 def rss(pid):
@@ -185,10 +170,6 @@ def install_rust(archive, run, env):
     }
 
 
-def manifest(root):
-    return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}
-
-
 def release_policy(run, settings):
     pinned = manifest(run / "models")
     installed = manifest(run / "rust/models")
@@ -261,14 +242,6 @@ def sample(run, directory, case, target, settings, java, env, imports):
         save(directory / "manifest.json", files)
         result["output"]["sha256"] = sha(directory / "manifest.json")
     return result
-
-
-def differences(scala, rust):
-    return {
-        "missing": sorted(scala.keys() - rust.keys()),
-        "extra": sorted(rust.keys() - scala.keys()),
-        "changed": sorted(p for p in scala.keys() & rust.keys() if scala[p] != rust[p]),
-    }
 
 
 def normalize(directory):

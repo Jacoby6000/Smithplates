@@ -1,35 +1,27 @@
 use crate::{
-    execute::{self, Result, cargo, check, root},
+    execute::{self, Result, cargo, check, command, root},
     plan::{Action, Plan, Target},
     tools,
 };
-use std::process::{Command, ExitCode};
+use std::{
+    path::Path,
+    process::{Command, ExitCode},
+};
 
-fn command(program: &str) -> Command {
-    let mut cmd = Command::new(program);
-    cmd.current_dir(root());
-    cmd
-}
-
-fn regressions() -> Result {
+fn regressions(binary: &Path) -> Result {
     for suite in ["validation", "preparation", "docker-image-cache"] {
         check(command("bash").arg(format!("scripts/tests/{suite}.sh")))?;
     }
     check(command("python3").args(["-B", "scripts/benchmark/test_scale.py"]))?;
-    check(command("uv").args([
-        "run",
-        "--no-project",
-        "--with",
-        "ruff==0.15.16",
-        "python",
-        "-B",
-        "scripts/benchmark/test_benchmark.py",
-    ]))?;
-    let binary = root().join("rust/target/debug/smithplates");
+    check(
+        command("uv")
+            .args(["run", "--no-project", "--with", "ruff==0.15.16"])
+            .args(["python", "-B", "scripts/benchmark/test_benchmark.py"]),
+    )?;
     for script in ["upgrade.py", "test_upgrade.py"] {
         check(
             command("python3")
-                .env("SMITHPLATES_BIN", &binary)
+                .env("SMITHPLATES_BIN", binary)
                 .arg("-B")
                 .arg(format!("scripts/upgrade/{script}")),
         )?;
@@ -37,67 +29,35 @@ fn regressions() -> Result {
     Ok(())
 }
 
-fn java() -> Result {
+fn java(binary: &Path) -> Result {
     // The clean trait assembly test only passes PATH and a disposable HOME.
     let cli = root().join("rust/target/smithy-java");
+    let version = tools::smithy_version();
     check(
         command(&tools::coursier())
             .arg("bootstrap")
-            .arg(format!(
-                "software.amazon.smithy:smithy-cli:{}",
-                tools::smithy_version()
-            ))
-            .args([
-                "-M",
-                "software.amazon.smithy.cli.SmithyCli",
-                "--standalone",
-                "--force",
-                "-o",
-            ])
+            .arg(format!("software.amazon.smithy:smithy-cli:{version}"))
+            .args(["-M", "software.amazon.smithy.cli.SmithyCli"])
+            .args(["--standalone", "--force", "-o"])
             .arg(&cli),
     )?;
-    let host = |program| {
-        let mut cmd = command(program);
-        cmd.env("SMITHY_BIN", &cli).env("SMITHY", &cli).env(
-            "SMITHPLATES_BIN",
-            root().join("rust/target/debug/smithplates"),
-        );
-        cmd
+    let check_host = |cmd: &mut Command| {
+        check(
+            cmd.env("SMITHY_BIN", &cli)
+                .env("SMITHY", &cli)
+                .env("SMITHPLATES_BIN", binary),
+        )
     };
-    check(host("cargo").current_dir(root().join("rust")).args([
-        "test",
-        "--locked",
-        "--test",
-        "cli",
-        "--",
-        "--ignored",
-    ]))?;
-    check(host("cargo").current_dir(root().join("rust")).args([
-        "test",
-        "--locked",
-        "-p",
-        "smithplates-traits",
-        "--test",
-        "hosts",
-        "--",
-        "--ignored",
-        "--exact",
-        "clean_java",
-    ]))?;
-    check(&mut host("scripts/java/smoke.py"))?;
-    check(host("scripts/java/smoke.py").arg("--variants"))?;
-    check(&mut host("scripts/docs/check-docs.sh"))
-}
-
-fn distribution() -> Result {
-    let schema_test = || {
-        let mut cmd = command("uv");
-        cmd.args(["run", "--no-project", "--with", "jsonschema==4.26.0"]);
-        cmd
-    };
-    check(schema_test().arg("scripts/distribution/test_manifest.py"))?;
-    check(schema_test().args(["scripts/distribution/package.py", "--verify", "--manifest"]))?;
-    check(&mut command("scripts/distribution/check-fixtures.sh"))
+    check_host(cargo().args(["test", "--locked", "--test", "cli", "--", "--ignored"]))?;
+    check_host(
+        cargo()
+            .args(["test", "--locked", "-p", "smithplates-traits"])
+            .args(["--test", "hosts"])
+            .args(["--", "--ignored", "--exact", "clean_java"]),
+    )?;
+    check_host(&mut command("scripts/java/smoke.py"))?;
+    check_host(command("scripts/java/smoke.py").arg("--variants"))?;
+    check_host(&mut command("scripts/docs/check-docs.sh"))
 }
 
 fn petstore() -> Result {
@@ -133,25 +93,18 @@ fn petstore() -> Result {
 }
 
 pub fn run() -> Result {
-    let manifest = "--manifest-path=xtask/Cargo.toml";
-    cargo(&["fmt", manifest, "--check"])?;
-    cargo(&[
-        "clippy",
-        manifest,
-        "--all-targets",
-        "--locked",
-        "--",
-        "-D",
-        "warnings",
-    ])?;
-    cargo(&["test", manifest, "--locked"])?;
     let actions = [Action::Lint, Action::Test];
+    for action in actions {
+        execute::check_workspace(action, Some("--manifest-path=xtask/Cargo.toml"))?;
+    }
     execute::run(&Plan::validation(Target::Generator, &actions), None)?;
-    cargo(&["run", "--locked", "-p", "smithplates", "--example", "embed"])?;
+    check(cargo().args(["run", "--locked", "-p", "smithplates", "--example", "embed"]))?;
     execute::run(&Plan::validation(Target::Templates, &actions), None)?;
-    cargo(&["test", "--locked", "--test", "embedding", "--", "--ignored"])?;
-    regressions()?;
-    java()?;
-    distribution()?;
+    check(cargo().args(["test", "--locked", "--test", "embedding", "--", "--ignored"]))?;
+    let binary = root().join("rust/target/debug/smithplates");
+    regressions(&binary)?;
+    java(&binary)?;
+    check(&mut command("scripts/distribution/verify-linux.sh"))?;
+    check(&mut command("scripts/distribution/check-fixtures.sh"))?;
     petstore()
 }
