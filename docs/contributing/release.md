@@ -1,9 +1,10 @@
 # Review a Rust release candidate
 
 Record the reviewed commit SHA, version, target, workflow URLs and archive
-hashes with the reports below. A green
-[generator workflow](../../.github/workflows/rust-generator.yml) does not
-run the paired Petstore benchmark or the upgrade and rollback drill.
+hashes with the reports below. The [generator workflow](../../.github/workflows/rust-generator.yml)
+tests benchmark eligibility rules and rehearses upgrade and rollback with
+the debug executable. Run both checks against the verified candidate
+archive before tagging.
 
 ## Before tagging
 
@@ -17,27 +18,37 @@ run the paired Petstore benchmark or the upgrade and rollback drill.
 3. [Build and verify the distribution](rust-distribution.md) on the reviewed
    branch. Check the installed CLI against the fixtures. Keep the verified
    archive for the next two checks.
-4. Compare [generation time, memory and installed size](rust-benchmark.md)
-   on equivalent inputs. Review the manifests before the timings.
+4. Run the [paired Petstore benchmark](rust-benchmark.md) with the archive.
+   Check the [import policy](rust-benchmark.md#which-imports-qualify),
+   including the pinned exception for the unused `sqlManualMigration`
+   extension. Require `eligible: true` for HTTP, SQL and combined builds
+   before comparing timings. Inspect any output or diagnostic differences.
 5. Run the [Petstore upgrade and rollback](rust-upgrade.md) with that
-   archive's executable and the matching checkout. Require application
-   tests, the reviewed override and raw rollback equality.
+   archive's executable and the matching checkout. Require the application
+   tests and all [107 formatted files with 27 reviewed changes](rust-upgrade.md#reviewed-files),
+   including the custom initializer. Rollback must restore every original
+   file byte for byte before formatting.
+6. Check the catalog's default branch, `main`. Require passing trusted
+   validation, an active registration workflow and enabled issue intake
+   for registration requests. Record the catalog commit and validation run.
 
-**Stop** on a missing check, unexpected difference or failing test. The
-paired benchmark requires the original trait bytes; the upgrade drill
-allows only one changed initializer. Neither script accepts all current
-changes. Resolve the comparison gaps before tagging. Historical results,
-Scala-only runs and native smoke tests cannot clear these checks.
+**Stop** on missing evidence, an ineligible benchmark case, an unexpected
+difference or a failing test. Historical results, Scala-only runs and
+native smoke tests cannot clear these checks.
 
 ## Tag and publish
 
-After approval, a release maintainer follows the
-[protected tag and artifact checks](rust-distribution.md#start-a-build).
-Verify the **tag run**, not a branch build. The read-only
-[distribution workflow](../../.github/workflows/rust-distribution.yml)
-uploads an Actions artifact. Manually attach only the CLI and source
-archives and their checksum files to the GitHub release. Verify the public
-downloads against the same run. Stop on a mismatch. Never move a release tag.
+Keep `SMITHPLATES_RELEASES_ENABLED` disabled and do not create a tag while
+any check is outstanding.
+After candidate approval, confirm [repository enrollment](rust-distribution.md#enroll-the-repository)
+and authorize the [protected tag](rust-distribution.md#start-a-build)
+separately. Use the original **tag run** for both
+[environment approvals](rust-distribution.md#approve-publication-and-registration):
+verify the package before approving draft creation and publication. Check
+the immutable release against the `publish` job summary and verify all 11
+public assets before requesting catalog review. If a draft remains or any
+check fails, [stop and investigate](rust-distribution.md#recover-from-a-failure)
+without rerunning the workflow. Never move a release tag.
 
 ## Maven Central
 

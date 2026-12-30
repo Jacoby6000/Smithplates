@@ -8,11 +8,13 @@ produce different evidence:
 | --- | --- |
 | [Native package dry run](../../.github/workflows/rust-native.yml) | Linux ARM64, both macOS architectures and Windows x64 smoke tests. No downloads. |
 | [Rust generator](../../.github/workflows/rust-generator.yml) | Linux x86-64 smoke test, fixture and example checks; preview archives and checksums in `smithplates-linux-x86_64-<commit SHA>`. |
-| [Rust distribution](../../.github/workflows/rust-distribution.yml) | Archives, checksums, standalone executable, five IDLs, inventory and dry-run manifest in `smithplates-X.Y.Z-linux-x86_64-<commit SHA>`. |
+| [Rust distribution](../../.github/workflows/rust-distribution.yml) | Archives, checksums, standalone executable, five IDLs, inventory and manifest in `smithplates-X.Y.Z-linux-x86_64-<commit SHA>`. |
 
-Both upload jobs run the native smoke test during `--verify` on the bytes
-they package. Only `x86_64-unknown-linux-gnu` gets the full offline and
-reproducibility checks. Neither job publishes releases or crates.
+The generator and distribution jobs run the native smoke test during `--verify`
+on the bytes they package. Only `x86_64-unknown-linux-gnu` gets the full offline and
+reproducibility checks. Publication and catalog review require a
+[protected tag and separate approvals](#approve-publication-and-registration).
+No workflow publishes crates.
 
 ## Native package dry runs
 
@@ -120,7 +122,7 @@ step, not just the presence of archives left by earlier runs:
 
 For new bundled output, update `BUNDLED_LANGUAGES` in
 [assets.py](../../scripts/distribution/assets.py), the
-[discovery metadata](#inspect-the-dry-run-manifest)
+[discovery metadata](#inspect-the-executable-manifest)
 and manifest tests together. The source archive uses the same list.
 
 ### Extended checks
@@ -134,30 +136,56 @@ settings, consumer templates, stdin and output, but no network or toolchain.
 The host formats and compares the files. Inspect the printed `Report:`
 directory for failing fixtures. `cargo xtask ci` runs this check after packaging.
 
+## Enroll the repository
+
+Before setting `SMITHPLATES_RELEASES_ENABLED` to `true` or creating a
+`rust-vX.Y.Z` tag, complete the [release checks](release.md#before-tagging)
+and the steps below. Check for inherited organization variables.
+
+1. Confirm with registry maintainers that trusted validation and registration
+   workflows are active on the catalog's default branch, `main`. Require
+   passing validation for the current `main` commit and verify that issue
+   intake for registration requests is enabled. Record the commit and
+   validation run. Stop if either workflow is still a template.
+2. Confirm the public, non-fork `Smithplates/Smithplates` on GitHub.com
+   (repository ID `1259949268`, owner ID `375451887`). Review both action
+   pins in `rust-distribution.yml` together. Keep them on the same reviewed
+   implementation commit.
+3. Enable immutable releases and protect `main`. Restrict `rust-v*` tag
+   creation to release maintainers. Use a separate ruleset to block updates
+   and deletions without bypass.
+4. Create the `plugin-release` and `registry-request` environments. Restrict
+   each to `rust-v*` tags, require independent reviewers, prevent self-review
+   and disallow bypass. Store `REGISTRY_ISSUE_TOKEN` only in `registry-request`.
+   Scope this fine-grained token to the registry repository with **Issues: write**.
+
 ## Start a build
 
 - **Rehearsal:** once the workflow is on the default branch, choose
   **Actions → Rust distribution → Run workflow** and select the reviewed
-  branch. No tag or publication is necessary.
-- **Release:** complete [pre-tag review](release.md#before-tagging) first.
-  Confirm an active `rust-v*` ruleset restricts creation to release
-  maintainers and blocks updates and deletions. Check that
-  `rust/generator/Cargo.toml` and `rust/traits/Cargo.toml` declare the same
-  numeric `X.Y.Z`. A release maintainer creates an annotated `rust-vX.Y.Z`
-  tag on the approved commit and pushes **only that tag**. For example,
+  branch. Every manual run stops at the build evidence, even on a tag.
+- **Release:** complete [pre-tag review](release.md#before-tagging) and
+  [enrollment](#enroll-the-repository). Check that `rust/generator/Cargo.toml`
+  and `rust/traits/Cargo.toml` declare the same numeric `X.Y.Z`. With approval,
+  set the repository variable `SMITHPLATES_RELEASES_ENABLED` to `true`.
+  Confirm the approved commit appears in the first-parent history of `main`.
+  A release maintainer creates an annotated `rust-vX.Y.Z` tag on that
+  commit and pushes **only that tag**. For example,
   `rust-v0.1.0` requires `0.1.0`. Reserve `vX.Y.Z` for Maven releases through
   [v0.12.1](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1).
 
 The workflow checks the checkout against the event commit, then checks
 protection and exact version on tag runs, including manual runs on tags.
-If the ref, protection or version is wrong, stop. Do not replace a tag.
+Push runs serialize by tag. Only the first attempt of a new protected
+tag push can publish or request registration.
 
 ## Download and verify
 
-1. Open the successful **Rust distribution** run. Match repository, ref
-   and full commit SHA to the approved revision. Sign in and download its
-   versioned artifact before it expires. Extract the ZIP into an empty
-   `download/` directory. Do not run its contents yet.
+1. Open the **Rust distribution** run after `package` succeeds. Match
+   repository, ref and full commit SHA to the approved revision. Sign in
+   and download `smithplates-X.Y.Z-linux-x86_64-<commit SHA>` before it
+   expires. Extract the ZIP into an empty `download/` directory. Do not run
+   its contents yet.
 2. In that directory, substitute the release version:
 
    ```sh
@@ -177,8 +205,8 @@ If the ref, protection or version is wrong, stop. Do not replace a tag.
 ### Verify standalone files
 
 Use `dist` from the [local build](#check-the-build) or the
-[verified download](#download-and-verify). Only the **Rust distribution**
-ZIP includes the loose files. From the trusted checkout of the same commit,
+[verified download](#download-and-verify). Use the build evidence ZIP for
+its inventory. From the trusted checkout of the same commit,
 check the version, target, filenames, sizes and SHA-256 digests. Replace
 `0.1.0` with the version in both crate manifests:
 
@@ -215,7 +243,7 @@ cp "$dist/smithplates.codegen.http.client-bindings.smithy" \
 Expect `smithplates 0.1.0` for this version. Use the notices from the
 matching binary archive for redistribution.
 
-### Inspect the dry-run manifest
+### Inspect the executable manifest
 
 `rusty-smithy.json` describes a command, not permission to execute it.
 Each `asset` has a `sha256`; `smithplates-assets.json` records byte sizes.
@@ -237,17 +265,62 @@ Replace each placeholder with one argument. Run the verified executable
 without a shell in an empty output directory. Set `SMITHY_ROOT_DIR` to
 the project root, send projected JSON on stdin and check stderr and exit status.
 
-## Publish manually
+## Approve publication and registration
 
-Confirm the protected tag still points to the reviewed commit. In
-**Releases → Draft a new release**, select that existing tag. Attach exactly
-four unchanged files from the verified tag run:
+Both jobs use fresh runners in the original tag workflow. Neither checks
+out the repository or runs the packaged executable.
 
-- `smithplates-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`
-- `smithplates-X.Y.Z-src.tar.gz` and its `.sha256`
+1. **`plugin-release`:** confirm the live tag resolves to the approved
+   commit. [Verify the tag run](#download-and-verify), including the
+   [standalone files and manifest](#verify-standalone-files). Extract
+   `smithplates-X.Y.Z-publication-<commit SHA>` into an empty `publication/`
+   directory. Require exactly 11 files at its root:
+   - `smithplates-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`
+   - `smithplates-X.Y.Z-src.tar.gz` and its `.sha256`
+   - `smithplates-x86_64-unknown-linux-gnu`, the five declared `.smithy`
+     files and `rusty-smithy.json`
 
-GitHub's automatic source downloads lack the assembled workspace. Do not
-substitute them or publish the standalone files, inventory or dry-run
-manifest. Record commit SHA, run URL and archive hashes in the notes.
-Review the draft before publication. Download the four published files
-into a fresh directory and repeat the archive checks against the tag run.
+   Compare with the build evidence from the parent of `download/`:
+
+   ```sh
+   test ! -e publication/smithplates-assets.json
+   diff -r --exclude=smithplates-assets.json download/ publication/
+   ```
+
+   Require both checks to pass before approving. The publisher downloads
+   the publication artifact by ID and verifies it. With `contents: write`,
+   it creates a draft release, uploads all 11 files and verifies each
+   upload against the artifact. The inventory stays in the build evidence.
+   Only then does it publish that same release ID. It confirms the release
+   is immutable, compares all 11 public files byte for byte and writes the
+   release ID, publication time and SHA-256 of `rusty-smithy.json` to the
+   `publish` job summary.
+2. **`registry-request`:** confirm the tag and release immutability. Compare
+   the public release ID, publication time and manifest SHA-256 with the
+   `publish` job summary. Download the 11 uploaded assets into an empty
+   `public/` directory. Exclude GitHub's automatic source downloads;
+   they lack the assembled workspace. Require
+   `diff -r publication/ public/` to pass before approving. The job has
+   `contents: read` and rechecks the public release using `release-id`,
+   `published-at` and `manifest-sha256` from the publisher. Only the issue
+   request uses `REGISTRY_ISSUE_TOKEN`. Catalog inclusion requires independent
+   approval.
+
+Record the run URL, commit, hashes, release URL and review issue. Reset
+`SMITHPLATES_RELEASES_ENABLED` to `false` after the run.
+
+### Recover from a failure
+
+Stop on missing evidence, a mismatch or an ambiguous result. Reject pending
+approvals and set `SMITHPLATES_RELEASES_ENABLED` to `false`. Retain the logs
+and artifacts. Inspect the live tag and release state before taking action.
+Never move the tag or replace assets. Do not rerun or dispatch the workflow:
+neither can resume the protected jobs.
+
+- **Draft remains:** leave it unpublished. Record its ID and compare the
+  uploaded files with the original publication artifact. Have release
+  maintainers review the failure and decide how to resolve the draft.
+- **Release is public:** confirm its ID, immutability and all 11 files.
+  Check existing review issues and reconcile the verified release with
+  registry maintainers before any manual request. For a bad release, review
+  a corrected version and obtain fresh approvals for a new tag.

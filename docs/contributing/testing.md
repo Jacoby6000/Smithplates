@@ -155,7 +155,7 @@ its own fixtures. Use separate checkouts to run them concurrently.
 
 | Command | Checks |
 | --- | --- |
-| `cargo xtask ci workspace` | Task runner, generator, embedding example and ignored projection comparison. Script regressions, benchmark eligibility, [upgrade and rollback](rust-upgrade.md) including forced failure. Java CLI, clean trait assembly, [both matrices](rust-java.md) and five guides. Requires the three history pins above. |
+| `cargo xtask ci workspace` | Task runner, generator, embedding example and ignored projection comparison. Script regressions, tests of benchmark eligibility rules and [upgrade and rollback](rust-upgrade.md) with the debug executable, including forced failure. Java CLI, clean trait assembly, [both matrices](rust-java.md) and five guides. Requires the three history pins above. |
 | `cargo xtask ci templates` | Compare all fixtures with the checkout CLI and run all five fresh harnesses on that report. |
 | `cargo xtask ci distribution` | Verify the manifest, two clean builds, offline consumer and installation. Replay every projection with the extracted CLI. Rebuild Petstore with the verified executable, run all three clients, audit references and reject changed or untracked example files. |
 
