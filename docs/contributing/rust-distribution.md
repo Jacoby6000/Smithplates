@@ -31,9 +31,14 @@ repository also run smoke tests on the other four
 if they change any of these paths:
 
 - `.github/workflows/rust-native.yml` or `.github/workflows/rust-distribution.yml`
-- `LICENSE` or `scripts/distribution/**`
+- `LICENSE` or `scripts/distribution/**` except the Linux-only checks listed below
 - `rust/**` except `rust/xtask/**`, `rust/generator/tests/**` and `rust/traits/tests/**`
 - `templates/*/base_config.json` or `templates/*/src/**`
+
+Changes confined to `check-fixtures.sh`, `verify-linux.sh`, `test-offline.sh`,
+`consumer.rs`, `manifest.py`, `test_manifest.py`, `schemas/v1/common.schema.json`
+or `schemas/v1/release.schema.json` under `scripts/distribution/` run only the
+generator job. New files there trigger all five targets by default.
 
 The host tuple and runner architecture must agree.
 

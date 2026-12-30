@@ -8,20 +8,15 @@ export PYTHONUNBUFFERED=1
 
 ensure_example_env
 
-echo "==> example/python pytest (generated output sync)"
-uv run pytest tests/test_codegen_sync.py
+for module in tests/test_codegen_sync.py tests/test_api.py tests/test_websocket.py; do
+  echo "==> example/python pytest $module"
+  uv run pytest "$module"
+done
 
-echo "==> example/python pytest (API smoke)"
-uv run pytest tests/test_api.py
-
-echo "==> example/python pytest (websocket smoke)"
-uv run pytest tests/test_websocket.py
-
-echo "==> example/python pytest (sqlite integration)"
-uv run pytest tests/petstore/db/sqlite -m "integration and sqlite"
-
-echo "==> example/python pytest (postgres integration)"
-uv run pytest tests/petstore/db/postgres -m "integration and postgres"
+for backend in sqlite postgres; do
+  echo "==> example/python pytest ($backend integration)"
+  uv run pytest "tests/petstore/db/$backend" -m "integration and $backend"
+done
 
 echo "==> example/python shared HTTP reference tests (Smithplates client)"
 "${REPO_ROOT}/example/tests/run-tests.sh" python python

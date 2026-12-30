@@ -16,7 +16,7 @@ import tempfile
 import variants
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "parity"))
-from compare import COLLISION, compare, formatters, tree
+from compare import COLLISION, Formatters, compare, tree
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,18 +52,7 @@ def run(command, log, *, cwd=ROOT, stdin=None, env=None):
     return result.returncode
 
 
-def normalize(language, output, case):
-    harness = ROOT / "language-test-harnesses" / language
-    env = dict(
-        os.environ, UV_PROJECT_ENVIRONMENT=str(TARGET / "venv"), RUFF_CACHE_DIR=str(TARGET / "ruff")
-    )
-    for name, command in formatters(language, output):
-        log = case / f"{name}.log"
-        if run(command, log, cwd=harness, env=env):
-            raise ValueError(f"Formatter failed; see {log.name}")
-
-
-def check(key, case, smithy, binary, invalid, reviewed, *, variant=False):
+def check(key, case, smithy, binary, invalid, reviewed, formatters, *, variant=False):
     language, name = key.split("/")
     fixture = ROOT / "templates" / language / "tests" / name
     inputs = fixture / "smithy"
@@ -154,7 +143,7 @@ def check(key, case, smithy, binary, invalid, reviewed, *, variant=False):
         return "PASS", f"{count} files; {detail}"
     formatted = case / "formatted"
     shutil.copytree(generated, formatted)
-    normalize(language, formatted, case)
+    formatters.normalize(language, formatted, case, separate_logs=True)
     count = compare(fixture.relative_to(ROOT) / "expected", formatted, case / "golden.diff", reviewed)
     return "PASS", f"{count} files"
 
@@ -203,6 +192,7 @@ def main():
             ["python3", "scripts/parity/strict-httpx.py", reviewed], check=True
         )
     counts = collections.Counter()
+    formatters = Formatters(UV_PROJECT_ENVIRONMENT=str(TARGET / "venv"), RUFF_CACHE_DIR=str(TARGET / "ruff"))
     for key in keys:
         if not any(fnmatch.fnmatchcase(key, pattern) for pattern in args.patterns):
             continue
@@ -216,6 +206,7 @@ def main():
                 str(Path(binary).absolute()),
                 invalid,
                 reviewed,
+                formatters,
                 variant=args.variants,
             )
         except (

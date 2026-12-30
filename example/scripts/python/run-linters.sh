@@ -28,15 +28,13 @@ uv run --group dev ruff check --config pyproject.toml "${python_files[@]}"
 echo "==> example/python ruff format --check (hand-written)"
 uv run --group dev ruff format --check --config pyproject.toml "${format_files[@]}"
 
+mypy_targets=()
 for target in src/server tests/test_api.py tests/test_websocket.py tests/petstore/db/sqlite; do
-  [[ -e $target ]] || continue
-  echo "==> example/python mypy $target"
-  uv run --group dev mypy --explicit-package-bases "$target"
+  [[ -e $target ]] && mypy_targets+=("$target")
 done
-
 shopt -s nullglob
-postgres_tests=(tests/petstore/db/postgres/test_*.py)
-if (( ${#postgres_tests[@]} )); then
-  echo "==> example/python mypy tests/petstore/db/postgres (derived SQL)"
-  uv run --group dev mypy --explicit-package-bases "${postgres_tests[@]}"
+mypy_targets+=(tests/petstore/db/postgres/test_*.py)
+if (( ${#mypy_targets[@]} )); then
+  echo "==> example/python mypy ${mypy_targets[*]}"
+  uv run --group dev mypy --explicit-package-bases "${mypy_targets[@]}"
 fi
