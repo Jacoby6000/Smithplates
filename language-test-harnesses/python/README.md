@@ -38,8 +38,9 @@ or another case's modules.
 ```
 
 This checks existing fixtures without regenerating. [Common helpers](lib/common.sh)
-isolate imports per case. Ruff checks lint and formatting; mypy uses
-`--strict --explicit-package-bases` and the [harness configuration](pyproject.toml).
+isolate imports per case and dialect for `mypy --strict --explicit-package-bases`.
+Ruff then runs one lint check and one format check over the selected files.
+Both tools use the [harness configuration](pyproject.toml).
 SQL checks include applicable dialect and case stubs on `MYPYPATH`. For
 HTTP, Ruff checks generated source and root tests; `mypy-files.txt` lists
 the files to type-check relative to the case directory.

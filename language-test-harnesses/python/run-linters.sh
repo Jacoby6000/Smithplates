@@ -4,24 +4,40 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
 ensure_uv_env
+config="$HARNESS_DIR/pyproject.toml"
+declare -A ruff_files=()
 
-run_linters() {
-  local label=$1 files=$2 http_dir=${3:-} path
-  local config="$HARNESS_DIR/pyproject.toml"
+collect_sql_files() {
+  local case_dir=$1 impl=$2 root=$3 test_dir=$4 dir
+  for dir in "$root/models" "$root/$impl"; do
+    [[ -d $dir ]] || continue
+    find "$dir" -name '*.py' -type f || return 1
+  done
+  find "$root" -maxdepth 1 -name '*.py' -type f || return 1
+  find "$test_dir" "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f
+}
+
+lint_case() {
+  local case_dir=$1 impl=${2:-http} files path
+  local label="${case_dir##*/} / $impl"
   local -a python_files mypy_files=()
+  if [[ $impl == http ]]; then
+    files=$(find "$case_dir/expected/src" -name '*.py' -type f) || return 1
+  else
+    files=$(collect_sql_files "$@") || return 1
+  fi
   if [[ -z $files ]]; then
     echo "no Python files to lint for ${label}" >&2
     return 1
   fi
 
   mapfile -t python_files <<< "$files" || return 1
-  if [[ -n $http_dir ]]; then
-    python_files+=("$http_dir"/test_*.py)
+  if [[ $impl == http ]]; then
+    python_files+=("$case_dir"/test_*.py)
     while IFS= read -r path || [[ -n $path ]]; do
-      if [[ $path =~ [^[:space:]] ]]; then
-        mypy_files+=("$http_dir/$path")
-      fi
-    done < "$http_dir/mypy-files.txt" || return 1
+      [[ $path =~ [^[:space:]] ]] || continue
+      mypy_files+=("$case_dir/$path")
+    done < "$case_dir/mypy-files.txt" || return 1
     if (( ${#mypy_files[@]} == 0 )); then
       echo "no mypy files for $label" >&2
       return 1
@@ -30,36 +46,17 @@ run_linters() {
     mypy_files=("${python_files[@]}")
   fi
 
-  echo "==> ${label} ruff check"
-  uv run ruff check --config "$config" "${python_files[@]}" || return 1
-  echo "==> ${label} ruff format --check"
-  uv run ruff format --check --config "$config" "${python_files[@]}" || return 1
-  echo "==> ${label} mypy"
-  uv run mypy --strict --explicit-package-bases --config-file "$config" "${mypy_files[@]}" || return 1
-}
-
-collect_sql_files() {
-  local case_dir=$1 impl=$2 root=$3 test_dir=$4 dir
-  for dir in "$root/models" "$root/$impl"; do
-    if [[ -d $dir ]]; then
-      find "$dir" -name '*.py' -type f || return 1
-    fi
+  for path in "${python_files[@]}"; do
+    ruff_files["$path"]=1
   done
-  find "$root" -maxdepth 1 -name '*.py' -type f || return 1
-  find "$test_dir" "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f
+  echo "==> ${label} mypy"
+  uv run mypy --strict --explicit-package-bases --config-file "$config" "${mypy_files[@]}"
 }
 
-run_variant_linters() {
-  local case_dir=$1 impl=$2 files
-  files=$(collect_sql_files "$@") || return 1
-  run_linters "${case_dir##*/} / $impl" "$files"
-}
+foreach_python_variant lint_case
+foreach_python_http_case lint_case
 
-run_http_case_linters() {
-  local case_dir=$1 files
-  files=$(find "$case_dir/expected/src" -name '*.py' -type f) || return 1
-  run_linters "${case_dir##*/} / http" "$files" "$case_dir"
-}
-
-foreach_python_variant run_variant_linters
-foreach_python_http_case run_http_case_linters
+echo "==> Python fixtures ruff check"
+uv run ruff check --config "$config" "${!ruff_files[@]}"
+echo "==> Python fixtures ruff format --check"
+uv run ruff format --check --config "$config" "${!ruff_files[@]}"
