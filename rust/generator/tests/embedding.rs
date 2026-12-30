@@ -485,13 +485,22 @@ fn source_edits_are_checked_before_returning_artifacts() {
         json!([template(),{"type":"static","id":"bytes","artifactKind":"test","filePath":"data","copyToPath":"data"}]),
     );
     fs::write(root.join("views/data"), [255, 0, 127]).unwrap();
-    fs::write(root.join("views/api.txt"),"{{ service.name }}:{% for op in operations %}{{ op.name }}{% endfor %}{% include \"part.txt\" %}").unwrap();
+    fs::write(
+        root.join("views/api.txt"),
+        concat!(
+            "{{ service.name }}:{% for op in operations %}{{ op.name }}{% endfor %}",
+            "{% include \"nested.txt\" %}{% include \"nested.txt\" %}",
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("views/nested.txt"), "{% include \"part.txt\" %}").unwrap();
     let part = root.join("views/part.txt");
     fs::write(&part, "!").unwrap();
-    let run = || generate(&model(), &config(), root);
+    let generator = smithplates::Generator::new(&config(), root).unwrap();
+    let run = || generator.generate(&model());
     let result = run().unwrap();
     let path = Path::new("src/inventory/items.txt");
-    assert_eq!(result.artifacts[path], b"Inventory:FindItem!");
+    assert_eq!(result.artifacts[path], b"Inventory:FindItem!!");
     assert_eq!(result.artifacts[Path::new("tests/data")], [255, 0, 127]);
     fs::write(&part, "{% if false %}{{ service.unknown }}{% endif %}").unwrap();
     let error = run().unwrap_err().to_string();
@@ -499,8 +508,17 @@ fn source_edits_are_checked_before_returning_artifacts() {
         error.contains("part.txt") && error.contains("unknown"),
         "{error}"
     );
+    fs::remove_file(&part).unwrap();
+    assert!(run().unwrap_err().message.contains("part.txt"));
+    fs::write(&part, "{% include \"nested.txt\" %}").unwrap();
+    assert!(
+        run()
+            .unwrap_err()
+            .message
+            .contains("include cycle at nested.txt")
+    );
     fs::write(&part, "?").unwrap();
-    assert_eq!(run().unwrap().artifacts[path], b"Inventory:FindItem?");
+    assert_eq!(run().unwrap().artifacts[path], b"Inventory:FindItem??");
     assert!(!root.join("src").exists());
 }
 
