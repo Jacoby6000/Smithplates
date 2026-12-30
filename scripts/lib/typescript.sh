@@ -12,17 +12,18 @@ ensure_typescript_dependencies() (
 run_typescript_fixtures() {
   local project="$1/example/typescript" fixtures="$1/templates/typescript/tests"
   local task=$2 config dir label found=0
-  shopt -s nullglob
-  local -a configs=("$fixtures"/*/tsconfig.json) tests
-  if [[ $task == lint && ${#configs[@]} == 0 ]]; then
-    echo "error: no TypeScript fixtures found under $fixtures/*/tsconfig.json" >&2
-    return 1
+  local -a tests
+  local missing="no TypeScript fixtures found under $fixtures/*/tsconfig.json"
+  if [[ $task == test ]]; then
+    ensure_typescript_dependencies "$project" || return
+    missing="no TypeScript tests found alongside tsconfig.json under $fixtures"
   fi
-  ensure_typescript_dependencies "$project" || return
-  for config in "${configs[@]}"; do
+  shopt -s nullglob
+  for config in "$fixtures"/*/tsconfig.json; do
     dir=${config%/*}
     label="==> ${dir##*/} / typescript"
     if [[ $task == lint ]]; then
+      (( found )) || ensure_typescript_dependencies "$project" || return
       echo "$label tsc --noEmit"
       "$project/node_modules/.bin/tsc" --noEmit --project "$config" || return
     else
@@ -34,7 +35,7 @@ run_typescript_fixtures() {
     found=1
   done
   if (( ! found )); then
-    echo "error: no TypeScript tests found alongside tsconfig.json under $fixtures" >&2
+    echo "error: $missing" >&2
     return 1
   fi
 }
