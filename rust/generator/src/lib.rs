@@ -26,6 +26,7 @@ mod ts_models;
 mod deck;
 pub mod model;
 pub mod neutral;
+pub mod providers;
 pub mod settings;
 pub mod strategy;
 mod resources {
@@ -78,7 +79,7 @@ impl Generator {
     }
 
     pub fn generate(&self, projection: &Value) -> Result<Generation, Diagnostic> {
-        self.plan(projection, None)
+        self.plan(projection, None, |_| Ok(()))
     }
 
     /// An incremental migration can intentionally produce no artifacts.
@@ -90,7 +91,7 @@ impl Generator {
     /// The source may still contain errors. No template is evaluated.
     pub fn inspect(&self, projection: &Value, path: &str) -> Result<Value, Diagnostic> {
         let mut contexts = vec![];
-        self.plan(projection, Some((path, &mut contexts)))?;
+        self.plan(projection, Some((path, &mut contexts)), |_| Ok(()))?;
         if contexts.is_empty() {
             return Err(Diagnostic {
                 stage: "inspection",
@@ -104,12 +105,13 @@ impl Generator {
         &self,
         projection: &Value,
         inspect: planner::Inspection<'_>,
+        include: impl FnOnce(&mut Generation) -> Result<(), String>,
     ) -> Result<Generation, Diagnostic> {
         let model = model::normalize(projection).map_err(|message| Diagnostic {
             stage: "model",
             message,
         })?;
-        planner::generate(&model, &self.settings, &self.root, inspect).map_err(|message| {
+        planner::generate(&model, &self.settings, &self.root, inspect, include).map_err(|message| {
             Diagnostic {
                 stage: "generation",
                 message,

@@ -435,6 +435,26 @@ fn host_owns_manifest_and_recovers_after_failure() {
 }
 
 #[test]
+fn providers_validate_projections_and_combined_path_spellings() {
+    let settings = json!({"providers":{"http":{"output":"extra","settings":{}}}});
+    let generator = smithplates::providers::Composition::new(&settings, Path::new(".")).unwrap();
+    let invalid = generator.generate(&Value::Null, |_| {
+        panic!("invalid projection reached provider")
+    });
+    assert!(invalid.unwrap_err().contains("Smithy 2.0"));
+    let result = generator.generate(&model(), |_| {
+        Ok(vec![("Src/a".into(), vec![]), ("src/b".into(), vec![])])
+    });
+    assert!(result.unwrap_err().contains("path collision"));
+    let output = generator
+        .generate(&model(), |_| {
+            Ok(vec![("src/a".into(), vec![1]), ("src/a".into(), vec![1])])
+        })
+        .unwrap();
+    assert_eq!(output.artifacts.len(), 1);
+}
+
+#[test]
 fn customer_language_uses_its_own_strategy() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -451,6 +471,17 @@ fn customer_language_uses_its_own_strategy() {
     settings["custom"] = settings.as_object_mut().unwrap().remove("python").unwrap();
     let out = generate(&model(), &settings, root).unwrap();
     assert_eq!(out.artifacts[Path::new("src/inventory.custom")], b"sample");
+    for key in ["HTTP", "http"] {
+        let legacy =
+            json!({"providers":{"enableExternalTemplates":true,key:settings["custom"]["http"]}});
+        let composition = smithplates::providers::Composition::new(&legacy, root).unwrap();
+        assert_eq!(
+            composition
+                .generate(&model(), |_| panic!("expected a custom language"))
+                .unwrap(),
+            out
+        );
+    }
     let mut java = json!({"java":settings["custom"]});
     assert_eq!(generate(&model(), &java, root).unwrap(), out);
     let custom_java = json!({"Java":settings["custom"]});

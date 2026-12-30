@@ -31,6 +31,7 @@ fn command(cwd: &Path) -> Command {
         "SMITHY_ROOT_DIR",
         "SMITHY_PLUGIN_DIR",
         "SMITHY_INCLUDES_PRELUDE",
+        "SMITHY_PROVIDER_OUTPUTS",
     ] {
         command.env_remove(key);
     }
@@ -87,6 +88,138 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         }
     }
     result
+}
+
+#[test]
+fn combines_provider_files_with_bundled_targets_before_publication() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let incoming = root.join("incoming");
+    fs::create_dir_all(incoming.join("codec/src")).unwrap();
+    fs::create_dir_all(incoming.join("report")).unwrap();
+    fs::write(incoming.join("codec/src/bytes"), [0xff, 0, 12]).unwrap();
+    fs::write(incoming.join("report/count"), b"1").unwrap();
+    let providers = json!({
+        "codec": {"output":"wire","settings":{"root":"catalog#Item"}},
+        "report": {"output":"stats","settings":{}}
+    });
+    let generate = |config: &Value| {
+        fs::write(root.join("settings.json"), config.to_string()).unwrap();
+        pipe(
+            command(&root)
+                .env("SMITHY_PROVIDER_OUTPUTS", &incoming)
+                .args(["--settings", "settings.json", "--output", "out"]),
+            MODEL,
+        )
+    };
+    success(generate(&json!({"providers":providers})));
+    let output = root.join("out");
+    let mut expected = files(&output);
+    assert_eq!(expected.len(), 2);
+    assert_eq!(expected[Path::new("wire/src/bytes")], [0xff, 0, 12]);
+    assert_eq!(expected[Path::new("stats/count")], b"1");
+    let mut config = settings("src");
+    let builtin =
+        smithplates::generate(&serde_json::from_str(MODEL).unwrap(), &config, &root).unwrap();
+    let conflict = builtin
+        .artifacts
+        .keys()
+        .find(|path| path.starts_with("src"))
+        .unwrap()
+        .clone();
+    expected.extend(builtin.artifacts);
+    config["providers"] = providers;
+    success(generate(&config));
+    assert_eq!(files(&output), expected);
+    config["providers"]["codec"]["output"] = json!("Src");
+    failure(generate(&config), "path collision");
+    assert_eq!(files(&output), expected);
+    config["providers"]["codec"]["output"] = json!("src");
+    let staged = incoming
+        .join("codec")
+        .join(conflict.strip_prefix("src").unwrap());
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::write(&staged, "different").unwrap();
+    fs::write(incoming.join("report/count"), b"2").unwrap();
+    failure(generate(&config), "path collision");
+    assert_eq!(files(&output), expected);
+}
+
+#[test]
+fn refuses_unresolved_or_ambiguous_providers_before_writing() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let selection = json!({"output":"cli","settings":{}});
+    for (providers, context) in [
+        (json!({}), "nonempty"),
+        (json!({"smithplates":selection}), "recursive"),
+        (json!({"a::b":selection}), "provider ID"),
+        (json!({"../outside":selection}), "provider ID"),
+        (
+            json!({"a":selection,"b":{"output":"CLI","settings":{}}}),
+            "duplicate provider output",
+        ),
+        (
+            json!({"a":{"settings":{},"output":"../outside"}}),
+            "portable directory",
+        ),
+        (
+            json!({"a":{"settings":{},"output":"COM1.txt"}}),
+            "portable directory",
+        ),
+        (
+            json!({"a":{"path":"tool","output":"cli","settings":{}}}),
+            "requires only",
+        ),
+        (json!({"a":selection}), "missing staged outputs"),
+    ] {
+        fs::write(
+            root.join("settings.json"),
+            json!({"providers":providers}).to_string(),
+        )
+        .unwrap();
+        failure(
+            pipe(
+                command(&root).args(["--settings", "settings.json", "--output", "out"]),
+                MODEL,
+            ),
+            context,
+        );
+        assert!(!root.join("out").exists());
+    }
+}
+
+#[test]
+#[cfg(any(unix, windows))]
+fn rejects_links_in_provider_results() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let files = root.join("incoming/codec");
+    fs::create_dir_all(&files).unwrap();
+    let config = root.join("settings.json");
+    fs::write(
+        &config,
+        r#"{"providers":{"codec":{"output":"wire","settings":{}}}}"#,
+    )
+    .unwrap();
+    let generate = || {
+        pipe(
+            command(&root)
+                .env("SMITHY_PROVIDER_OUTPUTS", root.join("incoming"))
+                .args(["--settings", "settings.json", "--output", "out"]),
+            MODEL,
+        )
+    };
+    let link = files.join("data");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&config, &link).unwrap();
+        failure(generate(), "provider link");
+        fs::remove_file(&link).unwrap();
+    }
+    fs::hard_link(&config, &link).unwrap();
+    failure(generate(), "provider hard link");
+    assert!(!root.join("out").exists());
 }
 
 #[test]
@@ -196,6 +329,24 @@ fn inspect_uses_the_planned_view_without_publishing_or_evaluating() {
         "no template",
     );
     failure(pipe(command(root).arg("config.json"), MODEL), "unknown");
+    config["providers"] = json!({"extra":{"output":"files","settings":{}}});
+    fs::write(root.join("config.json"), config.to_string()).unwrap();
+    let mixed = command(root)
+        .args(["config.json", "--inspect", "src/Read.txt"])
+        .stdin(fs::File::open(root.join("input.json")).unwrap())
+        .output()
+        .unwrap();
+    assert!(mixed.status.success(), "{mixed:?}");
+    assert_eq!(mixed.stdout, output.stdout);
+    config.as_object_mut().unwrap().remove("typescript");
+    fs::write(root.join("config.json"), config.to_string()).unwrap();
+    failure(
+        pipe(
+            command(root).args(["config.json", "--inspect", "src/Read.txt"]),
+            MODEL,
+        ),
+        "inspection requires a bundled target",
+    );
     assert!(!root.join("src").exists());
 }
 

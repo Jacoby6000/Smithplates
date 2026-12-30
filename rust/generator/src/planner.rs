@@ -14,7 +14,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 
 impl Generation {
-    fn insert(&mut self, path: &str, data: Vec<u8>) -> Result<()> {
+    pub(crate) fn insert(&mut self, path: &str, data: Vec<u8>) -> Result<()> {
         deck::relative(path)?;
         let path = PathBuf::from(path);
         // A path and its descendants are contiguous in component order.
@@ -61,6 +61,7 @@ pub fn generate(
     config: &Value,
     root: &Path,
     mut inspect: Inspection<'_>,
+    include: impl FnOnce(&mut Generation) -> Result<()>,
 ) -> Result<Generation> {
     let mut result = Generation::default();
     let mut output_names = OutputNames::default();
@@ -220,6 +221,7 @@ pub fn generate(
             }
         }
     }
+    include(&mut result)?;
     // A later output can add a namespace package beside an earlier enum
     // module, or vice versa. Check the complete tree before publication.
     for module in output_names.enum_modules {

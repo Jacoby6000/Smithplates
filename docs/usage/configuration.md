@@ -1,16 +1,53 @@
 # Configuration
 
-The Rust preview (`0.1.0`) takes a JSON object keyed by **output language**.
+The Rust preview (`0.1.0`) takes a JSON object with **output language**
+keys, [installed providers](#installed-providers), or both.
 Use the same object in the CLI and library. The [historical Scala `0.12.1` plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/configuration.md)
 reads inline settings instead.
 
 | Input | Where it belongs |
 | --- | --- |
 | Model sources, trait imports, projections and `run::` commands | The host's build configuration, such as [Java Smithy's `smithy-build.json`](rust-run.md#run-with-java-smithy). Import all five matching IDLs before projection. |
-| Output languages, libraries, filters and paths | `settings.json` for `--settings` or the value passed to [`Generator::new`](rust-embedding.md). When [migrating](rust-migration.md), take the **value** of `plugins.smithplates` without either wrapper. |
+| Generator settings | `settings.json` for `--settings`, [`Generator::new`](rust-embedding.md) for language keys alone, or `providers::Composition::new` when including providers. When [migrating](rust-migration.md), take the **value** of `plugins.smithplates` without either wrapper. |
 | Projected Smithy 2.0 JSON model | [CLI stdin](rust-run.md#run-directly) or the `generate` argument, not the settings file. |
 
 [Examples](#common-layouts) · [Language](#language-level-fields) · [Outputs and filters](#output-entry-fields) · [SQL](#sql-settings) · [HTTP](#http-settings) · [Telemetry](#python-opentelemetry) · [Templates](#custom-codegen-outputs) · [Paths](#output-root)
+
+## Installed providers
+
+On a host that supports provider composition, put `providers` beside the
+language keys in `plugins.smithplates`. For example, a CLI generator and a
+binary codec can use the same projected model:
+
+```json
+{
+  "providers": {
+    "smithplates-cli-rust": {
+      "output": "cli",
+      "settings": {"service": "demo#Tools"}
+    },
+    "smithplates-capn-proto-rust": {
+      "output": "wire",
+      "settings": {"root": "demo#Record"}
+    }
+  }
+}
+```
+
+This is a preview of the configuration contract. Install and approve the
+central generator, each selected provider and their required model packages
+through the host. No live package or version is assumed. The map keys are
+base plugin IDs. Each entry requires `settings` (an object) and `output`
+(one portable directory name). Choose distinct names even on a
+case-sensitive filesystem. A provider cannot select Smithplates recursively.
+
+The host runs each provider with the projected model and its own settings.
+Smithplates combines their files under `cli/` and `wire/` with any bundled
+language output. Missing providers, empty results, unsafe names and
+conflicting files fail generation. Settings cannot supply executable paths.
+The standalone CLI requires the host's staged results for this mode.
+`--inspect` applies to bundled templates only. Existing language-only
+settings work without providers.
 
 ## Common layouts
 
@@ -85,7 +122,7 @@ and map between them in application code.
 
 ## Language-level fields
 
-Configure at least one language. Bundled keys are `python`, `java`,
+Configure at least one language or provider. Bundled keys are `python`, `java`,
 `typescript` and `rust`. See [supported combinations](support.md). Use the
 exact field names below: some miscapitalized options are ignored, others
 fail validation. Errors use paths such as `smithplates.python.http` even

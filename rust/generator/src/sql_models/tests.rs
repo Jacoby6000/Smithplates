@@ -297,6 +297,20 @@ fn enum_modules_cannot_shadow_packages_from_other_outputs() {
         );
     }
     generate(json!([parent, entry("Child", "other")])).unwrap();
+    let settings = json!({
+        "python":{"sql":{"outputs":[parent]}},
+        "providers":{"extra":{"output":"src","settings":{}}}
+    });
+    let error = crate::providers::Composition::new(&settings, Path::new("."))
+        .unwrap()
+        .generate(&model, |_| {
+            Ok(vec![("app/db/region/__init__.py".into(), vec![])])
+        })
+        .unwrap_err();
+    assert!(
+        error.contains("region.py' shadows package 'src/app/db/region'"),
+        "{error}"
+    );
 }
 
 #[test]
