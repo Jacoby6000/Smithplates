@@ -533,12 +533,34 @@ fn reject_unsafe_sources_destinations_and_overrides() {
     let mut other = template();
     other["id"] = "api2".into();
     deck(root, json!([template(), other]));
-    assert!(
-        generate(&model(), &config(), root)
-            .unwrap_err()
-            .message
-            .contains("Duplicate resolved output path")
+    assert_eq!(
+        generate(&model(), &config(), root).unwrap_err().message,
+        "python.http.outputs[0] server: Duplicate resolved output path 'src/inventory/items.txt': api, api2"
     );
+}
+
+#[test]
+fn file_directory_conflict_precedes_a_later_render_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let copy = |id: &str, path: &str| {
+        json!({
+            "type":"static", "id":id, "artifactKind":"src",
+            "filePath":"data", "copyToPath":path
+        })
+    };
+    for (first, second) in [("a", "a/b/c"), ("a/b/c", "a")] {
+        deck(
+            root,
+            json!([copy("first", first), copy("second", second), template()]),
+        );
+        fs::write(root.join("views/data"), "same").unwrap();
+        fs::write(root.join("views/api.txt"), "{{ service.unknown }}").unwrap();
+        assert_eq!(
+            generate(&model(), &config(), root).unwrap_err().message,
+            format!("python.http.outputs[0] server: file and directory conflict: src/{second}")
+        );
+    }
 }
 
 #[test]
@@ -555,7 +577,10 @@ fn collision_across_entries_only_coalesces_equal_bytes() {
     assert_eq!(result.artifacts.len(), 1);
     settings["python"]["http"]["outputs"][1]["packageName"] = "b".into();
     let error = generate(&model(), &settings, root).unwrap_err();
-    assert!(error.message.contains("src/inventory/items.txt"), "{error}");
+    assert_eq!(
+        error.message,
+        "python.http.outputs[1] server: path collision: src/inventory/items.txt has different content"
+    );
 }
 
 #[test]

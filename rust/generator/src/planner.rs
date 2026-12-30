@@ -8,6 +8,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Bound::{Included, Unbounded},
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -19,28 +20,30 @@ impl Generation {
         deck::relative(path)?;
         let path = PathBuf::from(path);
         // A path and its descendants are contiguous in component order.
-        if let Some((next, previous)) = self.artifacts.range::<PathBuf, _>(&path..).next() {
-            if next == &path {
-                return if previous == &data {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "path collision: {} has different content",
-                        path.display()
-                    ))
-                };
-            }
-            if next.starts_with(&path) {
+        if let Some((next, previous)) = self.artifacts.range::<PathBuf, _>(&path..).next()
+            && next.starts_with(&path)
+        {
+            if next != &path {
                 return Err(format!("file and directory conflict: {}", path.display()));
             }
+            if previous != &data {
+                return Err(format!(
+                    "path collision: {} has different content",
+                    path.display()
+                ));
+            }
+            return Ok(());
         }
-        // An existing file cannot already have descendants, so an ancestor
-        // file would be the immediate predecessor.
-        if self
-            .artifacts
-            .range::<PathBuf, _>(..&path)
-            .next_back()
-            .is_some_and(|(prev, _)| path.starts_with(prev))
+        // An ancestor file cannot have descendants, so it would be the last
+        // key at or before the parent. Often even the first key sorts later.
+        let parent = path.parent().unwrap();
+        if let Some((first, _)) = self.artifacts.first_key_value()
+            && first.as_path() <= parent
+            && self
+                .artifacts
+                .range::<Path, _>((Unbounded, Included(parent)))
+                .next_back()
+                .is_some_and(|(prev, _)| parent.starts_with(prev))
         {
             return Err(format!("file and directory conflict: {}", path.display()));
         }
@@ -736,6 +739,32 @@ fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) ->
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn nested_siblings_keep_component_order_and_reject_conflicts_and_aliases() {
+        let paths = ["a/b/c", "a/b.txt", "a/bb", "a.txt", "aa/file", "β"];
+        let mut reversed = paths;
+        reversed.reverse();
+        for order in [paths, reversed] {
+            let mut result = Generation::default();
+            for path in order {
+                result.insert(path, vec![1]).unwrap();
+            }
+            for path in ["a", "a/b", "a/b/c/d", "aa/file/x/y", "β/child"] {
+                assert_eq!(
+                    result.insert(path, vec![1]).unwrap_err(),
+                    format!("file and directory conflict: {path}")
+                );
+            }
+            for alias in ["a//b/c", "a/./b/c", "a/b/c/", r"a\b\c"] {
+                assert_eq!(
+                    result.insert(alias, vec![1]).unwrap_err(),
+                    format!("unsafe relative path: {alias:?}")
+                );
+            }
+            assert!(result.artifacts.keys().eq(paths.map(Path::new)));
+        }
+    }
 
     #[test]
     fn paths_conflict_in_both_orders_but_shared_directories_and_identical_files_are_valid() {
