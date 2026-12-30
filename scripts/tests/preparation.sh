@@ -147,16 +147,38 @@ SMITHY_ROOT_DIR="$work" reject language-test-harnesses/rust/run-tests.sh
 "$runner" rust-report rust
 [[ $(<cargo.log) == $'fmt --check\nclippy --locked --all-targets -- -D warnings\ncheck --locked\ntest --locked' ]]
 rm cargo.log
+
+# Keep running Rust after Python rejects missing tests under test/<namespace>/<dialect>.
+rm templates/python
+mkdir -p templates/python/tests rust-report/python/sql-migration-engine/output
+cp -R "$root/templates/python/tests/sql-migration-engine" templates/python/tests/
+git add templates/python
+echo 0 > rust-report/python/sql-migration-engine/status
+reject "$runner" rust-report python rust
+grep -q 'Missing generated file: .*_derived_sql.py' failure.log
+grep -Fxq 'PASS rust run-tests' failure.log
+rm cargo.log
+
 run=rust-report/$key
-for file in rust-report/passed "$run/diff" "$run/status" "$run/output/src/generated/example/client.rs"; do
+client=$run/output/src/generated/example/client.rs
+for file in rust-report/passed "$run/diff" "$run/status" "$run/output" "$client"; do
   mv "$file" saved
   reject "$runner" rust-report rust
+  ln -s "$work/saved" "$file"
+  reject "$runner" rust-report rust
+  rm "$file"
   mv saved "$file"
 done
 echo mismatch > "$run/diff"
 reject "$runner" rust-report rust
 : > "$run/diff"
 echo 1 > "$run/status"
+reject "$runner" rust-report rust
+echo 0 > "$run/status"
+git rm -qr --cached templates/rust/tests/*/expected
+reject "$runner" rust-report rust
+git add templates/rust
+: > "$client"
 reject "$runner" rust-report rust
 [[ ! -e cargo.log ]]
 echo 'Comparison reports, Smithy resolution and telemetry variants passed.'
