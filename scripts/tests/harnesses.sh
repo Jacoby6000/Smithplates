@@ -127,10 +127,12 @@ export MODE=overlap SMITHPLATES_HARNESS_JOBS=2
 SMITHPLATES_CLIENT_CACHE="$work/cache" UV_PROJECT_ENVIRONMENT=shared MYPY_CACHE_DIR=shared \
   RUFF_CACHE_DIR=shared PYTEST_ADDOPTS=--collect-only \
   SMITHPLATES_TEST_POSTGRES_DSN=external SMITHYSTACHE_PYTHON_IMPL=sqlite SMITHYSTACHE_PYTHON_SERVICE_TYPE=db \
-  "$runner" report python python-otel java typescript rust
+  "$runner" report python python-otel java typescript rust > output
 [[ $(< results/python) != "$(< results/python-otel)" ]]
 [[ $(wc -l < results/tasks) == 8 ]]
 grep -Fxq 'private python run-tests' "$(< results/python)/logs/python-run-tests.log"
+grep -Fxq 'Rust client: cold build' output
+grep -q '^Rust client cache staging: ' output
 
 export MODE=serial
 : > results/tasks
@@ -179,6 +181,58 @@ if [[ -n $state && $state != Z* ]]; then
 fi
 echo 'PASS interrupted tasks stop active groups and skip tests and pending suites'
 
+# Block inside the real cache helper, with a tool that needs the kill deadline.
+rm bin/rustc
+cat > bin/rustc <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == '-vV' ]]
+trap '' INT TERM
+stage=$(ps -o ppid= -p "$PPID")
+printf '%s %s %s\n' "$$" "$PPID" "$stage" > "$SMITHY_ROOT_DIR/results/staging.ready"
+exec sleep 30
+SH
+chmod +x bin/rustc
+for signal in INT TERM; do (
+  rm -f results/staging.ready
+  : > results/tasks
+  SMITHPLATES_CLIENT_CACHE="$work/interrupted-cache" SMITHPLATES_HARNESS_JOBS=1 \
+    "$runner" report rust java > output 2>&1 &
+  runner_pid=$!
+  staging_pids=()
+  trap 'kill -KILL "$runner_pid" ${staging_pids[@]+"${staging_pids[@]}"} 2>/dev/null || true
+        wait "$runner_pid" 2>/dev/null || true' EXIT
+  for ((i=0; i<250; i++)); do
+    [[ -s results/staging.ready ]] && break
+    sleep .02
+  done
+  read -r -a staging_pids < results/staging.ready
+  kill "-$signal" "$runner_pid"
+  for ((i=0; i<250; i++)); do
+    kill -0 "$runner_pid" 2>/dev/null || break
+    sleep .02
+  done
+  if kill -0 "$runner_pid" 2>/dev/null; then
+    echo "SIG$signal left the runner waiting on staging" >&2
+    exit 1
+  fi
+  status=0
+  wait "$runner_pid" || status=$?
+  if [[ $signal == INT ]]; then [[ $status == 130 ]]; else [[ $status == 143 ]]; fi
+  grep -q '^FAIL rust stage:' output
+  grep -Fxq "Harness run interrupted by SIG$signal" output
+  [[ $(grep -c '^Harness: ' output) == 1 && ! -s results/tasks ]]
+  for pid in "${staging_pids[@]}"; do
+    state=$(ps -o stat= -p "$pid" || true)
+    if [[ -n $state && $state != Z* ]]; then
+      echo "SIG$signal left staging process $pid running" >&2
+      exit 1
+    fi
+  done
+  trap - EXIT
+); done
+echo 'PASS interrupted staging stops cache tools and skips pending work'
+
 export MODE=failures
 rmdir templates/java/tests/demo/smithy
 status=0
@@ -191,7 +245,14 @@ grep -Fxq 'no tests collected' output
 grep -q 'FAIL java stage:' output
 grep -Fxq 'No fixtures for java' output
 grep -Fxq 'PASS rust run-tests' output
+
 : > results/tasks
+status=0
+LC_ALL=C GIT_CONFIG_COUNT=invalid "$runner" report rust > output 2>&1 || status=$?
+[[ $status == 1 && ! -s results/tasks ]]
+grep -q '^FAIL rust stage:' output
+grep -q '^error: .*GIT_CONFIG_COUNT' output
+
 for jobs in '' 0 -1 3 many; do
   if SMITHPLATES_HARNESS_JOBS=$jobs "$runner" report rust > output 2>&1; then exit 1; fi
   grep -q SMITHPLATES_HARNESS_JOBS output

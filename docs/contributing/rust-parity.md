@@ -168,6 +168,8 @@ missing derived SQL tests in `logs/<language>-stage.log`. Otherwise inspect
 `logs/<language>-run-tests.log` and, for Python, TypeScript and Rust,
 `logs/<language>-run-linters.log`. Require both comparator and harness exit
 zero. The harness skips the collision case and does not check byte parity.
+SIGINT and SIGTERM stop active preparation, lint and test processes and skip
+pending suites. The runner exits with status 130 or 143, respectively.
 
 ### Choosing the suite limit
 

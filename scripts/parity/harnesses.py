@@ -1,7 +1,8 @@
 """Run independent suites against private copies of fresh output."""
 
+from __future__ import annotations
+
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -10,30 +11,10 @@ import time
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import suppress
-from glob import glob
 from pathlib import Path
-
-from stage import stage
 
 SuiteResults = list[tuple[str, bool]]
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM)
-INPUTS = {
-    "python": (
-        "templates/python/tests/conftest.py",
-        "templates/python/tests/*/mypy-files.txt",
-        "templates/python/tests/*/test_*.py",
-        "templates/python/tests/*/stubs/*",
-        "templates/python/tests/*/fresh/test_*.py",
-    ),
-    # Telemetry's client typing tests also run the Python project's locked mypy.
-    "python-otel": ("language-test-harnesses/python/pyproject.toml", "language-test-harnesses/python/uv.lock"),
-    "typescript": (
-        "example/typescript/package.json",
-        "scripts/lib/typescript.sh",
-        "templates/typescript/tests/*/tsconfig.json",
-        "templates/typescript/tests/*/*.test.ts",
-    ),
-}
 
 
 class Interruption:
@@ -81,32 +62,49 @@ class Interruption:
         raise subprocess.CalledProcessError(-self.signum, child.args)
 
 
-def prepare(report: Path, work: Path, language: str) -> None:
-    # Rust and TypeScript locate their fixtures via git rev-parse.
-    subprocess.run(["git", "init", "-q", work], check=True)
-    paths = [f"language-test-harnesses/{language}", *INPUTS.get(language, ()), ":!templates/*/tests/*/expected/**"]
-    files = subprocess.check_output(["git", "ls-files", "-z", "--", *paths])
-    for name in os.fsdecode(files).split("\0")[:-1]:
-        target = work / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(name, target, follow_symlinks=False)
-    if language == "python-otel":
-        (work / "scripts").mkdir()
-        shutil.copy2("scripts/parity/build-telemetry.sh", work / "scripts/build-python-otel.sh")
-    else:
-        stage(report, work, language, sorted(glob(f"templates/{language}/tests/*/smithy")))
+def run_task(
+    command: list[str | Path],
+    stop: Interruption,
+    log_path: Path,
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    live_stdout: bool = False,
+) -> bool | None:
+    """Return None if the task was skipped after an interruption."""
+    with log_path.open("wb") as log:
+        if stop.is_set():
+            return None
+        try:
+            # Popen's context manager waits without a deadline on exit.
+            child = subprocess.Popen(
+                command,
+                cwd=cwd,
+                env=env,
+                stdout=None if live_stdout else log,
+                stderr=log,
+                start_new_session=True,
+            )
+            stop.wait(child)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            log.write(os.fsencode(f"\n{error}\n"))
+            return False
+    return True
 
 
 def run_suite(report: Path, work: Path, language: str, stop: Interruption) -> SuiteResults:
     if stop.is_set():
         return []
     logs = work / "logs"
-    try:
-        prepare(report, work, language)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        if isinstance(error, subprocess.CalledProcessError):
-            stop.observe(error.returncode)
-        (logs / f"{language}-stage.log").write_bytes(os.fsencode(f"{error}\n"))
+    prepared = run_task(
+        [sys.executable, Path(__file__).with_name("prepare.py"), report, work, language],
+        stop,
+        logs / f"{language}-stage.log",
+        live_stdout=True,  # Keep Rust cache timings visible in CI.
+    )
+    if prepared is None:
+        return []
+    if not prepared:
         return [("stage", False)]
 
     tasks = ["run-tests"] if language in ("java", "python-otel") else ["run-linters", "run-tests"]
@@ -118,18 +116,10 @@ def run_suite(report: Path, work: Path, language: str, stop: Interruption) -> Su
             if stop.is_set():
                 break
             script = work / "language-test-harnesses" / language / f"{task}.sh"
-            with (logs / f"{language}-{task}.log").open("wb") as log:
-                try:
-                    # Popen's context manager waits without a deadline on exit.
-                    child = subprocess.Popen(
-                        [script], cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
-                    )
-                    stop.wait(child)
-                except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                    log.write(os.fsencode(f"\n{error}\n"))
-                    results.append((task, False))
-                else:
-                    results.append((task, True))
+            passed = run_task([script], stop, logs / f"{language}-{task}.log", cwd=work, env=env)
+            if passed is None:
+                break
+            results.append((task, passed))
     return results
 
 
