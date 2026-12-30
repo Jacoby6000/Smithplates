@@ -1,5 +1,6 @@
 use super::bindings::{Binding, Body, Types};
 use super::*;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 struct Mode {
@@ -156,14 +157,18 @@ crate::expose!(Method {
 pub(super) fn client<'a>(
     v: &View<'_>,
     common: &'a Common<'_>,
-    operations: &mut [Operation<'_>],
+    operations: &[Rc<Operation<'_>>],
 ) -> Result<Route<'a>, String> {
     let tag = v.tag.ok_or("missing route group tag")?;
     let mode = Mode::new(common.sync);
     let mut types = Types::default();
     let mut fw = Framework::default();
-    for op in operations.iter_mut().filter(|op| !op.ws) {
-        op.rename_parameters(common.telemetry.enabled);
+    let routes: Vec<_> = operations
+        .iter()
+        .filter(|op| !op.ws)
+        .map(|op| op.for_route(common.telemetry.enabled))
+        .collect();
+    for op in &routes {
         fw.reserved.extend(op.names());
         types
             .imports
@@ -183,7 +188,7 @@ pub(super) fn client<'a>(
     }
     fw.reserved
         .extend(types.imports.iter().map(|model| model.class_name.clone()));
-    let rest = operations.iter().filter(|op| !op.ws);
+    let rest = routes.iter().map(Cow::as_ref);
     let signed = rest.clone().any(|op| op.signature.is_some());
     let methods = rest
         .clone()
@@ -206,7 +211,7 @@ pub(super) fn client<'a>(
         uses_auth: rest.clone().any(|op| op.auth),
         signed,
         signed_json: rest.clone().any(Operation::signed_json),
-        masked: rest.clone().any(|op| op.masked),
+        masked: rest.clone().any(|op| op.masked(v)),
         member_json: rest.clone().any(Operation::member_json),
         has_bindings: rest.clone().any(Operation::parses_response),
         cast: !methods.is_empty(),
@@ -277,7 +282,7 @@ impl Operation<'_> {
     }
 
     // Rename only flattened Python parameters. Smithy names remain wire keys.
-    fn rename_parameters(&mut self, telemetry: bool) {
+    fn for_route(&self, telemetry: bool) -> Cow<'_, Self> {
         let mut runtime = BTreeSet::from(["self"]);
         if self.has(Binding::Header) {
             runtime.insert("str");
@@ -322,19 +327,30 @@ impl Operation<'_> {
         } else {
             runtime.insert("parse_client_response");
         }
+        if !self
+            .members
+            .iter()
+            .map(|m| m.param.as_str())
+            .chain(self.document_param.as_deref())
+            .any(|name| runtime.contains(name))
+        {
+            return Cow::Borrowed(self);
+        }
         let names = Framework {
             reserved: self.names(),
         };
-        for param in self
+        let mut route = self.clone();
+        for param in route
             .members
             .iter_mut()
             .map(|m| &mut m.param)
-            .chain(self.document_param.iter_mut())
+            .chain(route.document_param.iter_mut())
         {
             if runtime.contains(param.as_str()) {
                 *param = names.fresh(param);
             }
         }
+        Cow::Owned(route)
     }
 
     fn params(
@@ -424,7 +440,7 @@ impl Operation<'_> {
         } else if self.request.is_some() {
             argument.push_str(&format!(", content={body}"));
         } else {
-            argument.push_str(&self.json_argument(fw, &body));
+            argument.push_str(&self.json_argument(fw, &body, self.masked(v)));
         }
         let media = self
             .request
@@ -495,9 +511,9 @@ impl Operation<'_> {
         })
     }
 
-    fn json_argument(&self, fw: &Framework, body: &str) -> String {
+    fn json_argument(&self, fw: &Framework, body: &str, masked: bool) -> String {
         let options = |value: &str| {
-            let mut options = if self.masked {
+            let mut options = if masked {
                 format!(
                     "by_alias=True, exclude={}({value})",
                     fw.fresh("_body_exclusions")

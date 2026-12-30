@@ -692,6 +692,7 @@ impl<'a, T> OperationCache<'a, T> {
 struct RenderCache<'a> {
     py_models: crate::py_models::ValidationCache,
     fastapi: crate::fastapi::Cache<'a>,
+    httpx: crate::httpx::Cache<'a>,
     sql_models: crate::sql_models::Cache<'a>,
 }
 
@@ -700,6 +701,7 @@ impl<'a> RenderCache<'a> {
         Self {
             py_models: Default::default(),
             fastapi: crate::fastapi::Cache::new(model),
+            httpx: crate::httpx::Cache::new(model),
             sql_models: crate::sql_models::Cache::new(model),
         }
     }
@@ -726,7 +728,7 @@ fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) ->
         }
         ("python", _, "operation_bindings.ssp") => crate::py_bindings::render(v, programs),
         ("python", "server", _) => crate::fastapi::render(v, &mut cache.fastapi, programs),
-        ("python", "client", _) => crate::httpx::render(v, programs),
+        ("python", "client", _) => crate::httpx::render(v, &mut cache.httpx, programs),
         _ => Err(format!("no bundled renderer for {}", v.id)),
     }
 }

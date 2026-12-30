@@ -66,7 +66,7 @@ crate::expose!(Websocket<'_> {
 pub(super) fn client<'a>(
     v: &View<'_>,
     common: &'a Common<'_>,
-    operations: &[Operation<'_>],
+    operations: &[Rc<Operation<'_>>],
 ) -> Websocket<'a> {
     let sockets = operations.iter().filter(|op| op.ws);
     let mut imports = Vec::new();
