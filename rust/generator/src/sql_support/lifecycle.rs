@@ -7,16 +7,33 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[derive(Template)]
 #[template(path = "sql_support/integration.py.askama", escape = "none")]
 pub(super) struct Integration<'a> {
+    plan: &'a Plan<'a>,
     service: &'a str,
     dialect: &'a str,
     class: String,
     fixture: String,
     imports: String,
-    extra_imports: Vec<String>,
+    extra_imports: &'a BTreeSet<String>,
     migration_class: &'static str,
     migration_module: String,
     directory: String,
     setup: Vec<String>,
+}
+
+// Preserve the flat template fields for bundled and editable pages.
+impl<'a> std::ops::Deref for Integration<'a> {
+    type Target = Plan<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.plan
+    }
+}
+
+pub(super) struct Plan<'a> {
+    table: String,
+    caller_key: Option<samples::Field<'a>>,
+    imports: Imports,
+    joined: bool,
     insert: Call,
     key: &'a str,
     key_type: String,
@@ -86,9 +103,9 @@ impl<'a> Operation<'a> {
         })
     }
 
-    fn parameters(self, v: &'a View<'_>) -> Vec<samples::Field<'a>> {
+    fn parameters(self, shapes: &Value) -> Vec<samples::Field<'_>> {
         let derived = self.input == "smithplates.codegen.sql#DerivedStruct";
-        let mut fields = samples::fields(v.shape(if derived { self.table } else { self.input }));
+        let mut fields = samples::fields(&shapes[if derived { self.table } else { self.input }]);
         if derived {
             match self.kind {
                 Kind::Insert => fields.retain(|f| !f.managed()),
@@ -260,14 +277,14 @@ impl Imports {
     }
 }
 
-pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, String> {
+pub(super) fn build<'a>(v: &SqlView<'_>, shapes: &'a Value) -> Result<Option<Plan<'a>>, String> {
     let ops = lifecycle(v);
     let find = |kind| ops.iter().copied().find(|op| op.kind == kind);
     let (Some(insert), Some(select)) = (find(Kind::Insert), find(Kind::Select)) else {
         return Ok(None);
     };
     let mut imports = Imports::default();
-    let primary = samples::fields(v.shape(insert.table))
+    let primary = samples::fields(&shapes[insert.table])
         .into_iter()
         .find(|f| f.primary())
         .ok_or_else(|| format!("missing primary key on {}", insert.table))?;
@@ -291,7 +308,7 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
         imports.models.insert(class.to_owned());
         class.to_owned()
     };
-    let params = insert.parameters(v);
+    let params = insert.parameters(shapes);
     let caller_key = ((uuid || enum_key) && !primary.managed())
         .then_some(primary)
         .or_else(|| {
@@ -303,7 +320,7 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
     let initial = samples::sample(v, &params, false, &mut imports)?;
     let mut updated_assertions = Vec::new();
     let update = if let Some(op) = find(Kind::Update) {
-        let mut values = op.parameters(v);
+        let mut values = op.parameters(shapes);
         values.retain(|f| f.name != key);
         let mut updated = samples::sample(v, &values, true, &mut imports)?;
         updated_assertions = if values.is_empty() {
@@ -316,34 +333,11 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
     } else {
         None
     };
-    let (driver, suffix, migration_driver, migration_class) = match v.variant {
-        "postgres" => (
-            "psycopg",
-            "PsycopgService",
-            "psycopg",
-            "PsycopgMigrationService",
-        ),
-        "sqlite" => (
-            "aiosqlite",
-            "AiosqliteService",
-            "sqlite",
-            "SqliteMigrationService",
-        ),
-        key => return Err(format!("unsupported SQL dialect {key}")),
-    };
-    let class = format!("{}{suffix}", name(v.service));
-    let module = v.strategy.member(name(v.service));
-    Ok(Some(Integration {
-        service: v.service,
-        dialect: v.variant,
-        fixture: format!("{module}_service"),
-        imports: imports.local(v, &module, driver, &class, select.joined.then_some(&result)),
-        extra_imports: imports.extra.into_iter().collect(),
-        class,
-        migration_class,
-        migration_module: format!("{}.{}.{migration_driver}_migrations", v.package, v.variant),
-        directory: directory(v),
-        setup: seeds::statements(v, insert.table, caller_key)?,
+    Ok(Some(Plan {
+        table: insert.table.to_owned(),
+        caller_key,
+        imports,
+        joined: select.joined,
         insert: insert.call(v, initial.arguments.join(", ")),
         key,
         key_type,
@@ -359,4 +353,40 @@ pub(super) fn build<'a>(v: &'a SqlView<'_>) -> Result<Option<Integration<'a>>, S
         assertions: initial.assertions,
         updated_assertions,
     }))
+}
+
+impl Plan<'_> {
+    pub(super) fn integration<'a>(&'a self, v: &'a SqlView<'_>) -> Result<Integration<'a>, String> {
+        let (driver, suffix, migration_driver, migration_class) = match v.variant {
+            "postgres" => (
+                "psycopg",
+                "PsycopgService",
+                "psycopg",
+                "PsycopgMigrationService",
+            ),
+            "sqlite" => (
+                "aiosqlite",
+                "AiosqliteService",
+                "sqlite",
+                "SqliteMigrationService",
+            ),
+            key => return Err(format!("unsupported SQL dialect {key}")),
+        };
+        let class = format!("{}{suffix}", name(v.service));
+        let module = v.strategy.member(name(v.service));
+        let joined = self.joined.then_some(self.result.as_str());
+        Ok(Integration {
+            plan: self,
+            service: v.service,
+            dialect: v.variant,
+            fixture: format!("{module}_service"),
+            imports: self.imports.local(v, &module, driver, &class, joined),
+            extra_imports: &self.imports.extra,
+            class,
+            migration_class,
+            migration_module: format!("{}.{}.{migration_driver}_migrations", v.package, v.variant),
+            directory: directory(v),
+            setup: seeds::statements(v, &self.table, self.caller_key)?,
+        })
+    }
 }

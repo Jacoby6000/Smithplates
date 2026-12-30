@@ -5,6 +5,34 @@ use std::path::Path;
 
 const SQLITE: &str = "sqlite/tests/service_derived_sql_integration_tests.ssp";
 const POSTGRES: &str = "postgres/tests/service_derived_sql_integration_tests_postgres.ssp";
+const STUB: &str = "postgres/stubs/testcontainers/postgres.pyi";
+
+fn view<'a>(
+    model: &'a Value,
+    settings: &'a Value,
+    template: &'a str,
+    operations: &'a [String],
+    strategy: &'a Strategy,
+) -> View<'a> {
+    View {
+        model,
+        language: "python",
+        settings,
+        output: &Value::Null,
+        service: "sample.db#RecordStore",
+        operations,
+        models: &[],
+        subject: None,
+        tag: None,
+        role: "sql",
+        variant: template.split_once('/').unwrap().0,
+        template,
+        id: "",
+        package: "custom.storage",
+        strategy,
+        root: Path::new("."),
+    }
+}
 
 fn generate(model: &Value, settings: &Value, template: &str) -> String {
     let operations = model["shapes"]
@@ -14,31 +42,16 @@ fn generate(model: &Value, settings: &Value, template: &str) -> String {
         .filter(|(_, s)| s["type"] == "operation")
         .map(|(id, _)| id.clone())
         .collect::<Vec<_>>();
-    let view = View {
-        model,
-        language: "python",
-        settings,
-        output: &Value::Null,
-        service: "sample.db#RecordStore",
-        operations: &operations,
-        models: &[],
-        subject: None,
-        tag: None,
-        role: "sql",
-        variant: template.split_once('/').unwrap().0,
-        template,
-        id: "",
-        package: "custom.storage",
-        strategy: &Strategy::new("python").unwrap(),
-        root: Path::new("."),
-    };
+    let strategy = Strategy::new("python").unwrap();
+    let view = view(model, settings, template, &operations, &strategy);
+    let mut cache = Cache::new(model);
     if matches!(template, SQLITE | POSTGRES) {
         assert!(
-            !should_skip(&view),
+            !should_skip(&view, &cache),
             "integration eligibility belongs to build"
         );
     }
-    render(&view, &mut Programs::default()).unwrap()
+    render(&view, &mut cache, &mut Programs::default()).unwrap()
 }
 
 fn schema() -> Value {
@@ -71,6 +84,131 @@ fn schema() -> Value {
 }
 
 #[test]
+fn shared_samples_follow_the_selected_operations_and_keep_dialect_setup_separate() {
+    let mut model = schema();
+    let shapes = &mut model["shapes"];
+    shapes["sample.db#Record"]["members"]["id"]["traits"] = json!({
+        "smithplates.codegen.sql#sqlPrimaryKey":{}, "smithplates.codegen.sql#sqlUuid":{}
+    });
+    shapes["sample.db#Uuid"] = shapes["sample.db#SaveRecord"].clone();
+    shapes["sample.db#RecordStore"] = json!({"type":"service","operations":[
+        {"target":"sample.db#Uuid"},{"target":"sample.db#SaveRecord"},{"target":"sample.db#ReadRecord"}
+    ]});
+    let ops = [
+        "sample.db#SaveRecord",
+        "sample.db#ReadRecord",
+        "sample.db#Uuid",
+    ]
+    .map(String::from);
+    let settings = json!({"sql":{
+        "sqlite":{"enable":true,"migrationLocation":"sqlite/history"},
+        "postgres":{"enable":true,"migrationLocation":"postgres/history"}
+    }});
+    let strategy = Strategy::new("python").unwrap();
+    let mut cache = Cache::new(&model);
+    let mut programs = Programs::default();
+    for template in [SQLITE, POSTGRES] {
+        let v = view(&model, &settings, template, &ops, &strategy);
+        let page = render(&v, &mut cache, &mut programs).unwrap();
+        let single = json!({"sql":{(v.variant):settings["sql"][v.variant]}});
+        assert_eq!(page, generate(&model, &single, template));
+        assert!(page.contains(".uuid(id=uuid_.UUID("));
+        assert_eq!(page.contains("DELETE FROM records"), template == POSTGRES);
+    }
+    assert_eq!(cache.services.len(), 1);
+    let stub = view(&model, &settings, STUB, &ops, &strategy);
+    assert!(!should_skip(&stub, &cache));
+    let insert_only = view(&model, &settings, POSTGRES, &ops[..1], &strategy);
+    assert!(should_skip(
+        &View {
+            template: STUB,
+            ..insert_only
+        },
+        &cache
+    ));
+    assert!(
+        render(&insert_only, &mut cache, &mut programs)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!should_skip(&stub, &cache));
+    let narrowed = View {
+        operations: &ops[..2],
+        ..insert_only
+    };
+    let page = render(&narrowed, &mut cache, &mut programs).unwrap();
+    assert!(page.contains(".save_record(id=uuid.UUID("));
+}
+
+#[test]
+fn checking_the_stub_does_not_evaluate_samples_or_suppress_their_errors() {
+    let mut model = schema();
+    model["shapes"]["sample.db#Record"]["members"]["loop"] =
+        json!({"target":"sample.db#Record","traits":{"smithy.api#required":{}}});
+    let ops = ["sample.db#SaveRecord", "sample.db#ReadRecord"].map(String::from);
+    let settings = json!({"sql":{"sqlite":{"enable":true},"postgres":{"enable":true}}});
+    let strategy = Strategy::new("python").unwrap();
+    let mut cache = Cache::new(&model);
+    let stub = view(&model, &settings, STUB, &ops, &strategy);
+    assert!(!should_skip(&stub, &cache));
+    for template in [SQLITE, POSTGRES] {
+        let v = view(&model, &settings, template, &ops, &strategy);
+        assert_eq!(
+            render(&v, &mut cache, &mut Programs::default()).unwrap_err(),
+            "recursive SQL integration test sample: sample.db#Record"
+        );
+    }
+    assert!(cache.services.is_empty());
+}
+
+#[test]
+fn services_with_the_same_operations_keep_their_declared_order_and_output_package() {
+    let mut model = schema();
+    model["smithy"] = "2.0".into();
+    let shapes = &mut model["shapes"];
+    shapes["smithplates.codegen.sql#DerivedStruct"] = json!({"type":"structure"});
+    shapes["sample.db#AddRecord"] = shapes["sample.db#SaveRecord"].clone();
+    for (service, first, next) in [
+        (
+            "sample.db#Store",
+            "sample.db#SaveRecord",
+            "sample.db#AddRecord",
+        ),
+        (
+            "sample.db#Other",
+            "sample.db#AddRecord",
+            "sample.db#SaveRecord",
+        ),
+    ] {
+        shapes[service] = json!({"type":"service","version":"1",
+            "traits":{"smithplates.codegen.sql#sqlService":{}},
+            "operations":[{"target":first},{"target":next},{"target":"sample.db#ReadRecord"}]
+        });
+    }
+    let settings = json!({"python":{"sql":{
+        "sqlite":{"enable":true,"migrationLocation":"db/sqlite"},
+        "postgres":{"enable":true,"migrationLocation":"db/postgres"},
+        "outputs":[
+            {"sourceOutputDir":"src","testOutputDir":"test","packageName":"both"},
+            {"sourceOutputDir":"copy","testOutputDir":"selected","packageName":"custom","services":["Store"]}
+        ]
+    }}});
+    let output = crate::generate(&model, &settings, Path::new(".")).unwrap();
+    for dialect in ["sqlite", "postgres"] {
+        for (dir, package, service, method) in [
+            ("test", "both", "store", "save_record"),
+            ("test", "both", "other", "add_record"),
+            ("selected", "custom", "store", "save_record"),
+        ] {
+            let path = format!("{dir}/sample/db/{dialect}/test_{service}_derived_sql.py");
+            let page = std::str::from_utf8(&output.artifacts[Path::new(&path)]).unwrap();
+            assert!(page.contains(&format!("from {package}.{dialect}.{service}_")));
+            assert!(page.contains(&format!("{service}_service.{method}(")));
+        }
+    }
+}
+
+#[test]
 fn skip_missing_context() {
     let mut model = schema();
     let migration = "sqlite/migrations_service.ssp";
@@ -82,14 +220,7 @@ fn skip_missing_context() {
         .unwrap()
         .remove("sample.db#SaveRecord");
     assert!(generate(&model, &settings, SQLITE).is_empty());
-    assert!(
-        generate(
-            &model,
-            &settings,
-            "postgres/stubs/testcontainers/postgres.pyi"
-        )
-        .is_empty()
-    );
+    assert!(generate(&model, &settings, STUB).is_empty());
     model["shapes"]
         .as_object_mut()
         .unwrap()
@@ -323,11 +454,7 @@ fn skip_composite_lifecycle_and_its_stub() {
         "id":{"target":"smithy.api#String"}, "token":{"target":"smithy.api#String"}
     }});
     shapes["sample.db#SaveRecord"]["output"]["target"] = "sample.db#Created".into();
-    for template in [
-        SQLITE,
-        POSTGRES,
-        "postgres/stubs/testcontainers/postgres.pyi",
-    ] {
+    for template in [SQLITE, POSTGRES, STUB] {
         assert!(generate(&model, &Value::Null, template).is_empty());
     }
 }

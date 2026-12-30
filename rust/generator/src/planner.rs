@@ -389,7 +389,7 @@ impl Plan<'_> {
             if sql
                 && self.language == "python"
                 && a.id == "python.sql.db.postgres.testcontainers_stub"
-                && crate::sql_support::should_skip(&v)
+                && crate::sql_support::should_skip(&v, &cache.sql_support)
             {
                 continue;
             }
@@ -697,6 +697,7 @@ struct RenderCache<'a> {
     fastapi: crate::fastapi::Cache<'a>,
     httpx: crate::httpx::Cache<'a>,
     sql_models: crate::sql_models::Cache<'a>,
+    sql_support: crate::sql_support::Cache<'a>,
 }
 
 impl<'a> RenderCache<'a> {
@@ -706,6 +707,7 @@ impl<'a> RenderCache<'a> {
             fastapi: crate::fastapi::Cache::new(model),
             httpx: crate::httpx::Cache::new(model),
             sql_models: crate::sql_models::Cache::new(model),
+            sql_support: crate::sql_support::Cache::new(model),
         }
     }
 }
@@ -725,7 +727,7 @@ fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) ->
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
             crate::sql_repo::render(v, programs, sql?)
         }
-        ("python", "sql", _) => crate::sql_support::render(v, programs),
+        ("python", "sql", _) => crate::sql_support::render(v, &mut cache.sql_support, programs),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {
             crate::py_models::render(v, &mut cache.py_models, programs)
         }
