@@ -1,52 +1,51 @@
 # shellcheck shell=bash
 
-validate_smithplates_build_output() {
-  local build_root=$1
-  local generated="${build_root}/src/generated"
-  local legacy_path
-
-  if [[ ! -d "${generated}" ]]; then
-    echo "error: missing Smithplates generated output at ${generated}" >&2
-    exit 1
-  fi
-
-  for legacy_path in db http; do
-    if [[ -d "${generated}/${legacy_path}" ]]; then
-      echo "error: Smithy build emitted legacy template-layout output at src/generated/${legacy_path}/" >&2
-      exit 1
-    fi
-  done
-
-  if [[ -d "${build_root}/tests/db" ]]; then
-    echo "error: Smithy build emitted legacy generated tests under tests/db/" >&2
-    exit 1
-  fi
-}
-
 sync_smithplates_output() {
-  local example_dir=$1
-  local build_root="${example_dir}/build/smithy/source/smithplates"
+  local dir=${1:?example directory required} language=${2:-python}
+  local build=$dir/build/smithy/source/smithplates
+  local generated=$build/src/generated tests=$build/tests legacy
 
-  if [[ ! -d "${build_root}" ]]; then
-    echo "error: missing Smithplates build output at ${build_root}" >&2
-    exit 1
+  [[ $language == python || $language == typescript ]] || return 2
+  if [[ $language == python && ! -d $build ]]; then
+    echo "error: missing Smithplates build output at $build" >&2
+    return 1
+  elif [[ ! -d $generated ]]; then
+    echo "error: missing Smithplates generated output at $generated" >&2
+    return 1
   fi
 
-  validate_smithplates_build_output "${build_root}"
-
-  rm -rf "${example_dir}/src/generated"
-  cp -a "${build_root}/src/generated" "${example_dir}/src/"
-
-  rm -rf "${example_dir}/tests/petstore" "${example_dir}/tests/db"
-  if [[ -d "${build_root}/tests/petstore" ]]; then
-    cp -a "${build_root}/tests/petstore" "${example_dir}/tests/"
+  if [[ $language == python ]]; then
+    for legacy in db http; do
+      if [[ -d $generated/$legacy ]]; then
+        echo "error: Smithy build emitted legacy template-layout output at src/generated/$legacy/" >&2
+        return 1
+      fi
+    done
+    if [[ -d $tests/db ]]; then
+      echo "error: Smithy build emitted legacy generated tests under tests/db/" >&2
+      return 1
+    fi
   fi
-  if [[ -f "${build_root}/tests/conftest.py" ]]; then
-    cp -a "${build_root}/tests/conftest.py" "${example_dir}/tests/conftest.py"
+
+  rm -rf -- "$dir/src/generated" || return
+  cp -a -- "$generated" "$dir/src/" || return
+
+  if [[ $language == typescript ]]; then
+    [[ -d $tests ]] || return 0
+    rm -rf -- "$dir/tests/generated" || return
+    cp -a -- "$tests" "$dir/tests/generated"
+    return
   fi
 
-  if [[ -d "${build_root}/db" ]]; then
-    mkdir -p "${example_dir}/db"
-    cp -a "${build_root}/db/." "${example_dir}/db/"
+  rm -rf -- "$dir/tests/petstore" "$dir/tests/db" || return
+  if [[ -d $tests/petstore ]]; then
+    cp -a -- "$tests/petstore" "$dir/tests/" || return
+  fi
+  if [[ -f $tests/conftest.py ]]; then
+    cp -a -- "$tests/conftest.py" "$dir/tests/conftest.py" || return
+  fi
+  if [[ -d $build/db ]]; then
+    mkdir -p -- "$dir/db" || return
+    cp -a -- "$build/db/." "$dir/db/"
   fi
 }

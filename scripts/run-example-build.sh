@@ -10,33 +10,12 @@ source "$ROOT/scripts/lib/smithy-build.sh"
 # shellcheck source=example/scripts/sync-python.sh
 source "$ROOT/example/scripts/sync-python.sh"
 
-build_python_example() (
-  run_smithy_build "$1"
-  sync_smithplates_output "$1"
+format_python_example() (
   cd "$1"
   echo "==> example/python ruff check --fix and format src/generated tests"
   uv run --locked --group dev ruff check --fix --config pyproject.toml src/generated tests
   uv run --locked --group dev ruff format --config pyproject.toml src/generated tests
 )
-
-build_typescript_example() {
-  local example_dir=$1
-  run_smithy_build "$example_dir"
-
-  local build_root="${example_dir}/build/smithy/source/smithplates"
-  if [[ ! -d "${build_root}/src/generated" ]]; then
-    echo "error: missing Smithplates generated output at ${build_root}/src/generated" >&2
-    exit 1
-  fi
-
-  rm -rf "${example_dir}/src/generated"
-  cp -a "${build_root}/src/generated" "${example_dir}/src/"
-
-  if [[ -d "${build_root}/tests" ]]; then
-    rm -rf "${example_dir}/tests/generated"
-    cp -a "${build_root}/tests" "${example_dir}/tests/generated"
-  fi
-}
 
 build_openapi_reference_example() {
   local example_dir=$1
@@ -114,12 +93,15 @@ main() {
   done
   "$ROOT/scripts/render-smithy-build.sh" "${dirs[@]}"
   for dir in "${dirs[@]}"; do
-    case ${dir##*/} in
-      python) build_python_example "$dir" ;;
-      typescript) build_typescript_example "$dir" ;;
-      python-otel) run_smithy_build "$dir" ;;
-      openapi-reference-python) build_openapi_reference_example "$dir" ;;
-    esac
+    project=${dir##*/}
+    if [[ $project == openapi-reference-python ]]; then
+      build_openapi_reference_example "$dir"
+      continue
+    fi
+    run_smithy_build "$dir"
+    if [[ $project == python-otel ]]; then continue; fi
+    sync_smithplates_output "$dir" "$project"
+    if [[ $project == python ]]; then format_python_example "$dir"; fi
   done
 }
 
