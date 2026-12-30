@@ -92,6 +92,13 @@ It repeats with disposable servers supplied through
 `SMITHPLATES_TEST_POSTGRES_DSN`, ignoring any inherited value. It checks
 that each original database and sentinel table survive and the temporary
 database is dropped. Expect four `PASS` lines with pytest setup times.
+The injected failure must be the only failure, with no setup or teardown
+errors. To check the probe's verdict without Docker, run:
+
+```bash
+uv run --locked --project language-test-harnesses/python \
+  pytest scripts/tests/test_postgres.py
+```
 
 ### Startup cost
 
