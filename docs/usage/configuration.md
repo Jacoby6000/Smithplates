@@ -38,8 +38,8 @@ This is a preview of the configuration contract. Install and approve the
 central generator, each selected provider and their required model packages
 through the host. No live package or version is assumed. The map keys are
 base plugin IDs. Each entry requires `settings` (an object) and `output`
-(one portable directory name). Choose distinct names even on a
-case-sensitive filesystem. A provider cannot select Smithplates recursively.
+(one portable directory name). Output names must remain distinct after
+lowercasing and Unicode normalization. A provider cannot select Smithplates recursively.
 
 The host runs each provider with the projected model and its own settings.
 Smithplates combines their files under `cli/` and `wire/` with any bundled

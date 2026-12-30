@@ -446,6 +446,13 @@ fn providers_validate_projections_and_combined_path_spellings() {
         Ok(vec![("Src/a".into(), vec![]), ("src/b".into(), vec![])])
     });
     assert!(result.unwrap_err().contains("path collision"));
+    let result = generator.generate(&model(), |_| {
+        Ok(vec![
+            ("café/a".into(), vec![]),
+            ("cafe\u{301}/b".into(), vec![]),
+        ])
+    });
+    assert!(result.unwrap_err().contains("path collision"));
     let output = generator
         .generate(&model(), |_| {
             Ok(vec![("src/a".into(), vec![1]), ("src/a".into(), vec![1])])

@@ -160,6 +160,10 @@ fn refuses_unresolved_or_ambiguous_providers_before_writing() {
             "duplicate provider output",
         ),
         (
+            json!({"a":{"output":"café","settings":{}},"b":{"output":"cafe\u{301}","settings":{}}}),
+            "duplicate provider output",
+        ),
+        (
             json!({"a":{"settings":{},"output":"../outside"}}),
             "portable directory",
         ),

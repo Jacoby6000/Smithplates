@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
+use unicode_normalization::UnicodeNormalization;
 
 /// Paths relative to one provider's isolated output directory and their contents.
 pub type Files = Vec<(String, Vec<u8>)>;
@@ -43,6 +44,15 @@ fn portable(name: &str) -> bool {
             .is_some_and(|s| matches!(s, "com" | "lpt"))
 }
 
+// Compare names as on a normalization-insensitive filesystem. Keep the
+// original UTF-8 spelling in the artifact map.
+fn name_key(name: &str) -> String {
+    name.trim_end_matches(['.', ' '])
+        .to_lowercase()
+        .nfc()
+        .collect()
+}
+
 fn requests(value: &Value) -> Result<Vec<Request<'_>>, String> {
     let entries = value
         .as_object()
@@ -68,7 +78,7 @@ fn requests(value: &Value) -> Result<Vec<Request<'_>>, String> {
             .as_str()
             .filter(|name| portable(name))
             .ok_or_else(|| format!("providers.{id}.output must be a portable directory name"))?;
-        if !outputs.insert(output.to_lowercase()) {
+        if !outputs.insert(name_key(output)) {
             return Err(format!("duplicate provider output {output:?}"));
         }
         if !entry["settings"].is_object() || entry.as_object().is_none_or(|e| e.len() != 2) {
@@ -109,7 +119,7 @@ fn check_spelling(generation: &Generation) -> Result<(), String> {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .ok_or("invalid output component")?;
-            let key = (parent, name.trim_end_matches(['.', ' ']).to_lowercase());
+            let key = (parent, name_key(name));
             if let Some(previous) = names.insert(key, name) {
                 if previous != name {
                     return Err(format!(
