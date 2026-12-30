@@ -4,6 +4,7 @@
 use crate::{Generation, Generator, deck};
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
@@ -172,12 +173,29 @@ impl<'a> Composition<'a> {
         model: &Value,
         resolve: impl FnMut(&Request<'_>) -> Result<Files, String>,
     ) -> Result<Generation, String> {
+        self.plan(Cow::Borrowed(model), resolve)
+    }
+
+    /// Like [`Self::generate`], consuming the projection to normalize it in place.
+    pub fn generate_owned(
+        &self,
+        model: Value,
+        resolve: impl FnMut(&Request<'_>) -> Result<Files, String>,
+    ) -> Result<Generation, String> {
+        self.plan(Cow::Owned(model), resolve)
+    }
+
+    fn plan(
+        &self,
+        model: Cow<'_, Value>,
+        resolve: impl FnMut(&Request<'_>) -> Result<Files, String>,
+    ) -> Result<Generation, String> {
         if let Some(generator) = &self.bundled {
             return generator
                 .plan(model, None, |tree| self.merge(tree, resolve))
                 .map_err(|e| e.to_string());
         }
-        crate::model::normalize(model).map_err(|e| format!("model: {e}"))?;
+        drop(crate::model::prepare(model).map_err(|e| format!("model: {e}"))?);
         let mut generation = Generation::default();
         self.merge(&mut generation, resolve)?;
         Ok(generation)

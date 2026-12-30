@@ -5,7 +5,9 @@ use std::path::Path;
 
 fn generate(shapes: &Value, settings: &Value, template: &str) -> Result<String, String> {
     with_view(shapes, settings, template, |view| {
-        crate::external::compare_pages(view, render)
+        crate::external::compare_pages(view, |v, programs| {
+            render(v, &mut Cache::new(v.model), programs)
+        })
     })
 }
 
@@ -58,6 +60,94 @@ fn shapes() -> Value {
         }},
         "other#Entry":{"type":"structure","members":{"next":{"target":"other#Entry"}}},
         "example#Result":{"type":"structure"}
+    })
+}
+
+#[test]
+fn registry_and_routes_share_bindings_but_keep_route_parameter_names_local() -> Result<(), String> {
+    let mut shapes = shapes();
+    shapes["example#Input"]["members"]["quote"] = json!({
+        "target":"smithy.api#String","traits":{"smithy.api#httpQuery":"q"}
+    });
+    shapes["other#Entry"]["members"]["value"] = json!({
+        "target":"smithy.api#String","traits":{"smithplates.codegen.http#explicitNull":{}}
+    });
+    shapes["example#Read"] = json!({"type":"operation","traits":{
+        "smithy.api#tags":["other"],"smithy.api#http":{"uri":"/read","method":"GET"}
+    }});
+    let settings = json!({"http":{"client":{"httpLibrary":"httpx2","mode":"both"}}});
+    with_view(&shapes, &settings, "client_registry.ssp", |v| {
+        let mut cache = Cache::new(v.model);
+        let mut programs = Programs::default();
+        render(&v, &mut cache, &mut programs)?;
+        let submit = Rc::clone(&cache.select(&v, false)?[0]);
+        let group = View {
+            operations: &["example#Submit".into()],
+            ..v
+        };
+        assert!(Rc::ptr_eq(&submit, &cache.select(&group, false)?[0]));
+        for (template, client) in [
+            ("httpx/route_group_client.ssp", "httpx2.AsyncClient"),
+            ("httpx/sync_route_group_client.ssp", "httpx2.Client"),
+        ] {
+            let page = render(&View { template, ..group }, &mut cache, &mut programs)?;
+            assert!(page.contains(client));
+            assert!(page.contains("quote_: str | None"));
+            assert!(page.contains("exclude=_body_exclusions(payload)"));
+            assert!(!page.contains("def read("));
+        }
+        assert!(submit.members.iter().any(|m| m.param == "quote"));
+        let response = View {
+            template: "client_response.ssp",
+            ..v
+        };
+        let page = render(&response, &mut cache, &mut programs)?;
+        assert!(page.contains("def body_exclusions("));
+        assert!(page.contains("read_binding"));
+        Ok(())
+    })
+}
+
+#[test]
+fn shared_operation_uses_each_services_auth_and_errors() -> Result<(), String> {
+    let mut shapes = shapes();
+    shapes["example#Private"] = json!({
+        "type":"service","traits":{"smithy.api#httpBearerAuth":{}},
+        "errors":[{"target":"example#Denied"}]
+    });
+    shapes["example#Denied"] = json!({"type":"structure","traits":{
+        "smithy.api#error":"client","smithy.api#httpError":403
+    }});
+    with_view(&shapes, &json!({}), "httpx/route_group_client.ssp", |v| {
+        let mut cache = Cache::new(v.model);
+        for (service, private) in [("example#Api", false), ("example#Private", true)] {
+            let page = render(&View { service, ..v }, &mut cache, &mut Programs::default())?;
+            assert_eq!(page.contains("apply_operation_auth("), private);
+            assert_eq!(page.contains("Result | Denied"), private);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn narrower_page_defers_errors_until_first_use_in_view_order() -> Result<(), String> {
+    let mut shapes = shapes();
+    for id in ["example#Z", "example#A"] {
+        shapes[id] = json!({"type":"operation"});
+    }
+    with_view(&shapes, &json!({}), "__init__.ssp", |v| {
+        let mut cache = Cache::new(v.model);
+        let mut programs = Programs::default();
+        let group = View {
+            operations: &["example#Submit".into()],
+            ..v
+        };
+        render(&group, &mut cache, &mut programs)?;
+        assert_eq!(
+            render(&v, &mut cache, &mut programs).unwrap_err(),
+            "example#Z: missing @http URI"
+        );
+        Ok(())
     })
 }
 
@@ -180,7 +270,7 @@ fn external_response_models_and_validators_share_import_order() {
     .unwrap();
     let settings = json!({"enableExternalTemplates":true,"templateSourcesDirectory":root.path()});
     let page = with_view(&shapes, &settings, "client_response.ssp", |view| {
-        render(&view, &mut Programs::default())
+        render(&view, &mut Cache::new(view.model), &mut Programs::default())
     })
     .unwrap();
     assert_eq!(page, "Result\n__path__\nResult\n__path__\n");
@@ -203,12 +293,10 @@ fn aliases_share_decoder_fields_with_external_pages() -> Result<(), String> {
         let validators = ["example#Result", "example#Missing"]
             .map(|id| (id, Validator::new(&v, &common, &mut fw, id)))
             .into();
-        let ops = v
-            .operations
-            .iter()
-            .map(|id| Operation::new(&v, id, false))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (bindings, groups) = response_bindings(&v, ops.iter(), &validators, &fw)?;
+        let mut cache = Cache::new(v.model);
+        let ops = cache.select(&v, common.auth)?;
+        let (bindings, groups) =
+            response_bindings(&v, ops.iter().map(Rc::as_ref), &validators, &fw)?;
         assert!(groups.is_empty());
         let alias = &bindings[1];
         assert_eq!(alias.alias, Some("submit"));

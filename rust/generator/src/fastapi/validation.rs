@@ -217,7 +217,7 @@ pub(super) struct Validation<'a> {
 }
 
 /// All route groups in one output selection see the same signed input graph.
-pub(crate) struct RequestSchema {
+pub(super) struct RequestSchema {
     export: String,
     signed: Names,
     inputs: Names,
@@ -301,7 +301,7 @@ impl RequestSchema {
 impl<'a> Validation<'a> {
     pub fn new(
         v: &'a View<'a>,
-        ops: &[Operation<'a>],
+        ops: &[Rc<Operation<'a>>],
         fw: Framework,
         schema: &'a RequestSchema,
     ) -> Self {

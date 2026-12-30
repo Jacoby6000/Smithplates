@@ -38,8 +38,8 @@ After a successful comparison, set `REPORT` to the directory printed after
 
 The same [runner](../../scripts/parity/run-harnesses.sh) accepts a
 complete report for any selected language. A single Python case is not a
-Python report. It stages files in an isolated tree under
-`rust/target/rust-parity/` and prints `Harness:`. Look for `PASS` per task
+Python report. Each suite gets an isolated tree under
+`rust/target/rust-parity/` and a `Harness:` path. Look for `PASS` per task
 and open `logs/` there on failure. If staging fails, check for missing cases
 or untracked harness inputs before debugging the generated code.
 
@@ -59,6 +59,8 @@ creates and drops a disposable database. The isolated runner clears
 For a direct dialect run with that variable set, use a test server with
 permission to create and drop databases. Keep HTTP setup out of the
 generator-owned root `conftest.py` copied into the Python example.
+Run the [PostgreSQL isolation probe](../../language-test-harnesses/python/README.md#check-postgresql-isolation)
+to check concurrent setup and teardown after success and failure.
 
 ### Java mappings
 

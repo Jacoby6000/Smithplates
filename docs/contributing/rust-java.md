@@ -41,6 +41,11 @@ expected counts, not evidence that the current checkout passed:
 | Current 58, no filter | 32 | 1 | 25 | 0 | 644 tracked |
 | `--variants` only | 25 | 0 | 0 | 0 | 443 in the recorded comparison; no Scala goldens |
 
+`cargo xtask ci` runs the two commands concurrently. Each matrix runs one
+fixture at a time, with its own report, temporary Python environment and
+Ruff cache. Look for `Ordinary:` and `Variants:` in the log. Verification
+waits for both and fails if either command fails.
+
 The original successes were 25 Python, three TypeScript and one Rust
 fixture. Discovery now adds `java/sql-entities` (4 files),
 `python/sql-migration-engine` (15) and `python/sql-uuid` (14). The

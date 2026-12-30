@@ -1,6 +1,7 @@
 //! Index projected shapes without discarding custom traits or changing member order.
 use crate::{name, namespace};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const HTTP: &str = "smithplates.codegen.http#httpService";
@@ -14,21 +15,31 @@ pub struct Service {
 }
 
 pub fn normalize(input: &Value) -> Result<Value, String> {
-    if input["smithy"] != "2.0" {
+    prepare(Cow::Borrowed(input)).map(Cow::into_owned)
+}
+
+pub(crate) fn prepare(mut model: Cow<'_, Value>) -> Result<Cow<'_, Value>, String> {
+    if model["smithy"] != "2.0" {
         return Err("expected a projected Smithy 2.0 JSON model".into());
     }
-    let mut model = input.clone();
     let shapes = model["shapes"]
-        .as_object_mut()
+        .as_object()
         .ok_or("expected a shapes object")?;
-    for (id, shape) in shapes.iter_mut() {
+    // Validate in projection order. Every mixin must see the original shapes,
+    // including omitted operation slots on earlier parents.
+    let mut copy = None;
+    let mut expanded = Vec::new();
+    let mut missing = Vec::new();
+    for (id, shape) in shapes {
         if namespace(id).is_empty() || name(id).is_empty() || !shape["type"].is_string() {
             return Err(format!("invalid projected shape {id}"));
         }
-        if shape.get("mixins").is_some() {
-            *shape = crate::neutral::effective(input, id)?.into_owned();
-        }
-        check_traits(id, shape)?;
+        let shape = if shape.get("mixins").is_some() {
+            crate::neutral::effective(&model, id)?
+        } else {
+            Cow::Borrowed(shape)
+        };
+        check_traits(id, &shape)?;
         if let Some(members) = shape.get("members") {
             for (key, m) in members
                 .as_object()
@@ -40,10 +51,31 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
         if shape["type"] == "operation" {
             for slot in ["input", "output"] {
                 if shape.get(slot).is_none() {
-                    shape[slot] = json!({"target": UNIT});
+                    missing.push((id.clone(), slot));
                 }
             }
         }
+        if let Cow::Owned(shape) = shape {
+            // A borrowed projection can write directly into its copy, avoiding
+            // a peak with both full trees and all expansions in memory.
+            match model {
+                Cow::Borrowed(input) => {
+                    copy.get_or_insert_with(|| input.clone())["shapes"][id] = shape
+                }
+                Cow::Owned(_) => expanded.push((id.clone(), shape)),
+            }
+        }
+    }
+    if let Some(copy) = copy {
+        model = Cow::Owned(copy);
+    } else if !expanded.is_empty() {
+        let shapes = model.to_mut()["shapes"].as_object_mut().unwrap();
+        for (id, shape) in expanded {
+            shapes.insert(id, shape);
+        }
+    }
+    for (id, slot) in missing {
+        model.to_mut()["shapes"][id][slot] = json!({"target": UNIT});
     }
     for kind in [
         "boolean",
@@ -62,21 +94,25 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
     ] {
         let mut simple = kind.to_owned();
         simple[..1].make_ascii_uppercase();
-        shapes
-            .entry(format!("smithy.api#{simple}"))
-            .or_insert_with(|| json!({"type":kind}));
+        let id = format!("smithy.api#{simple}");
+        if model["shapes"].get(&id).is_none() {
+            model.to_mut()["shapes"][id] = json!({"type":kind});
+        }
         let default = match kind {
             "boolean" => json!(false),
             "byte" | "short" | "integer" | "long" | "float" | "double" => json!(0),
             _ => continue,
         };
-        shapes
-            .entry(format!("smithy.api#Primitive{simple}"))
-            .or_insert_with(|| json!({"type":kind,"traits":{"smithy.api#default":default}}));
+        let id = format!("smithy.api#Primitive{simple}");
+        if model["shapes"].get(&id).is_none() {
+            model.to_mut()["shapes"][id] =
+                json!({"type":kind,"traits":{"smithy.api#default":default}});
+        }
     }
-    shapes.entry(UNIT).or_insert_with(
-        || json!({"type":"structure","members":{},"traits":{"smithy.api#unitType":{}}}),
-    );
+    if model["shapes"].get(UNIT).is_none() {
+        model.to_mut()["shapes"][UNIT] =
+            json!({"type":"structure","members":{},"traits":{"smithy.api#unitType":{}}});
+    }
     Ok(model)
 }
 
@@ -297,6 +333,55 @@ pub fn reachable(model: &Value, services: &[Service], sql: bool) -> Result<Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixins_see_original_operation_slots_before_prelude_defaults() {
+        let input = json!({"smithy":"2.0","shapes":{
+            "x#Read":{"type":"operation","input":{"target":"x#Request"}},
+            "x#Empty":{"type":"operation"},
+            "x#Child":{"type":"operation","mixins":[{"target":"x#Read"},{"target":"x#Empty"}]},
+            "smithy.api#Integer":{"type":"integer","traits":{"x#keep":true}}
+        }});
+        let borrowed = normalize(&input).unwrap();
+        let owned = prepare(Cow::Owned(input)).unwrap();
+        assert_eq!(owned.to_string(), borrowed.to_string());
+        let shapes = &owned["shapes"];
+        assert_eq!(shapes["x#Child"]["input"]["target"], "x#Request");
+        assert_eq!(shapes["x#Child"]["output"]["target"], UNIT);
+        assert_eq!(shapes["x#Empty"]["input"]["target"], UNIT);
+        assert_eq!(shapes["smithy.api#Integer"]["traits"]["x#keep"], true);
+        assert_eq!(
+            shapes["smithy.api#PrimitiveInteger"]["traits"]["smithy.api#default"],
+            0
+        );
+        assert_eq!(
+            shapes["smithy.api#PrimitiveBoolean"]["traits"]["smithy.api#default"],
+            false
+        );
+        assert_eq!(shapes[UNIT]["traits"]["smithy.api#unitType"], json!({}));
+        assert!(matches!(
+            prepare(Cow::Borrowed(&borrowed)),
+            Ok(Cow::Borrowed(_))
+        ));
+    }
+
+    #[test]
+    fn validate_each_effective_shape_in_input_order() {
+        let mut input = json!({"smithy":"2.0","shapes":{
+            "x#First":{"type":"structure","members":{"bad":{"traits":[]}}},
+            "x#Later":{"type":"string","mixins":[{"target":"smithy.api#String"}]},
+            "invalid":{}
+        }});
+        for expected in [
+            "x#First$bad: invalid traits",
+            "x#Later: invalid mixin smithy.api#String",
+        ] {
+            assert_eq!(normalize(&input).unwrap_err(), expected);
+            assert_eq!(prepare(Cow::Owned(input.clone())).unwrap_err(), expected);
+            input["shapes"]["x#First"]["members"] = json!({});
+        }
+    }
+
     #[test]
     fn resource_closure_and_member_traits() {
         let model=normalize(&json!({"smithy":"2.0","shapes":{

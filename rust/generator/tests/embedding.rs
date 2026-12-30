@@ -523,13 +523,22 @@ fn source_edits_are_checked_before_returning_artifacts() {
         json!([template(),{"type":"static","id":"bytes","artifactKind":"test","filePath":"data","copyToPath":"data"}]),
     );
     fs::write(root.join("views/data"), [255, 0, 127]).unwrap();
-    fs::write(root.join("views/api.txt"),"{{ service.name }}:{% for op in operations %}{{ op.name }}{% endfor %}{% include \"part.txt\" %}").unwrap();
+    fs::write(
+        root.join("views/api.txt"),
+        concat!(
+            "{{ service.name }}:{% for op in operations %}{{ op.name }}{% endfor %}",
+            "{% include \"nested.txt\" %}{% include \"nested.txt\" %}",
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("views/nested.txt"), "{% include \"part.txt\" %}").unwrap();
     let part = root.join("views/part.txt");
     fs::write(&part, "!").unwrap();
-    let run = || generate(&model(), &config(), root);
+    let generator = smithplates::Generator::new(&config(), root).unwrap();
+    let run = || generator.generate(&model());
     let result = run().unwrap();
     let path = Path::new("src/inventory/items.txt");
-    assert_eq!(result.artifacts[path], b"Inventory:FindItem!");
+    assert_eq!(result.artifacts[path], b"Inventory:FindItem!!");
     assert_eq!(result.artifacts[Path::new("tests/data")], [255, 0, 127]);
     fs::write(&part, "{% if false %}{{ service.unknown }}{% endif %}").unwrap();
     let error = run().unwrap_err().to_string();
@@ -537,8 +546,17 @@ fn source_edits_are_checked_before_returning_artifacts() {
         error.contains("part.txt") && error.contains("unknown"),
         "{error}"
     );
+    fs::remove_file(&part).unwrap();
+    assert!(run().unwrap_err().message.contains("part.txt"));
+    fs::write(&part, "{% include \"nested.txt\" %}").unwrap();
+    assert!(
+        run()
+            .unwrap_err()
+            .message
+            .contains("include cycle at nested.txt")
+    );
     fs::write(&part, "?").unwrap();
-    assert_eq!(run().unwrap().artifacts[path], b"Inventory:FindItem?");
+    assert_eq!(run().unwrap().artifacts[path], b"Inventory:FindItem??");
     assert!(!root.join("src").exists());
 }
 
@@ -571,12 +589,34 @@ fn reject_unsafe_sources_destinations_and_overrides() {
     let mut other = template();
     other["id"] = "api2".into();
     deck(root, json!([template(), other]));
-    assert!(
-        generate(&model(), &config(), root)
-            .unwrap_err()
-            .message
-            .contains("Duplicate resolved output path")
+    assert_eq!(
+        generate(&model(), &config(), root).unwrap_err().message,
+        "python.http.outputs[0] server: Duplicate resolved output path 'src/inventory/items.txt': api, api2"
     );
+}
+
+#[test]
+fn file_directory_conflict_precedes_a_later_render_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let copy = |id: &str, path: &str| {
+        json!({
+            "type":"static", "id":id, "artifactKind":"src",
+            "filePath":"data", "copyToPath":path
+        })
+    };
+    for (first, second) in [("a", "a/b/c"), ("a/b/c", "a")] {
+        deck(
+            root,
+            json!([copy("first", first), copy("second", second), template()]),
+        );
+        fs::write(root.join("views/data"), "same").unwrap();
+        fs::write(root.join("views/api.txt"), "{{ service.unknown }}").unwrap();
+        assert_eq!(
+            generate(&model(), &config(), root).unwrap_err().message,
+            format!("python.http.outputs[0] server: file and directory conflict: src/{second}")
+        );
+    }
 }
 
 #[test]
@@ -593,7 +633,10 @@ fn collision_across_entries_only_coalesces_equal_bytes() {
     assert_eq!(result.artifacts.len(), 1);
     settings["python"]["http"]["outputs"][1]["packageName"] = "b".into();
     let error = generate(&model(), &settings, root).unwrap_err();
-    assert!(error.message.contains("src/inventory/items.txt"), "{error}");
+    assert_eq!(
+        error.message,
+        "python.http.outputs[1] server: path collision: src/inventory/items.txt has different content"
+    );
 }
 
 #[test]
@@ -742,8 +785,11 @@ fn imports_and_output_names_follow_effective_mixins() {
         json!({"type":"service","mixins":[{"target":"sample#Base"}]});
     input["shapes"]["shared#Fields"] = input["shapes"]["shared#Item"].take();
     input["shapes"]["shared#Fields"]["traits"] = json!({"smithy.api#mixin":{}});
-    input["shapes"]["shared#Item"] =
-        json!({"type":"structure","mixins":[{"target":"shared#Fields"}]});
+    let decimal = "123456789012345678901234567890.1234567890123456789";
+    input["shapes"]["shared#Fields"]["members"]["text"]["traits"]["sample#exact"] =
+        serde_json::from_str(decimal).unwrap();
+    input["shapes"]["shared#Item"] = json!({"type":"structure","mixins":[{"target":"shared#Fields"}],
+            "members":{"amount":{"target":"smithy.api#Integer"}}});
     let mut output = template();
     output["binding"] = json!({"type":"model","filters":[{"kind":"structure"}]});
     output["outputPath"] = "{{smithyNamespaceDir}}/{{modelFileName}}".into();
@@ -753,10 +799,21 @@ fn imports_and_output_names_follow_effective_mixins() {
         "{{ service.name }}{% for field in model.fields %}:{{ field.ty }}{% endfor %}",
     )
     .unwrap();
-    let result = generate(&input, &config(), root).unwrap();
+    let generator = smithplates::Generator::new(&config(), root).unwrap();
+    let path = "src/shared/item.py";
+    let original = input.to_string();
+    let result = generator.generate(&input).unwrap();
     assert_eq!(
-        result.artifacts[Path::new("src/shared/item.py")],
-        b"Inventory:str"
+        result.artifacts[Path::new(path)],
+        b"Inventory:str:int | None"
+    );
+    let contexts = generator.inspect(&input, path).unwrap().to_string();
+    assert!(contexts.contains(decimal));
+    assert_eq!(input.to_string(), original);
+    assert_eq!(generator.generate_owned(input.clone()).unwrap(), result);
+    assert_eq!(
+        generator.inspect_owned(input, path).unwrap().to_string(),
+        contexts
     );
 }
 

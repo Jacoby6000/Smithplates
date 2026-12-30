@@ -45,7 +45,7 @@ fn generate(shapes: &Value, settings: &Value, template: &str) -> String {
             strategy: &Strategy::python_http(&model).unwrap(),
             root: Path::new("."),
         },
-        &mut None,
+        &mut Cache::new(&model),
         &mut Programs::default(),
     )
     .unwrap()
@@ -97,12 +97,35 @@ fn route_groups_keep_their_own_request_imports() {
     let files = crate::generate(&projection, &settings, Path::new("."))
         .unwrap()
         .artifacts;
-    for group in ["Create", "Save"] {
+    for (group, other) in [("Create", "Save"), ("Save", "Create")] {
         let path = format!("src/sample/api/apis/{}_api.py", group.to_lowercase());
         let routes = std::str::from_utf8(&files[Path::new(&path)]).unwrap();
         assert!(
             routes.contains(&format!("_SmithplatesRequest as _Input{group}Input")),
             "{routes}"
+        );
+        assert!(!routes.contains(&format!("{other}Input")), "{routes}");
+    }
+}
+
+#[test]
+fn shared_operations_resolve_auth_per_service() {
+    let mut shapes = shapes();
+    shapes["sample#Guest"] = shapes["sample#Api"].clone();
+    shapes["sample#Guest"]["traits"] = json!({(model::HTTP):{}});
+    let projection = json!({"smithy":"2.0","shapes":shapes});
+    let settings = json!({"python":{"http":{"server":{},"outputs":[
+        {"sourceOutputDir":"src","testOutputDir":"tests"}
+    ]}}});
+    let files = crate::generate(&projection, &settings, Path::new("."))
+        .unwrap()
+        .artifacts;
+    for (service, auth) in [("api", true), ("guest", false)] {
+        let path = format!("src/sample/{service}/apis/inbox_api.py");
+        let routes = std::str::from_utf8(&files[Path::new(&path)]).unwrap();
+        assert_eq!(
+            routes.contains("auth_ = await authenticate_optional_request("),
+            auth
         );
     }
 }

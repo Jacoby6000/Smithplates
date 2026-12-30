@@ -149,18 +149,23 @@ Allow Maven and Python package downloads. From `rust/`, run:
 cargo xtask ci
 ```
 
-This runs the [workflow checks](../../.github/workflows/rust-generator.yml)
-locally. It rebuilds the examples and writes preview archives under
-`rust/target/dist/`. It does not publish them.
+This runs all three [Linux jobs](../../.github/workflows/rust-generator.yml)
+in order. Use `cargo xtask ci --dry-run` to list them. Each command projects
+its own fixtures. Use separate checkouts to run them concurrently.
 
-- Check the task runner, generator, all projected fixtures and fresh harnesses.
-- Run the script regressions, benchmark eligibility tests and the Python
-  [upgrade and rollback](rust-upgrade.md), including a forced failure.
-- Check the Java CLI, clean trait assembly, validated variants and five guides.
-  A [second assembler](rust-traits.md#reproduce-the-clean-builds) is optional.
-- Rebuild offline, replay every projection with the extracted CLI, and use the
-  verified standalone executable for Petstore. Run all three clients and reject
-  changed or untracked example files.
+| Command | Checks |
+| --- | --- |
+| `cargo xtask ci workspace` | Task runner, generator, embedding example and ignored projection comparison. Script regressions, benchmark eligibility, [upgrade and rollback](rust-upgrade.md) including forced failure. Java CLI, clean trait assembly, [both matrices](rust-java.md) and five guides. Requires the three history pins above. |
+| `cargo xtask ci templates` | Compare all fixtures with the checkout CLI and run all five fresh harnesses on that report. |
+| `cargo xtask ci distribution` | Verify the manifest, two clean builds, offline consumer and installation. Replay every projection with the extracted CLI. Rebuild Petstore with the verified executable, run all three clients, audit references and reject changed or untracked example files. |
+
+GitHub runs `workspace` and `templates` in parallel. The required `verify`
+job checks both results and commit IDs, then runs `distribution` in a new
+checkout. It uploads the verified archives and checksums only on success.
+Local archives stay under `rust/target/dist/`. To check the command coverage
+without running the suites, run `bash scripts/ci/test_jobs.sh` from the root.
+See [Cargo caches](cargo-caches.md) for the Rust client cache boundary and
+local measurements.
 
 Run [host comparisons](rust-generator.md#host-checks), [tutorials](docs-maintenance.md#run-the-tutorials)
 and [offline installation](rust-distribution.md) separately. To reproduce

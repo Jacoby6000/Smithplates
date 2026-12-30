@@ -6,8 +6,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
 export PYTHONUNBUFFERED=1
 
-basetemp="${REPO_ROOT}/target/language-test-harnesses/python/pytest-tmp"
-mkdir -p "${basetemp}"
+scratch="${REPO_ROOT}/target/language-test-harnesses/python"
+mkdir -p "$scratch"
+# Pytest empties --basetemp before use, including in concurrent focused runs.
+basetemp=$(mktemp -d "$scratch/pytest.XXXXXXXX")
+trap 'rm -rf "$basetemp"' EXIT
 ensure_uv_env
 
 common_args=(
@@ -17,14 +20,15 @@ common_args=(
 )
 
 if [[ $# -gt 0 ]]; then
-  exec uv run pytest "${common_args[@]}" "$@"
+  uv run pytest "${common_args[@]}" "$@"
+  exit
 fi
 
 run_variant_tests() {
   local case_dir=$1 impl=$2 test_dir=$4 files
   local -a runtime_tests=()
   echo "==> pytest ${case_dir##*/} / $impl"
-  files=$(find "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f) || return 1
+  files=$(find "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f) || return "$?"
   if [[ -n $files ]]; then
     mapfile -t runtime_tests <<< "$files" || return 1
   fi

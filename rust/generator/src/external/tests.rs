@@ -346,6 +346,62 @@ fn enum_and_union_values_do_not_inherit_structure_optionality() {
 }
 
 #[test]
+fn repeated_includes_share_checked_code_until_a_local_changes() {
+    example(|v, root| {
+        fs::write(root.join("nested.txt"), "{% include \"name.txt\" %}").unwrap();
+        fs::write(root.join("name.txt"), "{{ item }}|").unwrap();
+        fs::write(
+            root.join(v.template),
+            concat!(
+                "{% let item = service.name %}",
+                "{% include \"nested.txt\" %}{% include \"nested.txt\" %}",
+                "{% let item = package %}",
+                "{% include \"nested.txt\" %}{% include \"nested.txt\" %}",
+            ),
+        )
+        .unwrap();
+        let mut programs = Programs::default();
+        assert_eq!(
+            programs.render(&v, root).unwrap(),
+            "Catalog|Catalog|catalog|catalog|"
+        );
+        let steps = &programs.deck.as_ref().unwrap().block;
+        let include = |index: usize| match &steps[index] {
+            super::Step::Include(_, body) => body,
+            _ => panic!("expected include at {index}"),
+        };
+        assert!(std::rc::Rc::ptr_eq(include(1), include(2)));
+        assert!(!std::rc::Rc::ptr_eq(include(2), include(4)));
+        assert!(std::rc::Rc::ptr_eq(include(4), include(5)));
+    });
+}
+
+#[test]
+fn repeated_includes_charge_nested_sources_and_report_the_failing_site() {
+    example(|v, root| {
+        let source = concat!(
+            "{% if false %}{% include \"nested.txt\" %}\n",
+            "{% include \"nested.txt\" %}{% endif %}"
+        );
+        let nested = "first\n{% include \"leaf.txt\" %}";
+        fs::write(root.join(v.template), source).unwrap();
+        fs::write(root.join("nested.txt"), nested).unwrap();
+        let leaf = root.join("leaf.txt");
+        let available = (4 * 1024 * 1024 - source.len() - 256) / 2 - nested.len() - 512;
+        fs::write(&leaf, "x".repeat(available)).unwrap();
+        assert_eq!(render(&v, root).unwrap(), "");
+        fs::write(&leaf, "x".repeat(available + 1)).unwrap();
+        let error = render(&v, root).unwrap_err();
+        assert!(
+            error.contains("expanded template source exceeds 4 MiB")
+                && error.contains("nested.txt:2:")
+                && error.contains("client.txt:2:"),
+            "{error}"
+        );
+    });
+}
+
+#[test]
 fn lexical_includes_are_checked_in_each_scope() {
     example(|v, root| {
         fs::write(root.join("fragment.txt"), "{{ item.fields.len() }}").unwrap();
@@ -356,6 +412,19 @@ fn lexical_includes_are_checked_in_each_scope() {
         let error = render(&v, root).unwrap_err();
         assert!(
             error.contains("fragment.txt:1:9:") && error.contains("on Operation"),
+            "{error}"
+        );
+        fs::write(
+            root.join(v.template),
+            concat!(
+                "{% if false %}{% for item in models %}{% include \"fragment.txt\" %}",
+                "{% let item = service %}{% include \"fragment.txt\" %}{% endfor %}{% endif %}",
+            ),
+        )
+        .unwrap();
+        let error = render(&v, root).unwrap_err();
+        assert!(
+            error.contains("fragment.txt:1:9:") && error.contains("on Service"),
             "{error}"
         );
         fs::write(

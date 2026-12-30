@@ -7,8 +7,10 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Bound::{Included, Unbounded},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -18,28 +20,30 @@ impl Generation {
         deck::relative(path)?;
         let path = PathBuf::from(path);
         // A path and its descendants are contiguous in component order.
-        if let Some((next, previous)) = self.artifacts.range::<PathBuf, _>(&path..).next() {
-            if next == &path {
-                return if previous == &data {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "path collision: {} has different content",
-                        path.display()
-                    ))
-                };
-            }
-            if next.starts_with(&path) {
+        if let Some((next, previous)) = self.artifacts.range::<PathBuf, _>(&path..).next()
+            && next.starts_with(&path)
+        {
+            if next != &path {
                 return Err(format!("file and directory conflict: {}", path.display()));
             }
+            if previous != &data {
+                return Err(format!(
+                    "path collision: {} has different content",
+                    path.display()
+                ));
+            }
+            return Ok(());
         }
-        // An existing file cannot already have descendants, so an ancestor
-        // file would be the immediate predecessor.
-        if self
-            .artifacts
-            .range::<PathBuf, _>(..&path)
-            .next_back()
-            .is_some_and(|(prev, _)| path.starts_with(prev))
+        // An ancestor file cannot have descendants, so it would be the last
+        // key at or before the parent. Often even the first key sorts later.
+        let parent = path.parent().unwrap();
+        if let Some((first, _)) = self.artifacts.first_key_value()
+            && first.as_path() <= parent
+            && self
+                .artifacts
+                .range::<Path, _>((Unbounded, Included(parent)))
+                .next_back()
+                .is_some_and(|(prev, _)| parent.starts_with(prev))
         {
             return Err(format!("file and directory conflict: {}", path.display()));
         }
@@ -387,7 +391,7 @@ impl Plan<'_> {
             if sql
                 && self.language == "python"
                 && a.id == "python.sql.db.postgres.testcontainers_stub"
-                && crate::sql_support::should_skip(&v)
+                && crate::sql_support::should_skip(&v, &cache.sql_support)
             {
                 continue;
             }
@@ -634,18 +638,78 @@ impl Plan<'_> {
     }
 }
 
+/// One renderer in one output plan. Operations can belong to several services
+/// with different auth and errors, and a group can select a subset of them.
+pub(crate) struct OperationCache<'a, T> {
+    shapes: &'a Value,
+    services: BTreeMap<String, ServiceOperations<'a, T>>,
+}
+
+struct ServiceOperations<'a, T> {
+    by_id: HashMap<&'a str, Rc<T>>,
+    ordered: BTreeMap<Vec<String>, Vec<Rc<T>>>,
+}
+
+impl<'a, T> OperationCache<'a, T> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            shapes: &model["shapes"],
+            services: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn select(
+        &mut self,
+        v: &View<'_>,
+        build: impl Fn(&'a Value, &'a str) -> Result<T>,
+        key: impl Fn(&T) -> (&'a str, &'a str),
+    ) -> Result<&[Rc<T>]> {
+        let service = self
+            .services
+            .entry(v.service.to_owned())
+            .or_insert_with(|| ServiceOperations {
+                by_id: HashMap::new(),
+                ordered: BTreeMap::new(),
+            });
+        if !service.ordered.contains_key(v.operations) {
+            // Build in the first requesting view's order so failures precede sorting.
+            let shapes = self.shapes.as_object().ok_or("missing shapes")?;
+            let mut ops = Vec::with_capacity(v.operations.len());
+            for id in v.operations {
+                if let Some(op) = service.by_id.get(id.as_str()) {
+                    ops.push(Rc::clone(op));
+                } else {
+                    let (id, _) = shapes
+                        .get_key_value(id)
+                        .ok_or_else(|| format!("{}: unresolved operation {id}", v.service))?;
+                    let op = Rc::new(build(self.shapes, id)?);
+                    service.by_id.insert(id, Rc::clone(&op));
+                    ops.push(op);
+                }
+            }
+            ops.sort_by_key(|op| key(op));
+            service.ordered.insert(v.operations.to_vec(), ops);
+        }
+        Ok(&service.ordered[v.operations])
+    }
+}
+
 struct RenderCache<'a> {
     py_models: crate::py_models::ValidationCache,
-    fastapi: Option<crate::fastapi::RequestSchema>,
+    fastapi: crate::fastapi::Cache<'a>,
+    httpx: crate::httpx::Cache<'a>,
     sql_models: crate::sql_models::Cache<'a>,
+    sql_support: crate::sql_support::Cache<'a>,
 }
 
 impl<'a> RenderCache<'a> {
     fn new(model: &'a Value) -> Self {
         Self {
             py_models: Default::default(),
-            fastapi: None,
+            fastapi: crate::fastapi::Cache::new(model),
+            httpx: crate::httpx::Cache::new(model),
             sql_models: crate::sql_models::Cache::new(model),
+            sql_support: crate::sql_support::Cache::new(model),
         }
     }
 }
@@ -665,13 +729,13 @@ fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) ->
         ("python", "sql", "postgres/service_psycopg.ssp" | "sqlite/service_aiosqlite.ssp") => {
             crate::sql_repo::render(v, programs, sql?)
         }
-        ("python", "sql", _) => crate::sql_support::render(v, programs),
+        ("python", "sql", _) => crate::sql_support::render(v, &mut cache.sql_support, programs),
         ("python", "models", _) | ("python", _, "models/model_validation.ssp") => {
             crate::py_models::render(v, &mut cache.py_models, programs)
         }
         ("python", _, "operation_bindings.ssp") => crate::py_bindings::render(v, programs),
         ("python", "server", _) => crate::fastapi::render(v, &mut cache.fastapi, programs),
-        ("python", "client", _) => crate::httpx::render(v, programs),
+        ("python", "client", _) => crate::httpx::render(v, &mut cache.httpx, programs),
         _ => Err(format!("no bundled renderer for {}", v.id)),
     }
 }
@@ -679,6 +743,32 @@ fn render(v: &View<'_>, cache: &mut RenderCache<'_>, programs: &mut Programs) ->
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    #[test]
+    fn nested_siblings_keep_component_order_and_reject_conflicts_and_aliases() {
+        let paths = ["a/b/c", "a/b.txt", "a/bb", "a.txt", "aa/file", "β"];
+        let mut reversed = paths;
+        reversed.reverse();
+        for order in [paths, reversed] {
+            let mut result = Generation::default();
+            for path in order {
+                result.insert(path, vec![1]).unwrap();
+            }
+            for path in ["a", "a/b", "a/b/c/d", "aa/file/x/y", "β/child"] {
+                assert_eq!(
+                    result.insert(path, vec![1]).unwrap_err(),
+                    format!("file and directory conflict: {path}")
+                );
+            }
+            for alias in ["a//b/c", "a/./b/c", "a/b/c/", r"a\b\c"] {
+                assert_eq!(
+                    result.insert(alias, vec![1]).unwrap_err(),
+                    format!("unsafe relative path: {alias:?}")
+                );
+            }
+            assert!(result.artifacts.keys().eq(paths.map(Path::new)));
+        }
+    }
 
     #[test]
     fn paths_conflict_in_both_orders_but_shared_directories_and_identical_files_are_valid() {

@@ -3,6 +3,7 @@
 use crate::{View, external::Programs};
 use askama::Template;
 use serde_json::Value;
+use std::collections::{HashMap, hash_map::Entry};
 
 mod lifecycle;
 mod samples;
@@ -13,9 +14,44 @@ mod uuid;
 
 const TABLE: &str = "smithplates.codegen.sql#sqlTable";
 
-/// Integration templates select their lifecycle in `build`. Only the copied stub
-/// needs a separate eligibility check.
-pub fn should_skip(v: &View<'_>) -> bool {
+/// One SQL output and naming strategy. The selected operations also determine
+/// UUID aliases and which timestamp samples use epoch seconds.
+pub(crate) struct Cache<'a> {
+    shapes: &'a Value,
+    services: HashMap<String, Selection<'a>>,
+}
+
+struct Selection<'a> {
+    operations: Vec<String>,
+    plan: Option<lifecycle::Plan<'a>>,
+}
+
+impl<'a> Cache<'a> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            shapes: &model["shapes"],
+            services: HashMap::new(),
+        }
+    }
+
+    fn plan(
+        &mut self,
+        v: &crate::sql_models::SqlView<'_>,
+    ) -> Result<Option<&lifecycle::Plan<'a>>, String> {
+        let selection = match self.services.entry(v.service.to_owned()) {
+            Entry::Occupied(slot) if slot.get().operations == v.operations => slot.into_mut(),
+            slot => slot
+                .insert_entry(Selection {
+                    operations: v.operations.to_vec(),
+                    plan: lifecycle::build(v, self.shapes)?,
+                })
+                .into_mut(),
+        };
+        Ok(selection.plan.as_ref())
+    }
+}
+
+pub(crate) fn should_skip(v: &View<'_>, cache: &Cache<'_>) -> bool {
     match v.template {
         "sqlite/migrations_service.ssp" | "postgres/migrations_service.ssp" => {
             migration_directory(v).is_none()
@@ -25,13 +61,23 @@ pub fn should_skip(v: &View<'_>) -> bool {
                         .any(|s| s["type"] == "structure" && !s["traits"][TABLE].is_null())
                 })
         }
-        "postgres/stubs/testcontainers/postgres.pyi" => !lifecycle::eligible(v),
+        // Overrides can leave the copied stub without a bundled test. Checking
+        // eligibility alone must never trigger sample or seed diagnostics.
+        "postgres/stubs/testcontainers/postgres.pyi" => cache
+            .services
+            .get(v.service)
+            .filter(|s| s.operations == v.operations)
+            .map_or_else(|| !lifecycle::eligible(v), |s| s.plan.is_none()),
         _ => false,
     }
 }
 
-pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
-    if should_skip(v) {
+pub(crate) fn render(
+    v: &View<'_>,
+    cache: &mut Cache<'_>,
+    programs: &mut Programs,
+) -> Result<String, String> {
+    if should_skip(v, cache) {
         return Ok(String::new());
     }
     let body = match v.template {
@@ -57,9 +103,18 @@ pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
         "sqlite/tests/service_derived_sql_integration_tests.ssp"
         | "postgres/tests/service_derived_sql_integration_tests_postgres.ssp" => {
             let v = &programs.sql.view(v);
-            let Some(test) = lifecycle::build(v)? else {
+            let sql = &v.settings["sql"];
+            let single;
+            let plan = if sql["sqlite"]["enable"] == true && sql["postgres"]["enable"] == true {
+                cache.plan(v)?
+            } else {
+                single = lifecycle::build(v, cache.shapes)?;
+                single.as_ref()
+            };
+            let Some(plan) = plan else {
                 return Ok(String::new());
             };
+            let test = plan.integration(v)?;
             programs.page(v, "sql_support/integration.py.askama", &test)
         }
         _ => return Err(format!("unsupported SQL support template: {}", v.template)),

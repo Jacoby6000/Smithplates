@@ -44,7 +44,7 @@ foreach_python_variant() {
       ;;
   esac
 
-  local case_dir namespace_root namespace impl test_dir
+  local case_dir namespace_root namespace impl test_dir status
   local found_namespace=0 failures=0
   local -A matched=()
   for case_dir in "$TESTS_ROOT"/*; do
@@ -65,7 +65,12 @@ foreach_python_variant() {
 
         matched[$impl]=1
         configure_case_env "$case_dir/expected/src" "$test_dir/stubs" "$test_dir/../../../../stubs"
-        if ! "$callback" "$case_dir" "$impl" "$namespace_root" "$test_dir"; then
+        if "$callback" "$case_dir" "$impl" "$namespace_root" "$test_dir"; then
+          continue
+        else
+          status=$?
+          # Bash reports a child interrupted by INT or TERM as 128 + signal.
+          [[ $status != 130 && $status != 143 ]] || return "$status"
           failures=$((failures + 1))
         fi
       done
@@ -90,7 +95,7 @@ foreach_python_variant() {
 }
 
 foreach_python_http_case() {
-  local callback=$1 case_dir failures=0 found=0
+  local callback=$1 case_dir status failures=0 found=0
 
   if [[ "${SMITHYSTACHE_PYTHON_SERVICE_TYPE:-all}" == "db" ]]; then
     return 0
@@ -100,7 +105,11 @@ foreach_python_http_case() {
     [[ -f "$case_dir/mypy-files.txt" ]] || continue
     found=1
     configure_case_env "$case_dir/expected/src"
-    if ! "$callback" "$case_dir"; then
+    if "$callback" "$case_dir"; then
+      continue
+    else
+      status=$?
+      [[ $status != 130 && $status != 143 ]] || return "$status"
       failures=$((failures + 1))
     fi
   done

@@ -1,4 +1,5 @@
 use super::{Framework, Import, Value, View, name};
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 const UNIT: &str = "smithy.api#Unit";
@@ -39,9 +40,9 @@ pub(super) struct Blob<'a> {
     pub streaming: bool,
 }
 
-fn blob<'a>(v: &'a View<'_>, shape: &Value) -> Option<Blob<'a>> {
+fn blob<'a>(shapes: &'a Value, shape: &Value) -> Option<Blob<'a>> {
     let id = target(payload(shape)?);
-    let shape = v.shape(id);
+    let shape = &shapes[id];
     (shape["type"] == "blob" || id == "smithy.api#Blob").then(|| Blob {
         media: shape["traits"]["smithy.api#mediaType"]
             .as_str()
@@ -66,6 +67,7 @@ pub(super) enum Binding {
     Payload,
 }
 
+#[derive(Clone)]
 pub(super) struct Member<'a> {
     pub key: &'a str,
     pub field: &'a Value,
@@ -263,6 +265,7 @@ fn needs_mask<'a>(v: &'a View<'_>, input: &'a str) -> bool {
     false
 }
 
+#[derive(Clone)]
 pub(super) struct Operation<'a> {
     pub name: &'a str,
     pub method: String,
@@ -281,16 +284,21 @@ pub(super) struct Operation<'a> {
     pub multipart: Option<(&'a str, &'a str)>,
     pub request: Option<Blob<'a>>,
     pub response: Option<Blob<'a>>,
-    pub masked: bool,
+    masked: OnceCell<bool>,
     pub success: Option<&'a str>,
     pub errors: Vec<&'a str>,
 }
 
 impl<'a> Operation<'a> {
-    pub fn new(v: &'a View<'_>, id: &'a str, service_auth: bool) -> Result<Self, String> {
-        let op = v.shape(id);
+    pub fn new(
+        v: &View<'_>,
+        shapes: &'a Value,
+        id: &'a str,
+        service_auth: bool,
+    ) -> Result<Self, String> {
+        let op = &shapes[id];
         let traits = &op["traits"];
-        let service = v.shape(v.service);
+        let service = &shapes[v.service];
         let auth = traits["smithy.api#auth"]
             .as_array()
             .or_else(|| service["traits"]["smithy.api#auth"].as_array())
@@ -304,10 +312,10 @@ impl<'a> Operation<'a> {
             .ok_or_else(|| format!("{id}: missing @http URI"))?;
         let input = target(&op["input"]);
         let output = target(&op["output"]);
-        let input_shape = v.shape(input);
-        let output_shape = v.shape(output);
-        let request = blob(v, input_shape);
-        let response = blob(v, output_shape);
+        let input_shape = &shapes[input];
+        let output_shape = &shapes[output];
+        let request = blob(shapes, input_shape);
+        let response = blob(shapes, output_shape);
         let signature = payload(input_shape)
             .and_then(|m| m["traits"]["smithplates.codegen.http#signedBy"].as_str());
         let mut members = fields(input_shape)
@@ -381,16 +389,6 @@ impl<'a> Operation<'a> {
                 }
             }
         }
-        let masked = matches!(
-            v.template,
-            "client_response.ssp"
-                | "httpx/route_group_client.ssp"
-                | "httpx/sync_route_group_client.ssp"
-        ) && !ws
-            && signature.is_none()
-            && request.is_none()
-            && body != Body::Empty
-            && needs_mask(v, input);
         Ok(Self {
             name: name(id),
             method: v.strategy.function(name(id)),
@@ -409,9 +407,20 @@ impl<'a> Operation<'a> {
             multipart,
             request,
             response,
-            masked,
+            masked: OnceCell::new(),
             success,
             errors,
+        })
+    }
+
+    // Only the response and REST client pages need to walk the input graph.
+    pub fn masked(&self, v: &View<'_>) -> bool {
+        *self.masked.get_or_init(|| {
+            !self.ws
+                && self.signature.is_none()
+                && self.request.is_none()
+                && self.body != Body::Empty
+                && needs_mask(v, self.input)
         })
     }
 

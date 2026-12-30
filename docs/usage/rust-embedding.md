@@ -76,6 +76,10 @@ for (path, bytes) in &generation.artifacts {
 For one invocation, `smithplates::generate(&projection, &settings, project_root)`
 returns the same `Generation`. No JVM, subprocess or model file is needed.
 
+If your host can give up the projection, call `generator.generate_owned(projection)`
+or `generator.inspect_owned(projection, path)`. Both reuse the JSON tree during
+normalization. Use `generate` or `inspect` to keep the original projection.
+
 ## Publish a complete result
 
 `artifacts` is a sorted `BTreeMap<PathBuf, Vec<u8>>` of relative paths.

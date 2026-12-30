@@ -1,5 +1,6 @@
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
@@ -79,7 +80,12 @@ impl Generator {
     }
 
     pub fn generate(&self, projection: &Value) -> Result<Generation, Diagnostic> {
-        self.plan(projection, None, |_| Ok(()))
+        self.plan(Cow::Borrowed(projection), None, |_| Ok(()))
+    }
+
+    /// Like [`Self::generate`], consuming the projection to normalize it in place.
+    pub fn generate_owned(&self, projection: Value) -> Result<Generation, Diagnostic> {
+        self.plan(Cow::Owned(projection), None, |_| Ok(()))
     }
 
     /// An incremental migration can intentionally produce no artifacts.
@@ -90,6 +96,15 @@ impl Generator {
     /// Show the checked template bindings for a planned relative output path.
     /// The source may still contain errors. No template is evaluated.
     pub fn inspect(&self, projection: &Value, path: &str) -> Result<Value, Diagnostic> {
+        self.contexts(Cow::Borrowed(projection), path)
+    }
+
+    /// Like [`Self::inspect`], consuming the projection to normalize it in place.
+    pub fn inspect_owned(&self, projection: Value, path: &str) -> Result<Value, Diagnostic> {
+        self.contexts(Cow::Owned(projection), path)
+    }
+
+    fn contexts(&self, projection: Cow<'_, Value>, path: &str) -> Result<Value, Diagnostic> {
         let mut contexts = vec![];
         self.plan(projection, Some((path, &mut contexts)), |_| Ok(()))?;
         if contexts.is_empty() {
@@ -103,11 +118,11 @@ impl Generator {
 
     fn plan(
         &self,
-        projection: &Value,
+        projection: Cow<'_, Value>,
         inspect: planner::Inspection<'_>,
         include: impl FnOnce(&mut Generation) -> Result<(), String>,
     ) -> Result<Generation, Diagnostic> {
-        let model = model::normalize(projection).map_err(|message| Diagnostic {
+        let model = model::prepare(projection).map_err(|message| Diagnostic {
             stage: "model",
             message,
         })?;

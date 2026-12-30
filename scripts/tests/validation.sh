@@ -14,7 +14,7 @@ cp --parents "$python"/{run-*.sh,lib/common.sh} "$typescript"/run-*.sh \
 cd "$work"
 mkdir bin
 export PATH="$work/bin:$PATH"
-unset SMITHYSTACHE_PYTHON_SERVICE_TYPE SMITHYSTACHE_PYTHON_IMPL FAIL_STAGE
+unset SMITHYSTACHE_PYTHON_SERVICE_TYPE SMITHYSTACHE_PYTHON_IMPL FAIL_STAGE FAIL_SIGNAL
 
 expect_failure() {
   local message=$1
@@ -34,6 +34,7 @@ case ${2:-} in
 esac
 if [[ $* == "run ${FAIL_STAGE:-none} "* && $* == *"/$FAIL_CASE"* ]]; then
   echo "failed: $FAIL_STAGE" >&2
+  if [[ -n ${FAIL_SIGNAL:-} ]]; then kill "-$FAIL_SIGNAL" "$$"; fi
   exit 1
 fi
 EOF
@@ -81,6 +82,28 @@ for suite in http-demo sql-demo; do
     expect_failure "failed: $stage" env FAIL_CASE="$suite" FAIL_STAGE="$stage" "$python/run-linters.sh"
   done
 done
+cp -R "${sql%/expected}" templates/python/tests/sql-next
+cp -R "$http" templates/python/tests/http-next
+for task in run-tests run-linters; do
+  if [[ $task == run-tests ]]; then stage=pytest; else stage=mypy; fi
+  for suite in sql http; do
+    # Keep walking cases for ordinary failures, but stop on signals from the same tool.
+    status=0
+    SMITHYSTACHE_PYTHON_IMPL=sqlite FAIL_CASE="$suite-demo" FAIL_STAGE=$stage \
+      "$python/$task.sh" >output 2>&1 || status=$?
+    [[ $status == 1 ]]
+    grep -Eq "^==> (pytest )?$suite-next / " output
+    for signal in INT TERM; do
+      status=0
+      SMITHYSTACHE_PYTHON_IMPL=sqlite FAIL_CASE="$suite-demo" FAIL_STAGE=$stage FAIL_SIGNAL=$signal \
+        "$python/$task.sh" >output 2>&1 || status=$?
+      if [[ $signal == INT ]]; then [[ $status == 130 ]]; else [[ $status == 143 ]]; fi
+      grep -Fxq "failed: $stage" output
+      if grep -Eq "^==> (pytest )?$suite-next / " output; then exit 1; fi
+    done
+  done
+done
+rm -r templates/python/tests/{sql-next,http-next}
 SMITHYSTACHE_PYTHON_SERVICE_TYPE=demo "$python/run-tests.sh"
 expect_failure 'unknown Python impl filter: typo' env SMITHYSTACHE_PYTHON_IMPL=typo "$python/run-tests.sh"
 expect_failure 'no Python SQL' env SMITHYSTACHE_PYTHON_SERVICE_TYPE=missing "$python/run-tests.sh"

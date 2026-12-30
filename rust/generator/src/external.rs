@@ -257,7 +257,6 @@ struct Compiler<'a> {
 struct Source<'s> {
     path: &'s Path,
     text: &'s str,
-    lines: Vec<usize>,
 }
 
 impl Source<'_> {
@@ -266,9 +265,10 @@ impl Source<'_> {
     }
 
     fn error_at(&self, offset: usize, msg: impl std::fmt::Display) -> String {
-        let offset = self.text.floor_char_boundary(offset);
-        let line = self.lines.partition_point(|&start| start <= offset);
-        let col = self.text[self.lines[line - 1]..offset].chars().count() + 1;
+        let prefix = &self.text[..self.text.floor_char_boundary(offset)];
+        let line = prefix.matches('\n').count() + 1;
+        let current = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail);
+        let col = current.chars().count() + 1;
         format!("{}:{line}:{col}: {msg}", self.path.display())
     }
 }
@@ -279,7 +279,7 @@ enum Step {
     Text(String),
     Print(Term),
     Bind(Term),
-    Include(PathBuf, Block),
+    Include(PathBuf, Rc<Block>),
     If(Vec<(Option<Term>, Block)>),
     For(Term, Block, Block),
 }
@@ -350,13 +350,7 @@ impl Compiler<'_> {
         } else {
             &text
         };
-        let src = Source {
-            path: &path,
-            text,
-            lines: std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(i, _)| i + 1))
-                .collect(),
-        };
+        let src = Source { path: &path, text };
         let ast = Ast::from_str(text, None, &Syntax::default()).map_err(|e| {
             src.error_at(
                 e.offset,
@@ -385,6 +379,9 @@ impl Compiler<'_> {
         }
         let base = scope.len();
         let mut steps = Vec::new();
+        // A block fixes the source directory, include stack and nesting depth.
+        // Only a local binding changes the slots visible to later includes.
+        let mut includes = HashMap::<&str, (usize, Rc<Block>)>::new();
         for (i, node) in nodes.iter().enumerate() {
             let error = |msg: &str| src.err(node.span(), msg);
             let term = |expr| src.term(self.bindings, scope, expr);
@@ -428,6 +425,7 @@ impl Compiler<'_> {
                         identifier(&bind.var).ok_or_else(|| error("expected a local name"))?;
                     let value = term(expr)?;
                     scope.push((var.into(), value.ty));
+                    includes.clear();
                     Step::Bind(value)
                 }
                 Node::Include(inc) => {
@@ -436,11 +434,23 @@ impl Compiler<'_> {
                     } else {
                         src.path.parent().unwrap_or(Path::new(""))
                     };
-                    Step::Include(
-                        dir.join(inc.path),
-                        self.file(dir, inc.path, scope, depth + 1)
-                            .map_err(|e| format!("{e}\n  {}", error("included here")))?,
-                    )
+                    let body = if let Some((cost, body)) = includes.get(inc.path)
+                        && *cost <= self.remaining
+                    {
+                        self.remaining -= cost;
+                        Rc::clone(body)
+                    } else {
+                        // Charge the entire subtree on each use. On overflow,
+                        // walk it again to report the precise failing include.
+                        let before = self.remaining;
+                        let body = self
+                            .file(dir, inc.path, scope, depth + 1)
+                            .map_err(|e| format!("{e}\n  {}", error("included here")))?;
+                        let body = Rc::new(body);
+                        includes.insert(inc.path, (before - self.remaining, Rc::clone(&body)));
+                        body
+                    };
+                    Step::Include(dir.join(inc.path), body)
                 }
                 Node::If(branches) => {
                     let mut checked = Vec::new();

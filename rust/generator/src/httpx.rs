@@ -1,5 +1,7 @@
 //! Python HTTP clients. The selected deck determines transport and sync mode.
-use crate::{View, external::Programs, name, namespace, py_bindings::response};
+use crate::{
+    View, external::Programs, name, namespace, planner::OperationCache, py_bindings::response,
+};
 use askama::Template;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -12,28 +14,47 @@ mod tests;
 mod websocket;
 use bindings::{Operation, fields, json_name, target};
 
-pub fn render(v: &View<'_>, programs: &mut Programs) -> Result<String, String> {
+pub(crate) struct Cache<'a> {
+    operations: OperationCache<'a, Operation<'a>>,
+}
+
+impl<'a> Cache<'a> {
+    pub(crate) fn new(model: &'a Value) -> Self {
+        Self {
+            operations: OperationCache::new(model),
+        }
+    }
+
+    fn select(&mut self, v: &View<'_>, auth: bool) -> Result<&[Rc<Operation<'a>>], String> {
+        self.operations.select(
+            v,
+            |shapes, id| Operation::new(v, shapes, id, auth),
+            |op| (op.tag, op.name),
+        )
+    }
+}
+
+pub fn render(
+    v: &View<'_>,
+    cache: &mut Cache<'_>,
+    programs: &mut Programs,
+) -> Result<String, String> {
     let common = Common::new(v)?;
-    let mut operations = v
-        .operations
-        .iter()
-        .map(|id| Operation::new(v, id, common.auth))
-        .collect::<Result<Vec<_>, _>>()?;
-    operations.sort_by_key(|op| (op.tag, op.name));
+    let operations = cache.select(v, common.auth)?;
     let signed = operations.iter().any(|op| !op.ws && op.signature.is_some());
     let rendered = match v.template {
         "__init__.ssp" => programs.page(v, "httpx/__init__.txt", &Init { signed }),
         "client_registry.ssp" | "httpx/sync_client_registry.ssp" => {
-            let page = Registry::new(v, &common, &operations, signed);
+            let page = Registry::new(v, &common, operations, signed);
             programs.page(v, "httpx/client_registry.txt", &page)
         }
-        "client_response.ssp" => Response::render_page(v, &common, &operations, programs),
+        "client_response.ssp" => Response::render_page(v, &common, operations, programs),
         "websocket_client.ssp" => {
-            let page = websocket::client(v, &common, &operations);
+            let page = websocket::client(v, &common, operations);
             programs.page(v, "httpx/websocket_client.txt", &page)
         }
         "httpx/route_group_client.ssp" | "httpx/sync_route_group_client.ssp" => {
-            let page = route::client(v, &common, &mut operations)?;
+            let page = route::client(v, &common, operations)?;
             programs.page(v, "httpx/route_group_client.txt", &page)
         }
         other => return Err(format!("unknown Python HTTP client template: {other}")),
@@ -258,7 +279,7 @@ struct Registry<'a> {
 crate::expose!(Registry<'_> { common, groups, signed, registry, factory, client_type });
 
 impl<'a> Registry<'a> {
-    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Operation<'_>], signed: bool) -> Self {
+    fn new(v: &View<'_>, common: &'a Common<'_>, ops: &[Rc<Operation<'_>>], signed: bool) -> Self {
         let tags = ops.iter().map(|op| op.tag).collect::<BTreeSet<_>>();
         let groups = tags
             .into_iter()
@@ -532,10 +553,11 @@ impl Response<'_> {
     fn render_page(
         v: &View<'_>,
         common: &Common<'_>,
-        ops: &[Operation<'_>],
+        ops: &[Rc<Operation<'_>>],
         programs: &mut Programs,
     ) -> Result<String, String> {
-        let rest = ops.iter().filter(|op| !op.ws);
+        let ops = ops.iter().map(Rc::as_ref);
+        let rest = ops.clone().filter(|op| !op.ws);
         let parsed = rest.clone().filter(|op| op.parses_response());
         // Keep fixed names in client_response.py free of model and validator aliases.
         const FIXED: &str = "ClientResponseError ResponseBinding parse_client_response
@@ -558,7 +580,7 @@ impl Response<'_> {
         let mut validators = BTreeMap::new();
         let mut roots = BTreeSet::new();
         // A shared REST and WebSocket output needs REST body validation.
-        for op in rest.clone().chain(ops.iter().filter(|op| op.ws)) {
+        for op in rest.clone().chain(ops.filter(|op| op.ws)) {
             for id in op.response_models() {
                 let Entry::Vacant(entry) = validators.entry(id) else {
                     continue;
@@ -594,7 +616,7 @@ impl Response<'_> {
                 .clone()
                 .any(|op| op.response.is_some_and(|b| !b.streaming)),
             uploads: rest.clone().any(Operation::upload),
-            masked: rest.clone().any(|op| op.masked),
+            masked: rest.clone().any(|op| op.masked(v)),
             multipart: rest.clone().any(|op| op.multipart.is_some()),
             member_json: rest.clone().any(Operation::member_json),
         };

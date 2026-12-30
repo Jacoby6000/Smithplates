@@ -12,24 +12,115 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_BUILD_JOBS: '2'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
 jobs:
-  verify:
+  workspace:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      checked: ${{ steps.test.outputs.checked }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Fetch the three benchmark and rollback commits
         run: python3 scripts/lib/reference.py --fetch
       - uses: ./.github/actions/setup-linux
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Run the workspace, regression and compatibility checks
+        id: test
+        working-directory: rust
+        run: |
+          cargo xtask ci workspace
+          echo "checked=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  templates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      checked: ${{ steps.test.outputs.checked }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-linux
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Run cargo xtask ci
+      - name: Identify the locked Rust client dependencies
+        id: client
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        run: python3 scripts/ci/cargo_cache.py key >> "$GITHUB_OUTPUT"
+      - name: Restore Rust client dependencies
+        id: restore
+        if: steps.client.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: &client-deps
+          path: ${{ runner.temp }}/smithplates-client/deps
+          key: ${{ steps.client.outputs.key }}
+      - name: Compare projections and run fresh harnesses
+        id: test
         working-directory: rust
-        run: cargo xtask ci
+        env:
+          SMITHPLATES_CLIENT_CACHE: ${{ steps.client.outputs.key && format('{0}/smithplates-client', runner.temp) || '' }}
+          SMITHPLATES_CLIENT_MATCH: ${{ steps.restore.outputs.cache-hit == 'true' && steps.restore.outputs.cache-matched-key || '' }}
+        run: |
+          cargo xtask ci templates
+          echo "checked=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Select locked dependencies from this run
+        id: collect
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.test.outcome == 'success' && steps.restore.outcome == 'success' &&
+          steps.restore.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.client.outputs.key }}
+        run: python3 scripts/ci/cargo_cache.py save "$RUNNER_TEMP/smithplates-client" "$KEY"
+      - name: Save Rust client dependencies
+        if: steps.collect.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: *client-deps
+
+  verify:
+    needs: [workspace, templates]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Reject a cancelled workflow
+        if: cancelled()
+        run: exit 1
+      - name: Require both jobs to complete for this commit
+        if: always()
+        env:
+          WORKSPACE_RESULT: ${{ needs.workspace.result }}
+          WORKSPACE_SHA: ${{ needs.workspace.outputs.checked }}
+          TEMPLATES_RESULT: ${{ needs.templates.result }}
+          TEMPLATES_SHA: ${{ needs.templates.outputs.checked }}
+        run: |
+          test "$WORKSPACE_RESULT" = success
+          test "$WORKSPACE_SHA" = "$GITHUB_SHA"
+          test "$TEMPLATES_RESULT" = success
+          test "$TEMPLATES_SHA" = "$GITHUB_SHA"
+      - *checkout
+      - uses: ./.github/actions/setup-linux
+      - *node
+      - name: Run cargo xtask ci
+        id: distribution
+        working-directory: rust
+        run: cargo xtask ci distribution
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && !cancelled() && steps.distribution.outcome == 'success'
         with:
           name: smithplates-linux-x86_64-${{ github.sha }}
           if-no-files-found: error

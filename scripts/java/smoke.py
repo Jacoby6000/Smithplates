@@ -185,6 +185,13 @@ def main():
     TARGET.mkdir(parents=True, exist_ok=True)
     prefix = "variants." if args.variants else "run."
     report = Path(tempfile.mkdtemp(dir=TARGET, prefix=prefix))
+    with tempfile.TemporaryDirectory(dir=report) as tmp:
+        formatters = Formatters(UV_PROJECT_ENVIRONMENT=f"{tmp}/venv", RUFF_CACHE_DIR=f"{tmp}/ruff")
+        return matrix(args, report, keys, smithy, binary, invalid, formatters)
+
+
+def matrix(args, report, keys, smithy, binary, invalid, formatters):
+    label = "Variants" if args.variants else "Ordinary"
     print(f"Report: {report}", flush=True)
     reviewed = report / "reviewed"
     if not args.variants:
@@ -192,7 +199,6 @@ def main():
             ["python3", "scripts/parity/strict-httpx.py", reviewed], check=True
         )
     counts = collections.Counter()
-    formatters = Formatters(UV_PROJECT_ENVIRONMENT=str(TARGET / "venv"), RUFF_CACHE_DIR=str(TARGET / "ruff"))
     for key in keys:
         if not any(fnmatch.fnmatchcase(key, pattern) for pattern in args.patterns):
             continue
@@ -218,9 +224,10 @@ def main():
         ) as error:
             status, detail = "FAIL", str(error)
         counts[status] += 1
-        print(f"{status} {key}: {detail}", flush=True)
+        print(f"{label}: {status} {key}: {detail}", flush=True)
     print(
-        ", ".join(f"{counts[s]} {s}" for s in ("PASS", "COLLISION", "INVALID", "FAIL"))
+        f"{label}:",
+        ", ".join(f"{counts[s]} {s}" for s in ("PASS", "COLLISION", "INVALID", "FAIL")),
     )
     return int(counts["FAIL"] != 0)
 

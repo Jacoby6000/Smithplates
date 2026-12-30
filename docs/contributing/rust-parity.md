@@ -129,13 +129,29 @@ scripts/parity/run-harnesses.sh "$REPORT"
 
 For a focused run, append complete suite names, for example
 `scripts/parity/run-harnesses.sh "$REPORT" java python typescript rust`
-or `scripts/parity/run-harnesses.sh "$REPORT" python-otel`.
+or `scripts/parity/run-harnesses.sh "$REPORT" python-otel`. List each suite
+once. The default is two concurrent suites. On a memory-constrained host
+or a busy Docker daemon, run in the requested order with:
+
+```bash
+SMITHPLATES_HARNESS_JOBS=1 scripts/parity/run-harnesses.sh "$REPORT"
+```
+
+`SMITHPLATES_HARNESS_JOBS` accepts `1` or `2` and applies to fresh suites
+launched by `./validate`, including the Docker backend. Each suite finishes
+lint before running tests. A lint failure still runs the tests. A staging
+failure skips that suite. The runner reports all failures and exits nonzero.
+`SIGINT` or `SIGTERM` cancels pending suites and signals active process
+groups. Processes still in those groups after two seconds receive `SIGKILL`.
 
 [run-harnesses.sh](../../scripts/parity/run-harnesses.sh) copies tracked
-test code and inputs into `rust/target/rust-parity/harness.*/`. For fixture
-suites, only the report's `<language>/<fixture>/output/` supplies the staged
-`expected/` tree. The runner never falls back to checked-in goldens.
-Keep both the `Report:` and `Harness:` paths.
+test code and inputs into one `rust/target/rust-parity/harness.<suite>.*/`
+per suite. Keep `Report:` and each `Harness:` path. Temporary directories,
+builds, virtual environments and logs are separate. Rust sets both
+`CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` to its private target directory.
+Telemetry has its own copy of the Python project for mypy. For fixture suites,
+only the report's `<language>/<fixture>/output/` supplies the staged `expected/`
+tree.
 
 | Suite | What runs and where to look |
 | --- | --- |
@@ -148,10 +164,36 @@ Keep both the `Report:` and `Harness:` paths.
 Rust replay requires the `passed` file written after a successful comparison.
 For older or interrupted reports, rerun `./validate --target rust`.
 If staging fails, check for unsafe files, incomplete Rust modules and
-missing derived SQL tests. Otherwise inspect
+missing derived SQL tests in `logs/<language>-stage.log`. Otherwise inspect
 `logs/<language>-run-tests.log` and, for Python, TypeScript and Rust,
 `logs/<language>-run-linters.log`. Require both comparator and harness exit
 zero. The harness skips the collision case and does not check byte parity.
+SIGINT and SIGTERM stop active preparation, lint and test processes and skip
+pending suites. The runner exits with status 130 or 143, respectively.
+
+### Choosing the suite limit
+
+One local Linux replay of the serial runner at `22d9dd90` and one with
+two workers used the same 58-case report. Both used four logical CPUs,
+two Cargo jobs, fresh client targets, no incremental compilation or Rust
+debug info, cached dependencies and a local `postgres:16-alpine` image.
+
+| Runner | Elapsed | User + system CPU | Peak summed RSS | Peak PostgreSQL containers |
+| --- | ---: | ---: | ---: | ---: |
+| Serial | 811.5 s | 378.1 s | 640 MiB | 2 |
+| Two suites | 403.5 s | 369.4 s | 751 MiB | 3 |
+
+The host was shared. These samples include staging. CPU and RSS cover
+the runner and its children, excluding Docker services. RSS sampled every
+100 ms can count shared pages twice. The extra memory and overlapping
+container lifetimes are reasons to keep the limit at two.
+
+The staged paths and bytes matched across all 1,083 fixture files and the
+four telemetry builds. Both runs passed Java assertions, 12 TypeScript and
+22 Rust tests, 184 HTTP, 56 SQLite and 57 PostgreSQL tests, and telemetry's
+API-only check plus 197 default, 39 HTTPX2, 15 metrics and 15 traces tests.
+`bash scripts/tests/preparation.sh` checks the scheduler, isolation and
+failure paths with stub tools.
 
 ## Rebuild and run the independent OpenAPI client
 

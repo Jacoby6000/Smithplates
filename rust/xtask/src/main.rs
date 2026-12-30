@@ -70,13 +70,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let command = args[0].as_str();
-    if args == ["ci"] {
-        return Ok(ci::run().err().unwrap_or(ExitCode::SUCCESS));
-    }
     let mut options = args[1..].to_vec();
     let dry = options.iter().any(|arg| arg == "--dry-run");
     options.retain(|arg| arg != "--dry-run");
     let plan = match command {
+        "ci" => return ci::run(&options, dry),
         "validate" | "plan" | "doctor" | "socket" => validation(&options)?,
         "golden" if options.len() <= 1 => {
             let mut plan = Plan::default();

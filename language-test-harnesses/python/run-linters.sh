@@ -11,9 +11,9 @@ collect_sql_files() {
   local case_dir=$1 impl=$2 root=$3 test_dir=$4 dir
   for dir in "$root/models" "$root/$impl"; do
     [[ -d $dir ]] || continue
-    find "$dir" -name '*.py' -type f || return 1
+    find "$dir" -name '*.py' -type f || return "$?"
   done
-  find "$root" -maxdepth 1 -name '*.py' -type f || return 1
+  find "$root" -maxdepth 1 -name '*.py' -type f || return "$?"
   find "$test_dir" "$case_dir/" -maxdepth 1 -name 'test_*.py' -type f
 }
 
@@ -22,9 +22,9 @@ lint_case() {
   local label="${case_dir##*/} / $impl"
   local -a python_files mypy_files=()
   if [[ $impl == http ]]; then
-    files=$(find "$case_dir/expected/src" -name '*.py' -type f) || return 1
+    files=$(find "$case_dir/expected/src" -name '*.py' -type f) || return "$?"
   else
-    files=$(collect_sql_files "$@") || return 1
+    files=$(collect_sql_files "$@") || return "$?"
   fi
   if [[ -z $files ]]; then
     echo "no Python files to lint for ${label}" >&2
