@@ -45,9 +45,9 @@ class ClientCache(unittest.TestCase):
         self.payload = self.root / "cache"
         self.build = Path("target") / cache.CLIENT / "debug/build"
         self.dep = Path("serde/1234/out/libserde.rlib")
-        compiler = patch("cargo_cache.subprocess.check_output", return_value="pinned")
-        compiler.start()
-        self.addCleanup(compiler.stop)
+        self.enterContext(patch.dict(os.environ, HOME=str(self.root / "user"), CARGO_HOME=str(self.root / "cargo")))
+        self.enterContext(patch.object(cache, "ROOT", self.harness("checkout")))
+        self.compiler = self.enterContext(patch("cargo_cache.subprocess.check_output", return_value="pinned"))
         self.key = cache.key(cache.ROOT / cache.CLIENT)
 
     def harness(self, name):
@@ -106,6 +106,68 @@ class ClientCache(unittest.TestCase):
         path.symlink_to(work / cache.CLIENT / "Cargo.toml")
         cache.stage(self.payload, work, self.key)
         self.assertFalse((work / "target").exists())
+
+    def test_cargo_home_flags_invalidate_restore_and_save(self):
+        self.populate()
+        work = self.harness("new")
+        config = Path(os.environ["CARGO_HOME"]) / "config.toml"
+        write(config, b'[build]\nrustflags = ["--cfg", "first"]\n')
+        first = cache.key(cache.ROOT / cache.CLIENT)
+        self.assertNotEqual(first, self.key)
+        self.assertEqual(cache.key(work / cache.CLIENT), first)
+        cache.stage(self.payload, work, self.key)
+        self.assertFalse((work / "target").exists())
+
+        write(config, b'[build]\nrustflags = ["--cfg", "second"]\n')
+        self.assertNotEqual(cache.key(work / cache.CLIENT), first)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            cache.save(self.payload, first)
+
+    def test_default_cargo_home_and_legacy_config_precedence(self):
+        del os.environ["CARGO_HOME"]
+        crate = cache.ROOT / cache.CLIENT
+        home = Path.home() / ".cargo"
+        original = cache.key(crate)
+        write(home / "config.toml", b'[build]\nrustflags = ["-Copt-level=1"]\n')
+        modern = cache.key(crate)
+        self.assertNotEqual(modern, original)
+        write(home / "config", b'[build]\nrustflags = ["-Copt-level=2"]\n')
+        legacy = cache.key(crate)
+        self.assertNotEqual(legacy, modern)
+        (home / "config.toml").unlink()
+        self.assertEqual(cache.key(crate), legacy)
+
+    def test_staged_ancestors_and_relative_cargo_home(self):
+        base = "checkout/rust/target/rust-parity"
+        crate = self.harness(f"{base}/harness.rust.test") / cache.CLIENT
+        write(self.root / base / ".cargo/config.toml", b'[build]\nrustflags = ["-Copt-level=1"]\n')
+        inherited = cache.key(crate)
+        self.assertNotEqual(inherited, self.key)
+        self.assertEqual(inherited, cache.key(cache.ROOT / cache.CLIENT))
+        os.environ["CARGO_HOME"] = "local"
+        write(crate / "local/config", b'[build]\nrustflags = ["-Copt-level=2"]\n')
+        self.assertNotEqual(cache.key(crate), inherited)
+
+    def test_config_includes_disable_reuse(self):
+        self.populate()
+        work = self.harness("new")
+        write(Path(os.environ["CARGO_HOME"]) / "config.toml", b'include = ["flags.toml"]\n')
+        with self.assertRaisesRegex(ValueError, "includes"):
+            cache.key(cache.ROOT / cache.CLIENT)
+        cache.stage(self.payload, work, self.key)
+        self.assertFalse((work / "target").exists())
+        self.assertFalse((self.payload / "work").exists())
+
+    def test_ambient_output_directories_do_not_select_cached_artifacts(self):
+        shared = self.root / "shared"
+        with patch.dict(os.environ, {"CARGO_BUILD_BUILD_DIR": str(shared), "CARGO_TARGET_DIR": str(shared)}):
+            self.populate()
+            work = self.harness("new")
+            cache.stage(self.payload, work, self.key)
+        self.assertTrue((work / self.build / self.dep).is_file())
+        self.assertFalse(shared.exists())
+        for name in ("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR"):
+            self.assertNotIn(name, self.compiler.call_args.kwargs["env"])
 
     def test_changed_inputs_invalidate_and_prevent_save(self):
         work = self.harness("new")

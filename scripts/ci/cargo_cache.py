@@ -19,25 +19,44 @@ CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 INPUTS = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "run-linters.sh", "run-tests.sh")
 
 
+def config_hashes(crate):
+    home = os.getenv("CARGO_HOME")
+    cargo_home = crate / home if home else Path.home() / ".cargo"
+    # Lookup runs before the client is copied below rust/target/rust-parity.
+    staging = ROOT / "rust/target/rust-parity"
+    parents = (*reversed(staging.parents), staging, *reversed(crate.parents), crate)
+    for directory in dict.fromkeys([cargo_home, *(parent / ".cargo" for parent in parents)]):
+        for name in ("config", "config.toml"):  # Cargo prefers the extensionless file.
+            try:
+                data = (directory / name).read_bytes()
+            except FileNotFoundError:
+                continue
+            if "include" in tomllib.loads(data.decode()):
+                raise ValueError("Cargo configuration includes require a cold build")
+            yield hashlib.sha256(data).hexdigest()
+            break
+
+
 def key(crate):
+    # The harness owns its output paths. Ignore shared directories from the caller.
+    env = os.environ.copy()
+    for name in ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"):
+        env.pop(name, None)
+
     def version(*args):
-        return subprocess.check_output(args, cwd=crate, text=True)
+        return subprocess.check_output(args, cwd=crate, env=env, text=True)
 
     flags = {
-        k: v for k, v in os.environ.items()
+        k: v for k, v in env.items()
         if k.startswith(("CARGO_BUILD_", "CARGO_PROFILE_", "CARGO_TARGET_", "RUSTC_", "CFLAGS_", "CC_"))
         or k in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_INCREMENTAL", "RUSTC", "CC",
                  "CFLAGS", "CXX", "CXXFLAGS", "LDFLAGS", "RUNNER_OS", "RUNNER_ARCH",
                  "ImageOS", "ImageVersion", "GITHUB_REPOSITORY_ID")
     }
-    configs = [
-        path for parent in (ROOT, ROOT / "rust", crate)
-        for path in (parent / ".cargo/config", parent / ".cargo/config.toml")
-    ]
     identity = [
         version("rustc", "-vV"), version("cargo", "-vV"), version("cc", "--version"), flags,
         *(hashlib.sha256((crate / path).read_bytes()).hexdigest() for path in INPUTS),
-        *(hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None for path in configs),
+        *config_hashes(crate),
         hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     ]
     return "smithplates-main-client-" + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
@@ -140,7 +159,10 @@ if __name__ == "__main__":
     start = time.monotonic()
     match sys.argv[1:]:
         case ["key"]:
-            print(f"key={key(ROOT / CLIENT)}")
+            try:
+                print(f"key={key(ROOT / CLIENT)}")
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                sys.exit(f"Rust client cache unavailable: {error}")
         case ["stage", work]:
             stage(Path(os.environ["SMITHPLATES_CLIENT_CACHE"]), Path(work),
                   os.getenv("SMITHPLATES_CLIENT_MATCH"))
