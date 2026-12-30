@@ -1,45 +1,20 @@
-#!/usr/bin/env bash
 # shellcheck shell=bash
 
+reset='' bold='' green='' red='' yellow='' cyan=''
 if [[ -t 1 ]]; then
-  COLOR_RESET=$'\033[0m'
-  COLOR_GREEN=$'\033[32m'
-  COLOR_RED=$'\033[31m'
-  COLOR_YELLOW=$'\033[33m'
-  COLOR_CYAN=$'\033[36m'
-  COLOR_BOLD=$'\033[1m'
-else
-  COLOR_RESET=''
-  COLOR_GREEN=''
-  COLOR_RED=''
-  COLOR_YELLOW=''
-  COLOR_CYAN=''
-  COLOR_BOLD=''
+  reset=$'\033[0m'
+  bold=$'\033[1m'
+  green=$'\033[32m'
+  red=$'\033[31m'
+  yellow=$'\033[33m'
+  cyan=$'\033[36m'
 fi
 
-print_pass() {
-  printf '%bPASS%b %s\n' "${COLOR_GREEN}${COLOR_BOLD}" "${COLOR_RESET}" "$*"
-}
-
-print_fail() {
-  printf '%bFAIL%b %s\n' "${COLOR_RED}${COLOR_BOLD}" "${COLOR_RESET}" "$*" >&2
-}
-
-print_skip() {
-  printf '%bSKIP%b %s\n' "${COLOR_YELLOW}${COLOR_BOLD}" "${COLOR_RESET}" "$*"
-}
-
-print_info() {
-  printf '%b==>%b %s\n' "${COLOR_CYAN}${COLOR_BOLD}" "${COLOR_RESET}" "$*"
-}
+print_pass() { printf '%sPASS%s %s\n' "$green$bold" "$reset" "$*"; }
+print_fail() { printf '%sFAIL%s %s\n' "$red$bold" "$reset" "$*" >&2; }
+print_info() { printf '%s==>%s %s\n' "$cyan$bold" "$reset" "$*"; }
 
 print_summary() {
-  local passed="$1"
-  local failed="$2"
-  local skipped="$3"
-  printf '\n%bSummary%b  passed: %b%d%b  failed: %b%d%b  skipped: %b%d%b\n' \
-    "${COLOR_BOLD}" "${COLOR_RESET}" \
-    "${COLOR_GREEN}" "${passed}" "${COLOR_RESET}" \
-    "${COLOR_RED}" "${failed}" "${COLOR_RESET}" \
-    "${COLOR_YELLOW}" "${skipped}" "${COLOR_RESET}"
+  printf '\n%s  passed: %s  failed: %s  skipped: %s\n' \
+    "${bold}Summary$reset" "$green$1$reset" "$red$2$reset" "${yellow}0$reset"
 }

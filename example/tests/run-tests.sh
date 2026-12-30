@@ -20,8 +20,7 @@ shift 2
 START_SERVER=$(resolve_target "$SERVER_TARGET" server start-server.sh)
 RUN_CASE=$(resolve_target "$CLIENT_TARGET" client run-case.sh)
 
-mapfile -t CASE_NAMES < <(filter_case_names "$@")
-if (( ${#CASE_NAMES[@]} == 0 )); then
+if ! select_cases "$@"; then
   if (( $# )); then
     print_fail "no test cases matched: $*"
   else
@@ -64,5 +63,5 @@ for case_name in "${CASE_NAMES[@]}"; do
   fi
 done
 
-print_summary "$passed" "$failed" 0
+print_summary "$passed" "$failed"
 (( failed == 0 ))
