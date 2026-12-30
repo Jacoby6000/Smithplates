@@ -45,9 +45,7 @@ jobs:
       - name: Build and verify archives, standalone assets and executable manifest
         env:
           COURSIER: cs
-        run: |
-          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/test_manifest.py
-          uv run --no-project --with jsonschema==4.26.0 scripts/distribution/package.py --verify --manifest
+        run: scripts/distribution/verify-linux.sh
 
       - name: Verify release files and record digests
         shell: bash
