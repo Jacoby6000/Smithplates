@@ -14,6 +14,159 @@ VERSION = "1.2.3"
 TARGET = manifest.TARGET
 
 
+class NoticeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.workspace = Path(tmp.name) / "workspace"
+        self.repo = Path(tmp.name) / "provider"
+        self.adapter = self.repo / "crates" / "adapter"
+        self.adapter.mkdir(parents=True)
+        self.rev = "a" * 40
+        self.git = f"git+https://example.org/provider?rev={self.rev}#{self.rev}"
+
+    def crate(self, directory, source):
+        return {
+            "name": directory.name, "version": VERSION, "source": source,
+            "manifest_path": str(directory / "Cargo.toml"),
+        }
+
+    def test_git_member_inherits_only_root_notices(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.repo / "NOTICE").write_bytes(b"shared")
+        (self.adapter / "NOTICE").write_bytes(b"local")
+        (self.repo / "src").mkdir()
+        (self.repo / "src/NOTICE").write_bytes(b"provider only")
+        (self.adapter / "src/unicode_tables").mkdir(parents=True)
+        (self.adapter / "src/unicode_tables/LICENSE-UNICODE").write_bytes(b"unicode")
+        packages = [self.crate(p, self.git) for p in (self.adapter, self.repo)]
+        files = package.dependency_notices(packages, self.workspace)
+        self.assertEqual(files, {
+            f"licenses/provider-{VERSION}/LICENSE": b"license",
+            f"licenses/provider-{VERSION}/NOTICE": b"shared",
+            f"licenses/provider-{VERSION}/src/NOTICE": b"provider only",
+            f"licenses/adapter-{VERSION}/LICENSE": b"license",
+            f"licenses/adapter-{VERSION}/NOTICE": b"shared",
+            f"licenses/adapter-{VERSION}/crates/adapter/NOTICE": b"local",
+            f"licenses/adapter-{VERSION}/crates/adapter/src/unicode_tables/LICENSE-UNICODE": b"unicode",
+        })
+
+    def test_nested_license_does_not_replace_crate_license(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "src/LICENSE-UNICODE").write_bytes(b"unicode")
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        with self.assertRaisesRegex(ValueError, "missing license"):
+            package.dependency_notices(packages, self.workspace)
+
+    def test_notice_alone_and_unrelated_licenses_do_not_qualify(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.adapter / "NOTICE").write_bytes(b"notice")
+        registry = "registry+https://example.org/index"
+        for parent, child in (
+            (self.git, self.git.replace(self.rev, "b" * 40)),
+            (registry, registry),
+        ):
+            packages = [self.crate(self.repo, parent), self.crate(self.adapter, child)]
+            with self.subTest(source=child), self.assertRaisesRegex(ValueError, "missing license"):
+                package.dependency_notices(packages, self.workspace)
+
+    def test_source_directories_named_like_notices_are_ignored(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.repo / "src" / "Windows" / "LicenseProtection").mkdir(parents=True)
+        (self.repo / "src" / "Copyrighted").mkdir()
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        self.assertEqual(
+            package.dependency_notices(packages, self.workspace),
+            {f"licenses/provider-{VERSION}/LICENSE": b"license"},
+        )
+
+    def test_source_symlinks_are_not_followed(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.adapter / "NOTICE").write_bytes(b"outside")
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        expected = {f"licenses/provider-{VERSION}/LICENSE": b"license"}
+        src = self.repo / "src"
+        src.symlink_to(self.adapter, target_is_directory=True)
+        self.assertEqual(package.dependency_notices(packages, self.workspace), expected)
+        src.unlink()
+        src.mkdir()
+        (src / "linked").symlink_to(self.adapter, target_is_directory=True)
+        self.assertEqual(package.dependency_notices(packages, self.workspace), expected)
+        (src / "NOTICE").symlink_to(self.adapter / "NOTICE")
+        with self.assertRaisesRegex(ValueError, "regular notice file"):
+            package.dependency_notices(packages, self.workspace)
+
+    def test_rejects_empty_and_conflicting_license_files(self):
+        other = self.repo.parent / "other" / self.repo.name
+        other.mkdir(parents=True)
+        (self.repo / "LICENSE").write_bytes(b"license")
+        packages = [self.crate(self.repo, self.git), self.crate(other, "registry+https://example.org")]
+        for data, error in ((b" ", "empty"), (b"different", "conflicting")):
+            (other / "LICENSE").write_bytes(data)
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, error):
+                package.dependency_notices(packages, self.workspace)
+
+    def test_rejects_external_paths_and_floating_or_mismatched_pins(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        for source in (None, self.git.replace("?rev=", "?branch="), self.git[:-1] + "b"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "provider"):
+                package.dependency_notices([self.crate(self.repo, source)], self.workspace)
+
+
+class MirrorTests(unittest.TestCase):
+    def test_rust_get_deck_and_runtime_are_required(self):
+        root = "generator/resources/rust/src/http"
+        files = {f"{root}/{side}/outputs.json": b"{}" for side in ("client", "models")}
+        with self.assertRaisesRegex(ValueError, "missing output deck: .*get.json"):
+            package.check_resources(files, "rust")
+        files[f"{root}/client/get.json"] = b'{"variants":{"ureq.sync":[{"template":"ureq/runtime.rs"}]}}'
+        with self.assertRaisesRegex(ValueError, "get.json: missing resource ureq/runtime.rs"):
+            package.check_resources(files, "rust")
+        files[f"{root}/client/ureq/runtime.rs"] = b"runtime"
+        package.check_resources(files, "rust")
+
+    def test_missing_changed_and_extra_provider_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            names = (
+                "codegen-core", "http-rust", "http-rust-ureq", "http-python",
+                "http-typescript", "jpa-java", "sql-python", "http-traits", "sql-traits",
+            )
+            packages = [
+                {"name": f"smithplates-{name}", "manifest_path": str(root / name / "Cargo.toml")}
+                for name in names
+            ]
+
+            def put(path, data=b"asset"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+
+            put(root / "http-rust-ureq/src/runtime.rs")
+            put(workspace / "generator/resources/rust/src/http/client/ureq/runtime.rs")
+            cases = [
+                ("sql-traits/models/test.smithy", "traits/models/test.smithy"),
+                ("jpa-java/templates/entity.askama", "generator/templates/entity.askama"),
+            ]
+            for suffix in (".txt", ".j2", ".askama"):
+                path = f"resources/python/src/http/helper{suffix}"
+                cases.append((f"http-python/{path}", f"generator/{path}"))
+            for source, mirror in cases:
+                with self.subTest(path=mirror):
+                    put(root / source)
+                    with self.assertRaisesRegex(ValueError, mirror):
+                        package.check_mirrors(packages, workspace)
+                    put(workspace / mirror, b"changed")
+                    with self.assertRaisesRegex(ValueError, mirror):
+                        package.check_mirrors(packages, workspace)
+                    put(workspace / mirror)
+                    package.check_mirrors(packages, workspace)
+                    (root / source).unlink()
+                    with self.assertRaisesRegex(ValueError, mirror):
+                        package.check_mirrors(packages, workspace)
+                    (workspace / mirror).unlink()
+
+
 class NativeTests(unittest.TestCase):
     def test_native_names_and_manifest_boundary(self):
         for target in assets.NATIVE_TARGETS:

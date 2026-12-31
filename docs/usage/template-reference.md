@@ -38,8 +38,9 @@ your code imports. The model filter `{"kind":"enum"}` matches both kinds.
 ### HTTP templates
 
 For each output entry, the first bundled HTTP side supplies the model
-deck (server before client). If you replace both sides, or the only
-side you use, supply the models yourself.
+deck (server before client). [Rust request bindings and ureq](rust-http-client.md#get-payloads)
+skip the model deck: their input types live in `bindings.rs`. If you
+replace both sides, or the only side you use, supply the models yourself.
 See the [Python](../../templates/python/src/http/),
 [TypeScript](../../templates/typescript/src/http/) and
 [Rust](../../templates/rust/src/http/) decks for IDs and bindings.
@@ -70,6 +71,22 @@ uses the selected `webFramework` or `httpLibrary`, for example `fastapi`,
 uses the deck default or its only variant. Multiple remaining choices fail.
 Client `mode` selects the library key for `async`, the key with `.sync`
 appended for `sync`, or both in that order for `both`.
+The [Rust client deck](../../templates/rust/src/http/client/outputs.json)
+defaults to `reqwest`. A replacement deck can append
+`classpath:rust/src/http/client` to include the shared `mod.rs` and `runtime.rs`.
+The [GET deck](../../templates/rust/src/http/client/get.json) supplies
+`ureq.sync` for blocking ureq and `bindings` for `bindingsOnly: true`.
+Select these through the [client fields](configuration.md#http-settings).
+A matching name in a replacement deck alone leaves the shared reqwest
+files in place. Selecting only the bundled client runtime still checks
+the service against that transport. A custom `rust.http.client` override
+selected alone can handle its own wire bindings and document responses.
+A models-only output checks the names of selected Rust models and the
+types their fields reference, including types from other namespaces.
+Repeated tags cannot emit the same Rust definition twice in a file.
+Bundled Rust client pages check all model types used by their operations,
+even when a host groups the pages by model. Copied model helpers validate
+their matching definitions; alias-filtered copies add no model roots.
 
 A primary deck with variants must define every selected key. An additional
 deck can define just the variants it extends.

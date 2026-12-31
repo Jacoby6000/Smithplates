@@ -12,7 +12,7 @@ See [tool prerequisites](../CONTRIBUTING.md#tools-by-target).
 
 ## Discovery and projection
 
-1. Add a case under [Python](../templates/python/tests/),
+1. Add a case under [Java](../templates/java/tests/), [Python](../templates/python/tests/),
    [TypeScript](../templates/typescript/tests/) or [Rust](../templates/rust/tests/).
    Both scripts discover `tests/<case>/smithy/`. A new language requires
    updating both language lists.

@@ -67,8 +67,12 @@ smithplates.codegen.sql.service.smithy
 smithplates.codegen.sql.smithy
 ```
 
-Replace the executable and IDLs together on upgrade. Keep `LICENSE` and
-`licenses/` from the archive when redistributing the binary.
+Replace the executable and five IDLs together on upgrade. If you use
+[editable pages](rust-custom-templates.md#edit-renderer-sources), reapply
+your changes to the matching source archive. Check a clean generation
+before switching. To roll back, restore the previous executable, imports,
+settings and edited pages together and regenerate in a fresh directory.
+Keep `LICENSE` and `licenses/` from the archive when redistributing the binary.
 
 If another guide uses `smithplates` without the `./tools/` prefix, run
 `export PATH="$PWD/tools:$PATH"` from the project root for this shell.
@@ -80,7 +84,8 @@ If another guide uses `smithplates` without the `./tools/` prefix, run
   to import `traits/` once, before projection.
 - **Projected Smithy 2.0 JSON:** [run the CLI directly](rust-run.md#run-directly).
 
-Only [Rust hosts](rust-embedding.md) need the `-src.tar.gz` workspace.
+[Rust hosts](rust-embedding.md) and users editing bundled pages need the
+matching `-src.tar.gz` workspace.
 For a protected `rust-vX.Y.Z` release, [verify the public assets](../contributing/rust-distribution.md#approve-publication-and-registration)
 against the tag run. The standalone CLI, five IDLs and `rusty-smithy.json`
 accompany the archives. The verification inventory `smithplates-assets.json`

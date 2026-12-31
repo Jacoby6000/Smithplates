@@ -1,19 +1,29 @@
 # Change and verify Smithplates traits
 
-Edit the five canonical [Smithy files](../../rust/traits/models/). Both the
-trait ZIP and the `smithplates-traits` crate ship this IDL. Import the whole
-set before assembling an application model so supporting shapes such as
-`DerivedStruct` resolve. No Smithplates JAR or JVM trait provider is needed.
+Edit IDLs and supplemental checks in the owning feature repository:
+
+| Owner | Files in `smithplates_traits::MODELS` order |
+| --- | --- |
+| [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits) | `smithplates.codegen.http.smithy`, `smithplates.codegen.http.model-policies.smithy`, `smithplates.codegen.http.client-bindings.smithy` |
+| [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.smithy`, `smithplates.codegen.sql.service.smithy` |
+
+The [aggregate adapter](../../rust/traits/src/lib.rs) combines those imports
+and checks. [Local mirrors](../../rust/traits/models/) keep the same names
+and bytes for Java assembly, fixtures and packaging. Import the five files
+**once** before assembling an application model so supporting shapes such
+as `DerivedStruct` resolve. No Smithplates JAR or JVM trait provider is needed.
 
 ## Choose the validation layer
 
 | Rule | Where to change it | Smallest check |
 | --- | --- | --- |
-| Selector, required member, type, conflict or declared default | [IDL](../../rust/traits/models/) | [Clean Java assembly](#reproduce-the-clean-builds) |
-| Applied value that passes Smithy validation but is invalid for Smithplates | [`validate_trait`](../../rust/traits/src/lib.rs) | [SDK cases](../../rust/traits/tests/traits.rs) |
+| Selector, required member, type, conflict or declared default | [HTTP IDL](https://github.com/Smithplates/smithplates-http-core/tree/main/traits/models) or [SQL IDL](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits/models) | [Clean Java assembly](#reproduce-the-clean-builds) |
+| Applied value that passes Smithy validation but is invalid for Smithplates | `validate_trait` in [HTTP](https://github.com/Smithplates/smithplates-http-core/blob/main/traits/src/lib.rs) or [SQL](https://github.com/Smithplates/smithplates-sql-core/blob/main/traits/src/lib.rs) | [SDK cases](../../rust/traits/tests/traits.rs) |
 | Reference to another shape, operation binding or query semantics | [HTTP validation](http-architecture.md) or [SQL extraction](sql-architecture.md) | [Generator tests](testing.md#unit-tests) |
 
-If you add an IDL file, register it in `MODELS` in the SDK. From `rust/`,
+Update [pins and mirrors](rust-distribution.md#update-provider-pins) together.
+If the import set changes, update both `MODELS` lists, the package inventory
+and the manifest checks. From `rust/`,
 run `cargo test --locked -p smithplates-traits`. The tests compare every
 embedded filename and byte with the directory and check supplemental rules.
 Trait sources also belong to the [compatibility audit](rust-parity.md);

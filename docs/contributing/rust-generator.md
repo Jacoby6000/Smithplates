@@ -1,9 +1,11 @@
 # Trace a generator change
 
-Use the [library](../../rust/generator/src/lib.rs) for decisions that must
-agree across hosts. Use the [CLI](../../rust/generator/src/main.rs) for
-arguments, stdin, environment variables and filesystem publication. Neither
-entry point assembles Smithy IDL. Start with the [host projection](rust-traits.md)
+The [aggregate library](../../rust/generator/src/lib.rs) coordinates the
+[linked generators](architecture.md#provider-boundaries). Its
+[CLI](../../rust/generator/src/main.rs) connects composition, inspection
+and OpenAPI to the [shared CLI](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/cli.rs)
+for argument handling, stdin and staged writes. Neither entry point
+assembles Smithy IDL. Start with the [host projection](rust-traits.md)
 if a trait or member is already missing from the input.
 
 ## Stage boundaries
@@ -14,12 +16,12 @@ through these stages. `Diagnostic.stage` distinguishes `settings`, `model`,
 
 | Decision | Source | What to preserve |
 | --- | --- | --- |
-| Is the configuration valid? | [`Generator::new`](../../rust/generator/src/lib.rs), [settings](../../rust/generator/src/settings.rs) | Check selectors, dialects and supported combinations. Resolve Python telemetry per signal and target before planning. |
-| What shapes does the host supply? | [`model::normalize`](../../rust/generator/src/model.rs) | Resolve effective mixins, check traits, supply missing prelude types and use `Unit` for omitted operation sides. Preserve member order. |
-| Is the feature contract valid? | [SQL extraction](../../rust/generator/src/sql_ir.rs), [DDL](../../rust/generator/src/ddl.rs), [HTTP validation](../../rust/generator/src/http_validate.rs) | Discover nested resource operations. Check the schema or service before narrowing output. Generate schema and forward migrations independently of service pages. |
-| Which types are needed? | [Planner](../../rust/generator/src/planner.rs), [neutral model](../../rust/generator/src/neutral.rs) | Select services and operations per entry, then follow references. Keep resolution-only aliases distinct from emitted models. Preserve effective applied traits and exact numeric values. |
-| Which files belong to this entry? | [Deck](../../rust/generator/src/deck.rs), [strategy](../../rust/generator/src/strategy.rs), `Plan::run` | Resolve variants, overrides, target ownership, groups and names before rendering. Check destinations after substitution. |
-| What goes into each file? | [Typed pages](../../rust/generator/templates/), [external interpreter](../../rust/generator/src/external.rs) | A `View` keeps the full projection alongside the selected IDs, subject or tag. Some renderers read projected traits directly. [JPA](../../rust/generator/src/jpa.rs) uses a table context instead. |
+| Is the configuration valid? | [`Generator::new`](../../rust/generator/src/lib.rs), [settings adapter](../../rust/generator/src/settings.rs), [HTTP](https://github.com/Smithplates/smithplates-http-core/blob/main/src/settings.rs) and [SQL](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs) | Check selectors, dialects and supported combinations. Resolve Python telemetry per signal and target before planning. |
+| What shapes does the host supply? | [Trait hooks](../../rust/generator/src/model.rs), [`prepare_with`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/model.rs) | Resolve effective mixins, check traits, supply missing prelude types and use `Unit` for omitted operation sides. Preserve member order. |
+| Is the feature contract valid? | [SQL extraction and DDL](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/planner.rs), [HTTP validation](https://github.com/Smithplates/smithplates-http-core/blob/main/src/http_validate.rs) | Discover nested resource operations. Check the schema or service before narrowing output. Generate schema and forward migrations independently of service pages. |
+| Which types are needed? | [Aggregate planner](../../rust/generator/src/planner.rs), [neutral model](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/neutral.rs) | Select services and operations per entry, then follow references. Keep resolution-only aliases distinct from emitted models. Preserve effective applied traits and exact numeric values. |
+| Which files belong to this entry? | [Deck](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/deck.rs), [strategy](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/strategy.rs), [`Plan::jobs`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/planner.rs) | Resolve variants, overrides, target ownership, groups and names before rendering. Check destinations after substitution. |
+| What goes into each file? | [Typed pages](template-authoring.md#layout), [external interpreter](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/external.rs) | A `View` keeps the full projection alongside the selected IDs, subject or tag. [JPA](https://github.com/Smithplates/smithplates-jpa-java/blob/main/src/jpa.rs) uses a table context instead. |
 
 The CLI passes ownership of the projection to `generate_owned` or `inspect_owned`.
 The borrowed methods share the projection when it needs no changes. Both paths
@@ -50,6 +52,16 @@ rollback. See [embedding](../usage/rust-embedding.md) for the public API.
   legitimately emit nothing, for example after a documented final drop.
 
 ## Host checks
+
+For each existing target, save the projection and unwrapped settings
+from a known-good build. Run them through that executable, the
+[single-target executable](../usage/rust-run.md#run-one-generator),
+aggregate CLI and library. Compare relative paths, **unformatted bytes**,
+ordered warnings, diagnostic stages and messages before checking formatted
+goldens. For a rejection, check both a new destination and an existing
+tree: no partial files and no changes to earlier output. Exercise mixed
+SQL/HTTP, Java and Python sharing DDL, and provider path conflicts in the
+aggregate, not as separate invocations.
 
 Start in `rust/` with one non-ignored test binary:
 

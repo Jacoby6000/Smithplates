@@ -43,7 +43,7 @@ fn migration_engine_requires_python_sql_and_an_enabled_dialect() {
 
 #[test]
 fn migration_engine_replaces_only_enabled_runners() {
-    use crate::deck::{Source, compose};
+    use smithplates_sql_core::deck::{Source, compose};
     use std::path::Path;
 
     for (dialect, runner) in [
@@ -57,15 +57,16 @@ fn migration_engine_replaces_only_enabled_runners() {
             config["python"]["sql"]["migrationEngine"] = json!({"enabled":enabled});
             let settings = normalize(&config).unwrap();
             let python = &settings["python"];
-            let artifacts = compose(
-                "python",
-                python,
-                &python["sql"]["outputs"][0],
-                "sql",
-                Path::new("."),
-                true,
-            )
-            .unwrap();
+            let target = smithplates_sql_core::planner::Target {
+                language: "python",
+                settings: python,
+                root: Path::new("."),
+                strategy: &crate::Strategy::new("python").unwrap(),
+                asset: crate::planner::asset,
+                include: smithplates_http_core::deck::include,
+                protection: None,
+            };
+            let artifacts = compose(&target, &python["sql"]["outputs"][0]).unwrap();
             let names = artifacts
                 .iter()
                 .filter(|a| a.id.contains("migration"))
@@ -229,6 +230,13 @@ fn malformed_and_misplaced_telemetry_reports_each_path() {
             "python.sql.outputs[0].openTelemetry",
         ],
     );
+}
+
+#[test]
+fn rust_bindings_only_settings_round_trip() {
+    let settings = normalize(&client("rust", json!({"bindingsOnly":true}))).unwrap();
+    assert_eq!(settings["rust"]["http"]["client"]["bindingsOnly"], true);
+    assert_eq!(normalize(&settings).unwrap(), settings);
 }
 
 #[test]

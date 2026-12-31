@@ -1,59 +1,20 @@
+//! In-process composition of the independently packaged Smithplates providers.
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
     path::{Path, PathBuf},
 };
-
-mod ddl;
-mod external;
-pub(crate) use external::record::expose;
-mod fastapi;
-mod http_validate;
-mod httpx;
-mod jpa;
-pub mod openapi;
 mod planner;
-mod py_bindings;
-mod py_models;
-mod reqwest;
-pub mod sql_ir;
-mod sql_models;
-mod sql_repo;
-mod sql_support;
-mod ts_client;
-mod ts_models;
-
-mod deck;
+use smithplates_codegen_core::deck;
 pub mod model;
-pub mod neutral;
 pub mod providers;
 pub mod settings;
-pub mod strategy;
-mod resources {
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"));
-}
-pub use strategy::Strategy;
-
-/// Generation is side-effect free. Hosts publish the complete set after success.
-#[derive(Default, Debug, PartialEq, Eq)]
-pub struct Generation {
-    pub artifacts: BTreeMap<PathBuf, Vec<u8>>,
-    pub warnings: Vec<String>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Diagnostic {
-    pub stage: &'static str,
-    pub message: String,
-}
-
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.stage, self.message)
-    }
-}
-impl std::error::Error for Diagnostic {}
+pub use smithplates_codegen_core::{
+    Diagnostic, Generation, Strategy, View, name, namespace, neutral, strategy,
+};
+pub use smithplates_http_core::openapi;
+pub use smithplates_sql_core::sql_ir;
+pub use smithplates_traits as traits;
 
 /// Generate from a projected Smithy 2.0 JSON AST and unwrapped language settings.
 /// `root` resolves the template directories explicitly enabled by the caller.
@@ -146,39 +107,4 @@ impl Generator {
             message: error.to_string(),
         })
     }
-}
-
-/// One planned render. All IDs are absolute Smithy shape IDs.
-#[derive(Clone, Copy)]
-pub struct View<'a> {
-    pub model: &'a Value,
-    pub language: &'a str,
-    pub settings: &'a Value,
-    pub output: &'a Value,
-    pub service: &'a str,
-    pub operations: &'a [String],
-    pub models: &'a [String],
-    pub subject: Option<&'a str>,
-    pub tag: Option<&'a str>,
-    pub role: &'a str,
-    pub variant: &'a str,
-    pub template: &'a str,
-    pub id: &'a str,
-    pub package: &'a str,
-    pub strategy: &'a Strategy,
-    pub root: &'a Path,
-}
-
-impl View<'_> {
-    pub fn shape(&self, id: &str) -> &Value {
-        &self.model["shapes"][id]
-    }
-}
-
-pub fn name(id: &str) -> &str {
-    id.rsplit_once('#').map_or(id, |(_, name)| name)
-}
-
-pub fn namespace(id: &str) -> &str {
-    id.split_once('#').map_or("", |(namespace, _)| namespace)
 }

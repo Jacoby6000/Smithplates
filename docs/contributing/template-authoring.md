@@ -7,20 +7,28 @@ Smithplates, use [external templates](../usage/rust-custom-templates.md).
 
 ## Layout
 
-| Decision | Source |
-| --- | --- |
-| Language naming and type syntax | `templates/<language>/base_config.json` and [strategy.rs](../../rust/generator/src/strategy.rs) |
-| Files, paths, bindings and variants | `outputs.json` under the [language's `src/` tree](../../templates/) |
-| Which entries survive overrides and filters | [deck.rs](../../rust/generator/src/deck.rs) and [planner.rs](../../rust/generator/src/planner.rs) |
-| View fields and render decisions | [Rust renderers](../../rust/generator/src/) |
-| Rendered text and includes | [Askama pages](../../rust/generator/templates/) |
-| Unchanged runtime files | Assets beside the deck, not the generated copies under `tests/` |
+Edit the [owning repository](architecture.md#provider-boundaries) first.
+The aggregate keeps copies for inspection, template edits, compatibility
+checks and packaging. A mirror edit alone doesn't change a linked renderer.
 
-For example, find `client.rs` in the [Rust client deck](../../templates/rust/src/http/client/outputs.json).
+| Source | Aggregate checkout |
+| --- | --- |
+| Codegen core [base configurations](https://github.com/Smithplates/smithplates-codegen-core/tree/main/config) and [telemetry](https://github.com/Smithplates/smithplates-codegen-core/tree/main/resources/python/src/telemetry) | `templates/<language>/base_config.json` and `templates/python/src/telemetry/` |
+| Language provider `resources/<language>/src/` decks and verbatim assets | [`templates/<language>/src/`](../../templates/) |
+| Language provider `templates/<group>/` pages and includes | [`rust/generator/templates/<group>/`](../../rust/generator/templates/) |
+| [ureq runtime](https://github.com/Smithplates/smithplates-http-rust/blob/main/crates/ureq/src/runtime.rs) | `templates/rust/src/http/client/ureq/runtime.rs` |
+| Golden inputs, expected output and [external fixture decks](../../rust/generator/templates/external/) | Maintained here for aggregate comparisons, not bundled renderer sources |
+
+Trace names and types to [strategy.rs](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/strategy.rs),
+overrides to [deck.rs](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/deck.rs)
+and job expansion to [planner.rs](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/planner.rs).
+
+For example, find `client.rs` in the `reqwest` variant of the
+[Rust client deck](https://github.com/Smithplates/smithplates-http-rust/blob/main/resources/rust/src/http/client/outputs.json).
 Its `client.ssp` is a stable dispatch key, **not** a source file. Follow
-`planner::render` to [reqwest.rs](../../rust/generator/src/reqwest.rs), then
-edit [client.rs.askama](../../rust/generator/templates/reqwest/client.rs.askama).
-In the same deck `runtime.rs` names a [verbatim asset](../../templates/rust/src/http/client/runtime.rs).
+the [reqwest renderer](https://github.com/Smithplates/smithplates-http-rust/blob/main/crates/reqwest/src/lib.rs)
+to [client.rs.askama](https://github.com/Smithplates/smithplates-http-rust/blob/main/templates/reqwest/client.rs.askama).
+In the same deck `runtime.rs` names a [verbatim asset](https://github.com/Smithplates/smithplates-http-rust/blob/main/resources/rust/src/http/client/runtime.rs).
 Changing the Askama page cannot change that file.
 
 ## Add or move an artifact
@@ -46,9 +54,14 @@ Changing the Askama page cannot change that file.
 
 ## Template precompilation
 
-[build.rs](../../rust/generator/build.rs) embeds base configurations, decks
-and assets from `templates/` in the checkout or `generator/resources/` in
-a source distribution. Askama compiles bundled pages against typed views.
+Providers embed resources with the [shared build helper](https://github.com/Smithplates/smithplates-codegen-core/blob/main/assets/src/lib.rs).
+Askama compiles bundled pages against typed views. The [aggregate planner](../../rust/generator/src/planner.rs)
+gets runtime assets from the linked crates, not from the mirrors.
+
+From `rust/`, run `cargo test --locked -p smithplates --lib editable_resources_match_the_linked_providers`.
+This compares each mirrored config, deck, runtime file and page with the
+linked bytes. To catch missing copies too, [check the package inventory](rust-distribution.md#update-provider-pins).
+
 External decks use a checked subset of Askama for `.askama`, `.j2` and
 `.txt` files, not executable SSP. Keep [ported fixture decks](../../rust/generator/templates/external/)
 separate from bundled assets.
@@ -58,27 +71,27 @@ When editing a Python, TypeScript or Rust page, keep
 working:
 
 - Pass the same view and `#[template]` path to `programs.page`. Declare
-  fields and methods for nested views with `crate::expose!`. The
-  [interpreter](../../rust/generator/src/external/record.rs) needs types even
+  fields and methods for nested views with `expose!`. The
+  [interpreter](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/external/record.rs) needs types even
   for absent options and empty lists. Check includes and unvisited branches.
-- Resolve includes relative to `rust/generator/templates`. Use
+- Resolve page includes relative to the root of `templates/` in the provider. Use
   `programs.verbatim` for plain page helpers. Apply the same formatting
   after either render path.
-- Register new HTTP source groups in `build.rs`. Protected HTTP pages and
-  includes must match bundled bytes, even when requested by a SQL deck.
-  Check [cache and authentication cases](../../rust/generator/tests/embedding.rs).
+- Keep [protected HTTP pages and includes](../../rust/generator/tests/protected.rs)
+  identical to the linked bytes, even when requested by a SQL deck.
+  Check [cross-feature and cache cases](../../rust/generator/tests/embedding.rs).
 
 ## SQL templates
 
-The [Python deck](../../templates/python/src/db/outputs.json) shares models
+The [Python deck](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/outputs.json) shares models
 and repository protocols. Dialect variants add drivers, transaction helpers
-and generated tests. The [migration engine](../../templates/python/src/db/migrations/outputs.json)
+and generated tests. The [migration engine](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/outputs.json)
 has its own deck. Schema SQL and standalone Python enum files follow
 [separate paths](sql-architecture.md).
 
-The [Java deck](../../templates/java/src/db/outputs.json) binds `entity.ssp`
-to physical tables. Edit [jpa.rs](../../rust/generator/src/jpa.rs) and
-[entity.java.askama](../../rust/generator/templates/jpa/entity.java.askama).
+The [Java deck](https://github.com/Smithplates/smithplates-jpa-java/blob/main/resources/java/src/db/outputs.json)
+binds `entity.ssp` to physical tables. Edit [jpa.rs](https://github.com/Smithplates/smithplates-jpa-java/blob/main/src/jpa.rs)
+and [entity.java.askama](https://github.com/Smithplates/smithplates-jpa-java/blob/main/templates/jpa/entity.java.askama).
 A service-scoped override cannot replace `java.sql.entity`. Check
 [the Java fixture and harness](integration-tests.md#java-entities-only).
 
@@ -119,16 +132,18 @@ case explicitly; a missing `expected/` directory is not a negative test.
 
 ## Validation workflow
 
-Run `./validate --target generator` to compile the pages and test the Rust
-code. Compare the affected fixture, [check both render paths](rust-generator.md#host-checks),
+Test the provider first, then [update its pin and mirrors](rust-distribution.md#update-provider-pins).
+Run `./validate --target generator` in the aggregate.
+Compare the affected fixture, [check both render paths](rust-generator.md#host-checks),
 then [execute the generated code](integration-tests.md).
 For template performance changes, use the [paired benchmark](rust-benchmark.md).
 
 ## Adding a new bundled language or framework
 
 Define its supported settings and rejection cases first. Add the strategy,
-deck, renderer and assets. Check resource discovery in `build.rs` and
-[source packaging](rust-distribution.md). Wire fixtures into
+deck, renderer and assets in the owning crates. Check provider resource
+lookups, aggregate dispatch and the [package inventory](rust-distribution.md#update-provider-pins).
+Wire fixtures into
 [projection](../../scripts/parity/project.sh), [comparison](../../scripts/parity/compare.sh)
 and the [harness runner](../../scripts/parity/run-harnesses.sh).
 Verify the new target appears in validation and CI. Update the

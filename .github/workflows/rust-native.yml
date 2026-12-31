@@ -3,6 +3,7 @@ name: Native package dry run
 on:
   pull_request:
     paths:
+      - .gitattributes
       - .github/workflows/rust-native.yml
       - .github/workflows/rust-distribution.yml
       - LICENSE

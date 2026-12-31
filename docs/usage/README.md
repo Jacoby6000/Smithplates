@@ -6,7 +6,7 @@ Choose the input your build already produces. For a new project, use the
 | Starting point | What to do |
 | --- | --- |
 | `.smithy` files and `smithy-build.json` | [Install the CLI and five trait definitions](rust-install.md). Import the traits and add a [`run::` command](rust-run.md#run-with-java-smithy). |
-| A projected Smithy 2.0 JSON model | [Pass the JSON on stdin](rust-run.md#run-directly). Your build owns assembly and projection. |
+| A projected Smithy 2.0 JSON model | [Pass the JSON on stdin](rust-run.md#run-directly) to `smithplates` or [one generator](rust-run.md#run-one-generator). Your build owns assembly and projection. |
 | An application that already hosts a Rust build | [Call the library](rust-embedding.md) and decide how to publish the returned files. |
 | `com.jacoby6000:smithplates-plugin:0.12.1` | [Keep the Maven build](../tutorials/scala.md) or [rehearse a migration](rust-migration.md) with separate output trees. |
 

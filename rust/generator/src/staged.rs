@@ -1,8 +1,8 @@
 //! Import files already generated under host supervision. No provider is
 //! resolved from a project path or started by the generator.
 
-use super::{Directory, is_link, open_no_follow};
 use smithplates::providers::{Files, Request};
+use smithplates_codegen_core::cli::files::{Directory, is_link, open_no_follow};
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -47,7 +47,7 @@ impl Staged {
         files: &mut Files,
     ) -> io::Result<()> {
         let mut names = BTreeSet::new();
-        for item in fs::read_dir(&directory.path)? {
+        for item in fs::read_dir(directory.path())? {
             self.entries = self
                 .entries
                 .checked_sub(1)

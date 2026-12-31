@@ -1,6 +1,6 @@
 # Configuration
 
-The Rust preview (`0.1.0`) takes a JSON object with **output language**
+The Rust generator takes a JSON object with **output language**
 keys, [installed providers](#installed-providers), or both.
 Use the same object in the CLI and library. The [historical Scala `0.12.1` plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/configuration.md)
 reads inline settings instead.
@@ -14,6 +14,12 @@ reads inline settings instead.
 [Examples](#common-layouts) · [Language](#language-level-fields) · [Outputs and filters](#output-entry-fields) · [SQL](#sql-settings) · [HTTP](#http-settings) · [Telemetry](#python-opentelemetry) · [Templates](#custom-codegen-outputs) · [Paths](#output-root)
 
 ## Installed providers
+
+**Bundled targets don't need `providers`.** Keep `python.http`,
+`typescript.http`, `rust.http`, `python.sql` and `java.sql` in their
+language blocks. The aggregate calls these generators in process.
+Use a [single-target executable](rust-run.md#run-one-generator) only if
+you want to run one generator separately.
 
 On a host that supports provider composition, put `providers` beside the
 language keys in `plugins.smithplates`. For example, a CLI generator and a
@@ -45,7 +51,9 @@ The host runs each provider with the projected model and its own settings.
 Smithplates combines their files under `cli/` and `wire/` with any bundled
 language output. Missing providers, empty results, unsafe names and
 conflicting files fail generation. Settings cannot supply executable paths.
-The standalone CLI requires the host's staged results for this mode.
+For this mode the host sets `SMITHY_PROVIDER_OUTPUTS` to the absolute
+path of a staging directory with one subdirectory per provider **ID**.
+The CLI reads those files; it doesn't run the providers.
 `--inspect` applies to bundled templates only. Existing language-only
 settings work without providers.
 
@@ -279,6 +287,16 @@ it. An empty object **enables** that side with its defaults where available.
 | Python | `httpx` (default) or `httpx2` | `async` (default), `sync` or `both`. WebSockets stay async. |
 | TypeScript | **Required:** `fetch` or `axios` | `async` only (default). Use Fetch for modeled REST authentication. |
 | Rust | `reqwest` (default) | `async` only (default). See [binding limits](rust-http-client.md#supported-subset-and-explicit-exclusions). |
+| Rust | `ureq` | **Required:** `sync`. [GET payloads only](rust-http-client.md#get-payloads). |
+| Rust with `bindingsOnly: true` | Omit | Omit. Generate only `bindings.rs` for the same GET subset. |
+
+For blocking Python calls, set `mode: "sync"` alongside `httpLibrary: "httpx"`
+or `httpLibrary: "httpx2"`. The `.sync` suffix is reserved for deck keys.
+
+`bindingsOnly` is a Boolean on `rust.http.client` (default `false`).
+`true` requires the bundled client deck and excludes both `httpLibrary`
+and `mode`, even their default values. Neither `bindings` nor `ureq.sync`
+is a library name. No bundled Rust client accepts `mode: "both"`.
 
 Both `http.server` and `http.client` also accept:
 

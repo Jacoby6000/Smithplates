@@ -158,7 +158,9 @@ diff -ru "$work/first" "$work/output/generated"
 cp -R "$pages" "$project/pages"
 cat > "$project/python.json" <<'JSON'
 {"python":{"http":{"server":{"webFramework":"fastapi"},"client":{"httpLibrary":"httpx"},
-  "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}}}
+  "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]},
+  "sql":{"outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]}},
+ "java":{"sql":{"outputs":[{"sourceOutputDir":"jpa","testOutputDir":"tests"}]}}}
 JSON
 cat > "$project/typescript.json" <<'JSON'
 {"typescript":{"http":{"client":{"httpLibrary":"fetch"},
@@ -177,11 +179,16 @@ check_pages() {
     cli --settings runtime.json --output "/output/$language/runtime" < "$project/model.json"
     diff -ru "$work/output/$language/bundled" "$work/output/$language/runtime"
     printf '\n%s\n' "$edit" >> "$project/pages/$page"
+    if [[ $language == python ]]; then
+        printf '\n# Runtime SQL: {{ service }}\n' >> "$project/pages/sql_models/protocol.py.askama"
+    fi
     cli --settings runtime.json --output "/output/$language/changed" < "$project/model.json"
     grep -rFx "$expected" "$work/output/$language/changed"
     compare_standalone runtime.json "$work/output/$language/changed"
 }
 check_pages python py_models/structure.py '# Runtime page: {{ class }}' '# Runtime page: Item'
+grep -Fx '# Runtime SQL: Inventory' "$work/output/python/changed/sql/example/inventory_protocol.py"
+test -s "$work/output/python/changed/jpa/generated/example/Item.java"
 check_pages typescript ts_models/structure.ts '// Runtime page: {{ class }}' '// Runtime page: Item'
 check_pages rust reqwest/client.rs.askama '// Runtime client' '// Runtime client'
 test -z "$(find "$work/home" -mindepth 1 -print -quit)"

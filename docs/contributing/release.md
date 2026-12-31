@@ -10,6 +10,7 @@ archive before tagging.
 
 1. Check both crate versions, the [support matrix](../usage/support.md),
    [release notes](../../CHANGELOG.md) and [migration steps](../usage/rust-migration.md).
+   Check [provider revisions, locks and resource mirrors](rust-distribution.md#update-provider-pins).
    Identify changes to generated APIs, storage and templates.
 2. Run `./validate` from the root. Review the [full fixture comparison and
    execution logs](rust-parity.md) and [both Java Smithy matrices](rust-java.md).

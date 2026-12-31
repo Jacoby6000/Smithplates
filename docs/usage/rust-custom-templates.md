@@ -162,7 +162,7 @@ the Python structure page receives the class name as `class`.
 | --- | --- |
 | `python` | `py_models`, `py_bindings`, `fastapi`, `httpx`, `sql_models`, `sql_repo`, `sql_support` |
 | `typescript` | `ts_models`, `ts_client` for Fetch and Axios |
-| `rust` | `reqwest` for the async client and models |
+| `rust` | `reqwest` for the async client and models, `bindings` for [GET requests](rust-http-client.md#get-payloads), `ureq` for blocking calls |
 
 ### Check a Python structure page
 
@@ -177,8 +177,9 @@ tar -xzf download/smithplates-0.1.0-src.tar.gz -C download
 cp -R download/smithplates-0.1.0-src/generator/templates pages
 ```
 
-In a checkout, copy [`rust/generator/templates/`](../../rust/generator/templates/)
-to `pages/` instead. Keep all subdirectories.
+In the matching checkout, copy the [page mirrors](../../rust/generator/templates/)
+from `rust/generator/templates/` to `pages/` instead. Keep all subdirectories.
+The bundled generators don't read edits to the mirrors automatically.
 
 In `settings.json`, set `enableExternalTemplates` to `true` and
 `templateSourcesDirectory` to `"pages"` directly under `python`.

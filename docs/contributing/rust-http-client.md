@@ -1,36 +1,50 @@
 # Change the generated Rust client
 
-The Rust **target** produces a module for an existing crate, not a Cargo
-project. Keep it async, JSON-only and limited to one selected service per
-output entry. Check the [supported subset](../usage/rust-http-client.md)
-before relaxing a rejection.
+The [Rust provider](https://github.com/Smithplates/smithplates-http-rust)
+produces source for an existing crate, not a Cargo project. Keep one
+selected service per output entry and preserve the default async reqwest
+API. Check the [GET subset](../usage/rust-http-client.md#get-payloads)
+separately from [ordinary JSON operations](../usage/rust-http-client.md#supported-subset-and-explicit-exclusions).
 
 ## Renderer
 
 | Change | Edit | Check |
 | --- | --- | --- |
-| Supported traits, types or references | [capabilities.rs](../../rust/generator/src/reqwest/capabilities.rs) | Walk original references through collection aliases. Reject recursion, unsupported bindings and collisions after naming, including across namespaces. |
-| Method arguments, wire bindings or errors | [client.rs](../../rust/generator/src/reqwest/client.rs) and [auth.rs](../../rust/generator/src/reqwest/auth.rs) | Preserve operation and service errors, response headers and credential alternatives. |
-| Serde models or names | [reqwest.rs](../../rust/generator/src/reqwest.rs), [base configuration](../../templates/rust/base_config.json) and [Askama pages](../../rust/generator/templates/reqwest/) | Keep the grouped model file flat. Check escaped identifiers against wire names. |
-| Runtime or module layout | [Client deck](../../templates/rust/src/http/client/outputs.json) and [models deck](../../templates/rust/src/http/models/outputs.json) | Render `client.rs` per service and `models.rs` per group. Copy `mod.rs`, `runtime.rs` and `http_problem.rs` verbatim. |
+| Client selection and wire limits | HTTP core [settings](https://github.com/Smithplates/smithplates-http-core/blob/main/src/settings.rs) and [capabilities](https://github.com/Smithplates/smithplates-http-core/blob/main/src/http_validate/capabilities.rs) | Reject conflicting selectors and invalid payloads before publication. Check each selected group, including models-only output. |
+| Typed GET inputs and requests | [Bindings](https://github.com/Smithplates/smithplates-http-rust/blob/main/src/bindings.rs) and [request page](https://github.com/Smithplates/smithplates-http-rust/blob/main/templates/bindings/requests.rs.askama) | Resolve label order and greediness per operation, not per input. Check URL encoding, header defaults, expected status and payload kind. |
+| Async models, credentials and errors | [reqwest adapter](https://github.com/Smithplates/smithplates-http-rust/tree/main/crates/reqwest/src) and [pages](https://github.com/Smithplates/smithplates-http-rust/tree/main/templates/reqwest) | Keep flat serde models. Reject recursion and naming collisions across namespaces. Preserve service and operation errors, headers and auth alternatives. |
+| Blocking calls | [ureq page](https://github.com/Smithplates/smithplates-http-rust/blob/main/templates/ureq/client.rs.askama) and [runtime](https://github.com/Smithplates/smithplates-http-rust/blob/main/crates/ureq/src/runtime.rs) | Preserve binary bytes, bound reads, reject redirects and keep credentials out of diagnostics. |
+| Module layout | [Client and model decks](https://github.com/Smithplates/smithplates-http-rust/tree/main/resources/rust/src/http) | Compare [aggregate mirrors](../../templates/rust/src/http/) and [page copies](../../rust/generator/templates/) with the same revision. |
 
-Both `client.ssp` and `models/models.ssp` enter `render_checked`. Validate
-and build the client before choosing a page. A models-only job must not
-accept a service the client rejects. If resolved operations use authentication,
-protect HTTP sources before accessing the page cache, even when a SQL deck
-requested the render.
+The [Rust provider](https://github.com/Smithplates/smithplates-http-rust/blob/main/src/lib.rs)
+dispatches on the `bindings`, `ureq.sync` or `reqwest` deck variant. Bindings-only
+output is a single `bindings.rs`. Blocking output adds `client.rs`,
+`runtime.rs` and `mod.rs`. Reqwest embeds the GET constructors in `client.rs`
+when needed and keeps its existing file layout. Validate both reqwest
+pages before rendering. Protect authenticated HTTP sources before page
+cache access, even when a SQL deck requests the render.
 
 ## Tests
 
-1. Add a small accepted or rejected shape to the
-   [renderer tests](../../rust/generator/src/reqwest/tests.rs). The `reject`
-   helper checks the diagnostic for both pages. Run from `rust/`:
+1. In the Rust provider, add an accepted or rejected shape to the
+   [provider tests](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/provider.rs)
+   or [reqwest tests](https://github.com/Smithplates/smithplates-http-rust/blob/main/crates/reqwest/src/tests.rs).
+   From that repository's root, run the workspace tests and [client suite](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/clients.sh).
+   The script needs `sha256sum` and replaces `target/clients/`.
 
    ```bash
-   cargo test --locked -p smithplates --lib reqwest::
+   cargo test --workspace --locked
+   bash tests/clients.sh
    ```
 
-2. From the repository root, check the [JSON fixture](../../templates/rust/tests/http-json-client-api/)
+   The [request-only consumer](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/bindings/consumer.rs)
+   must compile without dependencies. Compare the [blocking](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/sync/tests/payload.rs)
+   and [async](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/reqwest/tests/payload.rs)
+   loopback cases on freshly generated files. Check exact limits, truncation,
+   redirects and error redaction. Keep Tokio and reqwest out of the sync tree.
+
+2. In the aggregate, [update pins and mirrors](rust-distribution.md#update-provider-pins).
+   From the root, check the [JSON fixture](../../templates/rust/tests/http-json-client-api/)
    without running the harness:
 
    ```bash

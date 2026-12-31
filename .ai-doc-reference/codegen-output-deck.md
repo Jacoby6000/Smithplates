@@ -1,8 +1,13 @@
 # `outputs.json` contract
 
-[`deck.rs`](../rust/generator/src/deck.rs) decodes and composes decks.
-[`planner.rs`](../rust/generator/src/planner.rs) expands bindings, resolves
-paths and dispatches renders. For working examples, see the [Python DB deck](../templates/python/src/db/outputs.json),
+[Codegen core](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/deck.rs)
+decodes decks, expands variants and resolves overrides.
+[HTTP](https://github.com/Smithplates/smithplates-http-core/blob/main/src/deck.rs)
+and [SQL](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/deck.rs)
+compose their own decks.
+[`planner.rs`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/planner.rs) expands bindings and resolves
+paths. The [providers](module-layout.md#where-to-change-generation) render the jobs.
+For working examples, see the [Python DB deck](../templates/python/src/db/outputs.json),
 [TypeScript client](../templates/typescript/src/http/client/outputs.json),
 [grouped Rust models](../templates/rust/src/http/models/outputs.json) and
 [external structure override](../rust/generator/templates/external/http-additional-templates-override/outputs.json).
@@ -25,9 +30,14 @@ decoding.
   `webFramework` or `httpLibrary` after settings normalization, then the
   deck default or a sole variant. Multiple unresolved choices fail.
   Client `mode` selects `<key>` for async, `<key>.sync` for sync, or both
-  in that order.
+  in that order. Rust defaults to `reqwest`. The bundled
+  [GET deck](../templates/rust/src/http/client/get.json) selects `ureq.sync`
+  for blocking ureq or `bindings` for `bindingsOnly: true`. The public
+  client classpath retains the shared reqwest runtime for other decks,
+  including a replacement that uses either key as its own variant name.
 - Per HTTP output entry, the first bundled side (server before client)
-  also loads `http/models`. A filesystem side does not consume this slot.
+  also loads `http/models`, except for Rust bindings and ureq.
+  A filesystem side does not consume this slot.
   Next comes `additionalTemplatesDirectory`, then the [Python telemetry
   deck](../templates/python/src/telemetry/outputs.json) when active.
   Model and additional decks use the main deck's keys and skip missing
@@ -74,9 +84,13 @@ selected services. Only `operation` and `model` support grouping and filters.
 
 `groupBy` defaults to `none` (one subject per match). `all` collects matches
 in a single nonempty group. `tag` creates a group per distinct tag, skipping
-untagged shapes. [`model::tags`](../rust/generator/src/model.rs) uses only the
+untagged shapes. [`model::tags`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/model.rs) uses only the
 first operation tag and all model tags. Groups narrow the corresponding
-list in the [renderer view](codegen-core.md#renderer-view).
+list in the [renderer view](codegen-core.md#renderer-view). A bundled HTTP
+renderer can return `false` from `Renderer::uses_model_group` to keep all
+model references for a client page. The group still selects the path and tag.
+Verbatim copies bound to models validate each matching subject or group;
+alias-filtered copies validate the service without adding model roots.
 
 ## Destination placeholders
 

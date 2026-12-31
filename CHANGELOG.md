@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generate [Rust GET bindings](docs/usage/rust-http-client.md#get-payloads)
+  with `rust.http.client.bindingsOnly: true` or a blocking client with
+  `httpLibrary: "ureq"` and `mode: "sync"`. Async reqwest also supports
+  these GETs with a required `Document` or `Blob` response payload.
 - Combine [approved provider output](docs/usage/configuration.md#installed-providers)
   with bundled targets in one generation. Embedded callers supply provider
   results through `smithplates::providers::Composition`.
@@ -27,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for decoded JSON from custom queries.
 - The Rust generator's [in-process API](docs/usage/rust-embedding.md)
   and [Java Smithy `run::` invocations](docs/usage/rust-run.md) share one
-  projected-model API. The generator embeds bundled resources and checks
-  consumer Askama sources in process. Existing Scala SSP sources need porting.
+  projected-model API. The linked crates supply bundled resources. The
+  generator checks consumer Askama sources in process. Existing Scala SSP
+  sources need porting.
 - [Inspect template bindings](docs/usage/rust-inspect.md) with `--inspect`.
   The Linux command works offline with no Rust installation.
 - Edit [Python, TypeScript and Rust renderer sources](docs/usage/rust-custom-templates.md#edit-renderer-sources)
@@ -39,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The CLI and `Generator` now link [separate HTTP, SQL and JPA generators](docs/contributing/architecture.md#provider-boundaries).
+  Keep existing language settings, the five trait imports and editable page
+  paths. Rust clients still default to async reqwest.
+- Bundled HTTP targets reject unsupported [wire bindings](docs/usage/http-plugin.md#bind-path-query-headers-and-body).
+  Fetch and axios check [response payloads and statuses](docs/usage/http/payloads.md#binary-and-streaming-payloads)
+  before generation. For synchronous Python clients, use `mode: "sync"`
+  with `httpLibrary: "httpx"` or `"httpx2"`.
 - The generator and [Rust client test harness](docs/contributing/rust-http-client.md#tests)
   now use Rust 1.101.0.
 - Python SQL repositories and models use [`uuid.UUID`](docs/usage/sql-plugin.md#python-uuid-values)
@@ -82,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `__empty__` marker. Identical response contracts share one typed binding.
 - TypeScript fetch clients now use the global receiver for native fetch,
   including when callers pass `window.fetch` directly in Firefox.
+- TypeScript generation for Fetch and axios now rejects [unsupported response payloads](docs/usage/http/payloads.md#binary-and-streaming-payloads):
+  blobs on modeled errors and sole explicit success payloads without
+  dynamic headers when the target has no generated parser.
 
 ## [0.12.1] - 2026-12-24
 

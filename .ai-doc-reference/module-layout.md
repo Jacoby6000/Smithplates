@@ -8,46 +8,54 @@ See [validation targets](../CONTRIBUTING.md) and the [pipeline diagram](../docs/
 
 ## Crates and entry points
 
-- [`smithplates-traits`](../rust/traits/) exposes the [Smithy IDLs](../rust/traits/models/)
-  through `MODELS` and provides supplemental trait validation. The host imports
-  these models during assembly. See [trait packaging](../docs/contributing/rust-traits.md).
+- [`smithplates-traits`](../rust/traits/) combines `MODELS` and `validate_trait`
+  from [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits)
+  and [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits).
+  Keep the three HTTP imports before the two SQL imports. The host imports
+  the set once. See [trait packaging](../docs/contributing/rust-traits.md).
 - [`smithplates`](../rust/generator/) provides the generator library and CLI.
-  [`lib.rs`](../rust/generator/src/lib.rs) owns `Generator`, `Generation`,
-  `Diagnostic` and the renderer `View`. [`main.rs`](../rust/generator/src/main.rs)
-  handles stdin, process arguments, Smithy environment variables and publication.
-  [`openapi`](../rust/generator/src/openapi.rs) transforms a separate projection
+  [`lib.rs`](../rust/generator/src/lib.rs) owns `Generator` and re-exports
+  `Generation`, `Diagnostic` and `View` from codegen core.
+  [`main.rs`](../rust/generator/src/main.rs) connects the shared CLI to
+  [explicit composition](../rust/generator/src/providers.rs) and inspection.
+  [`openapi`](https://github.com/Smithplates/smithplates-http-core/blob/main/src/openapi.rs) transforms a separate projection
   for [OpenAPI export](../docs/contributing/rust-openapi.md).
 
 ## Where to change generation
 
-Modules below live in [`rust/generator/src/`](../rust/generator/src/).
-Start with the [stage boundaries](../docs/contributing/rust-generator.md#stage-boundaries)
-when a change crosses features.
+The [aggregate planner](../rust/generator/src/planner.rs) calls five linked
+language generators. No provider depends on the aggregate. Start with the
+[stage boundaries](../docs/contributing/rust-generator.md#stage-boundaries)
+when a change crosses features. Use [Cargo.lock](../rust/Cargo.lock) for
+the exact revisions; repository links show the current sources.
 
-| Concern | Modules and reference |
+| Source | Responsibilities |
 | --- | --- |
-| Settings, selectors, defaults | `settings`, `settings/outputs`; [consumer configuration](plugin-consumer-config.md) |
-| Projection, shared types, naming | `model`, `neutral`, `strategy`; [codegen core](codegen-core.md) |
-| Artifact selection, paths, dispatch | `deck`, `planner`, `external`; [output decks](codegen-output-deck.md) |
-| HTTP contracts and Python output | `http_validate`, `py_models`, `py_bindings`, `fastapi`, `httpx`; [HTTP architecture](../docs/contributing/http-architecture.md) |
-| TypeScript client and models | `ts_client`, `ts_models`; [client and model decks](../templates/typescript/src/http/) |
-| Rust client, capabilities and flat models | `reqwest`; [client checks](../docs/contributing/rust-http-client.md) |
-| SQL schema, queries and Python output | `ddl`, `sql_ir`, `sql_models`, `sql_repo`, `sql_support`; [SQL change map](../docs/contributing/sql-architecture.md#change-map) |
+| [Aggregate](../rust/generator/src/) | [Settings](plugin-consumer-config.md), trait hooks, in-process dispatch, custom languages, host-supplied files and final checks |
+| [Codegen core](https://github.com/Smithplates/smithplates-codegen-core) | `model`, `neutral`, `strategy`, [decks](codegen-output-deck.md), `planner`, `external`, `cli` and Python telemetry; [core guide](codegen-core.md) |
+| [HTTP core](https://github.com/Smithplates/smithplates-http-core) | HTTP settings, `http_validate`, checked operations, planner and OpenAPI |
+| [HTTP Python](https://github.com/Smithplates/smithplates-http-python) | `py_models`, `py_bindings`, `fastapi`, `httpx`; [HTTP change map](../docs/contributing/http-architecture.md#change-map) |
+| [HTTP TypeScript](https://github.com/Smithplates/smithplates-http-typescript) | `ts_client`, `ts_models`, client and model decks |
+| [HTTP Rust](https://github.com/Smithplates/smithplates-http-rust) | Shared GET bindings, `crates/reqwest`, `crates/ureq`; [client checks](../docs/contributing/rust-http-client.md) |
+| [SQL core](https://github.com/Smithplates/smithplates-sql-core) | SQL settings, `ddl`, `sql_ir` and migrations; [SQL change map](../docs/contributing/sql-architecture.md#change-map) |
+| [SQL Python](https://github.com/Smithplates/smithplates-sql-python) | `sql_models`, `sql_repo`, `sql_support`, migration runners and `sql_protocol` |
+| [JPA Java](https://github.com/Smithplates/smithplates-jpa-java) | `jpa`, class registry, entity deck and page |
 
 ## Template sources and packaging
 
-- [`templates/`](../templates/) holds each language's `base_config.json`,
-  `src/` decks and verbatim assets, and `tests/` fixtures.
-  [`build.rs`](../rust/generator/build.rs) prefers `rust/generator/resources/`
-  when present in a source distribution. It generates `OUT_DIR/assets.rs`
-  with `include_bytes!` for the base configs and `.json`, `.py`, `.pyi`,
-  `.ts` and `.rs` files under each bundled `src/`. Check both discovery and
-  [distribution packaging](../docs/contributing/rust-distribution.md) when
-  adding a language or asset extension.
-- Cargo compiles [bundled Askama sources](../rust/generator/templates/) with
-  typed Rust views. Trace a bundled `.ssp` identifier from its deck through
-  [`planner::render`](../rust/generator/src/planner.rs) to the renderer's
-  `#[template(path = ...)]`. See [template authoring](../docs/contributing/template-authoring.md).
+- The aggregate loads runtime assets from linked crates, not mirrors. Follow
+  a bundled `.ssp` key to the provider's renderer and `#[template]` path.
+  See [source and mirror locations](../docs/contributing/template-authoring.md#layout).
+- Keep [`rust/traits/models/`](../rust/traits/models/), language configs and
+  `src/` under [`templates/`](../templates/), and [page mirrors](../rust/generator/templates/)
+  byte-identical to the resolved sources. Keep aggregate fixtures under
+  `templates/<language>/tests/`. The source archive uses `traits/models/`,
+  `generator/resources/` and `generator/templates/`. Update or revert
+  [pins, locks and mirrors together](../docs/contributing/rust-distribution.md#update-provider-pins).
+- [Cargo tests](../rust/generator/src/planner.rs) compare mirrored resources
+  and pages with linked bytes. [`package.py`](../scripts/distribution/package.py)
+  uses `cargo metadata` to check the full inventory against the pinned
+  source trees, including missing copies and the five IDLs.
 - [`templates/external/` inside the generator crate](../rust/generator/templates/external/)
   holds consumer fixtures for the runtime interpreter. See [golden tests](golden-template-tests.md)
   for how the projector selects them and how to verify fresh output.

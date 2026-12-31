@@ -2,7 +2,8 @@
 
 Rust generator for Smithy SQL schema/migration and HTTP service/client output.
 Bundled templates today: **Java** (JPA entities), **Python** (SQL + FastAPI server + HTTPX/HTTPX2 client),
-**TypeScript** (HTTP client via axios or fetch), plus bounded **Rust** async reqwest JSON clients.
+**TypeScript** (HTTP client via axios or fetch), plus **Rust** async reqwest,
+GET request bindings and blocking ureq clients.
 
 ## Conventions
 
@@ -27,10 +28,15 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 
 ## Rust cutover
 
-* Run `./validate` at the repository root or `./validate --target plugin`
+* Run `./validate` at the repository root or `./validate --target generator`
   for the Rust workspace. Run Cargo commands from `rust/`.
-* `rust/traits/models` owns the five canonical IDLs. Java Smithy loads them
-  as imports and runs the CLI via stdin. Rust hosts call `Generator` directly.
+* `Generator` links the [HTTP, SQL and JPA providers](docs/contributing/architecture.md#provider-boundaries).
+  Keep `providers::Composition` explicit for host-supplied files. Change
+  provider code and resources at the source, not in the aggregate mirrors.
+  Update [pins, mirrors and locks together](docs/contributing/rust-distribution.md#update-provider-pins).
+* `rust/traits/models` mirrors three HTTP and two SQL IDLs. Keep their names,
+  bytes and `MODELS` order. Java Smithy imports them and sends JSON on stdin.
+  Rust hosts register `MODELS` and call `Generator` directly.
 * Keep effective applied traits and exact numeric values in the neutral model.
   Consumers interpret their own traits in templates.
 * Bundled `.ssp` deck entries are stable dispatch keys. The Rust renderers
@@ -52,7 +58,7 @@ Keep Smithplates self-contained and domain-neutral. Do not reference downstream 
 
 * **Python OpenTelemetry:** resolve `openTelemetry` per signal before planning SQL, HTTP server and HTTP client output. Enabled targets append verbatim helpers from `templates/python/src/telemetry/outputs.json` under `smithplates/codegen/` relative to the source output directory. Keep helper bytes independent of target settings; pass flags at generated call sites. Applications own providers. Verify enabled output with `language-test-harnesses/python-otel/run-tests.sh` and disabled compatibility with the existing goldens. See [the instrument catalog](docs/usage/python-opentelemetry.md).
 
-* **Rust HTTP clients:** async reqwest only, one selected service per output entry and flat grouped models. Reject recursion, duplicate names and unsupported bindings. Consumers include `mod.rs` in an existing crate. `./validate --target rust` compares goldens, compiles fresh output and runs the locked loopback harness. See [usage](docs/usage/rust-http-client.md) and [development](docs/contributing/rust-http-client.md).
+* **Rust HTTP clients:** one selected service per output entry. Default to async reqwest with flat models. For the GET subset, `bindingsOnly: true` emits only `bindings.rs`; `httpLibrary: "ureq"` requires `mode: "sync"`. Keep transport-specific tests in the Rust provider and run `./validate --target rust` here for the reqwest fixture. See [usage](docs/usage/rust-http-client.md) and [development](docs/contributing/rust-http-client.md).
 
 ### Historical Scala implementation (through v0.12.1)
 
