@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "bindings": [
+      { "id": "rust.http.bindings", "artifactKind": "src", "template": "bindings.ssp", "outputPath": "{{rootNamespaceDir}}/bindings.rs", "binding": { "type": "service" } }
+    ],
+    "ureq.sync": [
+      { "id": "rust.http.mod", "artifactKind": "src", "template": "ureq/mod.rs", "outputPath": "{{rootNamespaceDir}}/mod.rs", "binding": { "type": "once" } },
+      { "id": "rust.http.runtime", "artifactKind": "src", "template": "ureq/runtime.rs", "outputPath": "{{rootNamespaceDir}}/runtime.rs", "binding": { "type": "once" } },
+      { "id": "rust.http.bindings", "artifactKind": "src", "template": "bindings.ssp", "outputPath": "{{rootNamespaceDir}}/bindings.rs", "binding": { "type": "service" } },
+      { "id": "rust.http.client", "artifactKind": "src", "template": "ureq/client.ssp", "outputPath": "{{rootNamespaceDir}}/client.rs", "binding": { "type": "service" } }
+    ]
+  }
+}

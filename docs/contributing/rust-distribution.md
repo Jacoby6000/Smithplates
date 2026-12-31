@@ -32,10 +32,12 @@ source, not a sibling checkout or the latest branch head.
 2. From `rust/`, inspect `cargo metadata --locked --format-version 1` and
    `cargo tree --locked --duplicates`. Require one Cargo identity for each
    shared crate. Check the resolved Git commits, not just package versions.
-   Reject path dependencies outside the packaged workspace. Dependency notices in the
-   binary archive must match the sources resolved for the target.
+   Reject path dependencies outside the packaged workspace. Check the
+   binary archive for each dependency's license and notices, including
+   nested source notices such as the Unicode license in `regex-syntax`.
 3. Refresh [all five IDLs](rust-traits.md) and the [resource and page mirrors](template-authoring.md#layout).
-   From `rust/`, run `cargo test --workspace --locked`. The [trait tests](../../rust/traits/tests/traits.rs)
+   Include both Rust client decks (`outputs.json` and `get.json`) and the files
+   they reference. From `rust/`, run `cargo test --workspace --locked`. The [trait tests](../../rust/traits/tests/traits.rs)
    compare the imports with `MODELS`. The [planner test](../../rust/generator/src/planner.rs)
    compares the local copies with bytes from the linked crates. It can't
    detect a new provider file that nobody copied.
@@ -75,7 +77,8 @@ repository also run smoke tests on the other four
 if they change any of these paths:
 
 - `.github/workflows/rust-native.yml` or `.github/workflows/rust-distribution.yml`
-- `LICENSE` or `scripts/distribution/**` except the Linux-only checks listed below
+- `.gitattributes` or `LICENSE`
+- `scripts/distribution/**` except the Linux-only checks listed below
 - `rust/**` except `rust/xtask/**`, `rust/generator/tests/**` and `rust/traits/tests/**`
 - `templates/*/base_config.json` or `templates/*/src/**`
 

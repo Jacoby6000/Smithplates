@@ -30,9 +30,11 @@ decoding.
   `webFramework` or `httpLibrary` after settings normalization, then the
   deck default or a sole variant. Multiple unresolved choices fail.
   Client `mode` selects `<key>` for async, `<key>.sync` for sync, or both
-  in that order. Rust uses `reqwest` by default, `ureq.sync` for blocking
-  ureq, or `bindings` for `bindingsOnly: true`. Don't use composite deck
-  keys as `httpLibrary` values.
+  in that order. Rust defaults to `reqwest`. The bundled
+  [GET deck](../templates/rust/src/http/client/get.json) selects `ureq.sync`
+  for blocking ureq or `bindings` for `bindingsOnly: true`. The public
+  client classpath retains the shared reqwest runtime for other decks,
+  including a replacement that uses either key as its own variant name.
 - Per HTTP output entry, the first bundled side (server before client)
   also loads `http/models`, except for Rust bindings and ureq.
   A filesystem side does not consume this slot.
@@ -84,7 +86,11 @@ selected services. Only `operation` and `model` support grouping and filters.
 in a single nonempty group. `tag` creates a group per distinct tag, skipping
 untagged shapes. [`model::tags`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/model.rs) uses only the
 first operation tag and all model tags. Groups narrow the corresponding
-list in the [renderer view](codegen-core.md#renderer-view).
+list in the [renderer view](codegen-core.md#renderer-view). A bundled HTTP
+renderer can return `false` from `Renderer::uses_model_group` to keep all
+model references for a client page. The group still selects the path and tag.
+Verbatim copies bound to models validate each matching subject or group;
+alias-filtered copies validate the service without adding model roots.
 
 ## Destination placeholders
 

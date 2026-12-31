@@ -338,7 +338,7 @@ dependencies = [
 [[package]]
 name = "smithplates-http-core"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=e7337acff04db993b91aa7af90d889414c7a7397#e7337acff04db993b91aa7af90d889414c7a7397"
+source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=b3f93de1a491312a57846b48afcbee4d289b7475#b3f93de1a491312a57846b48afcbee4d289b7475"
 dependencies = [
  "serde_json",
  "smithplates-codegen-core",
@@ -348,7 +348,7 @@ dependencies = [
 [[package]]
 name = "smithplates-http-python"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-python.git?rev=3aa8f055ca1a4c1e3fe73db18a941d15dcf63ace#3aa8f055ca1a4c1e3fe73db18a941d15dcf63ace"
+source = "git+https://github.com/Smithplates/smithplates-http-python.git?rev=1ab317c5d95056606c26fda339f85241c8f2fc1b#1ab317c5d95056606c26fda339f85241c8f2fc1b"
 dependencies = [
  "askama",
  "regex",
@@ -360,7 +360,7 @@ dependencies = [
 [[package]]
 name = "smithplates-http-rust"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202#52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202"
 dependencies = [
  "askama",
  "serde_json",
@@ -373,7 +373,7 @@ dependencies = [
 [[package]]
 name = "smithplates-http-rust-reqwest"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202#52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202"
 dependencies = [
  "askama",
  "serde_json",
@@ -383,12 +383,12 @@ dependencies = [
 [[package]]
 name = "smithplates-http-rust-ureq"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202#52dc775fa55d6d5c0ca24b5e0c6c4d5c700b2202"
 
 [[package]]
 name = "smithplates-http-traits"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=e7337acff04db993b91aa7af90d889414c7a7397#e7337acff04db993b91aa7af90d889414c7a7397"
+source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=b3f93de1a491312a57846b48afcbee4d289b7475#b3f93de1a491312a57846b48afcbee4d289b7475"
 dependencies = [
  "serde_json",
 ]
@@ -396,7 +396,7 @@ dependencies = [
 [[package]]
 name = "smithplates-http-typescript"
 version = "0.1.0"
-source = "git+https://github.com/Smithplates/smithplates-http-typescript.git?rev=a086a192c5862abe117e3da0252d3a88f9e0722a#a086a192c5862abe117e3da0252d3a88f9e0722a"
+source = "git+https://github.com/Smithplates/smithplates-http-typescript.git?rev=00386a42b76cf0c97f9d0bcd7f1702525a398bed#00386a42b76cf0c97f9d0bcd7f1702525a398bed"
 dependencies = [
  "askama",
  "serde_json",

@@ -31,19 +31,32 @@ class NoticeTests(unittest.TestCase):
             "manifest_path": str(directory / "Cargo.toml"),
         }
 
-    def test_git_member_inherits_license_and_keeps_both_notices(self):
+    def test_git_member_inherits_only_root_notices(self):
         (self.repo / "LICENSE").write_bytes(b"license")
         (self.repo / "NOTICE").write_bytes(b"shared")
         (self.adapter / "NOTICE").write_bytes(b"local")
+        (self.repo / "src").mkdir()
+        (self.repo / "src/NOTICE").write_bytes(b"provider only")
+        (self.adapter / "src/unicode_tables").mkdir(parents=True)
+        (self.adapter / "src/unicode_tables/LICENSE-UNICODE").write_bytes(b"unicode")
         packages = [self.crate(p, self.git) for p in (self.adapter, self.repo)]
         files = package.dependency_notices(packages, self.workspace)
         self.assertEqual(files, {
             f"licenses/provider-{VERSION}/LICENSE": b"license",
             f"licenses/provider-{VERSION}/NOTICE": b"shared",
+            f"licenses/provider-{VERSION}/src/NOTICE": b"provider only",
             f"licenses/adapter-{VERSION}/LICENSE": b"license",
             f"licenses/adapter-{VERSION}/NOTICE": b"shared",
             f"licenses/adapter-{VERSION}/crates/adapter/NOTICE": b"local",
+            f"licenses/adapter-{VERSION}/crates/adapter/src/unicode_tables/LICENSE-UNICODE": b"unicode",
         })
+
+    def test_nested_license_does_not_replace_crate_license(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "src/LICENSE-UNICODE").write_bytes(b"unicode")
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        with self.assertRaisesRegex(ValueError, "missing license"):
+            package.dependency_notices(packages, self.workspace)
 
     def test_notice_alone_and_unrelated_licenses_do_not_qualify(self):
         (self.repo / "LICENSE").write_bytes(b"license")
@@ -56,6 +69,22 @@ class NoticeTests(unittest.TestCase):
             packages = [self.crate(self.repo, parent), self.crate(self.adapter, child)]
             with self.subTest(source=child), self.assertRaisesRegex(ValueError, "missing license"):
                 package.dependency_notices(packages, self.workspace)
+
+    def test_source_symlinks_are_not_followed(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.adapter / "NOTICE").write_bytes(b"outside")
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        expected = {f"licenses/provider-{VERSION}/LICENSE": b"license"}
+        src = self.repo / "src"
+        src.symlink_to(self.adapter, target_is_directory=True)
+        self.assertEqual(package.dependency_notices(packages, self.workspace), expected)
+        src.unlink()
+        src.mkdir()
+        (src / "linked").symlink_to(self.adapter, target_is_directory=True)
+        self.assertEqual(package.dependency_notices(packages, self.workspace), expected)
+        (src / "NOTICE").symlink_to(self.adapter / "NOTICE")
+        with self.assertRaisesRegex(ValueError, "regular notice file"):
+            package.dependency_notices(packages, self.workspace)
 
     def test_rejects_empty_and_conflicting_license_files(self):
         other = self.repo.parent / "other" / self.repo.name
@@ -75,6 +104,17 @@ class NoticeTests(unittest.TestCase):
 
 
 class MirrorTests(unittest.TestCase):
+    def test_rust_get_deck_and_runtime_are_required(self):
+        root = "generator/resources/rust/src/http"
+        files = {f"{root}/{side}/outputs.json": b"{}" for side in ("client", "models")}
+        with self.assertRaisesRegex(ValueError, "missing output deck: .*get.json"):
+            package.check_resources(files, "rust")
+        files[f"{root}/client/get.json"] = b'{"variants":{"ureq.sync":[{"template":"ureq/runtime.rs"}]}}'
+        with self.assertRaisesRegex(ValueError, "get.json: missing resource ureq/runtime.rs"):
+            package.check_resources(files, "rust")
+        files[f"{root}/client/ureq/runtime.rs"] = b"runtime"
+        package.check_resources(files, "rust")
+
     def test_missing_changed_and_extra_provider_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

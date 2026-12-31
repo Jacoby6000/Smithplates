@@ -43,12 +43,38 @@ impl Client {
             .parse()
             .map_err(|_| TransportError::InvalidBaseUrl)?;
         let authority = uri.authority().ok_or(TransportError::InvalidBaseUrl)?;
-        if !matches!(uri.scheme_str(), Some("http" | "https"))
-            || authority.as_str().contains('@')
-            || authority.host().is_empty()
-            || (authority.as_str() != authority.host() && authority.port_u16().is_none())
+        // Match the request constructors without depending on private binding helpers.
+        let host = authority.host();
+        let valid_host = if let Some(ip) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+        {
+            ip.parse::<std::net::Ipv6Addr>().is_ok()
+        } else {
+            host.split('.').all(|part| {
+                !part.is_empty()
+                    && !part.starts_with('-')
+                    && !part.ends_with('-')
+                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        };
+        // Uri can parse a port even with stray characters after an IPv6 host.
+        let valid_authority = authority.as_str() == host
+            || authority
+                .as_str()
+                .strip_prefix(host)
+                .and_then(|suffix| suffix.strip_prefix(':'))
+                .is_some_and(|port| {
+                    port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+                });
+        if !(base_url.starts_with("http://") || base_url.starts_with("https://"))
+            || !valid_host
+            || !valid_authority
             || uri.query().is_some()
             || base_url.contains('#')
+            || uri.path().split('/').any(|part| matches!(part, "." | ".."))
+            || !uri
+                .path()
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/-._~!$&'()*+,;=:@".contains(&b))
         {
             return Err(TransportError::InvalidBaseUrl);
         }

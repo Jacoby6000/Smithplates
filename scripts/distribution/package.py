@@ -60,11 +60,13 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
 def check_resources(files: dict[str, bytes], language: str) -> None:
     # A missing helper can otherwise go unnoticed when testing a different target.
     root = PurePosixPath("generator/resources") / language / "src"
-    decks = ["db"] if language == "java" else ["http/client", "http/models"]
+    directories = ["db"] if language == "java" else ["http/client", "http/models"]
     if language == "python":
-        decks.extend(["http/server", "db", "db/migrations", "telemetry"])
-    for directory in decks:
-        path = root / directory / "outputs.json"
+        directories.extend(["http/server", "db", "db/migrations", "telemetry"])
+    decks = [root / directory / "outputs.json" for directory in directories]
+    if language == "rust":
+        decks.append(root / "http/client/get.json")
+    for path in decks:
         if str(path) not in files:
             raise ValueError(f"missing output deck: {path}")
         deck = json.loads(files[str(path)])
@@ -153,9 +155,15 @@ def dependency_notices(packages: list[dict], workspace: Path) -> dict[str, bytes
                 if crates.get(parent) == source:
                     base = parent
 
+        roots = {base, root}
+        scans = [directory.iterdir() for directory in roots]
+        src = root / "src"
+        if not src.is_symlink():
+            scans.append(src.rglob("*"))
+
         licensed = False
-        for directory in {base, root}:
-            for path in directory.iterdir():
+        for paths in scans:
+            for path in paths:
                 name = path.name.upper()
                 if not name.startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE")):
                     continue
@@ -164,7 +172,7 @@ def dependency_notices(packages: list[dict], workspace: Path) -> dict[str, bytes
                 data = path.read_bytes()
                 if not data.strip():
                     raise ValueError(f"empty notice file: {path}")
-                licensed |= name.startswith(("LICENSE", "COPYING"))
+                licensed |= path.parent in roots and name.startswith(("LICENSE", "COPYING"))
                 key = f"licenses/{dependency}/{path.relative_to(base).as_posix()}"
                 if files.setdefault(key, data) != data:
                     raise ValueError(f"conflicting dependency notices: {key}")

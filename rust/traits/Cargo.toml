@@ -9,7 +9,7 @@ include = ["src/", "models/"]
 
 [dependencies]
 smithplates-sql-traits = { git = "https://github.com/Smithplates/smithplates-sql-core.git", rev = "c98c3281e28f920472e679ca20575b724018fb11" }
-smithplates-http-traits = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "e7337acff04db993b91aa7af90d889414c7a7397" }
+smithplates-http-traits = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "b3f93de1a491312a57846b48afcbee4d289b7475" }
 serde_json = "1"
 
 [dev-dependencies]
