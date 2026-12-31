@@ -70,6 +70,16 @@ class NoticeTests(unittest.TestCase):
             with self.subTest(source=child), self.assertRaisesRegex(ValueError, "missing license"):
                 package.dependency_notices(packages, self.workspace)
 
+    def test_source_directories_named_like_notices_are_ignored(self):
+        (self.repo / "LICENSE").write_bytes(b"license")
+        (self.repo / "src" / "Windows" / "LicenseProtection").mkdir(parents=True)
+        (self.repo / "src" / "Copyrighted").mkdir()
+        packages = [self.crate(self.repo, "registry+https://example.org/index")]
+        self.assertEqual(
+            package.dependency_notices(packages, self.workspace),
+            {f"licenses/provider-{VERSION}/LICENSE": b"license"},
+        )
+
     def test_source_symlinks_are_not_followed(self):
         (self.repo / "LICENSE").write_bytes(b"license")
         (self.adapter / "NOTICE").write_bytes(b"outside")

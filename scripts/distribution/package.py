@@ -164,6 +164,8 @@ def dependency_notices(packages: list[dict], workspace: Path) -> dict[str, bytes
         licensed = False
         for paths in scans:
             for path in paths:
+                if path.is_dir() and not path.is_symlink():
+                    continue
                 name = path.name.upper()
                 if not name.startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE")):
                     continue
