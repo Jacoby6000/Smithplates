@@ -31,10 +31,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071ee5ebf2138e3ad180e0aacf6940c2cab5e6d8333741d9925c7bee2b153f39"
 dependencies = [
  "askama_parser",
+ "basic-toml",
+ "glob",
  "memchr",
  "proc-macro2",
  "quote",
  "rustc-hash",
+ "serde",
+ "serde_derive",
  "syn",
 ]
 
@@ -54,8 +58,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c5ae75772275d268b03ab8bdccdd12117b6169ee23256942b34e46c9f476583"
 dependencies = [
  "rustc-hash",
+ "serde",
+ "serde_derive",
  "unicode-ident",
  "winnow",
+]
+
+[[package]]
+name = "basic-toml"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -108,6 +123,12 @@ dependencies = [
  "libc",
  "r-efi",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "hashbrown"
@@ -282,11 +303,15 @@ dependencies = [
 name = "smithplates"
 version = "0.1.0"
 dependencies = [
- "askama",
- "askama_parser",
- "regex",
- "serde",
  "serde_json",
+ "smithplates-codegen-core",
+ "smithplates-http-core",
+ "smithplates-http-python",
+ "smithplates-http-rust",
+ "smithplates-http-typescript",
+ "smithplates-jpa-java",
+ "smithplates-sql-core",
+ "smithplates-sql-python",
  "smithplates-traits",
  "tempfile",
  "unicode-normalization",
@@ -294,10 +319,141 @@ dependencies = [
 ]
 
 [[package]]
+name = "smithplates-codegen-assets"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-codegen-core.git?rev=04f21b26d62fc2afb1b004db53d2ec7bda6b12f9#04f21b26d62fc2afb1b004db53d2ec7bda6b12f9"
+
+[[package]]
+name = "smithplates-codegen-core"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-codegen-core.git?rev=04f21b26d62fc2afb1b004db53d2ec7bda6b12f9#04f21b26d62fc2afb1b004db53d2ec7bda6b12f9"
+dependencies = [
+ "askama",
+ "askama_parser",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "smithplates-http-core"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=e7337acff04db993b91aa7af90d889414c7a7397#e7337acff04db993b91aa7af90d889414c7a7397"
+dependencies = [
+ "serde_json",
+ "smithplates-codegen-core",
+ "smithplates-http-traits",
+]
+
+[[package]]
+name = "smithplates-http-python"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-python.git?rev=3aa8f055ca1a4c1e3fe73db18a941d15dcf63ace#3aa8f055ca1a4c1e3fe73db18a941d15dcf63ace"
+dependencies = [
+ "askama",
+ "regex",
+ "serde_json",
+ "smithplates-codegen-assets",
+ "smithplates-http-core",
+]
+
+[[package]]
+name = "smithplates-http-rust"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+dependencies = [
+ "askama",
+ "serde_json",
+ "smithplates-codegen-assets",
+ "smithplates-http-core",
+ "smithplates-http-rust-reqwest",
+ "smithplates-http-rust-ureq",
+]
+
+[[package]]
+name = "smithplates-http-rust-reqwest"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+dependencies = [
+ "askama",
+ "serde_json",
+ "smithplates-http-core",
+]
+
+[[package]]
+name = "smithplates-http-rust-ureq"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-rust.git?rev=3fef925b42adaa6fa2f2885f4267522730a7df6f#3fef925b42adaa6fa2f2885f4267522730a7df6f"
+
+[[package]]
+name = "smithplates-http-traits"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-core.git?rev=e7337acff04db993b91aa7af90d889414c7a7397#e7337acff04db993b91aa7af90d889414c7a7397"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "smithplates-http-typescript"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-http-typescript.git?rev=a086a192c5862abe117e3da0252d3a88f9e0722a#a086a192c5862abe117e3da0252d3a88f9e0722a"
+dependencies = [
+ "askama",
+ "serde_json",
+ "smithplates-codegen-assets",
+ "smithplates-http-core",
+]
+
+[[package]]
+name = "smithplates-jpa-java"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-jpa-java.git?rev=4d46faafbca91fd761c49852a3b10febe8c88d6a#4d46faafbca91fd761c49852a3b10febe8c88d6a"
+dependencies = [
+ "askama",
+ "serde_json",
+ "smithplates-codegen-assets",
+ "smithplates-codegen-core",
+ "smithplates-sql-core",
+]
+
+[[package]]
+name = "smithplates-sql-core"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-sql-core.git?rev=c98c3281e28f920472e679ca20575b724018fb11#c98c3281e28f920472e679ca20575b724018fb11"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smithplates-codegen-core",
+ "smithplates-sql-traits",
+]
+
+[[package]]
+name = "smithplates-sql-python"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-sql-python.git?rev=f10e8522e4f15e235a3a9b93f6ac8578c0b100f1#f10e8522e4f15e235a3a9b93f6ac8578c0b100f1"
+dependencies = [
+ "askama",
+ "serde_json",
+ "smithplates-codegen-assets",
+ "smithplates-codegen-core",
+ "smithplates-sql-core",
+]
+
+[[package]]
+name = "smithplates-sql-traits"
+version = "0.1.0"
+source = "git+https://github.com/Smithplates/smithplates-sql-core.git?rev=c98c3281e28f920472e679ca20575b724018fb11#c98c3281e28f920472e679ca20575b724018fb11"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "smithplates-traits"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "smithplates-http-traits",
+ "smithplates-sql-traits",
  "tempfile",
 ]
 

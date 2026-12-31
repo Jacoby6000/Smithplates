@@ -117,6 +117,36 @@ smithy build --projection source --plugin model --output out
 If you also ran `run::client`, `diff -ru out/source/client out/direct`
 should print nothing. Use fresh destinations for this comparison.
 
+## Run one generator
+
+The `smithplates` executable includes all five generators. Use it for
+mixed output, custom languages, `--openapi` or [installed providers](configuration.md#installed-providers).
+The aggregate doesn't launch the individual executables.
+
+For just one target, you can build the corresponding executable from
+its repository instead. Keep the language key and only that feature in
+the settings file. Keep any language-level options that apply to it.
+
+| Executable and source | Settings |
+| --- | --- |
+| [smithplates-http-python](https://github.com/Smithplates/smithplates-http-python) | `python.http` (server, client or both) |
+| [smithplates-http-typescript](https://github.com/Smithplates/smithplates-http-typescript) | `typescript.http` |
+| [smithplates-http-rust](https://github.com/Smithplates/smithplates-http-rust) | `rust.http` |
+| [smithplates-sql-python](https://github.com/Smithplates/smithplates-sql-python) | `python.sql` |
+| [smithplates-jpa-java](https://github.com/Smithplates/smithplates-jpa-java) | `java.sql` |
+
+For example, with the TypeScript executable on `PATH`, use the same
+`client.json` and `model.json` that produced [`out/client`](#run-directly):
+
+```sh
+smithplates-http-typescript --settings client.json --output out/ts < model.json
+diff -ru out/client out/ts
+```
+
+With matching generator revisions, expect no differences. Don't merge
+independent output directories by hand: the aggregate checks for conflicts
+across targets before writing.
+
 ## Output and errors
 
 - A relative `--settings` or template path starts at `SMITHY_ROOT_DIR`,
@@ -139,7 +169,7 @@ should print nothing. Use fresh destinations for this comparison.
   with no files and no warnings can succeed, for example after a documented
   drop of the last table.
 
-Two other modes use the same stdin:
+The aggregate CLI also accepts these modes with the same stdin:
 
 | Mode | Result |
 | --- | --- |

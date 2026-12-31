@@ -22,6 +22,35 @@ fn reject(model: &Value, settings: &Value, reason: &str) {
 }
 
 #[test]
+fn migration_baselines_use_the_same_supplemental_checks_as_current_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut old = model();
+    old["shapes"]["example#Item"]["traits"]["smithplates.codegen.http#httpProblem"] =
+        json!({"title":""});
+    std::fs::write(dir.path().join("old.json"), old.to_string()).unwrap();
+    let config = json!({"python":{"sql":{
+        "outputs":[{"sourceOutputDir":"py","testOutputDir":"tests"}],
+        "sqlite":{"enable":true,"migrationLocation":"db"},
+        "migrationDiff":{"baseline":"old.json","version":2,"outputDirectory":"changes"}
+    }}});
+    let current = generate(&old, &config, dir.path()).unwrap_err();
+    let baseline = generate(&model(), &config, dir.path()).unwrap_err();
+    assert!(
+        current
+            .message
+            .contains("httpProblem.title must not be empty")
+    );
+    assert_eq!(baseline.stage, "generation");
+    assert_eq!(
+        baseline.message,
+        format!(
+            "python.sql.migrationDiff baseline \"old.json\": {}",
+            current.message
+        )
+    );
+}
+
+#[test]
 fn java_and_python_share_snapshots_without_changing_forward_migrations() {
     let dir = tempfile::tempdir().unwrap();
     let old = model();

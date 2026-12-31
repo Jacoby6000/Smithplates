@@ -11,6 +11,7 @@ prove that the generated code compiles or runs.
 | Did the generator accept or reject the right input? | [Unit or API test](#unit-tests) | `./validate --target generator` |
 | Does the host pass the expected projection? | [Trait assembly](rust-traits.md#reproduce-the-clean-builds) | [Java interoperability](rust-java.md) |
 | Did a file, import or path change? | [One golden case](#golden-render-tests) | [Run generated code](integration-tests.md) |
+| Do the mirrors match the linked crates? | [Compare mirrored bytes](template-authoring.md#template-precompilation) | [Check the full inventory](rust-distribution.md#update-provider-pins) |
 | Do compiled and editable pages agree? | [Embedding tests](../../rust/generator/tests/embedding.rs) | [All projected inputs](rust-generator.md#host-checks) |
 | Does Petstore still work? | [Example tests](#example-tests) | Compare the regenerated tree and [try a request](../../example/README.md) |
 | Can readers still follow the guide? | [Links and embeds](docs-maintenance.md#avoid-drift) | [Runnable tutorials](docs-maintenance.md#run-the-tutorials) |
@@ -43,23 +44,26 @@ check python` also builds the reference client, lints and runs tests. Set
 
 ## Unit tests
 
-Run one line from `rust/`. Module filters select library tests; `--test`
-selects a binary under [generator/tests](../../rust/generator/tests/).
+Run one line from `rust/`. These check the aggregate, not the unit tests
+of its dependencies. `--test` selects a binary under
+[generator/tests](../../rust/generator/tests/).
 
 ```bash
 cargo test --locked -p smithplates-traits
 cargo test --locked -p smithplates --lib settings::
-cargo test --locked -p smithplates --lib neutral::
-cargo test --locked -p smithplates --lib http_validate::
-cargo test --locked -p smithplates --lib openapi::
-cargo test --locked -p smithplates --lib ddl::
-cargo test --locked -p smithplates --lib sql_ir::
 cargo test --locked -p smithplates --test sql_uuid
 cargo test --locked -p smithplates --test jpa
 cargo test --locked -p smithplates --test split
 cargo test --locked -p smithplates --test embedding
+cargo test --locked -p smithplates --test protected
 cargo test --locked -p smithplates --test cli
 ```
+
+For provider changes, run `cargo test --workspace --locked` in the
+[owning repository](architecture.md#provider-boundaries). Use codegen core
+for neutral types and checked expressions, HTTP core for `http_validate`
+and `openapi`, SQL core for `ddl` and `sql_ir`, and the language repository
+for renderer tests. Then repeat the aggregate tests with the updated pins.
 
 Check that the intended tests actually ran. For a regression, assert the
 specific artifact or diagnostic. For a failed CLI run, also check that no

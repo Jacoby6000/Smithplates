@@ -47,7 +47,7 @@ or untracked harness inputs before debugging the generated code.
 
 ### Database behavior
 
-[Lifecycle selection](../../rust/generator/src/sql_support/lifecycle.rs)
+[Lifecycle selection](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_support/lifecycle.rs)
 needs a compatible insert and select-one pair. For a new fixture, look for
 `test_*_derived_sql.py` under `expected/test/<namespace>/<dialect>/` and
 check that pytest ran it. Render-only cases can pass comparison without

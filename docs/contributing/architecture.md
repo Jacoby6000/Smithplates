@@ -13,9 +13,9 @@ flowchart TD
     inputs["Application IDL + trait imports"]
     host["Smithy host<br/>Assemble, validate, project"]
     ast["Smithy 2.0 JSON AST"]
-    code["Rust library or stdin CLI<br/>Validate settings, plan, render"]
-    sql["SQL migrations<br/>SQLite / PostgreSQL<br/>Python repositories<br/>Java JPA entities"]
-    http["Python FastAPI server<br/>HTTP clients:<br/>Python HTTPX / HTTPX2<br/>TypeScript fetch / axios<br/>Rust async reqwest"]
+    code["Smithplates library or stdin CLI<br/>Compose linked generators"]
+    sql["SQL core: schema and migrations<br/>Python repositories<br/>Java JPA entities"]
+    http["HTTP core: checked operations<br/>Python FastAPI and HTTPX / HTTPX2<br/>TypeScript fetch / axios<br/>Rust reqwest, ureq or bindings"]
     stage["smithplates --openapi<br/>Transform a copy"]
     exportSpec["Second Smithy build<br/>OpenAPI plugin"]
     inputs --> host --> ast
@@ -42,14 +42,16 @@ Trace the first place where the result differs from what you expected:
 | Wrong table, migration, repository or entity | [SQL extraction](sql-architecture.md) and [Java mappings](../usage/java-jpa.md) | [Database and entity harnesses](integration-tests.md#coverage) |
 | Wrong request, response or operation group | [HTTP validation and renderers](http-architecture.md) | [Wire tests](http-architecture.md#test-coverage) |
 | Right operation, wrong file or text | [Deck and renderer](template-authoring.md) | [Golden comparison](testing.md#golden-render-tests) |
-| Wrong exported schema or status | [OpenAPI transform](../../rust/generator/src/openapi.rs) | [Compare the second build](rust-openapi.md) |
+| Wrong exported schema or status | [OpenAPI transform](https://github.com/Smithplates/smithplates-http-core/blob/main/src/openapi.rs) | [Compare the second build](rust-openapi.md) |
 
 ### Language-neutral codegen (planner and strategies)
 
-The [planner](../../rust/generator/src/planner.rs) validates feature contracts,
-then selects services and operations per output entry. It lowers reachable
-shapes to neutral types without discarding the full projection. A renderer
-may need a type from another namespace even when it emits no file for it.
+The [aggregate planner](../../rust/generator/src/planner.rs) calls the SQL
+and HTTP planners in process. They validate feature contracts before
+filtering output. [Codegen core](https://github.com/Smithplates/smithplates-codegen-core)
+lowers reachable shapes to neutral types without discarding the full
+projection. A renderer may need a type from another namespace even when
+it emits no file for it.
 
 An output deck describes which files to produce. The language strategy
 supplies names and type spellings. A binding sets the scope of one render:
@@ -59,22 +61,37 @@ jobs use physical tables and need no service when unfiltered.
 
 ## Provider boundaries
 
-Separate repositories when the model contract has independent consumers
-or a renderer has its own toolchain and release cadence. A repository with
-only a library for generator authors can ship that library alongside its
-canonical Smithy model. The registry distributes the IDL or executable;
-consumers need no compiler to run a generator.
+Change a renderer in its own repository. The source links below follow
+`main`; for an exact build, use the revisions in [Cargo.lock](../../rust/Cargo.lock).
 
-| Package | Owns | Consumed by |
-| --- | --- | --- |
-| `Smithplates` | Projection normalization, output planning, checked templates, composition and publication | The central invocation and embedded generators |
-| `smithplates-cli` | Command traits, argument bindings, validation and command metadata | CLI renderers |
-| `smithplates-cli-rust` | Rust types, clap parser, handler injection and adapters for selected routes and queries | Applications implementing or adapting handlers |
-| `smithplates-capn-proto-core` | Schema identity, field ordinals and language-independent schema planning | Wire format renderers |
-| `smithplates-capn-proto-rust` | Rust readers, writers and consumer build files | Rust applications exchanging binary messages |
+| Repository | Owns |
+| --- | --- |
+| [Smithplates](../../rust/) | Public `Generator`, five-import trait adapter, CLI wiring, explicit composition, compatibility tests and distribution |
+| [smithplates-codegen-core](https://github.com/Smithplates/smithplates-codegen-core) | Projection preparation, neutral types, naming, deck expansion, checked templates, inspection, artifact checks, CLI staging and shared Python telemetry |
+| [smithplates-http-core](https://github.com/Smithplates/smithplates-http-core) | Three HTTP IDLs and supplemental checks, settings, checked operations, capability checks, planning and OpenAPI transform |
+| [smithplates-http-python](https://github.com/Smithplates/smithplates-http-python) | `python.http`: Pydantic models, FastAPI, HTTPX, HTTPX2 and WebSockets |
+| [smithplates-http-typescript](https://github.com/Smithplates/smithplates-http-typescript) | `typescript.http`: models, Fetch, axios and WebSockets |
+| [smithplates-http-rust](https://github.com/Smithplates/smithplates-http-rust) | `rust.http`: request bindings, models, async reqwest and blocking ureq |
+| [smithplates-sql-core](https://github.com/Smithplates/smithplates-sql-core) | Two SQL IDLs and supplemental checks, settings, physical schema, queries, DDL and forward migrations |
+| [smithplates-sql-python](https://github.com/Smithplates/smithplates-sql-python) | `python.sql`: models, `sql_protocol`, repositories, transactions, tests and migration runners |
+| [smithplates-jpa-java](https://github.com/Smithplates/smithplates-jpa-java) | `java.sql`: entity names, mappings, deck and page |
+
+Each of the five language generators exposes a Rust library and a
+[single-target executable](../usage/rust-run.md#run-one-generator).
+The aggregate links the libraries, not the executables. Feature cores
+depend on codegen core, not on a renderer or the aggregate. Don't add a
+dependency from SQL Python to HTTP Python for shared names or helpers.
 
 ### Invocation
 
+For bundled output, the caller supplies the projected model and language
+settings. No provider installation or discovery is involved. Keep
+filesystem-only languages on the [custom deck path](../usage/configuration.md#templatedirectory-full-deck-replacement).
+
+For **additional** providers, the [CLI model](https://github.com/Smithplates/smithplates-cli)
+defines argument bindings for the [Rust clap generator](https://github.com/Smithplates/smithplates-cli-rust).
+The [Cap’n Proto model](https://github.com/Smithplates/smithplates-capn-proto-core)
+defines schema identity and field ordinals for the [Rust codec generator](https://github.com/Smithplates/smithplates-capn-proto-rust).
 The host resolves explicitly pinned releases, verifies their assets and
 requests approval for execution. Each provider receives the same projection
 and only its own settings. The host checks each result and exposes a private
@@ -90,34 +107,21 @@ The ordinary planner checks duplicate paths and file/directory conflicts
 before the CLI publishes once. The host owns its final copy into the build
 manifest. These checks do not sandbox installed programs.
 
-### Moving the remaining generators
+### Check a combined build
 
-1. Establish a shared conformance suite for the installed and bundled
-   versions. Compare paths, contents, warnings, failing cases and editable
-   templates. Keep the same names and relative paths for existing settings.
-2. Extract HTTP bindings and SQL schema/query analysis as separate model
-   contracts when the first independent renderer needs them. Each IDL must
-   have one publisher. Move imports and declare exact prerequisites in the
-   same migration to prevent duplicate trait definitions.
-3. Start with a self-contained renderer, such as the TypeScript HTTP client.
-   Keep fetch and axios in one package. Treat the Rust HTTP client and the
-   Java JPA renderer as independent packages when they pass the same suite.
-4. Keep Python model naming, validation and telemetry shared across its
-   HTTP and SQL outputs. Move HTTP clients and servers together until their
-   common model files can be generated once. Keep SQLite and PostgreSQL
-   together with the SQL renderer: both depend on the same query plan,
-   seed data and migrations. An extra package per driver would require
-   coordinated releases for each schema change.
-
-Keep bundled implementations available during the transition. Switch a
-target only after its installed output matches the compatibility suite.
-Rollback restores the last accepted dependency set and settings. Preserve
-the independent reference generators, offline CLI checks and clean builds
-throughout the migration.
+- Validate migration locations across languages before dispatch. For a
+  language with both features, extract SQL and check HTTP before loading
+  pages. A SQL include must not bypass HTTP source protection.
+- Insert DDL, runtime files and rendered pages through one checked tree.
+  Identical shared helpers or DDL appear once. Check Python enum modules
+  for shadowing **after** adding host-supplied files.
+- Compare [standalone and aggregate results](rust-generator.md#host-checks)
+  before [changing pins and mirrors](rust-distribution.md#update-provider-pins).
+  Never patch the aggregate copy alone.
 
 ## Template precompilation
 
-Cargo compiles bundled Askama pages against Rust views. The generator
-checks and interprets [external templates](../usage/rust-custom-templates.md)
-at runtime. Both paths feed the same artifact set. For path conflicts and
-publication guarantees, see [generator boundaries](rust-generator.md#publication).
+The linked crates supply compiled Askama pages and runtime assets. The
+[aggregate copies](template-authoring.md#layout) support testing, packaging
+and page edits. The generator checks and interprets [external templates](../usage/rust-custom-templates.md)
+at runtime. Both paths feed the same [checked output tree](rust-generator.md#publication).

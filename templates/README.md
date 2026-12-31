@@ -1,8 +1,8 @@
 # Bundled resources and golden tests
 
-Use this directory to change **which files** Smithplates emits or to check
-the result against a fixture. To change **how code is written**, start with
-the [Rust renderers](../rust/generator/src/) and [Askama templates](../rust/generator/templates/).
+This directory contains editable copies of provider resources and the
+aggregate fixtures. Change bundled output in the owning generator, then
+update its revision, lockfile and copies here together.
 
 | File under `<language>/` | What it controls |
 | --- | --- |
@@ -11,8 +11,9 @@ the [Rust renderers](../rust/generator/src/) and [Askama templates](../rust/gene
 | Helper files under `src/` | Resources copied verbatim, such as the [Python telemetry helpers](python/src/telemetry/) |
 | `tests/<fixture>/` | Smithy inputs, generator settings, expected files and, where present, executable checks |
 
-The [generator build](../rust/generator/build.rs) embeds the resources.
-For a project-specific addition rather than a bundled change, see
+The [aggregate tests](../rust/generator/src/planner.rs) check the resources
+and [template copies](../rust/generator/templates/) against the linked
+providers. For project-specific additions, see
 [custom templates](../docs/usage/custom-templates.md).
 
 ## Compare and update goldens

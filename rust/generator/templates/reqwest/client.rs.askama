@@ -15,7 +15,9 @@ pub struct Client {
 
 impl Client {
     pub fn new(base_url: &str) -> Result<Self, TransportError> {
-        Ok(Self { runtime: runtime::Client::new(base_url)?, auth_provider: None })
+{% if bindings.is_some() %}        // Check the original path before reqwest normalizes dot segments.
+        bindings::Request::base(base_url).map_err(|_| TransportError::InvalidBaseUrl)?;
+{% endif %}        Ok(Self { runtime: runtime::Client::new(base_url)?, auth_provider: None })
     }
 {% for op in operations %}
     pub async fn {{ op.method }}(
@@ -23,7 +25,10 @@ impl Client {
 {% if let Some(input) = op.input %}        input: &super::models::{{ input }},
 {% endif %}        timeout: Option<Duration>,
     ) -> Result<{% if op.success.model.is_empty() %}(){% else %}super::models::{{ op.success.model }}{% endif %}, {{ op.error }}> {
-{% if op.input.is_some() %}        let input = serde_json::to_value(input).map_err(|_| {{ op.error }}::Client(TransportError::InvalidJson))?;
+{% if op.payload.is_some() %}        let request = bindings::{{ op.method }}(self.runtime.base_url.as_str(){% if op.input.is_some() %}, input{% endif %})
+            .map_err(|_| {{ op.error }}::Client(TransportError::InvalidBinding))?;
+        let response = execute_bound(&self.runtime, request, &[{% for error in op.errors %}{{ error.status }}, {% endfor %}], timeout).await.map_err({{ op.error }}::Client)?;
+{% else %}{% if op.input.is_some() %}        let input = serde_json::to_value(input).map_err(|_| {{ op.error }}::Client(TransportError::InvalidJson))?;
 {% else %}        let input = serde_json::json!({});
 {% endif %}        let spec = runtime::RequestSpec {
             method: {{ rust.quote(op.verb) }},
@@ -40,8 +45,12 @@ impl Client {
 {% endfor %}            ],
         };
         let response = runtime::execute(&self.runtime, spec, input, timeout, self.auth_provider.as_deref()).await.map_err({{ op.error }}::Client)?;
-        match response.status {
-{% if op.success.model.is_empty() %}            {{ op.success.status }} if response.body.is_empty() => Ok(()),
+{% endif %}        match response.status {
+{% if let Some(payload) = op.payload %}            {{ op.success.status }} => Ok(super::models::{{ op.success.model }} {
+                {{ payload.field }}: {% if payload.blob %}response.body{% else %}serde_json::from_slice(&response.body)
+                    .map_err(|_| {{ op.error }}::Client(TransportError::InvalidJson))?{% endif %},
+            }),
+{% else if op.success.model.is_empty() %}            {{ op.success.status }} if response.body.is_empty() => Ok(()),
             {{ op.success.status }} => Err({{ op.error }}::Client(TransportError::InvalidJson)),
 {% else %}            {{ op.success.status }} => {% let response = &op.success %}{% include "reqwest/decode.rs.askama" %}.map_err({{ op.error }}::Client),
 {% endif -%}
@@ -51,7 +60,59 @@ impl Client {
     }
 {% endfor %}}
 
-{% for op in operations -%}
+{% if let Some(source) = bindings %}pub mod bindings {
+{{ source }}
+}
+
+async fn execute_bound(
+    client: &runtime::Client,
+    request: bindings::Request,
+    modeled_errors: &[u16],
+    timeout: Option<Duration>,
+) -> Result<runtime::Response, TransportError> {
+    let work = async {
+        let method = reqwest::Method::from_bytes(request.method.as_bytes())
+            .map_err(|_| TransportError::InvalidBinding)?;
+        let mut outgoing = client.transport.request(method, request.url);
+        if !request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("accept-encoding")) {
+            outgoing = outgoing.header("accept-encoding", "identity");
+        }
+        for (name, value) in request.headers {
+            outgoing = outgoing.header(name, value);
+        }
+        let mut response = outgoing.send().await.map_err(|_| TransportError::Transport)?;
+        let status = response.status().as_u16();
+        if status != request.status && !modeled_errors.contains(&status) {
+            return Err(TransportError::UnexpectedStatus(status));
+        }
+        if response.headers().get_all("content-encoding").iter()
+            .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"))
+        {
+            return Err(TransportError::Transport);
+        }
+        if response.content_length().is_some_and(|n| n > client.max_response_bytes as u64) {
+            return Err(TransportError::ResponseTooLarge);
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| TransportError::Transport)? {
+            if chunk.len() > client.max_response_bytes.saturating_sub(body.len()) {
+                return Err(TransportError::ResponseTooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(runtime::Response {
+            status,
+            headers: response.headers().clone(),
+            body,
+        })
+    };
+    match timeout {
+        Some(timeout) => tokio::time::timeout(timeout, work).await.map_err(|_| TransportError::Timeout)?,
+        None => work.await,
+    }
+}
+
+{% endif %}{% for op in operations -%}
 pub enum {{ op.error }} {
     Client(TransportError),
 {% for error in op.errors %}    {{ error.model }}(super::models::{{ error.model }}),

@@ -10,18 +10,20 @@ for the retired Scala plugin.
 
 | Symptom | Start here | Fixture or test |
 | --- | --- | --- |
-| Wrong column, constraint or table order | [Physical schema](../../rust/generator/src/ddl/schema.rs) and [DDL renderer](../../rust/generator/src/ddl/render.rs) | [Self-reference with a dependent](../../templates/python/tests/sql-self-referential-foreign-key-with-dependent/) |
-| Missing or unsafe upgrade | [Change classification](../../rust/generator/src/ddl/diff/changes.rs) | [Diff tests](../../rust/generator/src/ddl/tests/diff.rs) |
-| Wrong parameters, join or result cardinality | [Query extraction](../../rust/generator/src/sql_ir/) and [Python statement planning](../../rust/generator/src/sql_repo/query.rs) | [Transitive joins](../../templates/python/tests/sql-derive-select-one-join-transitive/) |
-| Wrong dataclass, protocol or import | [SQL models](../../rust/generator/src/sql_models.rs) | [Enums](../../templates/python/tests/sql-enums/), [UUID aliases](../../templates/python/tests/sql-custom-uuid-alias-imports/) |
-| Broken JSON round trip | [JSON conversions](../../rust/generator/src/sql_repo/json.rs) and [row readers](../../rust/generator/src/sql_repo/readers.rs) | [Joined JSON columns](../../templates/python/tests/sql-derive-select-one-join-json-columns/), [nested unions](../../templates/python/tests/sql-json-structs-containing-unions/) |
-| Wrong transaction or missing integration test | [Support renderer](../../rust/generator/src/sql_support.rs) | [Managed CRUD](../../templates/python/tests/sql-derived-crud-auto-managed-columns/) |
-| Drift or replay failure | [Ordered migration sources](../../templates/python/src/db/migrations/) | [Three revisions on both drivers](../../templates/python/tests/sql-migration-engine/test_migrations.py) |
-| Incorrect entity or association | [JPA mapping](../../rust/generator/src/jpa.rs) | [Account, Profile and Membership](../../templates/java/tests/sql-entities/) |
+| Wrong column, constraint or table order | [Physical schema](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/schema.rs) and [DDL renderer](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/render.rs) | [Self-reference with a dependent](../../templates/python/tests/sql-self-referential-foreign-key-with-dependent/) |
+| Missing or unsafe upgrade | [Change classification](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/diff/changes.rs) | [Diff tests](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/tests/diff.rs) |
+| Wrong parameters, join or result cardinality | [Query extraction](https://github.com/Smithplates/smithplates-sql-core/tree/main/src/sql_ir) and [Python statement planning](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_repo/query.rs) | [Transitive joins](../../templates/python/tests/sql-derive-select-one-join-transitive/) |
+| Wrong dataclass, protocol or import | [SQL models](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_models.rs) | [Enums](../../templates/python/tests/sql-enums/), [UUID aliases](../../templates/python/tests/sql-custom-uuid-alias-imports/) |
+| Broken JSON round trip | [JSON conversions](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_repo/json.rs) and [row readers](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_repo/readers.rs) | [Joined JSON columns](../../templates/python/tests/sql-derive-select-one-join-json-columns/), [nested unions](../../templates/python/tests/sql-json-structs-containing-unions/) |
+| Wrong transaction or missing integration test | [Support renderer](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_support.rs) | [Managed CRUD](../../templates/python/tests/sql-derived-crud-auto-managed-columns/) |
+| Drift or replay failure | [Ordered migration sources](https://github.com/Smithplates/smithplates-sql-python/tree/main/resources/python/src/db/migrations) | [Three revisions on both drivers](../../templates/python/tests/sql-migration-engine/test_migrations.py) |
+| Incorrect entity or association | [JPA mapping](https://github.com/Smithplates/smithplates-jpa-java/blob/main/src/jpa.rs) | [Account, Profile and Membership](../../templates/java/tests/sql-entities/) |
 
 ## Pipeline
 
-For each configured SQL language, follow [the planner](../../rust/generator/src/planner.rs)
+The [aggregate](../../rust/generator/src/settings.rs) runs [SQL settings checks](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs)
+across languages before generation. For each configured SQL language, follow the
+[SQL planner](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/planner.rs)
 from the normalized projection to the artifact map:
 
 1. `sql_ir::extract_with_ddl` returns **two schemas**. It validates physical
@@ -31,7 +33,9 @@ from the normalized projection to the artifact map:
    `Schema::incremental` handles an optional Python diff. Both see all
    projected tables, not a repository's reachable subset.
 3. For each output entry, select services, lower reachable shapes and
-   expand the deck. Bind Java entities to physical tables separately.
+   expand the deck. Pass the same schemas to the [Python](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/lib.rs)
+   or [Java](https://github.com/Smithplates/smithplates-jpa-java/blob/main/src/lib.rs)
+   backend. Bind Java entities to physical tables separately.
    Render into the shared artifact map. Reject duplicate planned paths and
    conflicting writes; keep identical artifacts across passes. Let the
    CLI or embedding host publish only after generation succeeds.
@@ -40,17 +44,17 @@ from the normalized projection to the artifact map:
 
 Use `ddl::Schema` for storage and `sql_ir::Schema` for methods. For example,
 `Account.id` in the Java fixture is a Smithy `String`, maps to SQL
-`account_id`, and uses UUID storage. The [DDL extractor](../../rust/generator/src/ddl/schema.rs)
+`account_id`, and uses UUID storage. The [DDL extractor](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/schema.rs)
 resolves the physical name, generation, nullability, type, keys and indexes.
-The [query catalog](../../rust/generator/src/sql_ir/catalog.rs) keeps the
+The [query catalog](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/sql_ir/catalog.rs) keeps the
 member, physical column, target ID and neutral type separately. Check the
-[Python type resolver](../../rust/generator/src/sql_repo/types.rs) as well
+[Python type resolver](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_repo/types.rs) as well
 when you change either.
 
 ### Service and query IR
 
-[`sql_ir::Schema`](../../rust/generator/src/sql_ir.rs) indexes tables,
-services and queries by absolute Smithy ID. The [query extractor](../../rust/generator/src/sql_ir/queries.rs)
+[`sql_ir::Schema`](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/sql_ir.rs) indexes tables,
+services and queries by absolute Smithy ID. The [query extractor](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/sql_ir/queries.rs)
 keys a derive trait by operation ID but `@sqlUpdate` by **structure** ID.
 Write bindings use Smithy member names. Select expressions resolve to
 physical columns and effective aliases. `Query::bound_members` puts update
@@ -60,12 +64,12 @@ Keep these cases distinct:
 
 - **Table creation versus insertion.** A required foreign key cycle can
   prevent derived inserts even if the database can create both tables.
-- **Validation versus implementation.** The [select validator](../../rust/generator/src/sql_ir/select.rs)
+- **Validation versus implementation.** The [select validator](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/sql_ir/select.rs)
   accepts `@sqlDeriveSelect` with a bind structure and `DerivedStruct`
   output. It has no single `derived_table()` and the Python driver planner
   rejects it. A structure-level `@sqlUpdate` doesn't bind a method by
   operation ID either. Test extraction and driver generation separately.
-- **Join direction versus uniqueness.** The [join resolver](../../rust/generator/src/sql_ir/joins.rs)
+- **Join direction versus uniqueness.** The [join resolver](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/sql_ir/joins.rs)
   searches earlier joins in reverse order, then the root. It rejects
   ambiguous edges. A forward reference yields one object or an optional
   object. An absent parent propagates through outer joins. A reverse edge
@@ -76,20 +80,21 @@ Keep these cases distinct:
 
 After selection, the planner lowers the service and reachable models into
 the neutral representation. Keep service-specific interpretation in the
-renderers. The [Python SQL deck](../../templates/python/src/db/outputs.json)
+renderers. The [Python SQL deck](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/outputs.json)
 uses service bindings for models and protocols and a `once` binding for
 the root `conftest.py`. These need no enabled dialect. The `sqlite` and
 `postgres` variants add driver files.
 
-The bundled planner emits `StrEnum` and `IntEnum` modules separately via
-the `sql_models` cache. Check their paths against planned files and later
-namespace packages. Standalone enums and Java entities have no service
-view for `--inspect`. A `.ssp` entry identifies a bundled renderer, not
-Scala code to execute.
+The Python SQL backend emits `StrEnum` and `IntEnum` modules separately
+via the `sql_models` cache for the bundled deck. Check their paths against
+planned files. Call `finish` after merging all outputs, including installed
+providers, to detect packages shadowing enum modules. Standalone enums
+and Java entities have no service view for `--inspect`. A `.ssp` entry
+identifies a bundled renderer, not Scala code to execute.
 
 ## DDL renderers
 
-[`Schema::migrations`](../../rust/generator/src/ddl.rs) writes
+[`Schema::migrations`](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl.rs) writes
 `<migrationLocation>/v1_initial_schema.sql` when tables exist. It never
 reads the database. Check these invariants when modifying the renderer:
 
@@ -107,9 +112,9 @@ reads the database. Check these invariants when modifying the renderer:
 ### Forward migrations
 
 Trace [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations)
-through [settings validation](../../rust/generator/src/settings.rs),
-[baseline loading](../../rust/generator/src/ddl/diff.rs) and
-[comparison](../../rust/generator/src/ddl/diff/changes.rs).
+through [settings validation](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs),
+[baseline loading](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/diff.rs) and
+[comparison](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/diff/changes.rs).
 
 1. Resolve the baseline to a regular file under the project root. Normalize
    it before extraction. Projected ASTs don't record a generator version.
@@ -121,8 +126,8 @@ through [settings validation](../../rust/generator/src/settings.rs),
    references and indexes. Run `reader_changed` for stored JSON and
    foreign keys: identical SQL types can hide incompatible readers.
 3. Separate safe additions from changes requiring manual SQL. The
-   [SQL IDL](../../rust/traits/models/smithplates.codegen.sql.smithy)
-   and [model validation](../../rust/generator/src/model.rs) check recipe
+   [SQL IDL](https://github.com/Smithplates/smithplates-sql-core/blob/main/traits/models/smithplates.codegen.sql.smithy)
+   and [model validation](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/model.rs) check recipe
    shape. The diff checks one new recipe for the version and an exact
    changed-table set, including additions and removals.
 4. For each enabled dialect, `up` replaces the complete revision;
@@ -145,8 +150,8 @@ protocol declares `order_lines: list[OrderLine]`. The driver selects aliased
 columns and checks for a missing joined key before adding a child. Test
 an empty list separately from a missing order.
 
-- [Protocol planning](../../rust/generator/src/sql_models/operations.rs)
-  and [driver planning](../../rust/generator/src/sql_repo/query.rs) must
+- [Protocol planning](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_models/operations.rs)
+  and [driver planning](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_repo/query.rs) must
   agree on parameters, joined fields, result types and `Query::Insert.returning`.
   Scalar inserts choose the first matching key in declaration order even
   when `@sqlColumnIndex` changes binding order. A one-field structure
@@ -163,18 +168,18 @@ chain. Keep the immediate constraint target and one-hop storage for
 non-UUID types. Share the projection's cache with Python bindings, test
 values and diff checks; distinguish member traits from target traits.
 
-- [Shape projections](../../rust/generator/src/sql_models/shapes.rs) infer
+- [Shape projections](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_models/shapes.rs) infer
   structured insert results, `@sqlUpdate` inputs and select predicate
   types for both dataclasses and protocols. Check UUID nullability on
   returned values. `validate_json_outputs` rejects an inferred UUID that
   would use a string codec when the same field appears in JSON.
 - `Type::sql_name` distinguishes UUID map keys and collection values from
   text, even for an alias named `String`. Reuse
-  [the UUID key helper](../../rust/generator/templates/sql_repo/uuid_keys.py.askama)
+  [the UUID key helper](https://github.com/Smithplates/smithplates-sql-python/blob/main/templates/sql_repo/uuid_keys.py.askama)
   in repository readers and union validators. Detect normalized duplicate
   keys before converting values.
-- Cache reserved names once per generation. Use `py_models::variant` for
-  declarations and references. `SqlView` also reserves service method
+- Cache reserved names once per generation. Use the [shared naming helpers](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/strategy.rs)
+  for declarations and references. `SqlView` also reserves service method
   names and appends underscores to avoid private helper collisions. Reuse
   model definitions only when UUID module bindings match.
 
@@ -186,20 +191,20 @@ without a dialect, select operation or driver. Share the discriminator
 and conversion expressions with repository readers. Keep bind and dump
 helpers in the driver modules.
 
-For transactions and tests, follow [sql_support](../../rust/generator/src/sql_support.rs)
-into the [Askama sources](../../rust/generator/templates/sql_support/).
+For transactions and tests, follow [sql_support](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_support.rs)
+into the [Askama sources](https://github.com/Smithplates/smithplates-sql-python/tree/main/templates/sql_support).
 An explicit SQLite handle supplies the execution connection. An explicit
 Psycopg handle skips the wrapper while the repository uses its existing
 connection. Test both automatic calls and caller-owned commit and rollback.
 
 ### Keep the two migration runners distinct
 
-The [default runner](../../rust/generator/templates/sql_support/migrations.py.askama)
+The [default runner](https://github.com/Smithplates/smithplates-sql-python/blob/main/templates/sql_support/migrations.py.askama)
 knows only `v1_initial_schema.sql`. Its history has three columns. Don't
 teach it to replay arbitrary files by changing file discovery alone.
 
-`python.sql.migrationEngine.enabled` adds the [migration deck](../../templates/python/src/db/migrations/outputs.json)
-in [deck composition](../../rust/generator/src/deck.rs) before resolving
+`python.sql.migrationEngine.enabled` adds the [migration deck](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/outputs.json)
+in [SQL deck composition](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/deck.rs) before resolving
 overrides. Its verbatim driver files replace the default entries by ID.
 The shared module orders files and checks the entire applied prefix and
 live schema, including no-op runs. A replacement `templateDirectory`
@@ -207,8 +212,8 @@ must supply its own runners.
 
 | Driver | Preserve inside each step |
 | --- | --- |
-| [SQLite](../../templates/python/src/db/migrations/sqlite_migrations.py) | `BEGIN IMMEDIATE`, catalog check, SQLite statement completion rather than splitting on semicolons, temporary authorizer, foreign key check and history write |
-| [PostgreSQL](../../templates/python/src/db/migrations/psycopg_migrations.py) | Transaction advisory lock, stable session formats, selected-schema catalog check, PL/pgSQL `EXECUTE` and history write |
+| [SQLite](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/sqlite_migrations.py) | `BEGIN IMMEDIATE`, catalog check, SQLite statement completion rather than splitting on semicolons, temporary authorizer, foreign key check and history write |
+| [PostgreSQL](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/psycopg_migrations.py) | Transaction advisory lock, stable session formats, selected-schema catalog check, PL/pgSQL `EXECUTE` and history write |
 
 Keep each script and history row in one transaction. Exercise replay,
 failure, drift and retries on both databases. The migration fixture calls
@@ -217,10 +222,11 @@ manual rename with a backfill. It also checks `performed` separately.
 
 ## Java entities
 
-The [Java deck](../../templates/java/src/db/outputs.json) maps `java.sql.entity`
-to `entity.ssp`. The planner passes every physical table to `jpa::entities`
-independently of service jobs. With no service selector this works even
-without a service. The [entity template](../../rust/generator/templates/jpa/entity.java.askama)
+The [Java deck](https://github.com/Smithplates/smithplates-jpa-java/blob/main/resources/java/src/db/outputs.json)
+maps `java.sql.entity` to `entity.ssp`. A service filter gates the output
+entry, not individual tables. For every active entry the Java backend passes
+all physical tables to `jpa::entities`. With no service selector this works
+even without a service or dialect. The [entity template](https://github.com/Smithplates/smithplates-jpa-java/blob/main/templates/jpa/entity.java.askama)
 receives a typed entity; `{{packageDir}}` follows the resolved Java package.
 Check name collisions across entries sharing a source root.
 
@@ -234,17 +240,19 @@ The Java fixture isn't a Scala parity baseline.
 
 ## Verify a Python SQL change
 
-Run the affected Rust tests from `rust/`. From the repository root, run
+Run `cargo test --workspace --locked` in the affected SQL repositories.
+After [updating the pins](rust-distribution.md#update-provider-pins),
+run the [aggregate checks](testing.md#unit-tests). From the aggregate root, run
 `./validate --target python/db` to compare generated output and exercise
 both dialects. See [database integration coverage](integration-tests.md#coverage)
 for prerequisites and single-dialect targets.
 
-If a test is missing, inspect [lifecycle selection](../../rust/generator/src/sql_support/lifecycle.rs).
+If a test is missing, inspect [lifecycle selection](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_support/lifecycle.rs).
 The generator chooses one table per service with a single key, an insert
 returning that key and a select-one. For [UUID changes](../../templates/python/tests/sql-uuid/),
 include hand-written invalid input and stored-value cases. PostgreSQL tests
 share a disposable database within a module: remove matching sampled caller
 keys or required unique UUIDs before each scenario, not referenced parents.
-In [seed generation](../../rust/generator/src/sql_support/seeds.rs), forward
+In [seed generation](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/sql_support/seeds.rs), forward
 the sample row through each foreign key and vary unique values by row and
 insert/update phase. Two tables can need different numbers of parent rows.

@@ -16,7 +16,8 @@ Trace one projection through these steps:
    instead of generating application artifacts. It publishes the result as
    `model.json` in the plugin directory or under `--output`. You can't
    combine `--openapi` with `--inspect`.
-3. [The transform](../../rust/generator/src/openapi.rs) clones the model.
+3. [The HTTP core transform](https://github.com/Smithplates/smithplates-http-core/blob/main/src/openapi.rs)
+   clones the model. The aggregate re-exports it as `smithplates::openapi`.
    If you're embedding it, pass a validated, flattened projection and `{}`.
    Settings must be an object. You own publication; service selection and
    export protocol settings belong to the second Smithy build.
@@ -37,12 +38,14 @@ carry traits. Keep definitions, `websocket`, `httpCookieAuth`, other
 namespaces and arbitrary documents intact. Don't recursively edit JSON
 objects just because they contain a `traits` key.
 
-Extend the [transform tests](../../rust/generator/src/openapi/tests.rs)
+Extend the [transform tests](https://github.com/Smithplates/smithplates-http-core/blob/main/src/openapi/tests.rs)
 for changes to these rules. Check explicit status precedence, unchanged
-input, repeat staging, numeric precision and malformed nodes. From `rust/`:
+input, repeat staging, numeric precision and malformed nodes. Run
+`cargo test --locked --lib openapi::` in HTTP core. To check the aggregate
+CLI from `rust/`:
 
 ```sh
-cargo test --locked -p smithplates openapi
+cargo test --locked -p smithplates --test cli openapi
 ```
 
 ## Run the export

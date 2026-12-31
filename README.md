@@ -37,9 +37,14 @@ or [run the Petstore example](example/) with its checked-in code.
 - **[HTTP servers](docs/usage/http-plugin.md):** Python FastAPI routes and service protocols.
 - **HTTP clients:** [Python](docs/usage/python-client-bindings.md) (HTTPX or HTTPX2),
   [TypeScript](docs/usage/typescript.md) (Fetch or axios) and
-  [Rust](docs/usage/rust-http-client.md) (async reqwest for a subset of JSON APIs).
+  [Rust](docs/usage/rust-http-client.md) (async reqwest, or request bindings
+  and blocking ureq for a limited set of GET operations).
 - **[Python SQL](docs/usage/sql-plugin.md):** SQLite and PostgreSQL migrations, async repositories and tests.
 - **[Java SQL](docs/usage/java-jpa.md):** Jakarta Persistence entities for modeled tables.
+
+The `smithplates` CLI and Rust library run the [bundled generators](docs/contributing/architecture.md#provider-boundaries)
+in process. Combine targets in [one settings file](docs/usage/configuration.md#common-layouts);
+you don't need to install a generator per language.
 
 Keep service implementations, custom queries and application tests outside
 the generated tree. Check the [supported targets and limits](docs/usage/support.md)

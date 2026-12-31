@@ -101,9 +101,10 @@ smithy build --projection source --plugin smithplates
 
 If you already have the projected `model.json`, use
 `./tools/smithplates --settings settings.json --output out < model.json`
-instead. Use a fresh output root to avoid obsolete files. Rebuild after
-changing Rust code or bundled templates; rerun generation after editing
-[external templates](rust-custom-templates.md).
+instead. Use a fresh output root to avoid obsolete files. The CLI uses
+assets from its linked generators. To change a page without rebuilding,
+configure [editable sources](rust-custom-templates.md#edit-renderer-sources)
+and rerun generation.
 
 <a id="plugin-outputs-summary"></a>
 

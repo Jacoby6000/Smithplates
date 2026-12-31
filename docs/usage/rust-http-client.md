@@ -1,10 +1,19 @@
-# Rust async HTTP clients
+# Rust HTTP clients and request bindings
 
-Generate an async reqwest module and call it from your Tokio application.
-You supply the crate, runtime, base URL and credentials. Smithplates supplies
-serde models, one method per operation and typed errors. Check the
-[supported subset](#supported-subset-and-explicit-exclusions) first,
-especially if you share a Smithy model with a Python server.
+<a id="rust-async-http-clients"></a>
+
+Choose one `rust.http.client` object for your crate. Select **one service
+per output entry**. The generator doesn't create a Cargo project.
+
+| Goal | `client` | What to include |
+| --- | --- | --- |
+| Call a [JSON API](#configuration) from Tokio | `{}` (default: async reqwest) | `mod.rs` with serde models, async methods and typed errors |
+| Build [GET requests](#get-payloads) for your own transport | `{"bindingsOnly": true}` | `bindings.rs` alone; standard library only |
+| Make [blocking GET calls](#blocking-ureq) | `{"httpLibrary": "ureq", "mode": "sync"}` | `mod.rs` with bindings, client and runtime |
+
+The catalog example below uses reqwest. The other two choices require a
+[narrower model](#get-payloads); switching the setting alone won't convert
+a general JSON service.
 
 ## Configuration
 
@@ -189,7 +198,9 @@ matching a variant, redact them yourself. `client::SERVICE_ID` and
 ## Supported subset and explicit exclusions
 
 Check the whole service graph, including errors and nested collections.
-Smithplates generates no Rust server, SQL code, sync client or WebSockets.
+Smithplates generates no Rust server, SQL code, blocking reqwest client
+or WebSockets. These rules apply to ordinary reqwest JSON operations;
+the only exception for raw response payloads is [GET payloads](#get-payloads).
 
 | Area | Use | Generation rejects |
 | --- | --- | --- |
@@ -205,3 +216,128 @@ content type. Unknown JSON fields are ignored; unknown enum and union
 variants fail decoding. Don't rely on this client as a general Smithy
 constraint validator. If you need an excluded binding, compare the
 [other HTTP targets](support.md#http-bindings-and-runtime-requirements).
+
+## GET payloads
+
+Use the following subset for request-only output or blocking ureq. Async
+reqwest builds the same requests but returns the modeled output structure
+and keeps its typed error API.
+
+- Give each operation `@tags` and an unauthenticated `GET` with one
+  body-bearing 2xx status, not 204, 205 or an extra empty success.
+  For bindings only and ureq, omit operation and service errors.
+- Use required string labels and string headers only. Optional headers
+  can have string defaults. Use printable ASCII header values and leave
+  `Host`, `Content-Length` and other transport headers unset. A static
+  request header must not conflict with another header.
+- Omit queries, URI fragments, percent escapes, request bodies, signing
+  and WebSockets.
+- Give the output one `@required @httpPayload` member targeting `Document`
+  or `Blob`. Don't add response headers, a payload default, `@mediaType`
+  or `@streaming`.
+
+### Build requests without a transport
+
+Save the [Files projection](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/fixtures/files.json)
+as `model.json` and use this **`settings.json`**. Omit `httpLibrary` and
+`mode`; `bindingsOnly` takes a Boolean, not a library name.
+
+```json
+{
+  "rust": {
+    "http": {
+      "rootNamespace": "files",
+      "client": {"bindingsOnly": true},
+      "outputs": [{"sourceOutputDir": "src", "testOutputDir": "tests"}]
+    }
+  }
+}
+```
+
+[Run the CLI](rust-run.md#run-directly) with a fresh output directory:
+
+```sh
+./tools/smithplates --settings settings.json --output out < model.json
+```
+
+Expect only `out/src/files/bindings.rs`. The `DownloadFile` ordering
+warning is expected: the two routes reuse `FileInput` with different
+label orders. Each constructor follows its own URI.
+
+Copy `bindings.rs` to `src/files/` in a scratch crate. To check the request
+without sending it, use this **`src/lib.rs`** and run `cargo test`:
+
+```rust
+#[path = "files/bindings.rs"]
+pub mod bindings;
+
+#[test]
+fn check_request() {
+    let input = bindings::FileInput {
+        folder: "a/b".into(),
+        file_key: "one/two+".into(),
+        accept: None,
+        request_id: None,
+    };
+    let request = bindings::describe_file("https://example.test/api", &input).unwrap();
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path(), "/api/folders/a%2Fb/files/one/two%2B");
+    assert_eq!(request.headers[0].1, "application/json");
+    assert_eq!((request.status, request.payload), (200, bindings::Payload::Document));
+}
+```
+
+Use an HTTP or HTTPS base URL without credentials, a query or a fragment.
+Pass raw label values. `{folder}` encodes `/`; `{fileKey+}` preserves
+slashes between segments. The same field in a non-greedy label on another
+operation encodes `/` again. `None` uses the modeled `Accept` default or
+omits an optional header without a default. Invalid base URLs, empty or
+dot segments and invalid header values return `BindingError`. Your transport
+sends `method`, `url` and `headers`, checks `status`, limits reads and
+decodes `payload` as JSON or raw bytes.
+
+### Blocking ureq
+
+For the same Files model, replace `client` with
+`{"httpLibrary": "ureq", "mode": "sync"}`. Both fields are required.
+`ureq.sync` is a deck key, not an `httpLibrary` value. Neither Rust
+transport accepts `mode: "both"`.
+
+Regenerate into a clean directory. Keep `bindings.rs`, `client.rs`,
+`runtime.rs` and `mod.rs` together in `src/files/`. Add `ureq` and
+`serde_json` to your crate as in the [blocking harness](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/sync/Cargo.toml).
+You don't need Tokio or reqwest. Replace the scratch **`src/lib.rs`**
+with this code and run `cargo check`:
+
+```rust
+pub mod files;
+
+use files::{bindings::FileInput, client::{Client, TransportError}};
+
+pub fn download(base: &str, input: &FileInput) -> Result<Vec<u8>, TransportError> {
+    let client = Client::new(base)?;
+    client.download_file(input)
+}
+```
+
+`download_file` expects 206 and returns raw bytes. `describe_file` expects
+200 and returns `serde_json::Value`. The client doesn't follow redirects.
+Another status returns `TransportError::UnexpectedStatus(code)`. Set
+`client.max_response_bytes` before calling to change the default **1 MiB**
+limit. Oversize bodies return `ResponseTooLarge`; invalid JSON returns
+`InvalidJson`.
+
+Both GET clients check the status before reading the body. Undeclared
+statuses return `UnexpectedStatus(code)` even for oversized or encoded
+responses. Modeled reqwest errors retain the same limits as successes.
+
+Keep automatic decompression off for both GET transports. For ureq, set
+`default-features = false` and `features = ["rustls"]`. The clients request
+`Accept-Encoding: identity` by default and return `Transport` for an
+unexpected content encoding.
+
+For the same service with async reqwest, use `client: {}` and the
+[reqwest dependencies](#configuration). Pass `files::models::FileInput`
+by reference and a timeout as in the [catalog example](#construction-and-calls).
+Read `data` or `bytes` on the returned structure. The limit is on
+`client.runtime.max_response_bytes`, not `client.max_response_bytes`.

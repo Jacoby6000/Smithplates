@@ -3,9 +3,9 @@ flowchart TD
     inputs["Application IDL + trait imports"]
     host["Smithy host<br/>Assemble, validate, project"]
     ast["Smithy 2.0 JSON AST"]
-    code["Rust library or stdin CLI<br/>Validate settings, plan, render"]
-    sql["SQL migrations<br/>SQLite / PostgreSQL<br/>Python repositories<br/>Java JPA entities"]
-    http["Python FastAPI server<br/>HTTP clients:<br/>Python HTTPX / HTTPX2<br/>TypeScript fetch / axios<br/>Rust async reqwest"]
+    code["Smithplates library or stdin CLI<br/>Compose linked generators"]
+    sql["SQL core: schema and migrations<br/>Python repositories<br/>Java JPA entities"]
+    http["HTTP core: checked operations<br/>Python FastAPI and HTTPX / HTTPX2<br/>TypeScript fetch / axios<br/>Rust reqwest, ureq or bindings"]
     stage["smithplates --openapi<br/>Transform a copy"]
     exportSpec["Second Smithy build<br/>OpenAPI plugin"]
     inputs --> host --> ast

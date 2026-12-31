@@ -16,6 +16,48 @@ reproducibility checks. Publication and catalog review require a
 [protected tag and separate approvals](#approve-publication-and-registration).
 No workflow publishes crates.
 
+## Update provider pins
+
+Treat the aggregate manifests, lockfile and resource mirrors as one change.
+Use [the ownership map](architecture.md#provider-boundaries) to find the
+source, not a sibling checkout or the latest branch head.
+
+1. Pin reviewed **full Git revisions** in each dependent manifest. Start
+   with codegen core, then the feature cores and their trait crates, then
+   the language libraries. Update their lockfiles. In this workspace check
+   [generator dependencies](../../rust/generator/Cargo.toml) and
+   [trait dependencies](../../rust/traits/Cargo.toml) together with
+   [Cargo.lock](../../rust/Cargo.lock). A trait crate and its feature
+   core must come from the same revision.
+2. From `rust/`, inspect `cargo metadata --locked --format-version 1` and
+   `cargo tree --locked --duplicates`. Require one Cargo identity for each
+   shared crate. Check the resolved Git commits, not just package versions.
+   Reject path dependencies outside the packaged workspace. Dependency notices in the
+   binary archive must match the sources resolved for the target.
+3. Refresh [all five IDLs](rust-traits.md) and the [resource and page mirrors](template-authoring.md#layout).
+   From `rust/`, run `cargo test --workspace --locked`. The [trait tests](../../rust/traits/tests/traits.rs)
+   compare the imports with `MODELS`. The [planner test](../../rust/generator/src/planner.rs)
+   compares the local copies with bytes from the linked crates. It can't
+   detect a new provider file that nobody copied.
+4. Check [raw output and diagnostics](rust-generator.md#host-checks), then
+   run `./validate` and [verify the distribution](#check-the-build) from
+   the repository root. Before building the packaged CLI, `check_mirrors`
+   in [package.py](../../scripts/distribution/package.py) uses `cargo metadata`
+   to locate the pinned provider trees. It checks the full inventory of
+   `traits/models/`, `generator/resources/` and `generator/templates/` in
+   both directions. Missing, extra or changed files fail the build.
+   Aggregate-only `generator/templates/external/` fixtures are excluded.
+5. Verify the extracted source builds without adjacent checkouts. The
+   archive doesn't vendor dependencies. The first locked build can fetch
+   Git and registry sources; the frozen rebuild must use cached sources.
+   Run the packaged CLI offline and compare edited Python HTTP and SQL,
+   TypeScript and Rust pages as well as bundled output.
+
+If any check fails, stop. Restore the previous aggregate manifests,
+lockfile and mirrors together. Rebuild from clean sources and repeat the
+comparisons and offline checks. Don't move a tag or mix old pages with a
+new executable. For a published package, follow [release recovery](#recover-from-a-failure).
+
 ## Native package dry runs
 
 For a local check, use Python 3.11.4+ (`python` on Windows) and rustup.
@@ -97,7 +139,8 @@ step, not just the presence of archives left by earlier runs:
 
 | Failure | Where to look |
 | --- | --- |
-| Missing deck, helper or notice | [package.py](../../scripts/distribution/package.py) assembles the workspace, including `generator/resources/`, then builds the CLI from that archive. Check `sources`, `check_resources` and dependency licenses. |
+| `stale provider mirror` | Compare the reported path with the [pinned source](#update-provider-pins). Check for a missing or obsolete copy as well as changed bytes. |
+| Missing deck, helper or notice | Check `sources`, `check_resources` and `dependency_notices` in [package.py](../../scripts/distribution/package.py) against locked Cargo metadata. |
 | Non-reproducible archive or inventory | Compare toolchain, linker and compression tools. The second clean build uses the same snapshot, a fresh target and `--frozen`, then runs the embedding example. Both archives and inventories must match byte for byte. Every standalone file must match the archive; missing and same-length modified copies must fail verification. |
 | Version or IDL mismatch | The [offline consumer](../../scripts/distribution/consumer.rs) builds in its own workspace from a copy of the source lockfile and unpacked path dependencies. Compare every shipped IDL with the embedded trait strings and check both crate versions against the CLI. |
 | Namespace or offline failure | Check `bwrap --unshare-all --ro-bind / / -- /usr/bin/true`. The [Linux setup](../../.github/actions/setup-linux/action.yml) retries with an AppArmor user namespace rule for `/usr/bin/bwrap` on the temporary runner. A failed retry stops the job. |

@@ -3,7 +3,7 @@
 <a id="bundled-target-support"></a>
 <a id="current-language-and-framework-support"></a>
 
-This matrix covers bundled output for the **Rust generator preview (`0.1.0`)**,
+This matrix covers bundled output for the **Rust generator**,
 not the [platforms that run the CLI](rust-install.md#platform-support).
 The `rust` settings key selects Rust client output.
 
@@ -12,7 +12,7 @@ The `rust` settings key selects Rust client output.
 | Python | Async SQLite and PostgreSQL repositories | FastAPI | HTTPX (default) or HTTPX2; `async` (default), `sync` or `both` | FastAPI routes and async clients; anonymous or bearer |
 | Java | [Jakarta Persistence 3.2 entities](java-jpa.md) | None | None | None |
 | TypeScript | None | None | Explicit `fetch` or `axios`, async only | Native `WebSocket` client, anonymous only |
-| Rust | None | None | [Async reqwest JSON subset](rust-http-client.md) | None |
+| Rust | None | None | [Async reqwest](rust-http-client.md) (default); [bindings only or blocking ureq](rust-http-client.md#get-payloads) for a GET subset | None |
 
 ## SQL and migrations
 
@@ -31,7 +31,7 @@ data before testing a migration.
 | Component | Behavior and limits |
 | --- | --- |
 | [Initial schema](sql/migrations.md#initialize-a-database) | Regeneration replaces `v1_initial_schema.sql` with a snapshot of all projected tables, regardless of service filters. |
-| [Default Python runner](../../rust/generator/templates/sql_support/migrations.py.askama) | Only the initial file is in `MIGRATION_SPECS`. The runner records version and schema hash in `_smithplates_migrations`. `migrate_all()` skips unregistered files; `list_migration_files()` rejects unexpected `.sql` files. |
+| [Default Python runner](https://github.com/Smithplates/smithplates-sql-python/blob/main/templates/sql_support/migrations.py.askama) | Only the initial file is in `MIGRATION_SPECS`. The runner records version and schema hash in `_smithplates_migrations`. `migrate_all()` skips unregistered files; `list_migration_files()` rejects unexpected `.sql` files. |
 | [`python.sql.migrationDiff`](sql-plugin.md#forward-migrations) | Compares two projections and emits forward SQL for supported changes. It can't inspect a live database, infer the baseline generator version or execute the SQL. |
 | [Ordered Python runner](sql-plugin.md#ordered-migrations) | Applies a reviewed sequence and checks history and schema drift. It can't adopt the default runner's history or undo earlier commits after a later failure. |
 
@@ -50,17 +50,20 @@ uses the `@http` URI and `@websocket` instead of a REST handler.
 | --- | --- |
 | Python server | FastAPI and Pydantic 2. Implement the generated protocols and connect the [app factory and routes](python-fastapi-routing.md). Use [model policies](python-model-policies.md) to control validation. |
 | Python clients | Use the selected HTTPX or HTTPX2 package consistently for client, response and exception types. [WebSocket clients](http/websockets.md) stay async even in `sync` REST mode. Use `websockets>=15` for anonymous connections and `>=17.4` for bearer credentials so cross-origin redirects strip credentials. |
-| TypeScript clients | Supply Fetch or an axios instance. Sockets need a native `WebSocket` API. Neither client supports authenticated WebSockets. |
-| Rust client | Include `mod.rs` in an existing crate with reqwest 0.13, Tokio and serde. Select one service per entry, with distinct destinations and unique flat model names. Generation rejects recursion, timestamps, streaming, constraints such as `@length` and [other unsupported bindings](rust-http-client.md#supported-subset-and-explicit-exclusions). |
+| TypeScript clients | Supply Fetch or an axios instance. Both enforce the same [payload and parser limits](http/payloads.md#binary-and-streaming-payloads). Sockets need a native `WebSocket` API. Neither client supports authenticated WebSockets. |
+| Rust reqwest | Include `mod.rs` in an existing crate with reqwest, Tokio, serde and serde_json. Use unique flat model names. Generation rejects recursion, timestamps, streaming, constraints such as `@length` and [other unsupported bindings](rust-http-client.md#supported-subset-and-explicit-exclusions). |
+| Rust bindings and ureq | For [unauthenticated GETs](rust-http-client.md#get-payloads) with a required document or blob payload. `bindings.rs` needs only the standard library. The blocking client uses ureq and serde_json for JSON, not reqwest or Tokio. |
+
+Select one service per Rust output entry and use distinct destinations.
 
 Python, Fetch and [reqwest](rust-http-client.md#credentials) support
 [modeled REST authentication](http-plugin.md#authentication) with bearer,
 API keys or cookies. Choose Fetch instead of axios for authenticated REST;
 the browser manages cookies. Use Python for
 [signed requests](http/authentication.md#signed-request-payloads),
-[binary or streaming payloads](http/payloads.md#binary-and-streaming-payloads)
-and [special client bindings](python-client-bindings.md). TypeScript and
-Rust reject blob payloads.
+[blob uploads or streaming payloads](http/payloads.md#binary-and-streaming-payloads)
+and [special client bindings](python-client-bindings.md). TypeScript rejects
+blob payloads. Rust accepts [bounded GET downloads](rust-http-client.md#get-payloads).
 
 See the [Python dependency list](../../language-test-harnesses/python/pyproject.toml)
 and [strict mypy checks](../contributing/rust-parity.md#python-http-typing-changes)

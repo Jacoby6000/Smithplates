@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -22,8 +23,8 @@ import smoke
 SCRIPTS = Path(__file__).resolve().parent
 RUST = SCRIPTS.parents[1] / "rust"
 DIST = RUST / "target/dist"
-RESOURCES = {".json", ".py", ".pyi", ".rs", ".ts"}
-TEMPLATES = RESOURCES | {".askama", ".txt", ".j2"}
+# Match smithplates-codegen-assets for both resources and editable pages.
+ASSET_SUFFIXES = {".json", ".py", ".pyi", ".rs", ".ts", ".askama", ".txt", ".j2"}
 
 
 def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
@@ -34,7 +35,6 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
         "rust-toolchain.toml",
         "traits/Cargo.toml",
         "generator/Cargo.toml",
-        "generator/build.rs",
         "generator/examples/embed.rs",
     ):
         files[name] = (RUST / name).read_bytes()
@@ -43,14 +43,14 @@ def sources(traits: dict[str, bytes]) -> dict[str, bytes]:
             files[f"traits/{name}"] = data
     for folder in ("traits/src", "generator/src", "generator/templates"):
         for path in (RUST / folder).rglob("*"):
-            if path.is_file() and path.suffix in TEMPLATES:
+            if path.is_file() and path.suffix in ASSET_SUFFIXES:
                 files[path.relative_to(RUST).as_posix()] = path.read_bytes()
 
     templates = RUST.parent / "templates"
     for language in assets.BUNDLED_LANGUAGES:
         root = templates / language
         resources = [root / "base_config.json"]
-        resources.extend(p for p in (root / "src").rglob("*") if p.suffix in RESOURCES)
+        resources.extend(p for p in (root / "src").rglob("*") if p.suffix in ASSET_SUFFIXES)
         for path in resources:
             files[f"generator/resources/{path.relative_to(templates).as_posix()}"] = path.read_bytes()
         check_resources(files, language)
@@ -62,7 +62,7 @@ def check_resources(files: dict[str, bytes], language: str) -> None:
     root = PurePosixPath("generator/resources") / language / "src"
     decks = ["db"] if language == "java" else ["http/client", "http/models"]
     if language == "python":
-        decks.extend(["http/server", "db", "telemetry"])
+        decks.extend(["http/server", "db", "db/migrations", "telemetry"])
     for directory in decks:
         path = root / directory / "outputs.json"
         if str(path) not in files:
@@ -132,6 +132,89 @@ def check_target(host: str, smoke_target: str | None, runner_arch: str | None) -
         raise ValueError(f"expected a native {arch} runner, got {runner_arch}")
 
 
+def dependency_notices(packages: list[dict], workspace: Path) -> dict[str, bytes]:
+    # Git workspace members can share the root crate's license. Only inherit
+    # from a loaded crate at the same URL and revision, never an arbitrary parent.
+    crates = {Path(p["manifest_path"]).parent: p["source"] for p in packages}
+    files = {}
+    for package in packages:
+        source = package["source"]
+        root = Path(package["manifest_path"]).parent
+        dependency = f"{package['name']}-{package['version']}"
+        if source is None:
+            if not root.resolve().is_relative_to(workspace.resolve()):
+                raise ValueError(f"path dependency outside the source archive: {dependency}")
+            continue
+        base = root
+        if source.startswith("git+"):
+            if not re.fullmatch(r"git\+[^?#]+\?rev=([0-9a-f]{40})#\1", source):
+                raise ValueError(f"expected a full Git revision for {dependency}")
+            for parent in root.parents:
+                if crates.get(parent) == source:
+                    base = parent
+
+        licensed = False
+        for directory in {base, root}:
+            for path in directory.iterdir():
+                name = path.name.upper()
+                if not name.startswith(("LICENSE", "COPYING", "COPYRIGHT", "NOTICE")):
+                    continue
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError(f"expected a regular notice file: {path}")
+                data = path.read_bytes()
+                if not data.strip():
+                    raise ValueError(f"empty notice file: {path}")
+                licensed |= name.startswith(("LICENSE", "COPYING"))
+                key = f"licenses/{dependency}/{path.relative_to(base).as_posix()}"
+                if files.setdefault(key, data) != data:
+                    raise ValueError(f"conflicting dependency notices: {key}")
+        if not licensed:
+            raise ValueError(f"missing license for {dependency}")
+    return files
+
+
+def check_mirrors(packages: list[dict], workspace: Path) -> None:
+    """Check both directions so removing a local copy cannot skip validation."""
+    roots = {}
+    for crate in packages:
+        name = crate["name"]
+        if name.startswith("smithplates-"):
+            if name in roots:
+                raise ValueError(f"duplicate provider dependency: {name}")
+            roots[name] = Path(crate["manifest_path"]).parent
+
+    def inventory(directory, extensions):
+        return {
+            path.relative_to(directory).as_posix(): path.read_bytes()
+            for path in directory.rglob("*")
+            if path.is_file() and path.suffix in extensions
+            and path.relative_to(directory).parts[0] != "external"
+        }
+
+    def compare(directory, expected, extensions):
+        actual = inventory(workspace / directory, extensions)
+        for key in sorted(actual.keys() | expected.keys()):
+            if expected.get(key) != actual.get(key):
+                raise ValueError(f"stale provider mirror: {directory}/{key}")
+
+    core = roots["smithplates-codegen-core"]
+    resources = inventory(core / "config", ASSET_SUFFIXES)
+    resources.update(inventory(core / "resources", ASSET_SUFFIXES))
+    pages = {}
+    for name in ("http-python", "http-rust", "http-typescript", "jpa-java", "sql-python"):
+        provider = roots[f"smithplates-{name}"]
+        resources.update(inventory(provider / "resources", ASSET_SUFFIXES))
+        pages.update(inventory(provider / "templates", ASSET_SUFFIXES))
+    ureq = roots["smithplates-http-rust-ureq"] / "src/runtime.rs"
+    resources["rust/src/http/client/ureq/runtime.rs"] = ureq.read_bytes()
+    compare("generator/resources", resources, ASSET_SUFFIXES)
+    compare("generator/templates", pages, ASSET_SUFFIXES)
+    models = {}
+    for feature in ("http", "sql"):
+        models.update(inventory(roots[f"smithplates-{feature}-traits"] / "models", {".smithy"}))
+    compare("traits/models", models, {".smithy"})
+
+
 def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
     # Use a fresh target for each build, even if a shared target is configured.
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
@@ -149,6 +232,14 @@ def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
         ]
     )
     locked = ["--frozen" if offline else "--locked", "--manifest-path", workspace / "Cargo.toml"]
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", host, *locked],
+        cwd=RUST,
+        env=env,
+    )
+    packages = json.loads(metadata)["packages"]
+    notices = dependency_notices(packages, workspace)
+    check_mirrors(packages, workspace)
     subprocess.run(["cargo", "build", "--release", *locked], cwd=RUST, env=env, check=True)
     if offline:
         outputs = subprocess.check_output(
@@ -160,27 +251,12 @@ def build(workspace: Path, host: str, offline: bool) -> dict[str, bytes]:
             raise ValueError("the embedding example generated no artifacts")
     cli = workspace / "target/release" / assets.executable(host)
     rust_docs = Path(rustc("sysroot")) / "share/doc/rust"
-    files = {
+    return {
         f"bin/{cli.name}": cli.read_bytes(),
         "licenses/rust/COPYRIGHT-library.html": (rust_docs / "COPYRIGHT-library.html").read_bytes(),
         "licenses/rust/MIT.txt": (rust_docs / "licenses/MIT.txt").read_bytes(),
+        **notices,
     }
-    metadata = subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", host, *locked],
-        cwd=RUST,
-        env=env,
-    )
-    for package in json.loads(metadata)["packages"]:
-        if package["source"] is None:
-            continue
-        root = Path(package["manifest_path"]).parent
-        dependency = f"{package['name']}-{package['version']}"
-        notices = [p for p in root.iterdir() if p.name.upper().startswith(("LICENSE", "COPY", "NOTICE"))]
-        if not notices:
-            raise ValueError(f"missing license for {dependency}")
-        for path in notices:
-            files[f"licenses/{dependency}/{path.name}"] = path.read_bytes()
-    return files
 
 
 def build_consumer(workspace: Path, version: str) -> Path:

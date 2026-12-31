@@ -39,9 +39,16 @@ For bare JSON responses, see [Python client bindings](../python-client-bindings.
 
 ## Binary and streaming payloads
 
-For raw bytes, bind a blob with `@httpPayload`. Use Python: bundled
-[TypeScript](../typescript.md) and Rust clients reject blob payloads.
-Set `@mediaType` on the blob or use the default `application/octet-stream`.
+For raw bytes, bind a blob with `@httpPayload`. Rust supports a required, non-streaming blob
+**response** only for [specific GETs](../rust-http-client.md#get-payloads).
+
+**TypeScript:** Both [Fetch and axios](../typescript.md) reject blob
+payloads. For responses, `@httpPayload` requires a success body targeting
+a `structure` or `union` without dynamic headers. Use document fields on
+modeled errors. Within each operation, success and each modeled error
+must have distinct HTTP status codes.
+
+**Python:** Set `@mediaType` on the blob or use the default `application/octet-stream`.
 Even `@mediaType("application/json")` preserves bytes and whitespace.
 Python supports static response headers, including a `Content-Type`
 override, but not dynamic header members alongside a blob response.
@@ -157,4 +164,4 @@ For the service example, check for **404** with
 The shared `HttpProblem` base lives under `smithplates/codegen/http/` as
 `http_problem.py` or `httpProblem.ts`. An unrelated `Problem` model in
 your namespace doesn't conflict. Python and TypeScript response parsers
-return modeled error values; Rust uses [typed error variants](../rust-http-client.md#responses-and-diagnostics).
+return modeled error values; Rust reqwest uses [typed error variants](../rust-http-client.md#responses-and-diagnostics).

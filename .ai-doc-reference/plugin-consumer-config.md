@@ -17,6 +17,10 @@ examples and the [support matrix](../docs/usage/support.md) for target limits.
   value and project root to `Generator::new`, then call `generate` with the
   projection. The host publishes the returned artifacts. See [embedding](../docs/usage/rust-embedding.md).
 
+The aggregate links the [single-target generators](../docs/usage/rust-run.md#run-one-generator)
+in process. Keep existing language keys. Use `providers::Composition` only
+when adding [host-supplied results](../docs/usage/rust-embedding.md#include-installed-providers).
+
 The CLI resolves relative settings and template paths from `SMITHY_ROOT_DIR`
 or the working directory. An explicit relative `--output` starts at the
 working directory. Use a clean [output root](../docs/usage/configuration.md#output-root);
@@ -35,11 +39,12 @@ prefix. Use exact field spellings.
 | `http` | Configure `server`, `client` or both. Python `namespacePackages: true` omits the namespace initializer. `modelsPackageName` controls model imports. [HTTP settings](../docs/usage/configuration.md#http-settings) |
 | `http.server` | Bundled Python defaults to `webFramework: "fastapi"`. See [validation policies](../docs/usage/python-model-policies.md). |
 | `http.client` | Python defaults to `httpx` and `async`; also supports `httpx2`, `sync` and `both`. TypeScript requires `httpLibrary: "fetch"` or `"axios"`. [Rust](../docs/usage/rust-http-client.md) defaults to async reqwest and needs one selected service per entry. |
+| `rust.http.client` for [GET payloads](../docs/usage/rust-http-client.md#get-payloads) | `bindingsOnly: true` emits `bindings.rs` alone; omit `httpLibrary` and `mode`. For blocking output set `httpLibrary: "ureq"` and `mode: "sync"`. Reject `both`, literal `ureq.sync` and blocking reqwest. |
 
 ## Output selection
 
 Each feature owns a nonempty `outputs` array. HTTP sides share `http.outputs`.
-See [entry validation](../rust/generator/src/settings/outputs.rs) and
+See [entry validation](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/settings/outputs.rs) and
 [split HTTP output](../docs/usage/http-plugin.md#split-http-output).
 
 - Set `sourceOutputDir` and `testOutputDir` per entry. Explicit HTTP `targets`

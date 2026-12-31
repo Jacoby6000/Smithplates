@@ -267,6 +267,24 @@ fn rust_sql_models_config() -> Value {
     }})
 }
 
+#[test]
+fn sql_dialects_preserve_rust_http_models() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_pages(tmp.path(), &["reqwest"]);
+    let input = sql_and_http_model();
+    let models = Path::new("sql/generated/models.rs");
+    let expected = generate(&input, &rust_sql_models_config(), tmp.path()).unwrap();
+    for dialect in ["sqlite", "postgres"] {
+        let mut settings = rust_sql_models_config();
+        settings["rust"]["sql"][dialect] = json!({"enable":true,"migrationLocation":"db"});
+        let output = generate(&input, &settings, tmp.path()).unwrap();
+        assert_eq!(
+            output.artifacts[models], expected.artifacts[models],
+            "{dialect}"
+        );
+    }
+}
+
 fn reject_edited_rust_models(generator: &smithplates::Generator, input: &Value) {
     let error = generator
         .generate_into(input, |_| -> Result<(), String> {
@@ -462,6 +480,29 @@ fn providers_validate_projections_and_combined_path_spellings() {
 }
 
 #[test]
+fn sql_enum_cannot_shadow_an_explicit_provider_package() {
+    let mut input = sql_and_http_model();
+    input["shapes"]["sample#Status"] = json!({"type":"enum","members":{
+        "OPEN":{"target":"smithy.api#Unit","traits":{"smithy.api#enumValue":"open"}}
+    }});
+    input["shapes"]["shared#Item"]["members"]["status"] = json!({"target":"sample#Status"});
+    let settings = json!({
+        "python":{"sql":{"outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]}},
+        "providers":{"extra":{"output":"src","settings":{}}}
+    });
+    let error = smithplates::providers::Composition::new(&settings, Path::new("."))
+        .unwrap()
+        .generate(&input, |_| {
+            Ok(vec![("sample/status/__init__.py".into(), vec![])])
+        })
+        .unwrap_err();
+    assert!(
+        error.contains("status.py' shadows package 'src/sample/status'"),
+        "{error}"
+    );
+}
+
+#[test]
 fn customer_language_uses_its_own_strategy() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -512,6 +553,85 @@ fn deck(root: &Path, entries: Value) {
 
 fn template() -> Value {
     json!({"id":"api","artifactKind":"src","template":"api.txt","outputPath":"{{serviceModuleName}}/{{tagName}}.txt","binding":{"type":"operation","groupBy":"tag"}})
+}
+
+#[test]
+fn custom_http_deck_renders_metadata_with_unhandled_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(root, json!([template()]));
+    fs::write(root.join("views/api.txt"), "{{ service.name }}").unwrap();
+    fs::write(
+        root.join("views/base_config.json"),
+        include_str!("../../../templates/python/base_config.json"),
+    )
+    .unwrap();
+    let mut input = model();
+    let shapes = &mut input["shapes"];
+    shapes["sample#Strings"] = json!({"type":"map",
+        "key":{"target":"smithy.api#String"},"value":{"target":"smithy.api#String"}
+    });
+    shapes["sample#FindItem"]["input"] = json!({"target":"sample#Filters"});
+    shapes["sample#Filters"] = json!({"type":"structure","members":{
+        "query":{"target":"sample#Strings","traits":{"smithy.api#httpQueryParams":{}}},
+        "headers":{"target":"sample#Strings","traits":{"smithy.api#httpPrefixHeaders":"X-Meta-"}}
+    }});
+    shapes["shared#Item"]["members"]["status"] =
+        json!({"target":"smithy.api#Integer","traits":{"smithy.api#httpResponseCode":{}}});
+    let settings = json!({"custom":config()["python"]});
+    let output = generate(&input, &settings, root).unwrap();
+    assert_eq!(
+        output.artifacts[Path::new("src/inventory/items.txt")],
+        b"Inventory"
+    );
+}
+
+#[test]
+fn sql_deck_respects_http_namespace_packages() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(
+        root,
+        json!([{
+            "id":"python.http.models.init","artifactKind":"src","template":"api.txt",
+            "outputPath":"{{smithyNamespaceDir}}/__init__.py","binding":{"type":"service"}
+        }]),
+    );
+    fs::write(root.join("views/api.txt"), "# {{ service.name }}").unwrap();
+    let mut settings = json!({"python":{
+        "enableExternalTemplates":true,
+        "sql":{"additionalTemplatesDirectory":"views","outputs":[{"sourceOutputDir":"sql","testOutputDir":"tests"}]},
+        "http":{"client":{},"outputs":[{"sourceOutputDir":"http","testOutputDir":"tests"}]}
+    }});
+    for enabled in [false, true] {
+        settings["python"]["http"]["namespacePackages"] = enabled.into();
+        let output = generate(&sql_and_http_model(), &settings, root).unwrap();
+        for path in ["sql/sample/__init__.py", "http/sample/__init__.py"] {
+            assert_eq!(
+                output.artifacts.contains_key(Path::new(path)),
+                !enabled,
+                "{path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn http_deck_cannot_override_bundled_java_entity() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut replacement = template();
+    replacement["overrides"] = "java.sql.entity".into();
+    deck(root, json!([replacement]));
+    fs::write(root.join("views/api.txt"), "replacement").unwrap();
+    let mut settings = config();
+    settings["python"]["http"]["server"]["additionalTemplatesDirectory"] =
+        "classpath:java/src/db".into();
+    let error = generate(&model(), &settings, root).unwrap_err().message;
+    assert!(
+        error.contains("overriding java.sql.entity is unsupported"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -1,0 +1,4 @@
+rust/traits/models/** text eol=lf
+rust/generator/templates/** text eol=lf
+templates/*/base_config.json text eol=lf
+templates/*/src/** text eol=lf

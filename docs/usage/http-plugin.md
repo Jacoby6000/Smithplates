@@ -5,7 +5,7 @@ need, then implement your application **outside** the output tree.
 For a first build, follow the [HTTP quickstart](../tutorials/http.md).
 This guide uses its `WidgetApi` to connect FastAPI to a generated Python
 client. For other clients, see [TypeScript Fetch or axios](typescript.md)
-or [Rust async reqwest](rust-http-client.md).
+or [Rust clients and request bindings](rust-http-client.md).
 
 | If you already have a service… | Start here |
 | --- | --- |
@@ -73,7 +73,7 @@ generated **`src/`**, not `src/generated/`, on the Python import path.
 
 ### Output entries
 
-One entry can generate several services. Each gets a directory in its
+One Python entry can generate several services. Each gets a directory in its
 Smithy namespace. Shared models stay in their defining namespace. You
 don't need a `packageName` override to separate services.
 
@@ -106,6 +106,9 @@ first, then labels in URI order, then queries to avoid an ordering warning.
 | `@httpPayload` | Bind the sole body member. Header siblings are allowed, as are input labels and queries. For a structure at the root, see [`@nestedProperties`](http/payloads.md#nested-payload-bodies). |
 | `@jsonName("wire-key")` | Override a structure or union member's JSON name, not its HTTP header name. |
 | `@httpStaticHeader(name: "X-Version", value: "1")` | Add a fixed response header to an output structure. |
+
+Bundled targets reject `@httpQueryParams`, `@httpPrefixHeaders` and
+`@httpResponseCode`. Custom filesystem decks can still use these traits.
 
 **Fragment — separate example.** Add `UpdateShelf` to a service's
 operations and define these shapes:

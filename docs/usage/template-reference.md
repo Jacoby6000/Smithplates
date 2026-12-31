@@ -38,8 +38,9 @@ your code imports. The model filter `{"kind":"enum"}` matches both kinds.
 ### HTTP templates
 
 For each output entry, the first bundled HTTP side supplies the model
-deck (server before client). If you replace both sides, or the only
-side you use, supply the models yourself.
+deck (server before client). [Rust request bindings and ureq](rust-http-client.md#get-payloads)
+skip the model deck: their input types live in `bindings.rs`. If you
+replace both sides, or the only side you use, supply the models yourself.
 See the [Python](../../templates/python/src/http/),
 [TypeScript](../../templates/typescript/src/http/) and
 [Rust](../../templates/rust/src/http/) decks for IDs and bindings.
@@ -70,6 +71,10 @@ uses the selected `webFramework` or `httpLibrary`, for example `fastapi`,
 uses the deck default or its only variant. Multiple remaining choices fail.
 Client `mode` selects the library key for `async`, the key with `.sync`
 appended for `sync`, or both in that order for `both`.
+The [Rust client deck](../../templates/rust/src/http/client/outputs.json)
+uses `reqwest` by default, `ureq.sync` for blocking ureq and `bindings` for
+`bindingsOnly: true`. Set [client fields](configuration.md#http-settings),
+not the composite deck key, in your settings.
 
 A primary deck with variants must define every selected key. An additional
 deck can define just the variants it extends.
