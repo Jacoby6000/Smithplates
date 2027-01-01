@@ -121,11 +121,24 @@ should print nothing. Use fresh destinations for this comparison.
 
 The `smithplates` executable includes all five generators. Use it for
 mixed output, custom languages, `--openapi` or [installed providers](configuration.md#installed-providers).
-The aggregate doesn't launch the individual executables.
+The aggregate doesn't launch the individual executables. Installing the
+aggregate CLI provides all five trait models; no standalone provider package
+or provider model prerequisite is needed for bundled targets.
 
-For just one target, you can build the corresponding executable from
-its repository instead. Keep the language key and only that feature in
-the settings file. Keep any language-level options that apply to it.
+For just one target, you can use the corresponding standalone provider
+executable from its repository or guarded release package instead. Keep the
+language key and only that feature in the settings file. Keep any
+language-level options that apply to it. Standalone HTTP providers require
+only `Smithplates/smithplates-http-core:v0.1.0` (`smithplates-http-models`
+0.1.0); `smithplates-sql-python` and `smithplates-jpa-java` require only
+`Smithplates/smithplates-sql-core:v0.1.0` (`smithplates-sql-models` 0.1.0).
+Import those model package IDLs in Java Smithy before projection. Standalone
+packages do not depend on or install `Smithplates/Smithplates` or the aggregate
+executable, and runtime libraries stay separate application prerequisites.
+Keep the provider version, model package version/tag and runtime pins aligned.
+To upgrade or roll back, replace the provider executable and matching model
+package together, regenerate into a fresh directory and compare; generate
+only through the guarded release workflow after approval.
 
 | Executable and source | Settings |
 | --- | --- |

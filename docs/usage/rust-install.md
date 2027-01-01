@@ -77,6 +77,37 @@ Keep `LICENSE` and `licenses/` from the archive when redistributing the binary.
 If another guide uses `smithplates` without the `./tools/` prefix, run
 `export PATH="$PWD/tools:$PATH"` from the project root for this shell.
 
+## Standalone provider packages
+
+The aggregate preview installation above provides one `smithplates` executable
+and all five trait IDLs; bundled targets need no provider model package.
+Standalone language provider packages are separate: they install only one
+provider executable and declare only one feature-core model package
+prerequisite:
+
+| Standalone providers | Model package prerequisite |
+| --- | --- |
+| [smithplates-http-rust](https://github.com/Smithplates/smithplates-http-rust), [smithplates-http-python](https://github.com/Smithplates/smithplates-http-python), [smithplates-http-typescript](https://github.com/Smithplates/smithplates-http-typescript) | `Smithplates/smithplates-http-core:v0.1.0` (`smithplates-http-models` 0.1.0, three HTTP trait models) |
+| [smithplates-sql-python](https://github.com/Smithplates/smithplates-sql-python), [smithplates-jpa-java](https://github.com/Smithplates/smithplates-jpa-java) | `Smithplates/smithplates-sql-core:v0.1.0` (`smithplates-sql-models` 0.1.0, two SQL trait models) |
+
+Standalone packages do not depend on `Smithplates/Smithplates` and do not
+install or run the aggregate CLI. Import the model package's IDLs in Java
+Smithy before projection; each provider binary reads projected Smithy 2.0 JSON
+on stdin. Runtime libraries stay separate application prerequisites documented
+in each provider README (Pydantic/FastAPI or HTTPX/WebSockets for Python HTTP,
+Pydantic and `aiosqlite`/`psycopg` for Python SQL, Node.js and axios for
+TypeScript, ureq/reqwest and serde for Rust, Jakarta Persistence 3.2 and JDBC
+for Java).
+
+Keep the provider release version/tag, model package coordinate/version and
+runtime pins aligned. To upgrade or roll back, replace the provider executable
+and matching feature-core model package together, regenerate into a fresh
+folder and compare before switching. Never mix model package versions or add
+the aggregate package as a provider dependency. Standalone providers publish
+and request registration only through their guarded `Release` workflows after
+maintainer approval; local checkouts, fixtures and this guide do not create
+tags, publish releases or enable deployment.
+
 ## Run the generator
 
 - **Tutorial project:** [connect Java Smithy to the CLI](getting-started.md#connect-java-smithy-to-the-cli).

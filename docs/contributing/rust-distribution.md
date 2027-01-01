@@ -54,7 +54,12 @@ source, not a sibling checkout or the latest branch head.
    and [`test_manifest.py`](../../scripts/distribution/test_manifest.py) also
    build feature-core-style HTTP/SQL packages from the mirror or staged
    directories and compare mirror, package and distribution inventory/manifest
-   model names, order, sizes and SHA-256 digests.
+   model names, order, sizes and SHA-256 digests. The standalone provider
+   fixture in
+   [`test_provider_packages.py`](../../scripts/distribution/test_provider_packages.py)
+   runs in the same Linux verification and validates guarded provider release
+   workflows, feature-core-only dependency graphs and offline provider binaries
+   without requiring sibling checkouts in CI.
 5. Verify the extracted source builds without adjacent checkouts. The
    archive doesn't vendor dependencies. The first locked build can fetch
    Git and registry sources; the frozen rebuild must use cached sources.
@@ -69,16 +74,26 @@ new executable. For a published package, follow [release recovery](#recover-from
 Feature-core model packages are owned by `smithplates-http-core` and
 `smithplates-sql-core`; see the [model package fixture](model-packages.md).
 The aggregate owns only the `smithplates-traits` adapter exports and the
-checked `rust/traits/models` mirrors. Model package parity tests compare
+checked `rust/traits/models` mirrors. Standalone provider release packages and
+their guarded `Release` workflows declare only the matching feature-core model
+package (`Smithplates/smithplates-http-core:v0.1.0` for the HTTP providers,
+`Smithplates/smithplates-sql-core:v0.1.0` for SQL Python and JPA Java), never
+`Smithplates/Smithplates`. The provider fixture validates those workflows,
+staged manifests, dependency graphs and offline feature-isolated generation,
+and rejects missing, tampered, rehashed or version-mismatched model packages
+before execution. Provider releases stay unapproved until maintainers enable
+the existing release guards and environments; no local fixture creates tags,
+publishes releases or registers packages. Model package parity tests compare
 mirror and distribution model copies, inventory and manifest entries against
 the canonical feature-core format and reject missing, duplicate, extra,
 renamed, altered or tampered copies and mismatched package metadata.
 `check_mirrors` above remains the provider-source comparison and is kept
-separate from package parity. Keep aggregate provider/trait pins and package
-versions aligned; standalone provider prerequisite cutover remains tracked in
-#273/#278. Rollback restores matching feature-core revisions, aggregate
-manifests/lockfile, mirrors and distribution assets together; never mix
-package versions or move feature models into `smithplates-codegen-core`.
+separate from package parity. Keep aggregate provider/trait pins, provider
+release versions and package versions aligned; aggregate bundled pin cutover
+remains tracked in #278. Rollback restores matching feature-core revisions,
+aggregate manifests/lockfile, mirrors, distribution assets and standalone
+provider prerequisites together; never mix package versions or move feature
+models into `smithplates-codegen-core`.
 
 ## Native package dry runs
 
