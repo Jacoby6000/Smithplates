@@ -31,10 +31,13 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import model_packages  # noqa: E402
+from plugin_docs import source_files, validate_plugin_docs  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +48,7 @@ MODEL_VERSION = "0.1.0"
 SCHEMA_VERSION = 1
 VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 SHA256_PATTERN = re.compile(r"^[a-f0-9]{64}$")
+DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE | re.ASCII)
 COORDINATE_PATTERN = re.compile(
     r"^(?P<repository>[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}):"
     r"(?P<tag>[A-Za-z0-9][A-Za-z0-9._+-]{0,254})$"
@@ -370,6 +374,32 @@ def verify_provider_checkout(checkout: Path, provider: str) -> dict:
     return {"cargo": package, "workflow_dependencies": dependencies}
 
 
+def validate_documentation(link: object) -> None:
+    if (
+        not isinstance(link, str) or not link.isprintable()
+        or not re.fullmatch(r"https://[^\s/]+(/\S*)?", link)
+    ):
+        raise ValueError("documentation must be an HTTPS URL")
+    try:
+        url = urlsplit(link)
+        host = url.hostname
+        if (
+            not host or "%" in host or url.username is not None or url.port == 0
+            or url.netloc.endswith(":") or "\\" in url.netloc
+        ):
+            raise ValueError
+        if ":" in host:
+            IPv6Address(host)
+        else:
+            name = host.encode("idna").decode("ascii").removesuffix(".")
+            if name.rsplit(".", 1)[-1].isdigit():
+                IPv4Address(name)
+            elif len(name) > 253 or not all(DNS_LABEL.fullmatch(part) for part in name.split(".")):
+                raise ValueError
+    except ValueError:
+        raise ValueError("invalid documentation host or port") from None
+
+
 def validate_release_manifest(
     document: object,
     provider: str,
@@ -377,7 +407,6 @@ def validate_release_manifest(
     expected_version: str | None = None,
     binary_path: Path | None = None,
 ) -> dict:
-    spec = PROVIDERS[provider]
     if not isinstance(document, dict):
         raise ValueError(f"{provider}: expected a JSON manifest object")
     expected_keys = {
@@ -390,10 +419,10 @@ def validate_release_manifest(
         "dependencies",
         "plugins",
     }
-    if set(document) != expected_keys:
+    if set(document) - {"documentation"} != expected_keys:
         raise ValueError(
             f"{provider}: manifest must contain exactly schemaVersion, name, version, "
-            "description, license, authors, dependencies and plugins"
+            "description, license, authors, dependencies and plugins, plus optional documentation"
         )
     if type(document["schemaVersion"]) is not int or document["schemaVersion"] != SCHEMA_VERSION:
         raise ValueError(f"{provider}: unsupported manifest schemaVersion")
@@ -408,8 +437,12 @@ def validate_release_manifest(
         value = document[key]
         if not isinstance(value, str) or not value.strip() or not value.isprintable():
             raise ValueError(f"{provider}: manifest {key} must be a printable string")
+        if "Smithplates/Smithplates" in value:
+            raise ValueError(f"{provider}: unexpected aggregate reference in {key}")
     if document["authors"] != ["Smithplates contributors"]:
         raise ValueError(f"{provider}: unexpected manifest authors")
+    if "documentation" in document:
+        validate_documentation(document["documentation"])
     dependencies = document["dependencies"]
     if not isinstance(dependencies, list):
         raise ValueError(f"{provider}: manifest dependencies must be an array")
@@ -438,10 +471,13 @@ def validate_release_manifest(
     if not isinstance(plugins, list) or len(plugins) != 1:
         raise ValueError(f"{provider}: manifest must declare exactly one plugin")
     plugin = plugins[0]
-    if not isinstance(plugin, dict) or set(plugin) != {"name", "protocol", "args", "targets"}:
+    if not isinstance(plugin, dict) or set(plugin) - {"docsDir"} != {
+        "name", "protocol", "args", "targets"
+    }:
         raise ValueError(f"{provider}: invalid plugin declaration")
     if plugin["name"] != provider:
         raise ValueError(f"{provider}: plugin name must be {provider}")
+    validate_plugin_docs(document)
     if plugin["protocol"] != "smithy-run-v1":
         raise ValueError(f"{provider}: expected plugin protocol smithy-run-v1")
     if plugin["args"] != ["--settings", "{settings}", "--output", "{output}"]:
@@ -457,8 +493,6 @@ def validate_release_manifest(
         raise ValueError(f"{provider}: target asset must be {expected_asset}")
     if not isinstance(target["sha256"], str) or not SHA256_PATTERN.fullmatch(target["sha256"]):
         raise ValueError(f"{provider}: invalid target SHA-256")
-    if "Smithplates/Smithplates" in json.dumps(document, sort_keys=True):
-        raise ValueError("aggregate Smithplates/Smithplates dependency is forbidden")
     if binary_path is not None:
         if binary_path.is_symlink() or not binary_path.is_file():
             raise ValueError(f"{provider}: expected a regular provider binary")
@@ -678,6 +712,12 @@ def read_executable(path: Path, *, provider: str) -> bytes:
     return path.read_bytes()
 
 
+def prepare_staging_directory(directory: Path, provider: str) -> None:
+    if directory.is_symlink() or (directory.exists() and any(directory.iterdir())):
+        raise ValueError(f"{provider}: staging directory must be empty: {directory}")
+    directory.mkdir(parents=True, exist_ok=True)
+
+
 def stage_package_equivalent(
     directory: Path,
     checkout: Path,
@@ -685,20 +725,16 @@ def stage_package_equivalent(
     *,
     binary: Path | None = None,
     version: str | None = None,
+    docs_dir: str | None = None,
 ) -> Path:
     """Write a staged release directory equivalent to rusty-smithy stage.py."""
+    if docs_dir is not None:
+        source_files(checkout, docs_dir)
     package = cargo_package(checkout, provider)
     package_version = validate_version(version if version is not None else package["version"])
     source = binary if binary is not None else checkout / "target/release" / provider
     data = read_executable(source, provider=provider)
-    if directory.is_symlink() or (directory.exists() and any(directory.iterdir())):
-        raise ValueError(f"{provider}: staging directory must be empty: {directory}")
-    directory.mkdir(parents=True, exist_ok=True)
     asset_name = f"{provider}-{TARGET}"
-    asset = directory / asset_name
-    asset.write_bytes(data)
-    asset.chmod(0o755)
-    os.utime(asset, (0, 0))
     manifest = validate_release_manifest(
         {
             "schemaVersion": SCHEMA_VERSION,
@@ -709,6 +745,7 @@ def stage_package_equivalent(
             "plugins": [
                 {
                     "name": provider,
+                    **({"docsDir": docs_dir} if docs_dir is not None else {}),
                     "protocol": "smithy-run-v1",
                     "args": ["--settings", "{settings}", "--output", "{output}"],
                     "targets": {
@@ -722,8 +759,14 @@ def stage_package_equivalent(
         },
         provider,
         expected_version=package_version,
-        binary_path=asset,
     )
+    prepare_staging_directory(directory, provider)
+    asset = directory / asset_name
+    asset.write_bytes(data)
+    asset.chmod(0o755)
+    os.utime(asset, (0, 0))
+    if read_executable(asset, provider=provider) != data:
+        raise ValueError(f"{provider}: staged binary differs from the release build")
     path = directory / MANIFEST
     path.write_bytes(json_bytes(manifest))
     path.chmod(0o644)
@@ -738,6 +781,7 @@ def stage_with_registry_script(
     directory: Path,
     *,
     binary: Path | None = None,
+    docs_dir: str | None = None,
 ) -> Path:
     """Run the pinned registry stage.py in an isolated staging directory."""
     if script.is_symlink() or not script.is_file():
@@ -745,7 +789,12 @@ def stage_with_registry_script(
     package = cargo_package(checkout, provider)
     source = binary if binary is not None else checkout / "target/release" / provider
     data = read_executable(source, provider=provider)
-    directory.mkdir(parents=True, exist_ok=True)
+    prepare_staging_directory(directory, provider)
+    if docs_dir is not None:
+        for name, content in source_files(checkout, docs_dir).items():
+            destination = directory / docs_dir / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
     shutil.copyfile(checkout / "Cargo.toml", directory / "Cargo.toml")
     target = directory / "target/release" / provider
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -755,12 +804,13 @@ def stage_with_registry_script(
         f"{entry['repository']}:{entry['tag']}" for entry in expected_dependencies(provider)
     )
     completed = subprocess.run(
-        [sys.executable, "-I", str(script.resolve())],
+        [sys.executable, "-I", "-B", str(script.resolve())],
         cwd=directory,
         env={
             "DEPENDENCIES": dependencies,
             "BINARY": f"target/release/{provider}",
             "MODEL": "",
+            "DOCS_DIR": docs_dir or "",
         },
         capture_output=True,
         text=True,
@@ -773,7 +823,9 @@ def stage_with_registry_script(
     dist = directory / "dist"
     if not (dist / MANIFEST).is_file():
         raise ValueError(f"{provider}: registry staging produced no manifest")
-    load_provider_package(dist, provider, expected_version=package["version"])
+    manifest, _ = load_provider_package(dist, provider, expected_version=package["version"])
+    if docs_dir is not None and manifest["plugins"][0].get("docsDir") != docs_dir:
+        raise ValueError(f"{provider}: registry staging did not preserve docsDir")
     return dist
 
 
@@ -965,7 +1017,7 @@ def run_fixtures(
         return {"version": version, "packages": package_manifests, "providers": prepared}
 
 
-def parse_named_paths(items: list[str], label: str) -> dict[str, Path]:
+def parse_named_values(items: list[str], label: str) -> dict[str, str]:
     mapping = {}
     for item in items:
         if "=" not in item:
@@ -977,8 +1029,12 @@ def parse_named_paths(items: list[str], label: str) -> dict[str, Path]:
             raise ValueError(f"duplicate provider name in {label}: {name}")
         if not value:
             raise ValueError(f"empty path in {label} for {name}")
-        mapping[name] = Path(value)
+        mapping[name] = value
     return mapping
+
+
+def parse_named_paths(items: list[str], label: str) -> dict[str, Path]:
+    return {name: Path(value) for name, value in parse_named_values(items, label).items()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -990,6 +1046,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider-checkout", action="append", default=[], metavar="NAME=DIR")
     parser.add_argument("--provider-binary", action="append", default=[], metavar="NAME=PATH")
     parser.add_argument("--provider-package", action="append", default=[], metavar="NAME=DIR")
+    parser.add_argument(
+        "--provider-docs-dir", action="append", default=[], metavar="NAME=DIR",
+        help="Declare a repository-relative docsDir when staging a provider checkout.",
+    )
     parser.add_argument(
         "--stage-script",
         type=Path,
@@ -1010,6 +1070,10 @@ def main(argv: list[str] | None = None) -> int:
         checkouts = parse_named_paths(args.provider_checkout, "--provider-checkout")
         binaries = parse_named_paths(args.provider_binary, "--provider-binary")
         packages = parse_named_paths(args.provider_package, "--provider-package")
+        docs_dirs = parse_named_values(args.provider_docs_dir, "--provider-docs-dir")
+        for name in docs_dirs:
+            if name not in checkouts or name in packages:
+                raise ValueError(f"{name}: --provider-docs-dir requires staging a provider checkout")
         if args.stage_script is not None and not checkouts:
             raise ValueError("--stage-script requires at least one --provider-checkout")
         selected = sorted(set(checkouts) | set(binaries) | set(packages))
@@ -1065,6 +1129,7 @@ def main(argv: list[str] | None = None) -> int:
                             name,
                             root / f"staged-{name}",
                             binary=binary,
+                            docs_dir=docs_dirs.get(name),
                         )
                     else:
                         entry["package"] = stage_package_equivalent(
@@ -1072,6 +1137,7 @@ def main(argv: list[str] | None = None) -> int:
                             checkout,
                             name,
                             binary=binary,
+                            docs_dir=docs_dirs.get(name),
                         )
                 elif binary is not None:
                     raise ValueError(

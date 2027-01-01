@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Test standalone provider packages, workflows and offline fixtures."""
 
+import base64
 import copy
 import hashlib
 import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -192,6 +194,15 @@ description = "{spec['repository']} standalone provider"
     def rewrite(self, path: Path, document: dict) -> None:
         path.write_bytes(json_bytes(document))
 
+    def make_docs(self, root: Path) -> None:
+        (root / "guide").mkdir(parents=True)
+        (root / "index.md").write_text("[Start](guide/start.md)\n")
+        (root / "guide/start.md").write_text("![Example](example.png)\n")
+        (root / "guide/example.png").write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
+            "AQUBAScY42YAAAAASUVORK5CYII="
+        ))
+
     def test_manifest_workflow_and_dependency_graph_for_all_providers(self):
         for name in fixture.PROVIDERS:
             checkout = self.make_checkout(name)
@@ -206,6 +217,7 @@ description = "{spec['repository']} standalone provider"
             self.assertEqual(manifest["dependencies"], fixture.expected_dependencies(name))
             self.assertEqual(manifest["name"], name)
             self.assertEqual(manifest["version"], VERSION)
+            self.assertNotIn("docsDir", manifest["plugins"][0])
             self.assertEqual(manifest["plugins"][0]["protocol"], "smithy-run-v1")
             self.assertEqual(
                 manifest["plugins"][0]["args"],
@@ -226,6 +238,156 @@ description = "{spec['repository']} standalone provider"
                 [fixture.PROVIDERS[name]["dependency_repository"]],
             )
 
+    def test_docs_dir_round_trips_through_staging_and_supplied_manifests(self):
+        name = "smithplates-http-rust"
+        checkout = self.make_checkout(name)
+        docs_dir = "Docs/http/"
+        self.make_docs(checkout / docs_dir)
+        staged = fixture.stage_package_equivalent(
+            self.tmp / "staged", checkout, name, docs_dir=docs_dir
+        )
+        document, binary = fixture.load_provider_package(staged, name)
+        self.assertEqual(set(staged.iterdir()), {binary, staged / fixture.MANIFEST})
+        self.assertEqual(document["plugins"][0]["docsDir"], docs_dir)
+        self.assertEqual(document["dependencies"], fixture.expected_dependencies(name))
+        document["documentation"] = "https://example.org/guide"
+        del document["plugins"][0]["docsDir"]
+        fixture.validate_release_manifest(document, name)
+        document["plugins"][0]["docsDir"] = "docs/standalone"
+        result = fixture.run_fixtures(
+            self.http, self.sql, {name: {"manifest": document, "binary": binary}},
+            verify_only=True,
+        )
+        state = result["providers"][name]
+        self.assertEqual(state["manifest"]["plugins"][0]["docsDir"], "docs/standalone")
+        self.assertEqual(state["manifest"]["documentation"], "https://example.org/guide")
+        self.assertEqual(state["graph"]["packages"], [name, "smithplates-http-models"])
+        binary.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "binary SHA-256"):
+            fixture.load_provider_package(staged, name)
+
+    def test_registry_stage_receives_original_path_and_isolated_guide_tree(self):
+        name = "smithplates-sql-python"
+        checkout = self.make_checkout(name)
+        docs_dir = "docs/SQL/"
+        self.make_docs(checkout / docs_dir)
+        staged = fixture.stage_package_equivalent(
+            self.tmp / "expected", checkout, name, docs_dir=docs_dir
+        )
+        script = self.tmp / "stage.py"
+        script.write_text(f"""import os, shutil
+from pathlib import Path
+assert os.environ["DOCS_DIR"] == {docs_dir!r}
+root = Path(os.environ["DOCS_DIR"])
+for path in ["index.md", "guide/start.md", "guide/example.png"]:
+    assert (root / path).read_bytes() == (Path({str(checkout)!r}) / root / path).read_bytes()
+shutil.copytree({str(staged)!r}, "dist")
+""")
+        command = [
+            sys.executable, "-B", "-S", fixture.__file__, "--verify-only",
+            "--provider-checkout", f"{name}={checkout}",
+            "--provider-docs-dir", f"{name}={docs_dir}",
+            "--stage-script", str(script),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((checkout / "dist").exists())
+        document, _ = fixture.load_provider_package(staged, name)
+        document["plugins"][0]["docsDir"] = docs_dir.rstrip("/")
+        self.rewrite(staged / fixture.MANIFEST, document)
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not preserve docsDir", result.stderr)
+
+    def test_docs_dir_requires_staging_the_named_provider(self):
+        name = "smithplates-http-rust"
+        checkout = self.make_checkout(name)
+        args = ["--verify-only", "--provider-docs-dir", f"{name}=docs//http"]
+        with self.assertRaisesRegex(SystemExit, "requires staging"):
+            fixture.main(args)
+        args.extend(["--provider-checkout", f"{name}={checkout}"])
+        with self.assertRaisesRegex(SystemExit, "portable relative paths"):
+            fixture.main(args)
+        with self.assertRaisesRegex(SystemExit, "requires staging"):
+            fixture.main([*args, "--provider-package", f"{name}=staged"])
+
+    def test_docs_dir_rejects_invalid_staged_values(self):
+        name = "smithplates-jpa-java"
+        staged = fixture.stage_package_equivalent(self.tmp / "stage", self.make_checkout(name), name)
+        document, _ = fixture.load_provider_package(staged, name)
+        for value in (
+            None, False, 0, [], {}, "", "docs//", "/docs", "docs/../sql", "docs\\sql",
+            "https://example.org", "docs\n", "docs/aux.md", "docs/CON/", "a/" * 13,
+            "docs/SQL.", "a" * 101, "/".join(["x" * 80] * 3),
+        ):
+            document["plugins"][0]["docsDir"] = value
+            self.rewrite(staged / fixture.MANIFEST, document)
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "docsDir"):
+                fixture.load_provider_package(staged, name)
+        document["plugins"][0]["docsDir"] = "docs"
+        document["version"] = "1" * 97 + ".0.0"
+        with self.assertRaisesRegex(ValueError, "docsDir"):
+            fixture.validate_release_manifest(document, name)
+
+    def test_staging_checks_the_source_tree_before_writing_assets(self):
+        name = "smithplates-http-typescript"
+        checkout = self.make_checkout(name)
+        staged = self.tmp / "stage"
+        root = checkout / "docs"
+
+        def reject(message: str, directory: str = "docs/") -> None:
+            with self.assertRaisesRegex(ValueError, message):
+                fixture.stage_package_equivalent(staged, checkout, name, docs_dir=directory)
+            self.assertFalse(staged.exists())
+
+        reject("missing or unsafe docsDir")
+        self.make_docs(root)
+        reject("index.md", "docs/guide")
+        (root / ".git").touch()
+        reject("unsafe docsDir")
+        (root / ".git").unlink()
+        (checkout / "alias").symlink_to(root, target_is_directory=True)
+        reject("unsafe docsDir", "alias")
+        (root / "alias.md").symlink_to(root / "index.md")
+        reject("regular files")
+        (root / "alias.md").unlink()
+        for path, data, error in (
+            ("page.md", b"", "bytes"),
+            ("page.md", b"\xff", "UTF-8"),
+            ("page.md", b"\0", "NUL"),
+            ("page.md", b"a" * (512 * 1024 + 1), "bytes"),
+            ("image.jpg", b"a" * (2 * 1024**2 + 1), "bytes"),
+            ("image.png", b"not an image", "invalid docsDir image"),
+            ("page.MD", b"test", "unsupported"),
+            ("Guide/other.md", b"test", "path collision"),
+        ):
+            with self.subTest(path=path, error=error):
+                file = root / path
+                file.parent.mkdir(exist_ok=True)
+                file.write_bytes(data)
+                reject(error)
+                file.unlink()
+        (root / "Guide").rmdir()
+        (root / "guide.md").write_bytes(b"test")
+        (root / "guide/index.md").write_bytes(b"test")
+        reject("duplicate docsDir page route")
+
+    def test_staging_bounds_docs_dir_files_and_bytes(self):
+        name = "smithplates-http-python"
+        checkout = self.make_checkout(name)
+        for directory, count, size in (("many", 128, 1), ("large", 16, 512 * 1024)):
+            root = checkout / directory
+            root.mkdir()
+            (root / "index.md").write_bytes(b"index")
+            for index in range(count):
+                (root / f"{index}.md").write_bytes(b"x" * size)
+            with self.subTest(directory=directory), self.assertRaisesRegex(
+                ValueError, "128 files or 8 MiB"
+            ):
+                fixture.stage_package_equivalent(
+                    self.tmp / "stage", checkout, name, docs_dir=directory
+                )
+
     def test_manifest_rejections(self):
         checkout = self.make_checkout("smithplates-http-rust")
         staged = fixture.stage_package_equivalent(
@@ -239,11 +401,19 @@ description = "{spec['repository']} standalone provider"
         mutations = [
             (lambda d: d.pop("dependencies"), "exactly schemaVersion"),
             (lambda d: d.update(extra=True), "exactly schemaVersion"),
+            (lambda d: d.update(docsDir="docs/"), "exactly schemaVersion"),
+            (lambda d: d.update(docs={}), "exactly schemaVersion"),
+            (lambda d: d.update(documentation=None), "documentation"),
+            (lambda d: d.update(documentation="http://example.org"), "documentation"),
+            (lambda d: d.update(documentation="https://user@example.org"), "documentation"),
+            (lambda d: d.update(documentation="https://bad..example.org"), "documentation"),
+            (lambda d: d.update(documentation="https://example.org:bad"), "documentation"),
             (lambda d: d.update(schemaVersion=2), "unsupported manifest schemaVersion"),
             (lambda d: d.update(name="other"), "manifest name must be"),
             (lambda d: d.update(version=MISMATCH_VERSION), "differs from expected"),
             (lambda d: d.update(version="bad"), "invalid release version"),
             (lambda d: d.update(description=" "), "manifest description"),
+            (lambda d: d.update(description="Smithplates/Smithplates"), "aggregate reference"),
             (lambda d: d.update(license=""), "manifest license"),
             (lambda d: d.update(authors=["Someone"]), "unexpected manifest authors"),
             (lambda d: d["dependencies"].pop(), "dependencies must be exactly"),
@@ -264,6 +434,7 @@ description = "{spec['repository']} standalone provider"
                 "dependencies must be exactly",
             ),
             (lambda d: d.update(plugins=[]), "exactly one plugin"),
+            (lambda d: d["plugins"][0].update(docsDir="docs", extra=True), "invalid plugin"),
             (lambda d: d["plugins"][0].update(name="other"), "plugin name must be"),
             (lambda d: d["plugins"][0].update(protocol="other"), "expected plugin protocol"),
             (lambda d: d["plugins"][0].update(args=["--help"]), "unexpected plugin arguments"),

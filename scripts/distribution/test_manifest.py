@@ -300,6 +300,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_discovery_metadata(self):
         document = self.verify()
+        self.assertNotIn("docsDir", document["plugins"][0])
         self.assertEqual(document["languages"], ["java", "python", "rust", "typescript"])
         self.assertEqual(document["keywords"], ["http", "jpa", "sql"])
         self.assertEqual(
@@ -307,6 +308,70 @@ class ManifestTests(unittest.TestCase):
             "https://github.com/Smithplates/Smithplates/blob/main/docs/usage/README.md",
         )
         self.assertIn("JPA entities", document["description"])
+
+    def test_docs_dir_preserves_spelling_and_only_changes_the_plugin(self):
+        original = self.path.read_bytes()
+        inventory = self.inventory.read_bytes()
+        document = self.verify()
+        limit = "/".join(("a" * 100, "B" * 100, "c" * 38))
+        for value in ("docs/http/", "_Guides/v1.2-alpha", "a/" * 12, limit, limit + "/"):
+            with self.subTest(value=value):
+                manifest.stage(self.directory, VERSION, TARGET, docs_dir=value)
+                document["plugins"][0]["docsDir"] = value
+                self.assertEqual(self.verify(), document)
+                self.assertEqual(self.inventory.read_bytes(), inventory)
+        manifest.stage(self.directory, VERSION, TARGET)
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_docs_dir_validation_on_supplied_manifests(self):
+        document = self.verify()
+        for value in (
+            None, False, 1, [], {}, "", " ", "/", "/docs", "C:/docs", r"docs\http",
+            "https://example.org/docs", ".", "..", "docs/./http", "docs/../http",
+            "docs//http", "docs//", "docs/./", "docs/%2e", "docs/guide#part", "docs\n",
+            "docs/é", "docs/.hidden", "docs/-guide", "docs./http", "docs/CON.txt",
+            "aux", "Com1/docs", "docs/lpt9/", "a" * 101, "a/" * 13,
+            "/".join(("a" * 100, "b" * 100, "c" * 39)),
+        ):
+            document["plugins"][0]["docsDir"] = value
+            self.path.write_text(json.dumps(document))
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "docsDir"):
+                self.verify()
+        with self.assertRaisesRegex(ValueError, "docsDir"):
+            manifest.stage(self.directory, VERSION, TARGET, docs_dir="")
+
+    def test_docs_dir_is_per_plugin_and_requires_attribution(self):
+        document = self.verify()
+        first = document["plugins"][0] | {"name": "report", "docsDir": "docs/http/"}
+        second = document["plugins"][0] | {"name": "summary"}
+        document["plugins"] = [first, second]
+        manifest.validate(document)
+        second["docsDir"] = "docs/sql"
+        manifest.validate(document)
+        self.path.write_text(json.dumps(document))
+        with self.assertRaisesRegex(ValueError, "expected Smithplates"):
+            self.verify()
+        for change in (
+            lambda d: d.pop("license"),
+            lambda d: d.update(license=" "),
+            lambda d: d.update(authors=[" "]),
+            lambda d: d.update(version="1" * 97 + ".2.3"),
+            lambda d: d["plugins"][0].update(name="a" * 101),
+            lambda d: d["plugins"][0].update(name="nul.txt"),
+            lambda d: d["plugins"][1].update(name="REPORT"),
+            lambda d: d["plugins"][1].update(docsDir="Docs/sql"),
+            lambda d: d["plugins"][1].update(docsDir="docs/HTTP"),
+        ):
+            invalid = copy.deepcopy(document)
+            change(invalid)
+            with self.subTest(document=invalid), self.assertRaises(ValueError):
+                manifest.validate(invalid)
+        document.pop("plugins")
+        document.pop("license")
+        manifest.validate(document)
+        document["docsDir"] = "docs/"
+        with self.assertRaises(ValueError):
+            manifest.validate(document)
 
     def test_release_and_plugin_contract(self):
         document = self.verify()
@@ -362,11 +427,16 @@ class ManifestTests(unittest.TestCase):
             self.verify()
 
     def test_rejects_ambiguous_or_unexpected_metadata(self):
+        manifest.stage(self.directory, VERSION, TARGET, docs_dir="docs/http/")
         original = self.path.read_text()
         self.path.write_text('{"version":"1.2.3",' + original[1:])
         with self.assertRaisesRegex(ValueError, "duplicate"):
             self.verify()
         for change in (
+            lambda d: d.update(docsDir="docs/http/"),
+            lambda d: d.update(docs={}),
+            lambda d: d["plugins"][0].update(docsUrl="https://example.org"),
+            lambda d: d["plugins"][0].update(before=["other"]),
             lambda d: d.pop("languages"),
             lambda d: d.update(keywords=[]),
             lambda d: d.pop("documentation"),
