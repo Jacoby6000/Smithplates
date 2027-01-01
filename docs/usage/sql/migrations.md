@@ -24,7 +24,7 @@ PostgreSQL adds them after creating enum types, tables and indexes.
 
 **On an empty database**, apply the script with your database tool **or**
 pass its directory to the default Python runner,
-[`SqliteMigrationService`](../../tutorials/sqlite.md#minimal-sql-wiring-python)
+[`SqliteMigrationService`](../../tutorials/sqlite.md#check-the-repository)
 or `PsycopgMigrationService`. Don't run both. For the Python runner,
 call `await service.migrate_all()` and commit.
 Check `_smithplates_migrations` for one row with `version = 'v1'`, a schema
