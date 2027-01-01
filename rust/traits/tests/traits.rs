@@ -1,5 +1,5 @@
 use serde_json::json;
-use smithplates_traits::{MODELS, validate_trait};
+use smithplates_traits::{MODELS, VERSION, validate_trait};
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[test]
@@ -81,5 +81,99 @@ fn projection_document_accepts_star_or_typed_entries() {
         node["projections"] = invalid;
         let error = validate_trait(select, &node).unwrap_err();
         assert!(error.contains(&format!("{select}.{path}")), "{error}");
+    }
+}
+
+#[test]
+fn aggregate_imports_match_feature_trait_crate_slices_and_version() {
+    let http = smithplates_http_traits::MODELS;
+    let sql = smithplates_sql_traits::MODELS;
+    assert_eq!(http.len(), 3);
+    assert_eq!(sql.len(), 2);
+    assert_eq!(MODELS.len(), http.len() + sql.len());
+    assert_eq!(&MODELS[..http.len()], http);
+    assert_eq!(&MODELS[http.len()..], sql);
+    assert_eq!(
+        MODELS.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [
+            "smithplates.codegen.http.smithy",
+            "smithplates.codegen.http.model-policies.smithy",
+            "smithplates.codegen.http.client-bindings.smithy",
+            "smithplates.codegen.sql.smithy",
+            "smithplates.codegen.sql.service.smithy",
+        ]
+    );
+    assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+    assert_eq!(VERSION, smithplates_http_traits::VERSION);
+    assert_eq!(VERSION, smithplates_sql_traits::VERSION);
+}
+
+#[test]
+fn aggregate_validation_matches_http_and_sql_feature_checks() {
+    let cases = [
+        (
+            "smithplates.codegen.http#httpStaticHeader",
+            json!({"name": "X-Test", "value": ""}),
+        ),
+        (
+            "smithplates.codegen.http#httpStaticHeader",
+            json!({"name": "", "value": "test"}),
+        ),
+        (
+            "smithplates.codegen.http#httpProblem",
+            json!({"title": "Missing"}),
+        ),
+        ("smithplates.codegen.http#httpProblem", json!({"title": ""})),
+        (
+            "smithplates.codegen.sql#sqlManualMigration",
+            json!({"version": 2, "tables": ["app#Foo"], "sqlite": {"up": "DROP TABLE foo;"}}),
+        ),
+        (
+            "smithplates.codegen.sql#sqlManualMigration",
+            json!({"version": 1, "tables": [], "other": null}),
+        ),
+        (
+            "smithplates.codegen.sql#sqlDeriveSelect",
+            json!({"from": {"table": "example#Item"}, "projections": "*"}),
+        ),
+        (
+            "smithplates.codegen.sql#sqlDeriveSelect",
+            json!({"projections": [{"alias": "n", "source": "*", "aggregate": "bad"}]}),
+        ),
+        ("example#unrelated", json!({"anything": true})),
+    ];
+    for (id, value) in cases {
+        let expected = smithplates_http_traits::validate_trait(id, &value)
+            .and_then(|()| smithplates_sql_traits::validate_trait(id, &value));
+        assert_eq!(validate_trait(id, &value), expected, "{id}: {value}");
+    }
+    for (id, value, fragment) in [
+        (
+            "smithplates.codegen.http#httpStaticHeader",
+            json!({"name": "", "value": "test"}),
+            "httpStaticHeader.name",
+        ),
+        (
+            "smithplates.codegen.http#httpProblem",
+            json!({"title": ""}),
+            "httpProblem.title",
+        ),
+        (
+            "smithplates.codegen.sql#sqlManualMigration",
+            json!({"version": 1, "tables": ["app#Foo"], "sqlite": {"up": "DROP TABLE foo;"}}),
+            "sqlManualMigration.version",
+        ),
+        (
+            "smithplates.codegen.sql#sqlDeriveSelect",
+            json!({"projections": [{"alias": "n", "source": "*", "aggregate": "bad"}]}),
+            "sqlDeriveSelect.projections[0].aggregate",
+        ),
+    ] {
+        let expected = smithplates_http_traits::validate_trait(id, &value)
+            .and_then(|()| smithplates_sql_traits::validate_trait(id, &value))
+            .unwrap_err();
+        let actual = validate_trait(id, &value).unwrap_err();
+        assert_eq!(actual, expected, "{id}: {value}");
+        assert!(actual.contains(fragment), "{actual}");
     }
 }

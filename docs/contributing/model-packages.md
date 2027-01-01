@@ -36,7 +36,16 @@ The fixture lives in:
   projection, generation, valid and invalid package model definition changes,
   actual feature-core staging scripts when sibling checkouts exist, and
   missing, extra, renamed, tampered, duplicate-key, unsafe-name,
-  schema-invalid, non-canonical-JSON and version-mismatched packages.
+  schema-invalid, non-canonical-JSON and version-mismatched packages. It also
+  builds deterministic feature-core-style packages from the aggregate mirror
+  and checks mirror/package names, order, sizes and SHA-256 digests, rejecting
+  missing, duplicate, extra, renamed, altered, symlinked and rehashed copies
+  and mismatched package metadata.
+- `scripts/distribution/test_manifest.py`: stages a distribution and checks
+  that manifest and inventory model entries match feature-core-style packages
+  and the mirror, including order, sizes and digests; it rejects missing,
+  duplicate, extra, renamed, altered or tampered distribution copies and
+  mismatched package/manifest/inventory metadata.
 
 Stage packages from the feature repositories, then pass their directories
 explicitly:
@@ -65,5 +74,39 @@ execution. Default comparison rejects even a tampered package whose inventory
 and manifest were rehashed. The feature-core structural validator is only a
 best-effort precheck; canonical byte equality and Smithy projection are the
 authoritative model checks. `scripts/distribution/verify-linux.sh` runs this
-test in CI. Rollback restores matching feature core revisions and aggregate
-mirrors/pins together; do not mix package versions.
+test in CI.
+
+## Aggregate mirror and distribution parity
+
+`smithplates-http-core` and `smithplates-sql-core` own the canonical model
+bytes and model-only packages. The aggregate `smithplates-traits` crate owns
+only the adapter exports (`MODELS`, `VERSION` and combined `validate_trait`)
+and the checked `rust/traits/models/` mirrors; its `MODELS` keeps the existing
+five-import order from the feature trait crate slices. Distribution
+`assets.MODELS` and manifest model lists use the feature-core package order:
+the three HTTP models followed by the two SQL models.
+
+`model_packages.py` exposes `stage_package()` to build a deterministic
+feature-core-style HTTP or SQL package from the canonical local mirror (or a
+supplied `canonical_dir`), and `verify_packages_against_mirror()` and
+`verify_distribution_models()` to compare names, order, sizes and SHA-256
+digests across mirror, package metadata, package asset bytes, distribution
+inventory and distribution manifest entries. Staged directories from the
+feature repositories remain accepted. The deterministic tests in
+`test_model_packages.py` and `test_manifest.py` need no sibling checkout;
+when the sibling feature-core staging scripts are present, the fixture test
+also verifies packages staged by those scripts. Missing, duplicate, extra,
+renamed, symlinked, altered or rehashed model copies, tampered inventory or
+manifest hashes/sizes/versions/order, and mismatched package metadata all
+fail. `check_mirrors` in
+[package.py](../../scripts/distribution/package.py) is unchanged and continues
+to compare the provider source trees, including the feature trait crate
+`models/` directories; the package parity tests cover package format and
+distribution model entries. `smithplates-codegen-core` must stay free of
+feature model files.
+
+Rollback restores matching feature-core revisions and staged packages,
+aggregate manifests and lockfile, `rust/traits/models` mirrors, and
+distribution assets together. Never mix package versions or provider pins,
+and never patch an aggregate mirror alone. Feature-model changes stay in the
+HTTP/SQL cores; do not move them into codegen core.

@@ -8,10 +8,19 @@ Edit IDLs and supplemental checks in the owning feature repository:
 | [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.smithy`, `smithplates.codegen.sql.service.smithy` |
 
 The [aggregate adapter](../../rust/traits/src/lib.rs) combines those imports
-and checks. [Local mirrors](../../rust/traits/models/) keep the same names
-and bytes for Java assembly, fixtures and packaging. Import the five files
-**once** before assembling an application model so supporting shapes such
-as `DerivedStruct` resolve. No Smithplates JAR or JVM trait provider is needed.
+and checks in the same order as the feature trait crate slices: the three
+HTTP `MODELS` entries, then the two SQL `MODELS` entries. It preserves the
+public `MODELS`, `VERSION` and combined `validate_trait` behavior and applies
+HTTP checks before SQL checks. The [aggregate trait tests](../../rust/traits/tests/traits.rs)
+assert the slice order, embedded bytes, version alignment and identical
+HTTP/SQL validation results and diagnostics. Feature cores own the canonical
+model bytes and model packages; the aggregate owns the adapter and the
+[checked `rust/traits/models` mirrors](../../rust/traits/models/) used by Java
+assembly, fixtures and packaging. Distribution inventory and manifest model
+order follows the feature-core package order (HTTP three then SQL two).
+Import the five files **once** before assembling an application model so
+supporting shapes such as `DerivedStruct` resolve. No Smithplates JAR or JVM
+trait provider is needed.
 
 ## Choose the validation layer
 
@@ -22,10 +31,23 @@ as `DerivedStruct` resolve. No Smithplates JAR or JVM trait provider is needed.
 | Reference to another shape, operation binding or query semantics | [HTTP validation](http-architecture.md) or [SQL extraction](sql-architecture.md) | [Generator tests](testing.md#unit-tests) |
 
 Update [pins and mirrors](rust-distribution.md#update-provider-pins) together.
-If the import set changes, update both `MODELS` lists, the package inventory
-and the manifest checks. From `rust/`,
-run `cargo test --locked -p smithplates-traits`. The tests compare every
-embedded filename and byte with the directory and check supplemental rules.
+If the import set changes, update the feature trait crate slices, the
+aggregate mirrors, the package inventory and the manifest checks. From
+`rust/`, run `cargo test --locked -p smithplates-traits`; the trait tests
+compare every embedded filename and byte with the directory, check slice and
+version alignment, and verify combined supplemental rules. Deterministic
+mirror/package parity tests live in
+[`test_model_packages.py`](../../scripts/distribution/test_model_packages.py)
+and [`test_manifest.py`](../../scripts/distribution/test_manifest.py). They
+build feature-core-style HTTP/SQL packages from the aggregate mirror or
+accept staged package directories, compare names, order, sizes and SHA-256
+digests with the mirror and generated distribution inventory/manifest entries,
+and reject missing, duplicate, extra, renamed, altered or tampered copies and
+mismatched package metadata. `check_mirrors` in
+[package.py](../../scripts/distribution/package.py) remains the provider-source
+tree comparison. Rollback restores matching feature-core revisions, aggregate
+manifests/lockfile, mirrors and distribution assets together; don't mix
+package versions or move feature models into `smithplates-codegen-core`.
 Trait sources also belong to the [compatibility audit](rust-parity.md);
 account for intentional extensions separately from the original definitions.
 

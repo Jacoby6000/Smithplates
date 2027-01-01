@@ -66,14 +66,14 @@ Change a renderer in its own repository. The source links below follow
 
 | Repository | Owns |
 | --- | --- |
-| [Smithplates](../../rust/) | Public `Generator`, five-import trait adapter, CLI wiring, explicit composition, compatibility tests and distribution |
-| [smithplates-codegen-core](https://github.com/Smithplates/smithplates-codegen-core) | Projection preparation, neutral types, naming, deck expansion, checked templates, inspection, artifact checks, CLI staging and shared Python telemetry |
-| [smithplates-http-core](https://github.com/Smithplates/smithplates-http-core) | Three HTTP IDLs and supplemental checks, settings, checked operations, capability checks, planning and OpenAPI transform |
-| [smithplates-http-python](https://github.com/Smithplates/smithplates-http-python) | `python.http`: Pydantic models, FastAPI, HTTPX, HTTPX2 and WebSockets |
+| [Smithplates](../../rust/) | Public `Generator`, five-import trait adapter, `rust/traits/models` mirrors, CLI wiring, explicit composition, compatibility tests and distribution |
+| [smithplates-codegen-core](https://github.com/Smithplates/smithplates-codegen-core) | Projection preparation, neutral types, naming, deck expansion, checked templates, inspection, artifact checks and CLI staging |
+| [smithplates-http-core](https://github.com/Smithplates/smithplates-http-core) | Three HTTP IDLs and model package, supplemental checks, settings, checked operations, capability checks, planning and OpenAPI transform |
+| [smithplates-http-python](https://github.com/Smithplates/smithplates-http-python) | `python.http`: Pydantic models, FastAPI, HTTPX, HTTPX2, WebSockets and HTTP Python telemetry |
 | [smithplates-http-typescript](https://github.com/Smithplates/smithplates-http-typescript) | `typescript.http`: models, Fetch, axios and WebSockets |
 | [smithplates-http-rust](https://github.com/Smithplates/smithplates-http-rust) | `rust.http`: request bindings, models, async reqwest and blocking ureq |
-| [smithplates-sql-core](https://github.com/Smithplates/smithplates-sql-core) | Two SQL IDLs and supplemental checks, settings, physical schema, queries, DDL and forward migrations |
-| [smithplates-sql-python](https://github.com/Smithplates/smithplates-sql-python) | `python.sql`: models, `sql_protocol`, repositories, transactions, tests and migration runners |
+| [smithplates-sql-core](https://github.com/Smithplates/smithplates-sql-core) | Two SQL IDLs and model package, supplemental checks, settings, physical schema, queries, DDL and forward migrations |
+| [smithplates-sql-python](https://github.com/Smithplates/smithplates-sql-python) | `python.sql`: models, `sql_protocol`, repositories, transactions, tests, migration runners and SQL Python telemetry |
 | [smithplates-jpa-java](https://github.com/Smithplates/smithplates-jpa-java) | `java.sql`: entity names, mappings, deck and page |
 
 Each of the five language generators exposes a Rust library and a
@@ -81,6 +81,23 @@ Each of the five language generators exposes a Rust library and a
 The aggregate links the libraries, not the executables. Feature cores
 depend on codegen core, not on a renderer or the aggregate. Don't add a
 dependency from SQL Python to HTTP Python for shared names or helpers.
+
+HTTP and SQL feature cores own the canonical trait model bytes and their
+model-only packages. `smithplates-traits` owns only the five-import adapter
+(`MODELS`, `VERSION` and combined `validate_trait`) and the checked
+`rust/traits/models` mirrors; distribution model lists follow the
+feature-core package order. The deterministic parity tests in
+[`test_model_packages.py`](../../scripts/distribution/test_model_packages.py)
+and [`test_manifest.py`](../../scripts/distribution/test_manifest.py) build
+feature-core-style packages from that mirror or accept staged package
+directories, then compare mirror, package and distribution inventory/manifest
+names, order, sizes and SHA-256 digests. They reject missing, duplicate,
+extra, renamed, altered or tampered copies and mismatched package metadata;
+`check_mirrors` in [package.py](../../scripts/distribution/package.py)
+continues to compare provider source trees. Rollback restores matching
+feature-core revisions, aggregate manifests/lockfile, mirrors and
+distribution assets together; never mix package versions or move feature
+models into `smithplates-codegen-core`.
 
 ### Invocation
 
