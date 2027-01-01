@@ -522,12 +522,9 @@ def load_provider_package(
     for entry in entries:
         if entry.is_symlink() or not entry.is_file():
             raise ValueError(f"{provider}: expected regular staged release files")
+    asset = directory / expected_asset
     manifest = validate_release_manifest(
-        read_json(directory / MANIFEST), provider, expected_version=expected_version
-    )
-    asset = directory / manifest["plugins"][0]["targets"][TARGET]["asset"]
-    validate_release_manifest(
-        manifest,
+        read_json(directory / MANIFEST),
         provider,
         expected_version=expected_version,
         binary_path=asset,
@@ -718,6 +715,15 @@ def prepare_staging_directory(directory: Path, provider: str) -> None:
     directory.mkdir(parents=True, exist_ok=True)
 
 
+def staging_guide_files(checkout: Path, docs_dir: str | None) -> dict[Path, bytes]:
+    if docs_dir is None:
+        return {}
+    if isinstance(docs_dir, str) and docs_dir.partition("/")[0] == "dist":
+        raise ValueError("docsDir must be outside dist/ because registry staging creates it")
+    files = source_files(checkout, docs_dir)
+    return {Path(docs_dir, name): content for name, content in files.items()}
+
+
 def stage_package_equivalent(
     directory: Path,
     checkout: Path,
@@ -728,8 +734,7 @@ def stage_package_equivalent(
     docs_dir: str | None = None,
 ) -> Path:
     """Write a staged release directory equivalent to rusty-smithy stage.py."""
-    if docs_dir is not None:
-        source_files(checkout, docs_dir)
+    staging_guide_files(checkout, docs_dir)
     package = cargo_package(checkout, provider)
     package_version = validate_version(version if version is not None else package["version"])
     source = binary if binary is not None else checkout / "target/release" / provider
@@ -786,15 +791,15 @@ def stage_with_registry_script(
     """Run the pinned registry stage.py in an isolated staging directory."""
     if script.is_symlink() or not script.is_file():
         raise ValueError(f"missing registry stage script: {script}")
+    guide = staging_guide_files(checkout, docs_dir)
     package = cargo_package(checkout, provider)
     source = binary if binary is not None else checkout / "target/release" / provider
     data = read_executable(source, provider=provider)
     prepare_staging_directory(directory, provider)
-    if docs_dir is not None:
-        for name, content in source_files(checkout, docs_dir).items():
-            destination = directory / docs_dir / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(content)
+    for path, content in guide.items():
+        destination = directory / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
     shutil.copyfile(checkout / "Cargo.toml", directory / "Cargo.toml")
     target = directory / "target/release" / provider
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -824,7 +829,7 @@ def stage_with_registry_script(
     if not (dist / MANIFEST).is_file():
         raise ValueError(f"{provider}: registry staging produced no manifest")
     manifest, _ = load_provider_package(dist, provider, expected_version=package["version"])
-    if docs_dir is not None and manifest["plugins"][0].get("docsDir") != docs_dir:
+    if manifest["plugins"][0].get("docsDir") != docs_dir:
         raise ValueError(f"{provider}: registry staging did not preserve docsDir")
     return dist
 

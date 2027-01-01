@@ -299,6 +299,52 @@ shutil.copytree({str(staged)!r}, "dist")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not preserve docsDir", result.stderr)
 
+    def test_registry_stage_cannot_add_an_unrequested_docs_dir(self):
+        name = "smithplates-http-rust"
+        checkout = self.make_checkout(name)
+        staged = fixture.stage_package_equivalent(self.tmp / "expected", checkout, name)
+        script = self.tmp / "stage.py"
+        script.write_text(f'import shutil\nshutil.copytree({str(staged)!r}, "dist")\n')
+        command = [
+            sys.executable, "-B", "-S", fixture.__file__, "--verify-only",
+            "--provider-checkout", f"{name}={checkout}", "--stage-script", str(script),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        document, _ = fixture.load_provider_package(staged, name)
+        document["plugins"][0]["docsDir"] = "docs/guide/"
+        self.rewrite(staged / fixture.MANIFEST, document)
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not preserve docsDir", result.stderr)
+
+    def test_provider_staging_reserves_only_the_root_dist_directory(self):
+        name = "smithplates-sql-python"
+        checkout = self.make_checkout(name)
+        self.make_docs(checkout / "docs/dist")
+        staged = fixture.stage_package_equivalent(
+            self.tmp / "valid", checkout, name, docs_dir="docs/dist/"
+        )
+        document, _ = fixture.load_provider_package(staged, name)
+        self.make_docs(checkout / "dist")
+        (checkout / "dist/guide/index.md").write_text("# Guide\n")
+        script = self.tmp / "stage.py"
+        script.write_text('from pathlib import Path\nPath("dist").mkdir()\n')
+        for index, path in enumerate(("dist", "dist/", "dist/guide/")):
+            document["plugins"][0]["docsDir"] = path
+            fixture.validate_release_manifest(document, name)
+            with self.subTest(path=path, mode="local"):
+                local = self.tmp / f"local-{index}"
+                with self.assertRaisesRegex(ValueError, "docsDir.*dist/"):
+                    fixture.stage_package_equivalent(local, checkout, name, docs_dir=path)
+                self.assertFalse(local.exists())
+            with self.subTest(path=path, mode="script"):
+                isolated = self.tmp / f"script-{index}"
+                with self.assertRaisesRegex(ValueError, "docsDir.*dist/"):
+                    fixture.stage_with_registry_script(script, checkout, name, isolated, docs_dir=path)
+                self.assertFalse(isolated.exists())
+
     def test_docs_dir_requires_staging_the_named_provider(self):
         name = "smithplates-http-rust"
         checkout = self.make_checkout(name)
@@ -460,12 +506,12 @@ shutil.copytree({str(staged)!r}, "dist")
         for mutate, message in mutations:
             document = copy.deepcopy(original)
             mutate(document)
+            self.rewrite(staged / fixture.MANIFEST, document)
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
-                fixture.validate_release_manifest(
-                    document,
+                fixture.load_provider_package(
+                    staged,
                     "smithplates-http-rust",
                     expected_version=VERSION,
-                    binary_path=asset,
                 )
 
         def fresh(name):
