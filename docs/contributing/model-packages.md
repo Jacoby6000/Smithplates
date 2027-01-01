@@ -18,15 +18,23 @@ prerequisite cutover remains #272/#273/#278, not part of this fixture change.
 The fixture lives in:
 
 - `scripts/distribution/model_packages.py`: verifies explicit HTTP and SQL
-  package directories, loads all five `.smithy` models and runs provider
-  generation.
-- `rust/generator/examples/model_package_provider.rs`: calls the five
-  standalone provider crates directly (HTTP Python, TypeScript, Rust; SQL
-  Python and JPA Java). It does not use or build the aggregate `smithplates`
-  executable.
-- `scripts/distribution/test_model_packages.py`: covers generation and
+  package directories against the aggregate workspace version (or
+  `--version`), rejects non-canonical JSON and version mismatches, loads all
+  five `.smithy` models and projects `model-package-fixture.smithy` through the
+  pinned Smithy CLI (`scripts/lib/smithy-version`, resolved like the existing
+  Coursier/Java setup) with the staged package directories as imports.
+- `scripts/distribution/model-package-fixture.smithy`: the fixture model using
+  traits from all five package models.
+- `rust/generator/examples/model_package_provider.rs`: reads only the projected
+  JSON via `--model PATH` and calls the five standalone provider crates
+  directly (HTTP Python, TypeScript, Rust; SQL Python and JPA Java). It does
+  not validate package manifests or project Smithy; `model_packages.py` owns
+  those checks. It does not use or build the aggregate `smithplates` executable.
+- `scripts/distribution/test_model_packages.py`: covers real Smithy
+  projection, generation, valid and invalid package model definition changes,
+  actual feature-core staging scripts when sibling checkouts exist, and
   missing, extra, renamed, tampered, duplicate-key, unsafe-name,
-  schema-invalid, version-mismatched and rehashed packages.
+  schema-invalid, non-canonical-JSON and version-mismatched packages.
 
 Stage packages from the feature repositories, then pass their directories
 explicitly:
@@ -39,14 +47,21 @@ python3 scripts/distribution/model_packages.py \
 python3 scripts/distribution/test_model_packages.py
 ```
 
-`--verify-only` checks packages and models without generating provider output.
-`--output DIR` keeps generated files for inspection. The fixture compares
-package bytes with this repository's `rust/traits/models` mirror by default;
-pass `--canonical-dir DIR` to compare another mirror.
+`--verify-only` checks packages and models without projecting or generating.
+`--output DIR` keeps generated files; `--projection PATH` saves the projected
+JSON. The expected version defaults to the aggregate generator/traits version;
+pass `--version` to require another version. The fixture compares package bytes
+with this repository's `rust/traits/models` mirror by default; pass
+`--canonical-dir DIR` for another canonical mirror. `--no-canonical-check`
+explicitly opts out; a missing canonical directory otherwise fails. The Rust
+example can be invoked directly with `--model PATH --output DIR` to generate
+from any projected JSON without package checks or Smithy projection.
 
-The fixture verifies the schema, inventory/manifest agreement and hashes before
-starting Cargo. Missing, extra, renamed or tampered assets therefore fail
-before provider execution. Default comparison rejects even a tampered package
-whose inventory and manifest were rehashed. Rollback restores matching feature
-core revisions and aggregate mirrors/pins together; do not mix package
-versions.
+Package verification and Smithy projection finish before Cargo starts.
+Missing, extra, renamed or tampered assets therefore fail before provider
+execution. Default comparison rejects even a tampered package whose inventory
+and manifest were rehashed. The feature-core structural validator is only a
+best-effort precheck; canonical byte equality and Smithy projection are the
+authoritative model checks. `scripts/distribution/verify-linux.sh` runs this
+test in CI. Rollback restores matching feature core revisions and aggregate
+mirrors/pins together; do not mix package versions.
