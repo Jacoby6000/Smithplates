@@ -60,6 +60,11 @@ lockfile and mirrors together. Rebuild from clean sources and repeat the
 comparisons and offline checks. Don't move a tag or mix old pages with a
 new executable. For a published package, follow [release recovery](#recover-from-a-failure).
 
+Feature-core model packages are owned by `smithplates-http-core` and
+`smithplates-sql-core`; see the [model package fixture](model-packages.md).
+Aggregate mirror and standalone provider prerequisite cutover remains tracked
+in #272/#273/#278.
+
 ## Native package dry runs
 
 For a local check, use Python 3.11.4+ (`python` on Windows) and rustup.
