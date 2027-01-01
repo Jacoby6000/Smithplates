@@ -39,7 +39,19 @@
     },
     "plugins": {"type": "array", "items": {"$ref": "#/$defs/plugin"}}
   },
+  "if": {"$ref": "#/$defs/hasDocs"},
+  "then": {"required": ["license"], "properties": {"version": {"maxLength": 100}}},
   "$defs": {
+    "hasDocs": {
+      "required": ["plugins"],
+      "properties": {"plugins": {"contains": {"required": ["docsDir"]}}}
+    },
+    "docsPath": {
+      "type": "string",
+      "maxLength": 241,
+      "pattern": "^(?!.*\\.(?:/|$))[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(?:/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){0,11}/?$",
+      "anyOf": [{"maxLength": 240}, {"pattern": "/$"}]
+    },
     "asset": {
       "type": "object", "additionalProperties": false,
       "required": ["asset", "sha256"],
@@ -68,9 +80,12 @@
           "propertyNames": {"$ref": "common.schema.json#/$defs/target"},
           "additionalProperties": {"$ref": "#/$defs/asset"}
         },
+        "docsDir": {"$ref": "#/$defs/docsPath"},
         "before": {"$ref": "#/$defs/order"},
         "after": {"$ref": "#/$defs/order"}
-      }
+      },
+      "if": {"required": ["docsDir"]},
+      "then": {"properties": {"name": {"maxLength": 100}}}
     },
     "order": {
       "type": "array", "uniqueItems": true,

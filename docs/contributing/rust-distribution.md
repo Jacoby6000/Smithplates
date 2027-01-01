@@ -200,7 +200,7 @@ step, not just the presence of archives left by earlier runs:
    including hashes and inventory sizes. Both builds must produce identical
    manifests. The [draft v1 schemas](../../scripts/distribution/schemas/v1/)
    omit upstream `$id` lines; local file URIs resolve references offline.
-   Update both snapshots and their pin `af5abb5b8b98462e424e75a1e272607395e78afe`
+   Update both snapshots and their pin `a30ab84d413c9a1fea4f88b0a8da13874d956bbf`
    together.
 2. The installation test imports all five declared IDLs into Java Smithy,
    checks one shape from each, then uses the declared arguments in an empty
@@ -212,6 +212,29 @@ For new bundled output, update `BUNDLED_LANGUAGES` in
 [assets.py](../../scripts/distribution/assets.py), the
 [discovery metadata](#inspect-the-executable-manifest)
 and manifest tests together. The source archive uses the same list.
+
+#### Rehearse a plugin guide
+
+The package `documentation` URL and a plugin's `docsDir` are independent.
+The default build omits `docsDir`. To test `"docsDir": "docs/http/"` locally,
+prepare `docs/http/index.md` in a test checkout. Add `--docs-dir docs/http/`
+to the `package.py --verify --manifest` command above. For a
+[standalone provider checkout](model-packages.md), pass
+`--provider-docs-dir NAME=docs/http/` to `provider_packages.py` with
+`--provider-checkout NAME=DIR --verify-only`. Replace `NAME` and `DIR` with
+the provider name and checkout path.
+
+The path starts at the publisher repository root at the release commit,
+even for an uploaded manifest. Use portable ASCII names separated by `/`.
+One trailing `/` is optional and preserved. Staging checks `index.md`,
+UTF-8 Markdown and local PNG, JPEG, GIF or WebP images. A missing directory
+reports `missing or unsafe docsDir`. The guide stays in the repository;
+only the declaration goes into the manifest. Verifying a downloaded package
+checks the declaration without opening a source tree.
+
+Declaring `docsDir` confirms permission to redistribute the Markdown and
+images with attribution. Review the manifest authors and license and the
+rights to all images before opting in.
 
 ### Extended checks
 

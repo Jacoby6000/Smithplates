@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 
 import assets
 import smoke
+from plugin_docs import source_files
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -365,9 +366,17 @@ def main() -> None:
         "--manifest", action="store_true",
         help="also stage and exercise the x86-64 Linux executable manifest (requires --verify)",
     )
+    parser.add_argument(
+        "--docs-dir", metavar="DIR",
+        help="declare a repository-relative plugin documentation directory in --manifest",
+    )
     args = parser.parse_args()
     if args.manifest and not args.verify:
         parser.error(f"--manifest requires --verify on {assets.BASELINE}")
+    if args.docs_dir is not None:
+        if not args.manifest:
+            parser.error("--docs-dir requires --manifest")
+        source_files(RUST.parent, args.docs_dir)
     host = rustc("host-tuple")
     check_target(host, args.smoke, os.environ.get("RUNNER_ARCH"))
     if args.manifest:
@@ -393,7 +402,7 @@ def main() -> None:
                 return
         manifest_args = []
         if args.manifest:
-            manifest.stage(stage, version, host)
+            manifest.stage(stage, version, host, docs_dir=args.docs_dir)
             manifest.verify(stage, version, host)
             manifest_args.append(stage / assets.MANIFEST)
         if args.verify:
@@ -411,7 +420,7 @@ def main() -> None:
             print("Source and binary archives match across clean builds.", flush=True)
             check_assets(stage, check, install, version, host)
             if args.manifest:
-                manifest.stage(check, version, host)
+                manifest.stage(check, version, host, docs_dir=args.docs_dir)
                 if (stage / assets.MANIFEST).read_bytes() != (check / assets.MANIFEST).read_bytes():
                     raise ValueError("non-reproducible executable manifest")
             consumer = build_consumer(standalone, version)

@@ -10,6 +10,7 @@ from referencing import Registry, Resource
 
 import assets
 from assets import MANIFEST
+from plugin_docs import validate_plugin_docs
 
 
 TARGET = assets.BASELINE
@@ -18,7 +19,7 @@ SCHEMAS = Path(__file__).resolve().parent / "schemas/v1"
 
 @cache
 def validator() -> Draft202012Validator:
-    # Draft v1 at af5abb5b8b98462e424e75a1e272607395e78afe, with local IDs.
+    # Registry v1 at a30ab84d413c9a1fea4f88b0a8da13874d956bbf, with local schema IDs.
     def schema(name):
         path = SCHEMAS / name
         document = assets.read_json(path) | {"$id": path.as_uri()}
@@ -30,7 +31,7 @@ def validator() -> Draft202012Validator:
     return Draft202012Validator(schema("release.schema.json"), registry=registry)
 
 
-def expected(directory: Path, version: str, target: str) -> dict:
+def expected(directory: Path, version: str, target: str, *, docs_dir: str | None = None) -> dict:
     if target != TARGET:
         raise ValueError(f"unsupported manifest target: {target}")
     inventory = assets.verify(directory, version, target)
@@ -51,6 +52,7 @@ def expected(directory: Path, version: str, target: str) -> dict:
         "models": [asset(name) for name in assets.MODELS],
         "plugins": [{
             "name": "smithplates",
+            **({"docsDir": docs_dir} if docs_dir is not None else {}),
             "protocol": "smithy-run-v1",
             "args": ["--settings", "{settings}", "--output", "{output}"],
             "targets": {target: asset(f"smithplates-{target}")},
@@ -65,10 +67,11 @@ def validate(document: dict) -> None:
         raise ValueError(f"{MANIFEST} {error.json_path}: {error.message}") from error
     if type(document["schemaVersion"]) is not int or not document["version"].isprintable():
         raise ValueError(f"{MANIFEST}: invalid schema or release version")
+    validate_plugin_docs(document)
 
 
-def stage(directory: Path, version: str, target: str) -> None:
-    document = expected(directory, version, target)
+def stage(directory: Path, version: str, target: str, *, docs_dir: str | None = None) -> None:
+    document = expected(directory, version, target, docs_dir=docs_dir)
     validate(document)
     (directory / MANIFEST).write_text(
         json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -79,7 +82,10 @@ def verify(directory: Path, version: str, target: str) -> dict:
     document = assets.read_json(directory / MANIFEST)
     validate(document)
     # Restrict the broader schema to our exact invocation and six verified files.
-    if document != expected(directory, version, target):
+    plugins = document.get("plugins", [])
+    if len(plugins) != 1 or document != expected(
+        directory, version, target, docs_dir=plugins[0].get("docsDir")
+    ):
         raise ValueError(f"{MANIFEST}: expected Smithplates {version} for {target} and its assets")
     return document
 
