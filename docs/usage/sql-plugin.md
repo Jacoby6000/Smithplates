@@ -2,8 +2,8 @@
 
 Use `@sqlTable` for SQLite or PostgreSQL schemas. Add `@sqlService` for
 async Python repositories. Start with the [SQLite tutorial](../tutorials/sqlite.md)
-or [Java entities](java-jpa.md). Moving from the Scala plugin to the Rust
-preview? [Check stored IDs first](rust-migration.md).
+or [Java entities](java-jpa.md). If you already have data, [plan the
+upgrade](sql/migrations.md#forward-migrations) before applying SQL.
 
 ## Configuration
 
@@ -15,9 +15,9 @@ preview? [Check stored IDs first](rust-migration.md).
 | [Initialize a database](sql/migrations.md#initialize-a-database) | Choose the default or [ordered runner](#ordered-migrations) before applying the first snapshot. |
 | [Upgrade a database](#forward-migrations) | Generate a forward diff or [supply SQL](sql/migrations.md#manual-revisions). |
 
-Save this as `settings.json` for the [CLI](rust-run.md). Both dialects
-default to disabled. Keep a nonempty `outputs` array with both directories
-even for DDL alone.
+Save `settings.json` for the [CLI](rust-run.md). Use this file for both
+dialects or [generate just SQLite](configuration.md#sql-only). Keep both
+output directories even for DDL alone.
 
 ```json
 {
@@ -31,23 +31,24 @@ even for DDL alone.
 }
 ```
 
-Project the model with the matching [trait definitions](../../rust/traits/models/).
-From the project root, [generate into a fresh directory](regeneration.md):
+From the project root, use the [projected `model.json`](rust-run.md#run-directly)
+and a fresh `out/` to avoid stale files:
 
 ```sh
 ./tools/smithplates --settings settings.json --output out < model.json
 ```
 
-Check `out/db/migrations/` for a snapshot per enabled dialect. Set
-[`migrationLocation`](configuration.md#sql-settings) to a different directory
-for each dialect. Use the same path across languages for the same dialect.
+Check `out/db/migrations/` for `sqlite/v1_initial_schema.sql` and
+`postgres/v1_initial_schema.sql`. **Apply a snapshot only to an empty
+database.** For an existing schema, keep applied files and [generate a
+delta](#forward-migrations). See [dialect path rules](configuration.md#sql-settings).
 
 ### Package selected services
 
 Omit `services` to include all repositories. To split packages, give each
 [output entry](configuration.md#output-entry-fields) its own directories
 and service list, e.g. `"services": ["petstore.db#OrderRepository"]`.
-Copy `out/db/migrations/` into each package's `db/migrations/` for tests.
+For tests on empty databases, package the snapshots under `db/migrations/`.
 Filters select code, **not tables**. Smithplates validates the entire
 projection. Use separate projections for separate databases.
 
@@ -176,10 +177,10 @@ code. An operation declaration alone gives you a protocol method, not SQL.
 
 ## Forward migrations
 
-Compare projected models with `python.sql.migrationDiff`. Match
-`baselineStorage` to the deployed schema: `legacy` (default) follows one
-foreign key link; `current` follows UUIDs through the chain.
-[Generate and review the upgrade](sql/migrations.md#forward-migrations).
+Compare two projected models with `python.sql.migrationDiff`. Match
+[`baselineStorage` to the deployed schema](sql/migrations.md#identify-the-baseline-storage),
+then [generate and review the upgrade](sql/migrations.md#forward-migrations).
+The generator doesn't apply the SQL.
 
 ## Ordered migrations
 

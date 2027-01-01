@@ -1,13 +1,15 @@
 # Initialize and upgrade a SQL database
 
-The [Rust preview](../sql-plugin.md#configuration) generates a complete
-snapshot on every build. Choose how to apply SQL **before the first deployment**.
+For each [enabled dialect](../configuration.md#sql-settings), Smithplates
+writes a full snapshot of the projected tables. It doesn't inspect your
+database or apply the SQL. Choose who will track migrations **before** you
+initialize a database.
 
 | Starting point | What to apply |
 | --- | --- |
-| Empty database, one snapshot | [Initialize with the default runner](#initialize-a-database). |
-| Empty database, future upgrades managed by Python | [Enable ordered migrations](#ordered-migrations) from the start. |
-| Existing schema | [Generate a forward migration](#forward-migrations) and use the deployment process that owns its history. |
+| Empty database, one snapshot | [Apply `v1_initial_schema.sql`](#initialize-a-database). |
+| Empty database, Python will manage revisions | [Enable ordered migrations](#ordered-migrations) before the first run. |
+| Existing schema | [Generate a forward migration](#forward-migrations). Apply only pending revisions with the tool that owns its history. |
 
 **Never apply a rebuilt snapshot and its delta to the same database.**
 The snapshot already contains the changes. Keep deployed files outside
@@ -15,15 +17,21 @@ the [regenerated output](../regeneration.md).
 
 ## Initialize a database
 
-Review `<migrationLocation>/v1_initial_schema.sql`. SQLite declares foreign
-keys inline; PostgreSQL adds them after creating enum types, tables and
-indexes. For DDL alone, apply the script with your database tools.
+With the [SQLite tutorial settings](../../tutorials/sqlite.md#configure-sql-generation),
+review `db/migrations/sqlite/v1_initial_schema.sql` under the output root.
+Look for `CREATE TABLE widgets`. SQLite declares foreign keys inline;
+PostgreSQL adds them after creating enum types, tables and indexes.
 
-For Python, pass the snapshot directory to [SqliteMigrationService](../../tutorials/sqlite.md)
-or `PsycopgMigrationService`. Call `await service.migrate_all()` and commit.
+**On an empty database**, apply the script with your database tool **or**
+pass its directory to the default Python runner,
+[`SqliteMigrationService`](../../tutorials/sqlite.md#check-the-repository)
+or `PsycopgMigrationService`. Don't run both. For the Python runner,
+call `await service.migrate_all()` and commit.
 Check `_smithplates_migrations` for one row with `version = 'v1'`, a schema
 hash and an application time. Later calls check drift but ignore additional
-files. The default PostgreSQL runner checks columns and indexes only in
+files. Don't replace the applied snapshot to add a column.
+
+The default PostgreSQL runner checks columns and indexes only in
 `public`. Changes in another schema can go undetected. For a new database
 in a different schema, the [ordered runner](#ordered-migrations) checks
 `current_schema()`. See [default runner limits](../support.md#migrations).
@@ -31,33 +39,57 @@ in a different schema, the [ordered runner](#ordered-migrations) checks
 ## Forward migrations
 
 `python.sql.migrationDiff` compares two projected Smithy 2.0 JSON models.
-It doesn't inspect or modify your database.
+Use the **deployed** projection as `schema/previous.json` and the proposed
+one as `current.json`. Keep both outside `model/`. For builds with transforms,
+save the [actual projection](../rust-run.md#run-directly) from each build.
 
-1. Save the deployed release's projection (for example,
-   `build/smithy/source/model/model.json`) as `schema/previous.json` under
-   the project root, outside current sources. Use the same projection and
-   imports to produce `current.json`.
-2. In `settings.json`, merge the [revision 2 settings](../configuration.md#forward-migration-settings)
-   into [`python.sql`](../sql-plugin.md#configuration). Match
-   [`baselineStorage`](#identify-the-baseline-storage) to the deployed schema.
-   Keep `outputDirectory` separate from all snapshot directories.
-3. From the project root, generate into a fresh `out/` to avoid stale files:
+### Add a nullable column to SQLite
 
-   ```sh
-   ./tools/smithplates --settings settings.json --output out < current.json
-   ```
+Practice in a copy of the [SQLite tutorial](../../tutorials/sqlite.md)
+project. Its model has no projection transforms. Before editing `model/db.smithy`,
+save the starting model from the project root:
 
-4. Check `out/upgrades/<dialect>/v0000000002_model_diff.sql`. Adding
-   optional `label: String` to `records#Item` mapped to `items` produces
-   `ALTER TABLE items ADD COLUMN label TEXT;`. An unchanged schema produces
-   no delta. If generation rejects a change, read the dialect, table and
-   reason before [supplying SQL](#manual-revisions).
-5. Review locks, [stored values](#check-stored-values) and deployment
-   order. Back up the database and rehearse on a copy. Verify existing rows
-   and compare constraints with a fresh install. Only then apply the reviewed
-   files with your migration tool or [ordered runner](#ordered-migrations).
-6. After release, save `current.json` as the next baseline and increment
-   `version`. Use `current` once the deployed schema uses current storage.
+```sh
+mkdir schema
+smithy ast --no-config traits/*.smithy model > schema/previous.json
+```
+
+Add `label: String` after `name: String` in `structure Widget`. In
+`settings.json`, merge the [revision 2 fragment](../configuration.md#forward-migration-settings)
+into `python.sql`, keeping `sqlite` and `outputs`. Check
+[`baselineStorage`](#identify-the-baseline-storage) and use a **new** `out/`
+so a stale delta can't be mistaken for a new one.
+
+```sh
+smithy ast --no-config traits/*.smithy model > current.json
+./tools/smithplates --settings settings.json --output out < current.json
+cat out/upgrades/sqlite/v0000000002_model_diff.sql
+```
+
+After a successful build, expect this statement:
+
+```sql
+ALTER TABLE widgets ADD COLUMN label TEXT;
+```
+
+An unchanged schema produces no delta. If the change is unsafe, check the
+dialect, table and reason before [supplying SQL](#manual-revisions).
+
+### Apply only pending revisions
+
+**Don't apply the new `v1_initial_schema.sql` to an existing database.**
+It already includes `label`. Keep the original snapshot and applied files.
+
+1. Review locks, [stored values](#check-stored-values) and deployment order.
+   Back up the database. Rehearse the delta on a copy at revision 1.
+2. Verify existing IDs and names. Existing rows should have `NULL` in
+   `label`. Compare constraints with a fresh install. Update repository
+   callers to pass the new argument, including `None` for a missing label.
+3. Apply the reviewed delta with the migration tool that owns the history
+   or the [ordered runner](#ordered-migrations) if you started with it.
+   The default Python runner won't apply revision 2.
+4. After deployment, save `current.json` as the next baseline and increment
+   `version`. Use `current` when the deployed schema uses transitive UUID storage.
 
 ### Identify the baseline storage
 
@@ -69,11 +101,13 @@ DDL. Both modes validate the **new** model strictly.
 | `legacy` (default) | References inherit the immediate target's declared storage. `@sqlVarchar` precedes `@sqlUuid`; a UUID-marked reference to a text key uses text. |
 | `current` | UUID storage follows the full foreign key chain. Other types still depend on the immediate target. |
 
-For `Leaf.id` → `Middle.id` → UUID `Root.id`, a legacy
-`@sqlVarchar(maxLength: 32)` on `Middle.id` limited SQLite `Leaf.id` to
-32 characters. Rebuild it for 36-character UUIDs. PostgreSQL can't reference
-`UUID` from `VARCHAR(32)`, so inspect the actual schema. Remove conflicting
-traits. If `Leaf.id` already stores UUIDs, dropping the length needs no delta.
+For `Leaf.id` → `Middle.id` → UUID `Root.id`, choosing the wrong mode
+can report `column type or enum changed` on `Leaf.id` even for identical
+projections. Check the deployed type before writing a manual revision.
+If SQLite limits `Leaf.id` to 32 characters via `@sqlVarchar(maxLength: 32)`
+on `Middle.id`, rebuild it for 36-character UUIDs. PostgreSQL can't
+reference `UUID` from `VARCHAR(32)`. If `Leaf.id` already stores UUIDs,
+removing the conflicting length trait needs no delta.
 
 ### Decide whether to supply SQL
 
@@ -106,19 +140,20 @@ Name columns in SQL: appended columns may differ in position from a fresh instal
 
 ### Manual revisions
 
-To rename `label` to `title` in revision 3, use the revision 2 projection
-as the baseline, set `migrationDiff.version` to `3` and rename the member.
+For `dropping or renaming a column risks data loss`, describe the change
+explicitly. To rename `label` to `title`, use the revision 2 projection as
+the baseline, set `migrationDiff.version` to `3` and rename the member.
 Import `smithplates.codegen.sql#sqlManualMigration` and add this **Smithy
-fragment** to the `records` namespace:
+fragment** to the `example.db` namespace:
 
 ```smithy
 @sqlManualMigration(
     version: 3
-    tables: ["records#Item"]
-    sqlite: {up: "ALTER TABLE items RENAME COLUMN label TO title;"}
-    postgres: {up: "ALTER TABLE items RENAME COLUMN label TO title;"}
+    tables: ["example.db#Widget"]
+    sqlite: {up: "ALTER TABLE widgets RENAME COLUMN label TO title;"}
+    postgres: {up: "ALTER TABLE widgets RENAME COLUMN label TO title;"}
 )
-structure RenameItemLabel {}
+structure RenameWidgetLabel {}
 ```
 
 - Use one annotated structure for the revision. A dedicated structure
@@ -130,13 +165,13 @@ structure RenameItemLabel {}
   copies SQL verbatim and can't verify its effects. An omitted dialect
   still needs a safe automatic plan.
 - Only for work already completed everywhere, substitute an action such as
-  `postgres: {performed: "Renamed items.label to title."}`. This emits no
+  `postgres: {performed: "Renamed widgets.label to title."}`. This emits no
   file, updates no history and can't clear drift or replay the change on
   a fresh install. Reconcile history first.
 
 Regenerate and rehearse as for [forward migrations](#forward-migrations).
-For this rename, check that `SELECT id, title FROM items` returns the
-same IDs and values as `SELECT id, label FROM items` did before the change.
+For this rename, check that `SELECT id, title FROM widgets` returns the
+same IDs and values as `SELECT id, label FROM widgets` did before the change.
 
 ## Ordered migrations
 
@@ -164,7 +199,7 @@ newly initialized database. Don't delete history to bypass the check.
    returns `True` after applying a file or `False` when current.
 
 These **Python fragments** assume the [generated package](repositories.md)
-for `records`, an open `db` in an async function and a working directory
+for `example.db`, an open `db` in an async function and a working directory
 containing `migrations/`.
 
 **SQLite:** use `aiosqlite>=0.22` and SQLite 3.33+ for the runner. It uses
@@ -173,7 +208,7 @@ use a connection with another authorizer.
 
 ```python
 from pathlib import Path
-from generated.records.sqlite.sqlite_migrations import SqliteMigrationService
+from generated.example.db.sqlite.sqlite_migrations import SqliteMigrationService
 
 service = SqliteMigrationService(db, Path("migrations/sqlite"))
 await service.migrate_all()
@@ -185,7 +220,7 @@ to keep the catalog representation stable.
 
 ```python
 from pathlib import Path
-from generated.records.postgres.psycopg_migrations import PsycopgMigrationService
+from generated.example.db.postgres.psycopg_migrations import PsycopgMigrationService
 
 service = PsycopgMigrationService(db, Path("migrations/postgres"))
 await service.migrate_all()

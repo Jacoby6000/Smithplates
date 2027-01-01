@@ -23,47 +23,15 @@ a list of tags even if storage wraps it in `PetTags`. Keep HTTP-specific
 [problem details, static headers, payloads and WebSockets](http-plugin.md)
 on the API side.
 
-<a id="local-development"></a>
-<a id="version-alignment"></a>
-<a id="spi-registration"></a>
-<a id="host-integration"></a>
-
 ## Prepare one application build
 
-Use the **unreleased Rust preview** with Java Smithy CLI 1.71.0. Put the
-[executable](rust-install.md) at `tools/smithplates` and the five matching
-[trait files](../../rust/traits/models/) in `traits/`. Import them once.
+Use the [tutorial project and `smithy-build.json`](getting-started.md#connect-java-smithy-to-the-cli).
 Put application sources under `model/api/` and `model/db/`. For Petstore,
-use the two directories under [the shared specification](../../example/petstore-smithy-spec/petstore/).
+copy the two directories from [the shared specification](../../example/petstore-smithy-spec/petstore/).
 
-The preview uses Java Smithy's built-in `run` plugin, not the
-[v0.12.1 Scala plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/integration.md).
-When [upgrading](rust-migration.md), compare generated trees before switching.
-Alternatively, [embed the Rust library](rust-embedding.md) and register
-its trait definitions with your own assembler.
-
-## Combined `smithy-build.json` example
-
-Save this as `smithy-build.json` in the project root. Smithy sends the
-projected model on stdin. Omitting `--output` lets the `smithplates` alias
-choose the plugin directory.
-
-```json
-{
-  "version": "1.0",
-  "sources": ["model"],
-  "imports": ["traits"],
-  "plugins": {
-    "run::smithplates": {
-      "command": ["./tools/smithplates", "--settings", "settings.json"]
-    }
-  }
-}
-```
-
-Save this separate file as `settings.json` alongside it. Start with
-language names, not `plugins` or `smithplates`. Each feature owns its
-`outputs`; the HTTP server and client share `http.outputs`.
+Save **`settings.json`** beside `smithy-build.json`. SQL and HTTP each
+have `outputs`; the server and client share `http.outputs`. For a smaller
+Python-only build, see [combined settings](configuration.md#sql-and-http-together).
 
 ```json
 {
@@ -71,19 +39,16 @@ language names, not `plugins` or `smithplates`. Each feature owns its
     "sql": {
       "sqlite": {"enable": true, "migrationLocation": "db/migrations/sqlite"},
       "postgres": {"enable": true, "migrationLocation": "db/migrations/postgres"},
-      "rootNamespace": "generated",
       "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     },
     "http": {
-      "rootNamespace": "generated",
-      "server": {"webFramework": "fastapi"},
-      "client": {"httpLibrary": "httpx"},
+      "server": {},
+      "client": {},
       "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
     }
   },
   "typescript": {
     "http": {
-      "rootNamespace": "generated",
       "client": {"httpLibrary": "fetch"},
       "outputs": [
         {"sourceOutputDir": "typescript/src/generated", "testOutputDir": "typescript/tests"}
@@ -93,7 +58,7 @@ language names, not `plugins` or `smithplates`. Each feature owns its
 }
 ```
 
-Run from the project root:
+Run beside `smithy-build.json` with an empty build directory to avoid stale modules:
 
 ```sh
 smithy build --projection source --plugin smithplates
@@ -101,12 +66,7 @@ smithy build --projection source --plugin smithplates
 
 If you already have the projected `model.json`, use
 `./tools/smithplates --settings settings.json --output out < model.json`
-instead. Use a fresh output root to avoid obsolete files. The CLI uses
-assets from its linked generators. To change a page without rebuilding,
-configure [editable sources](rust-custom-templates.md#edit-renderer-sources)
-and rerun generation.
-
-<a id="plugin-outputs-summary"></a>
+instead.
 
 ### What this generates
 
@@ -119,7 +79,7 @@ for the direct command):
 | `src/generated/petstore/db/` | SQL dataclasses, protocols, driver implementations, transaction helpers and migration services |
 | `tests/conftest.py`, `tests/petstore/db/` | Shared SQL fixtures and generated integration tests. Keep the root fixture; put HTTP fixtures in their own modules. |
 | `src/generated/petstore/api/` | Pydantic models. `petstore/` beneath it holds the FastAPI app factory, protocols, routes, WebSocket handlers and HTTPX client. |
-| `typescript/src/generated/petstore/api/` | TypeScript models and the service's fetch client |
+| `typescript/src/generated/petstore/api/` | TypeScript models and the service's Fetch client |
 
 Put `src` on Python's import path, not `src/generated`. Preserve each
 generated tree, including shared helpers such as `smithplates/codegen/http/`
@@ -130,12 +90,11 @@ matching dialect paths or a [Rust client](rust-http-client.md) for a
 supported service. Don't list files individually; the bundled `outputs.json`
 decks select them.
 
-<a id="modeling-reminders"></a>
-
 ## Wire the application
 
-1. **Open the database before accepting requests.** Choose one driver,
-   run its [migration service](sql/migrations.md#initialize-a-database) and
+1. **Open the database before accepting requests.** Choose one driver.
+   [Initialize an empty database](sql/migrations.md#initialize-a-database)
+   or [apply pending revisions](sql/migrations.md#apply-only-pending-revisions), then
    construct repositories on the connection. Close it on shutdown. See
    [Petstore's database setup](../../example/python/src/server/database.py).
    For multiple writes, [pass the same transaction](sql/repositories.md#group-calls-in-one-transaction).

@@ -1,36 +1,46 @@
 # Smithplates
 
+Smithplates generates HTTP and database code from [Smithy](https://smithy.io/) models.
+The Rust generator is an **unreleased preview**.
+
 ![A copper printing press turns a single engraved plate into matching prints.](docs/art/smithplates.png)
 
-Smithplates generates HTTP and database code from [Smithy](https://smithy.io/) models.
+## Try the Petstore without installing Smithplates
 
-For example, define `GET /health` once in Smithy. Smithplates generates the
-FastAPI route, a Pydantic response model and a matching HTTPX client. You
-decide what counts as healthy. Here's the method from the
-[tutorial's `SystemApi` class](docs/tutorials/http.md):
+The [Python Petstore](example/) includes generated code. From the repository
+root with Bash 4+, `uv` and Python 3.12 with SQLite 3.35+, run:
+
+```bash
+./example/tests/run-tests.sh python python pet-crud-lifecycle
+```
+
+Expect `PASS pet-crud-lifecycle` and `failed: 0`. The last request checks
+that reading the deleted pet returns HTTP 404.
+
+## Generate your first project
+
+[Set up a new project](docs/usage/getting-started.md) with Java Smithy 1.71.0
+and Python 3.12+. The prebuilt CLI runs on x86-64 Linux with glibc 2.34+.
+Sign in to GitHub to download it. Choose one check:
+
+- [Call a FastAPI route with a generated HTTPX client](docs/tutorials/http.md):
+  `GET /health: 200 ok`.
+- [Use a generated repository with SQLite 3.35+](docs/tutorials/sqlite.md):
+  `w1 created, read, renamed and deleted`.
+
+In the HTTP example, Smithplates generates the route, response model and
+client. You decide what counts as healthy in `check_http.py`:
 
 ```python
 async def health_check(self) -> HealthCheckOutput:
     return HealthCheckOutput(status="ok")
 ```
 
-Change the URL in Smithy and regenerate both sides. The method stays in
-your application.
+To [change the route](docs/tutorials/http.md#change-the-response-or-route),
+edit `model/api.smithy`, regenerate both sides and update the raw GET
+and printed path in the test. Your method stays in the application.
 
-<a id="rust-preview-this-checkout"></a>
-
-## Quick start
-
-**Starting fresh?** [Set up a project](docs/usage/getting-started.md) on
-x86-64 Linux with glibc. The prebuilt CLI is an unreleased preview.
-Then choose one result:
-
-- [Serve `GET /health`](docs/tutorials/http.md) and check for HTTP 200
-  and `{"status": "ok"}` without starting a server.
-- [Store a widget in SQLite](docs/tutorials/sqlite.md), rename it and delete it.
-
-**Already have a model?** [Add Smithplates to your build](docs/usage/)
-or [run the Petstore example](example/) with its checked-in code.
+Already have a model? [Add Smithplates to your build](docs/usage/).
 
 ## What you can generate
 
@@ -52,23 +62,14 @@ before choosing a library or database. You can
 [edit type-checked templates](docs/usage/custom-templates.md) with
 the prebuilt CLI, without installing Rust.
 
-<a id="ai-generated"></a>
-
 ## Why I built this
 
 I'm pulling the AI Slop Machine lever to see if it can write a deterministic
 code generator. I'd rather test one generator than ask AI to write the same
 client and server code every time I change an API.
 
-<a id="architecture"></a>
-<a id="where-it-is-headed"></a>
-
 ## Documentation
 
 [Developer guides](docs/) · [Troubleshooting](docs/usage/troubleshooting.md) ·
 [Contributing](CONTRIBUTING.md) ·
 [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
-
-**Using the old Maven plugin?** The Scala plugin `0.12.1` has its own
-[versioned documentation](https://github.com/Jacoby6000/Smithplates/tree/v0.12.1/docs/usage).
-[Compare generated files before migrating](docs/usage/rust-migration.md).

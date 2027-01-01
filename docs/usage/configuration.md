@@ -1,98 +1,20 @@
-# Configuration
+# Generator settings reference
 
-The Rust generator takes a JSON object with **output language**
-keys, [installed providers](#installed-providers), or both.
-Use the same object in the CLI and library. The [historical Scala `0.12.1` plugin](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/configuration.md)
-reads inline settings instead.
+Start `settings.json` with the **output language**, not `plugins` or
+`smithplates`. Pass this object to `--settings` or [the Rust library](rust-embedding.md).
+Keep sources, imports and projections in the [host build](rust-run.md#run-with-java-smithy).
+The projected Smithy 2.0 JSON goes to [CLI stdin](rust-run.md#run-directly).
 
-| Input | Where it belongs |
-| --- | --- |
-| Model sources, trait imports, projections and `run::` commands | The host's build configuration, such as [Java Smithy's `smithy-build.json`](rust-run.md#run-with-java-smithy). Import all five matching IDLs before projection. |
-| Generator settings | `settings.json` for `--settings`, [`Generator::new`](rust-embedding.md) for language keys alone, or `providers::Composition::new` when including providers. When [migrating](rust-migration.md), take the **value** of `plugins.smithplates` without either wrapper. |
-| Projected Smithy 2.0 JSON model | [CLI stdin](rust-run.md#run-directly) or the `generate` argument, not the settings file. |
-
-[Examples](#common-layouts) · [Language](#language-level-fields) · [Outputs and filters](#output-entry-fields) · [SQL](#sql-settings) · [HTTP](#http-settings) · [Telemetry](#python-opentelemetry) · [Templates](#custom-codegen-outputs) · [Paths](#output-root)
-
-## Installed providers
-
-**Bundled targets don't need `providers`.** Keep `python.http`,
-`typescript.http`, `rust.http`, `python.sql` and `java.sql` in their
-language blocks. The aggregate calls these generators in process.
-Use a [single-target executable](rust-run.md#run-one-generator) only if
-you want to run one generator separately.
-
-On a host that supports provider composition, put `providers` beside the
-language keys in `plugins.smithplates`. For example, a CLI generator and a
-binary codec can use the same projected model:
-
-```json
-{
-  "providers": {
-    "smithplates-cli-rust": {
-      "output": "cli",
-      "settings": {"service": "demo#Tools"}
-    },
-    "smithplates-capn-proto-rust": {
-      "output": "wire",
-      "settings": {"root": "demo#Record"}
-    }
-  }
-}
-```
-
-This is a preview of the configuration contract. Install and approve the
-central generator, each selected provider and their required model packages
-through the host. No live package or version is assumed. The map keys are
-base plugin IDs. Each entry requires `settings` (an object) and `output`
-(one portable directory name). Output names must remain distinct after
-lowercasing and Unicode normalization. A provider cannot select Smithplates recursively.
-
-The host runs each provider with the projected model and its own settings.
-Smithplates combines their files under `cli/` and `wire/` with any bundled
-language output. Missing providers, empty results, unsafe names and
-conflicting files fail generation. Settings cannot supply executable paths.
-For this mode the host sets `SMITHY_PROVIDER_OUTPUTS` to the absolute
-path of a staging directory with one subdirectory per provider **ID**.
-The CLI reads those files; it doesn't run the providers.
-`--inspect` applies to bundled templates only. Existing language-only
-settings work without providers.
-
-### Standalone provider prerequisites
-
-Keep aggregate installation separate from standalone language provider
-packages. Installing the [aggregate CLI](rust-install.md) provides all five
-bundled generators and their five trait models; bundled targets need no
-provider package or model prerequisite. A standalone provider release installs
-only one executable and declares only its feature-core model package:
-
-| Standalone provider | Required model package | Model-only package |
-| --- | --- | --- |
-| `smithplates-http-rust`, `smithplates-http-python`, `smithplates-http-typescript` | `Smithplates/smithplates-http-core:v0.1.0` | `smithplates-http-models` 0.1.0 (three HTTP trait models) |
-| `smithplates-sql-python`, `smithplates-jpa-java` | `Smithplates/smithplates-sql-core:v0.1.0` | `smithplates-sql-models` 0.1.0 (two SQL trait models) |
-
-Import the model package's `.smithy` files through Java Smithy before
-projection. The model package contains no executable, and no standalone
-provider depends on `Smithplates/Smithplates` or installs the aggregate CLI.
-Runtime libraries remain separate application prerequisites: Pydantic/FastAPI
-or HTTPX/WebSockets and OpenTelemetry for Python HTTP, Pydantic and
-`aiosqlite`/`psycopg` and OpenTelemetry for Python SQL, Fetch/axios and
-Node.js for TypeScript, ureq/reqwest and serde for Rust, and Jakarta
-Persistence 3.2 with a provider and JDBC driver for Java. Each provider README
-lists its exact runtime requirements.
-
-Keep the provider release version, its model package coordinate/version and
-runtime pins aligned. To upgrade or roll back, replace the provider executable
-and matching feature-core model package together, regenerate into a fresh
-directory and compare before switching. Never mix model package versions or
-restore the aggregate package as a provider dependency. Standalone provider
-releases publish only through their guarded `Release` workflows after
-maintainer approval; a local checkout or fixture never creates tags, publishes
-releases or submits registry packages.
+[Example files](#common-layouts) · [Language fields](#language-level-fields) ·
+[Output filters](#output-entry-fields) · [SQL](#sql-settings) ·
+[HTTP](#http-settings) · [Python telemetry](#python-opentelemetry) ·
+[Templates](#custom-codegen-outputs) · [Providers](#installed-providers) · [Paths](#output-root)
 
 ## Common layouts
 
-Each example here is a complete **`settings.json`**. With a projected
-`model.json`, run it from the project root:
+Choose one complete **`settings.json`** below. From the project root, use
+the [installed CLI](rust-install.md) and a matching `model.json`. Start
+with a new `out/`: reusing it can leave obsolete files.
 
 ```sh
 ./tools/smithplates --settings settings.json --output out < model.json
@@ -101,8 +23,9 @@ Each example here is a complete **`settings.json`**. With a projected
 ### SQL only
 
 For the [SQL tutorial model](../tutorials/sqlite.md#author-a-sql-model), this
-writes the schema to `out/db/sqlite/v1_initial_schema.sql` and Python code
-under `out/src/generated/example/db/`.
+writes `out/db/sqlite/v1_initial_schema.sql` and Python code under
+`out/src/generated/example/db/`. Use the snapshot only on an **empty**
+database. For existing data, [generate a forward migration](sql/migrations.md#forward-migrations).
 
 ```json
 {
@@ -118,8 +41,9 @@ under `out/src/generated/example/db/`.
 ### HTTP only
 
 For the [HTTP tutorial model](../tutorials/http.md#author-an-http-model),
-the empty Python side objects request FastAPI and async HTTPX. TypeScript
-requires a client library choice.
+the empty Python objects request FastAPI and async HTTPX under `out/python/`.
+TypeScript requires `httpLibrary`. This example writes a [Fetch client](typescript.md)
+under `out/typescript/`. Choose Fetch for [modeled REST authentication](typescript.md#authenticate-a-fetch-request).
 
 ```json
 {
@@ -143,7 +67,8 @@ requires a client library choice.
 
 Put both features under one language key. Each has its own `outputs`.
 Use [separate SQL and HTTP shapes](integration.md#http-and-sql-model-separation)
-and map between them in application code.
+and map between them in application code. With both tutorial models, check
+`out/src/generated/example/` for `api/` and `db/`.
 
 ```json
 {
@@ -220,7 +145,7 @@ configured, but this entry doesn't write the client itself.
 | Omitted `services`, `null`, `[]` or `[""]` | **All services.** Empty strings are removed. Non-string array items fail. |
 | `["WidgetApi"]` | Every matching simple name, even in different namespaces. |
 | `["example.api#WidgetApi"]` | Just that service. Select exactly one service per [Rust client](rust-http-client.md) entry. |
-| No service matches and no `tags` filter | Warning listing available services. The CLI normally fails if the whole invocation writes nothing. See [empty migration results](rust-run.md#output-and-errors). |
+| No service matches and no `tags` filter | Warning listing available services. If no files remain, [fix the service filter](troubleshooting.md#no-files-generated). |
 | No operations match `tags` | Skip the entry. Models follow the remaining operations, then `namespaces` limits model output. |
 
 Filters don't bypass service validation or rewrite imports. When
@@ -238,8 +163,6 @@ same path. Across entries and generation passes, identical bytes at one
 path are written once. Different bytes at that path, or a path used as
 both a file and a directory, fail before publication. Separate the
 directories or narrow the selectors.
-
-<a id="smithplateslanguagesql"></a>
 
 ## SQL settings
 
@@ -267,14 +190,15 @@ use the same location.
 
 ### Forward migration settings
 
-Example **fragment to merge into `python.sql`** alongside `outputs` and
-an enabled dialect:
+**Fragment for `python.sql`** with `outputs` and an enabled dialect.
+This example assumes a deployed snapshot with transitive UUID storage.
+[Check the baseline](sql/migrations.md#identify-the-baseline-storage) before choosing a mode.
 
 ```json
 {
   "migrationDiff": {
     "baseline": "schema/previous.json",
-    "baselineStorage": "legacy",
+    "baselineStorage": "current",
     "version": 2,
     "outputDirectory": "upgrades"
   }
@@ -290,11 +214,8 @@ an enabled dialect:
 
 For a supported change with SQLite enabled, the example writes
 `upgrades/sqlite/v0000000002_model_diff.sql`. No schema change means no
-delta. Choose storage based on the **deployed snapshot**: the JSON doesn't
-record its generator version. See [forward migrations](sql-plugin.md#forward-migrations)
-and [runner limits](support.md#migrations) before deploying.
-
-<a id="smithplateslanguagehttp"></a>
+delta. **Don't apply the rebuilt snapshot and the delta together.**
+[Review the SQL on a copy](sql/migrations.md#forward-migrations) before deployment.
 
 ## HTTP settings
 
@@ -317,7 +238,7 @@ it. An empty object **enables** that side with its defaults where available.
 | Bundled `http.client` | `httpLibrary` | `mode` |
 | --- | --- | --- |
 | Python | `httpx` (default) or `httpx2` | `async` (default), `sync` or `both`. WebSockets stay async. |
-| TypeScript | **Required:** `fetch` or `axios` | `async` only (default). Use Fetch for modeled REST authentication. |
+| TypeScript | **Required:** `fetch` or `axios` | `async` only (default). Use [Fetch for modeled REST authentication](typescript.md#authenticate-a-fetch-request). |
 | Rust | `reqwest` (default) | `async` only (default). See [binding limits](rust-http-client.md#supported-subset-and-explicit-exclusions). |
 | Rust | `ureq` | **Required:** `sync`. [GET payloads only](rust-http-client.md#get-payloads). |
 | Rust with `bindingsOnly: true` | Omit | Omit. Generate only `bindings.rs` for the same GET subset. |
@@ -350,27 +271,9 @@ Set defaults at `python.openTelemetry`. Override individual booleans at
 | `traces` | `true` | Emit tracing code when enabled. Metrics alone don't propagate trace context. |
 | `metrics` | `true` | Emit metrics code when enabled. |
 
-This **fragment inside `python`** enables both signals for the server and
-only metrics for the client:
-
-```json
-{
-  "openTelemetry": {"enabled": true},
-  "http": {
-    "server": {},
-    "client": {"openTelemetry": {"traces": false}},
-    "outputs": [{"sourceOutputDir": "src/generated", "testOutputDir": "tests"}]
-  }
-}
-```
-
 Omitted fields inherit independently. Disabling the target or both signals
-removes its telemetry dependency. Provider-owned HTTP and SQL helper decks
-share identical helper bytes, so active targets emit one copy under
-`<sourceOutputDir>/smithplates/codegen/` and require `opentelemetry-api>=1.30,<2`.
-Applications configure providers and exporters. Without providers nothing
-is exported, but W3C trace context can still propagate. Avoid overlapping
-automatic instrumentation. See the [instrument catalog](python-opentelemetry.md).
+removes its telemetry dependency. [Configure signals and package the helpers](python-opentelemetry.md).
+Your application supplies the providers and exporters.
 
 ## Custom codegen outputs
 
@@ -407,18 +310,8 @@ renderers. Consumer `.askama`, `.j2` and `.txt` sources use the
 [checked Askama subset](rust-custom-templates.md). Use a
 [static entry](template-reference.md#output-objects) for literal bytes.
 
-For `"additionalTemplatesDirectory": "classpath:python/src/telemetry"`,
-the aggregate `smithplates` preserves the legacy deck with both HTTP and
-SQL variants. The standalone Python HTTP and SQL generators each supply
-their own helpers at this path. Appending this deck to a default target
-copies only `_otel.py`. For Python instrumentation, use
-[`openTelemetry`](#python-opentelemetry) alone. Appending the deck to an
-instrumented target duplicates the `python.telemetry.core` output ID.
-
-Standalone Rust HTTP, TypeScript HTTP and Java JPA no longer fall back to
-Python resources. If you use this path with one of those targets, run
-`smithplates` with the same language settings to keep the helper files.
-No extra keys or provider settings files are needed.
+Use [`openTelemetry`](#python-opentelemetry) alone for Python instrumentation.
+Appending the telemetry deck as well duplicates `python.telemetry.core`.
 
 ### `templateDirectory` (full deck replacement)
 
@@ -427,6 +320,42 @@ the entire deck for that block. It's required when there's no bundled
 deck. A new language needs the same `base_config.json` beside each
 replacement `outputs.json`. Filesystem Java SQL replacements also use
 their own conventions and require a service. See [custom templates](custom-templates.md).
+
+## Installed providers
+
+[Bundled targets](support.md) and [standalone executables](rust-run.md#run-one-generator)
+use language keys. Neither needs `providers`. Use that key only when a
+host runs additional providers and supplies their files to Smithplates.
+
+**Example settings for a host with two approved providers.** The IDs
+illustrate the contract; this example doesn't require a public listing.
+
+```json
+{
+  "providers": {
+    "smithplates-cli-rust": {
+      "output": "cli",
+      "settings": {"service": "demo#Tools"}
+    },
+    "smithplates-capn-proto-rust": {
+      "output": "wire",
+      "settings": {"root": "demo#Record"}
+    }
+  }
+}
+```
+
+- Put `providers` beside any language keys. Map each base plugin ID to
+  `settings` (an object) and `output` (one portable directory name).
+  Names must be distinct after lowercasing and Unicode normalization.
+  Don't select Smithplates recursively or supply executable paths.
+- The host installs and approves each provider and its model dependencies.
+  It runs providers on the same projection and sets `SMITHY_PROVIDER_OUTPUTS`
+  to an absolute staging directory with one subdirectory per **provider ID**.
+  A [Rust host](rust-embedding.md#include-installed-providers) can supply files in memory.
+- The CLI reads those files and combines `cli/` and `wire/` with any bundled
+  output. Missing or empty results, unsafe names and conflicting files fail
+  generation. `--inspect` covers only bundled templates.
 
 ## Output root
 
@@ -471,10 +400,8 @@ paths follow the Java package. Migration SQL has no namespace prefix.
 
 ## Generated output ownership
 
-Generate into a clean directory and check the [exit status](rust-run.md#output-and-errors).
-The CLI preserves obsolete files in an existing tree. Keep hand-written
-code separate. Either point tooling at the successful build (for the
-combined example, add `out/src` to `PYTHONPATH`) or sync the complete
-result into dedicated directories. Include runtime helpers, migrations
-and the generated SQL `tests/conftest.py`. If you commit output, regenerate
-and compare it in CI.
+Check the [exit status](rust-run.md#output-and-errors) before using any files.
+Keep application code separate. Point tooling at the successful build
+(`out/src` on `PYTHONPATH` in the combined example) or [replace dedicated
+trees](regeneration.md) including runtime helpers and SQL `tests/conftest.py`.
+**Never replace applied migrations** with regenerated snapshots.

@@ -1,25 +1,29 @@
 # Add Smithplates to an existing project
 
 Choose the input your build already produces. For a new project, use the
-[step-by-step setup](getting-started.md) instead.
+[step-by-step setup](getting-started.md). For a specific option or error,
+see [settings](configuration.md) or [troubleshooting](troubleshooting.md).
 
 | Starting point | What to do |
 | --- | --- |
-| `.smithy` files and `smithy-build.json` | [Install the CLI and five trait definitions](rust-install.md). Import the traits and add a [`run::` command](rust-run.md#run-with-java-smithy). |
-| A projected Smithy 2.0 JSON model | [Pass the JSON on stdin](rust-run.md#run-directly) to `smithplates` or [one generator](rust-run.md#run-one-generator). Your build owns assembly and projection. |
-| An application that already hosts a Rust build | [Call the library](rust-embedding.md) and decide how to publish the returned files. |
-| `com.jacoby6000:smithplates-plugin:0.12.1` | [Keep the Maven build](../tutorials/scala.md) or [rehearse a migration](rust-migration.md) with separate output trees. |
+| `.smithy` files | [Install the preview CLI](rust-install.md) and [add a `run::` command to Java Smithy](rust-run.md#run-with-java-smithy). |
+| Projected Smithy 2.0 JSON | [Pass the JSON on stdin](rust-run.md#run-directly). Your build handles assembly and projection. |
+| A Rust host with an assembled model | [Call the library](rust-embedding.md) and publish the returned files. |
+| Checked-in output | [Compare it with a fresh build](rust-migration.md) before changing imports. |
+
+The preview CLI includes all [bundled targets](support.md). To run a
+[standalone generator](rust-run.md#run-one-generator) instead, install its
+[matching model package](rust-install.md#standalone-provider-packages).
 
 ## Generate one target first
 
-1. Pick a [supported client, framework or database](support.md).
-   Check the runtime dependencies before adding the generated files to your build.
-2. Copy the relevant [HTTP](http-plugin.md) or [SQL](sql-plugin.md) settings.
-   For the CLI, `settings.json` starts with the language key.
-   Use a [service filter](configuration.md#output-entry-fields) to try one service.
-3. Generate into an empty directory. Find the
-   [output root](configuration.md#output-root) and check the package imports.
-   Run a real request or database operation before adding another target.
+1. Copy the [HTTP](http-plugin.md#configuration) or [SQL](sql-plugin.md#configuration)
+   settings. Start `settings.json` with the **output language**.
+2. [Select one service](configuration.md#service-filter-behavior) and generate
+   into a new directory. Reusing an [output root](configuration.md#output-root)
+   can leave obsolete modules behind. SQL snapshots include **all** projected tables.
+3. [Make a request](http-plugin.md#generated-client-output) or
+   [call a repository](sql/repositories.md) before adding another target.
 
 ## What stays in your application
 

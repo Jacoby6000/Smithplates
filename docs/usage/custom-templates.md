@@ -4,8 +4,8 @@ Add a README to a generated SQLite repository without replacing the
 repository code. The [preview CLI](rust-install.md) reads your templates
 on each run. You don't need a Rust compiler.
 
-Working on HTTP? [Add a Python module](#add-a-file) or
-[override a structure and port a Scala `.ssp` template](rust-inspect.md#try-a-structure-override).
+Working on HTTP? [Add a Python module](#http-variant-add-a-python-module) or
+[override a structure template](rust-inspect.md#try-a-structure-override).
 To change an existing file without changing the output list,
 [edit renderer sources](rust-custom-templates.md#edit-renderer-sources).
 
@@ -114,8 +114,6 @@ Change the first line of `readme.askama` to
 `# {{ service.name }} ({{ operations.len() }} methods)`. Repeat the build
 and `cat` commands. The heading should read `# WidgetRepository (4 methods)`.
 To find more fields, [inspect the README's view](rust-inspect.md).
-
-<a id="add-a-file"></a>
 
 ## HTTP variant: add a Python module
 

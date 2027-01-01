@@ -1,22 +1,23 @@
 # Python OpenTelemetry
 
-Choose which generated calls to observe, then configure your application
-to record and export the data. To check an existing deployment, go to the
-[instrument catalog](#instrument-catalog) or compare a request with the
-[two-service example](../../example/python-otel/).
+Generate spans and metrics for Python HTTP, WebSocket and SQL calls.
+**Your application configures providers and exporters.** The generated
+code uses the OpenTelemetry API; installing that API alone exports nothing.
 
-## Enable or migrate
+[Choose signals](#choose-signals-by-target) · [Configure providers](#runtime-ownership) ·
+[Check a trace](#verify-a-complete-trace) · [Look up instruments](#instrument-catalog)
 
-1. Choose traces, metrics or both for each Python target. To follow one
-   request from a FastAPI handler through an HTTP client to SQL, enable
-   traces at **every** step. WebSockets follow the HTTP target on their side.
-2. Set `python.openTelemetry` in `settings.json`. Override only the fields
-   that differ on the server, client or SQL target. See
-   [configuration](configuration.md#python-opentelemetry) for defaults and
-   precedence.
+## Choose signals by target
 
-**Fragment — merge into the existing `python` object** without removing
-your targets' libraries, dialects or outputs:
+Start with working [HTTP](http-plugin.md#configuration) or [SQL settings](sql-plugin.md#configuration).
+Add `opentelemetry-api>=1.30,<2` to the application dependencies. In
+`settings.json`, add `"openTelemetry": {"enabled": true}` directly under
+`python` for traces and metrics on every configured target. This also
+enables propagation through each traced HTTP call.
+
+To choose signals separately, merge this **fragment into `python`**.
+Keep existing libraries, dialects and outputs. Omit blocks for targets
+you don't generate.
 
 ```json
 {
@@ -35,35 +36,32 @@ your targets' libraries, dialects or outputs:
 | HTTPX or HTTPX2 client | Yes | No |
 | SQL repositories | No | No |
 
-The server here won't establish a trace parent for the client. Remove
-all three target overrides for both signals everywhere. A target can also
-enable itself when the Python default is off. `enabled: false` or turning
-off both signals disables instrumentation for that target.
+Each field [inherits independently](configuration.md#python-opentelemetry).
+WebSockets follow their HTTP side. Here the server records metrics but
+doesn't establish a trace parent for the client. To follow one request
+from FastAPI through HTTPX to SQL, keep tracing on at **every** step.
 
-3. [Regenerate](rust-run.md) into clean output directories. Package the
-   new call sites and the `_otel*.py` helpers under `smithplates/codegen/`
-   together. The HTTP and SQL providers own their telemetry decks; shared
-   `_otel.py` bytes are identical, so identical generated paths combine once.
-   With [split HTTP output](http-plugin.md#split-http-output), include the
-   runtime distribution. Your handlers, verifiers and repository methods need
-   no extra telemetry arguments.
-4. Add `opentelemetry-api>=1.30,<2` to the application's normal
-   [HTTP](support.md#http-bindings-and-runtime-requirements) or
-   [SQL](sql-plugin.md) dependencies. For Python WebSocket clients use
-   `websockets>=15` for anonymous connections and `>=17.4` for bearer auth.
-   [Check the client package](python-client-bindings.md#standalone-type-checking)
-   with the same lock you use for plain clients. The generated helpers
-   export the tracing API explicitly and type WebSocket frames and receives.
+### Check generated instrumentation
 
-To roll back, disable all targets and regenerate into a fresh directory.
-Generated code then needs no OpenTelemetry installation. Keep dependencies
-used by your own instrumentation.
+[Regenerate](regeneration.md) into a new directory. Stale helpers can hide
+a disabled target. For the [HTTP tutorial](../tutorials/http.md) model and
+the server override above, look for `traces=False, metrics=True` in
+`example/api/widget_api/apis/system_api.py` under `sourceOutputDir`.
+
+Package `_otel*.py` under `smithplates/codegen/` with the generated code.
+HTTP and SQL share one `_otel.py` per source directory. For [split HTTP
+output](http-plugin.md#split-http-output), include the runtime distribution.
+No new arguments are needed on handlers, verifiers or repository methods.
+
+To remove instrumentation, disable all targets and regenerate into a fresh
+tree. Generated code then needs no OpenTelemetry installation. Keep any
+dependencies your own instrumentation uses.
 
 ## Runtime ownership
 
 Install providers once per process **before** serving requests. Reuse
-providers your distribution already installs. Generated modules use the
-API; they never install a provider, sampler, reader, processor or exporter.
+providers your distribution already installs. Your application chooses
+the sampler, reader, processor and exporter.
 
 | If you have… | Expect… |
 | --- | --- |
@@ -314,7 +312,7 @@ carry `smithplates.repository` and `smithplates.operation`.
   `rolled_back`, `savepoint` and `unknown`. PostgreSQL savepoints and
   uncertain transitions don't count as outer commits or rollbacks.
 
-### WebSockets
+### WebSocket instruments
 
 Scope: `smithplates.websocket`. Every series uses `smithplates.websocket.side`,
 `smithplates.service` and `smithplates.operation`. Connection measurements

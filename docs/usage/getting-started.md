@@ -1,36 +1,35 @@
-# Getting started
+# Set up your first Smithplates project
 
-Set up one Python project for either a [FastAPI health check](../tutorials/http.md)
-or a [SQLite repository](../tutorials/sqlite.md). Both run locally without
-a server or a database installation.
+Choose one local check. Use a separate project for each:
 
-Java Smithy reads your `.smithy` files and passes JSON to the prebuilt
-Smithplates CLI. You don't need Rust or a Smithplates checkout. For a build
-pinned to **Scala 0.12.1**, use the [historical setup](../tutorials/scala.md#1-use-the-released-plugin)
-instead.
+- [HTTP](../tutorials/http.md): call a FastAPI route with a generated HTTPX
+  client. Expect `GET /health: 200 ok`.
+- [SQLite](../tutorials/sqlite.md): run a generated repository in memory.
+  Expect `w1 created, read, renamed and deleted`.
+
+To skip setup and run checked-in code, [try the Petstore](../../example/).
 
 ## Check prerequisites
 
-Use a POSIX shell on [x86-64 Linux with glibc](rust-install.md#platform-support).
-You'll need a GitHub account to download the preview and Python 3.12+
-with `venv`, `pip` and access to PyPI or a populated cache.
-
-Install [Java Smithy CLI 1.71.0](https://github.com/smithy-lang/smithy/releases/tag/1.71.0).
-The [installation guide](https://smithy.io/2.0/guides/smithy-cli/cli_installation.html)
-tracks the latest release. Use `1.71.0` in both the download and signature
-verification URLs.
+- The **prebuilt preview** runs on [x86-64 Linux with glibc 2.34+](rust-install.md#platform-support).
+  Sign in to GitHub to download it. No Rust or checkout required.
+- Use a POSIX shell with `curl`, `unzip`, `tar` and GNU coreutils.
+  The Java Smithy CLI **1.71.0** download below includes its own JVM.
+- Use Python **3.12+** with `venv`, `pip` and access to PyPI. The SQLite
+  example needs Python's SQLite **3.35+**.
 
 ```sh
-smithy --version
+uname -sm
+getconf GNU_LIBC_VERSION
 python3 --version
 ```
 
-Check for `1.71.0` and Python 3.12 or newer.
+Check for `Linux x86_64`, `glibc 2.34` or newer and Python 3.12 or newer.
 
 ## Create the project
 
-Start in a fresh directory for each tutorial. Stay in this shell with the
-virtual environment active.
+Use a fresh parent directory for each tutorial. Stay in `widget-demo/`
+in the same shell with the virtual environment active.
 
 ```sh
 mkdir widget-demo
@@ -40,15 +39,33 @@ python3 -m venv .venv
 . .venv/bin/activate
 ```
 
+## Install Java Smithy
+
+If `smithy --version` already prints `1.71.0`, skip this step.
+Otherwise, download the [1.71.0 Linux archive](https://github.com/smithy-lang/smithy/releases/tag/1.71.0)
+into `widget-demo/` and verify it:
+
+```sh
+curl -fLO https://github.com/smithy-lang/smithy/releases/download/1.71.0/smithy-cli-linux-x86_64.zip
+echo '5bddf40fb64fd0581d85b6bdc51ae67bdc4dff0297b3db92cb800b324fa3b2ea  smithy-cli-linux-x86_64.zip' | sha256sum -c -
+```
+
+Continue only if the checksum reports `OK`:
+
+```sh
+unzip -q smithy-cli-linux-x86_64.zip
+export PATH="$PWD/smithy-cli-linux-x86_64/bin:$PATH"
+smithy --version
+```
+
+Expect `1.71.0`. In a new shell, return to `widget-demo/`, run
+`. .venv/bin/activate` and repeat the `export PATH` command.
+
 ## Connect Java Smithy to the CLI
 
-[Verify and unpack the preview](rust-install.md#verify-and-unpack) in
-`widget-demo`. Return here once `./tools/smithplates --version` reports
-`smithplates 0.1.0` and `traits/` contains five `.smithy` files.
-
-Save `smithy-build.json` in the project root. Smithy loads your `model/`
-and the imported traits, then runs `./tools/smithplates` with the settings
-you'll write in the tutorial.
+Save **`smithy-build.json`** beside `model/`. Java Smithy reads your model
+and the five files in `traits/` that define annotations like `@httpService`
+and `@sqlTable`. It passes the result as JSON to Smithplates.
 
 ```json
 {
@@ -63,10 +80,7 @@ you'll write in the tutorial.
 }
 ```
 
-## Choose a tutorial
-
-- [HTTP](../tutorials/http.md): implement `GET /health` and check for `200 ok`.
-- [SQLite](../tutorials/sqlite.md): create, read, rename and delete a widget.
-
-Each tutorial supplies its own `settings.json`, model and build command.
-For setup errors, see [troubleshooting](troubleshooting.md).
+Next, [install the preview and its five traits](rust-install.md#verify-and-unpack)
+in `widget-demo/`. Continue from the installation check to **HTTP** or
+**SQLite**. Don't run `smithy build` yet: the tutorial supplies
+`settings.json` and the model.

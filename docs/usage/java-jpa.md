@@ -2,12 +2,12 @@
 
 Use `java.sql` in the [Rust preview](rust-run.md) to turn each `@sqlTable`
 into a Jakarta Persistence 3.2 entity. You don't need an `@sqlService` or
-a database connection to generate classes. The released Scala plugin
-(v0.12.1) doesn't include this target.
+a database connection to generate classes.
 
 ## Generate classes with or without DDL
 
-Start with a projected Smithy 2.0 `model.json`. For a small example, assemble
+Start with a [projected Smithy 2.0 `model.json`](rust-run.md#run-directly).
+For a small example, assemble
 the [account and profile models](../../templates/java/tests/sql-entities/smithy/)
 with the matching [trait definitions](../../rust/traits/models/). Save this
 as `settings.json`:
@@ -27,7 +27,7 @@ as `settings.json`:
 ```
 
 ```sh
-smithplates --settings settings.json --output out < model.json
+./tools/smithplates --settings settings.json --output out < model.json
 ```
 
 Add `out/src/main/java` to your source roots. For the example, look for
