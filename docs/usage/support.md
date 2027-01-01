@@ -51,7 +51,7 @@ uses the `@http` URI and `@websocket` instead of a REST handler.
 | Target | Runtime and boundaries |
 | --- | --- |
 | Python server | FastAPI and Pydantic 2. Implement the generated protocols and connect the [app factory and routes](python-fastapi-routing.md). Use [model policies](python-model-policies.md) to control validation. |
-| Python clients | Use the selected HTTPX or HTTPX2 package consistently for client, response and exception types. [WebSocket clients](http/websockets.md) stay async even in `sync` REST mode. Use `websockets>=15` for anonymous connections and `>=17.4` for bearer credentials so cross-origin redirects strip credentials. |
+| Python clients | Install Pydantic 2 and either HTTPX or HTTPX2. Use the selected HTTP library consistently for client, response and exception types. [WebSocket clients](http/websockets.md) stay async even in `sync` REST mode. Use `websockets>=15` for anonymous connections and `>=17.4` for bearer credentials so cross-origin redirects strip credentials. |
 | TypeScript clients | Supply Fetch or an axios instance. Both enforce the same [payload and parser limits](http/payloads.md#binary-and-streaming-payloads). Sockets need a native `WebSocket` API. |
 | Rust reqwest | Include `mod.rs` in an existing crate with reqwest, Tokio, serde and serde_json. Use unique flat model names. Generation rejects recursion, timestamps, streaming, constraints such as `@length` and [other unsupported bindings](rust-http-client.md#supported-subset-and-explicit-exclusions). |
 | Rust bindings and ureq | For [unauthenticated GETs](rust-http-client.md#get-payloads) with a required document or blob payload. `bindings.rs` needs only the standard library. The blocking client uses ureq and serde_json for JSON, not reqwest or Tokio. |

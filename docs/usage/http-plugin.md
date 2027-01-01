@@ -185,10 +185,11 @@ and `api_response.py` in the service directory.
 with a sanitized 500 response. `DefaultFallbackApiExceptionHandler` in
 `api_exception_handler.py` includes traceback text in unexpected-error details.
 
-For the local check, copy the imports and `SystemApi` class from
-[the tutorial's `check_http.py`](../tutorials/http.md#check-the-route-and-client)
-into `app.py` beside `smithy-build.json`. Stop before `async def main()`.
-Add these lines at module level so the client can import the app:
+For the local check, create `app.py` beside `smithy-build.json`. From
+[the tutorial's `check_http.py`](../tutorials/http.md#check-the-route-and-client),
+copy the five imports from `FastAPI` through `ApiServices`, then the
+`SystemApi` class. Add these lines at module level so the client can
+import the app:
 
 ```python
 app = FastAPI()

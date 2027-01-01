@@ -13,6 +13,9 @@ to `model/api.smithy`.
 
 Save `settings.json` for Node's built-in Fetch. To keep generating Python
 too, [put both languages in the same file](configuration.md#http-only).
+That example uses separate output directories. Replace `smithplates/src/`
+with `smithplates/typescript/src/` in the `ls` command and in both
+`paths` and `include` in `tsconfig.json` below.
 
 ```json
 {
