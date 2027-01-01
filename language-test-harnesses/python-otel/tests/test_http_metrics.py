@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 @pytest.fixture
 def runtime(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3]))
-    from templates.python.src.telemetry import _otel_http
+    from templates.python.src.http.telemetry import _otel_http
 
     reader = InMemoryMetricReader()
     provider = MeterProvider(metric_readers=[reader])

@@ -110,10 +110,10 @@ directories, then compare mirror, package and distribution inventory/manifest
 names, order, sizes and SHA-256 digests. They reject missing, duplicate,
 extra, renamed, altered or tampered copies and mismatched package metadata;
 `check_mirrors` in [package.py](../../scripts/distribution/package.py)
-continues to compare provider source trees. Aggregate bundled pin/mirror
-cutover remains #278; rollback restores matching feature-core revisions,
-aggregate manifests/lockfile, mirrors, distribution assets and provider
-prerequisites together; never mix package versions or move feature models into
+continues to compare provider source trees, including provider-owned telemetry
+resources. Rollback restores matching feature-core revisions, aggregate
+manifests/lockfile, mirrors, distribution assets and provider prerequisites
+together; never mix package versions or move feature models or telemetry into
 `smithplates-codegen-core`.
 
 ### Invocation

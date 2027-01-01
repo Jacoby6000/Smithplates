@@ -27,7 +27,7 @@ def reader():
 @pytest.fixture
 def runtime(reader, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3]))
-    from templates.python.src.telemetry import _otel_db_metrics
+    from templates.python.src.db.telemetry import _otel_db_metrics
 
     _, provider = reader
     monkeypatch.setattr(_otel_db_metrics, "metrics", provider)

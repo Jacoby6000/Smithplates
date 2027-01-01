@@ -20,11 +20,21 @@ otel_build_config "$root" "$variant" | jq -e '.plugins.smithplates' > "$target/s
 output="$PWD/$target/build/smithy/source/smithplates"
 "${SMITHPLATES_BIN:?}" --settings "$PWD/$target/settings.json" --output "$output" < model.json
 
-for helper in "$root"/templates/python/src/telemetry/_otel*.py; do
-  cmp "$helper" "$output/src/generated/smithplates/codegen/${helper##*/}"
+http_helpers=(_otel.py _otel_http.py _otel_server.py _otel_websocket.py)
+db_helpers=(_otel.py _otel_db.py _otel_db_metrics.py)
+for helper in "${http_helpers[@]}"; do
+  cmp "$root/templates/python/src/http/telemetry/$helper" "$output/src/generated/smithplates/codegen/$helper"
+done
+for helper in "${db_helpers[@]}"; do
+  cmp "$root/templates/python/src/db/telemetry/$helper" "$output/src/generated/smithplates/codegen/$helper"
 done
 if [[ $variant == default ]]; then
-  # The metrics tests import helpers through their template package names.
-  mkdir -p ../../templates/python/src/telemetry
-  cp "$output"/src/generated/smithplates/codegen/_otel*.py ../../templates/python/src/telemetry/
+  # The metrics tests import helpers through their provider template package names.
+  mkdir -p ../../templates/python/src/http/telemetry ../../templates/python/src/db/telemetry
+  for helper in "${http_helpers[@]}"; do
+    cp "$output/src/generated/smithplates/codegen/$helper" "../../templates/python/src/http/telemetry/$helper"
+  done
+  for helper in "${db_helpers[@]}"; do
+    cp "$output/src/generated/smithplates/codegen/$helper" "../../templates/python/src/db/telemetry/$helper"
+  done
 fi

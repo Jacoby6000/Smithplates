@@ -1,0 +1,29 @@
+{
+  "shared": [
+    {
+      "id": "python.telemetry.core",
+      "artifactKind": "src",
+      "template": "_otel.py",
+      "outputPath": "smithplates/codegen/_otel.py",
+      "binding": { "type": "once" }
+    }
+  ],
+  "variants": {
+    "sql": [
+      {
+        "id": "python.telemetry.db",
+        "artifactKind": "src",
+        "template": "_otel_db.py",
+        "outputPath": "smithplates/codegen/_otel_db.py",
+        "binding": { "type": "once" }
+      },
+      {
+        "id": "python.telemetry.db_metrics",
+        "artifactKind": "src",
+        "template": "_otel_db_metrics.py",
+        "outputPath": "smithplates/codegen/_otel_db_metrics.py",
+        "binding": { "type": "once" }
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@ use crate::{Generation, Strategy, model};
 use serde_json::Value;
 use smithplates_http_core::{Backend, planner as http};
 use smithplates_jpa_java::Generator as Java;
-use smithplates_sql_core::{Backend as SqlBackend, planner as sql};
+use smithplates_sql_core::{Backend as SqlBackend, Capabilities, planner as sql};
 use smithplates_sql_python::Generator as Python;
 use std::path::Path;
 
@@ -27,6 +27,29 @@ fn http_page(key: &str) -> Option<&'static [u8]> {
     HTTP.iter().find_map(|b| (b.http_page)(key))
 }
 
+fn uses_bundled_strategy(language: &str, settings: &Value) -> bool {
+    match language {
+        Python::LANGUAGE => <Python as SqlBackend>::uses_bundled_strategy(settings),
+        Java::LANGUAGE => <Java as SqlBackend>::uses_bundled_strategy(settings),
+        _ => matches!(language, "rust" | "typescript"),
+    }
+}
+
+fn capabilities(language: &str) -> Capabilities {
+    match language {
+        Python::LANGUAGE => Capabilities::for_backend::<Python>(),
+        Java::LANGUAGE => Capabilities::for_backend::<Java>(),
+        _ => Capabilities::default(),
+    }
+}
+
+fn check_override(
+    artifact: &smithplates_codegen_core::deck::Artifact,
+    original: &smithplates_codegen_core::deck::Artifact,
+) -> Result<(), String> {
+    <Java as SqlBackend>::check_override(artifact, original)
+}
+
 pub fn generate(
     model: &Value,
     config: &Value,
@@ -38,7 +61,18 @@ pub fn generate(
     let mut python = Python::default();
     let mut java = Java::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
-        let strategy = Strategy::configured(language, settings, root)?;
+        let strategy = Strategy::configured(
+            language,
+            uses_bundled_strategy(language, settings),
+            settings["enableExternalTemplates"] == true,
+            &[
+                &settings["http"]["server"],
+                &settings["http"]["client"],
+                &settings["sql"],
+            ],
+            root,
+        )?;
+        let sql_capabilities = capabilities(language);
         let backend = HTTP.iter().copied().find(|b| b.language == language);
         let target = http::Target {
             model,
@@ -48,7 +82,7 @@ pub fn generate(
             backend,
             asset,
             http_page,
-            check_override: smithplates_sql_core::deck::check_override,
+            check_override,
         };
         let http_strategy = settings["http"]
             .is_object()
@@ -57,7 +91,14 @@ pub fn generate(
         let sql = settings
             .get("sql")
             .map(|section| {
-                sql::Schema::extract_with(model, section, root, &mut result, model::normalize)
+                sql::Schema::extract_with_normalize_and_capabilities(
+                    model,
+                    section,
+                    root,
+                    &mut result,
+                    model::normalize,
+                    sql_capabilities,
+                )
             })
             .transpose()?;
 
@@ -81,6 +122,7 @@ pub fn generate(
             };
             schema.render(
                 &sql_target,
+                sql_capabilities,
                 &mut result,
                 &mut inspect,
                 |output, result, inspect| match language.as_str() {

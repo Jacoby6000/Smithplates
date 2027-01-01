@@ -128,6 +128,77 @@ class MirrorTests(unittest.TestCase):
         files[f"{root}/client/ureq/runtime.rs"] = b"runtime"
         package.check_resources(files, "rust")
 
+    def test_python_provider_telemetry_decks_are_required(self):
+        root = "generator/resources/python/src"
+        directories = (
+            "http/client", "http/models", "http/server", "http/telemetry",
+            "db", "db/migrations", "db/telemetry",
+        )
+        files = {f"{root}/{directory}/outputs.json": b"{}" for directory in directories}
+        package.check_resources(files, "python")
+        for directory in ("http/telemetry", "db/telemetry"):
+            missing = dict(files)
+            del missing[f"{root}/{directory}/outputs.json"]
+            with self.subTest(directory=directory), self.assertRaisesRegex(
+                ValueError, f"missing output deck: .*{directory}/outputs.json"
+            ):
+                package.check_resources(missing, "python")
+        stale = dict(files)
+        del stale[f"{root}/http/telemetry/outputs.json"]
+        stale[f"{root}/telemetry/outputs.json"] = b"{}"
+        with self.assertRaisesRegex(ValueError, "missing output deck: .*http/telemetry/outputs.json"):
+            package.check_resources(stale, "python")
+
+    def test_provider_owned_telemetry_mirrors_and_stale_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            names = (
+                "codegen-core", "http-rust", "http-rust-ureq", "http-python",
+                "http-typescript", "jpa-java", "sql-python", "http-traits", "sql-traits",
+            )
+            packages = [
+                {"name": f"smithplates-{name}", "manifest_path": str(root / name / "Cargo.toml")}
+                for name in names
+            ]
+
+            def put(path, data=b"asset"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+
+            put(root / "http-rust-ureq/src/runtime.rs")
+            put(workspace / "generator/resources/rust/src/http/client/ureq/runtime.rs")
+            cases = [
+                (
+                    "http-python/resources/python/src/http/telemetry/_otel.py",
+                    "generator/resources/python/src/http/telemetry/_otel.py",
+                ),
+                (
+                    "sql-python/resources/python/src/db/telemetry/outputs.json",
+                    "generator/resources/python/src/db/telemetry/outputs.json",
+                ),
+            ]
+            for source, mirror in cases:
+                with self.subTest(path=mirror):
+                    put(root / source)
+                    put(workspace / mirror)
+                    package.check_mirrors(packages, workspace)
+                    (root / source).unlink()
+                    with self.assertRaisesRegex(ValueError, mirror):
+                        package.check_mirrors(packages, workspace)
+                    (workspace / mirror).unlink()
+
+            stale = workspace / "generator/resources/python/src/telemetry/_otel.py"
+            put(stale)
+            with self.assertRaisesRegex(ValueError, "stale provider mirror: .*src/telemetry/_otel.py"):
+                package.check_mirrors(packages, workspace)
+            stale.unlink()
+            core = root / "codegen-core/resources/python/src/telemetry/_otel.py"
+            put(core)
+            with self.assertRaisesRegex(ValueError, "belongs in its language provider"):
+                package.check_mirrors(packages, workspace)
+            core.unlink()
+
     def test_missing_changed_and_extra_provider_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

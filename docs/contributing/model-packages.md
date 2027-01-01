@@ -10,9 +10,9 @@ and must remain free of HTTP and SQL `.smithy` files.
 
 Dependency order is codegen core, feature core/trait crates, model-only
 package, then standalone providers and aggregate mirrors. Standalone provider
-release prerequisites are feature-core-only (#273); aggregate bundled pin and
-mirror cutover remains #278. Keep HTTP and SQL package versions, provider
-release prerequisites and aggregate pins aligned.
+release prerequisites, aggregate bundled pins and mirrors all follow that
+feature-core order. Keep HTTP and SQL package versions, provider release
+prerequisites and aggregate pins aligned.
 
 ## Local package fixture
 
@@ -193,6 +193,6 @@ Rollback restores matching feature-core revisions and staged packages,
 aggregate manifests and lockfile, `rust/traits/models` mirrors, distribution
 assets and provider release prerequisites together. Never mix package versions
 or provider pins, and never patch an aggregate mirror alone. Feature-model
-changes stay in the HTTP/SQL cores; do not move them into codegen core. The
-aggregate bundled pin cutover remains #278; standalone providers already use
-feature-core model packages only.
+changes stay in the HTTP/SQL cores; do not move them into codegen core. Both
+the aggregate bundled pins and standalone providers use feature-core model
+packages only.

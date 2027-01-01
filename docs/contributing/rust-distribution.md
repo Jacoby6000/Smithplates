@@ -40,7 +40,10 @@ source, not a sibling checkout or the latest branch head.
    they reference. From `rust/`, run `cargo test --workspace --locked`. The [trait tests](../../rust/traits/tests/traits.rs)
    compare the imports with `MODELS`. The [planner test](../../rust/generator/src/planner.rs)
    compares the local copies with bytes from the linked crates. It can't
-   detect a new provider file that nobody copied.
+   detect a new provider file that nobody copied. Provider-owned telemetry
+   helpers mirror under `templates/python/src/http/telemetry/` and
+   `templates/python/src/db/telemetry/`; the combined
+   `templates/python/src/telemetry/` path is obsolete.
 4. Check [raw output and diagnostics](rust-generator.md#host-checks), then
    run `./validate` and [verify the distribution](#check-the-build) from
    the repository root. Before building the packaged CLI, `check_mirrors`
@@ -89,11 +92,11 @@ the canonical feature-core format and reject missing, duplicate, extra,
 renamed, altered or tampered copies and mismatched package metadata.
 `check_mirrors` above remains the provider-source comparison and is kept
 separate from package parity. Keep aggregate provider/trait pins, provider
-release versions and package versions aligned; aggregate bundled pin cutover
-remains tracked in #278. Rollback restores matching feature-core revisions,
-aggregate manifests/lockfile, mirrors, distribution assets and standalone
-provider prerequisites together; never mix package versions or move feature
-models into `smithplates-codegen-core`.
+release versions and package versions aligned. Rollback restores matching
+feature-core revisions, aggregate manifests/lockfile, mirrors, distribution
+assets and standalone provider prerequisites together; never mix package
+versions or move feature models or telemetry resources into
+`smithplates-codegen-core`.
 
 ## Native package dry runs
 

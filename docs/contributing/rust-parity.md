@@ -349,7 +349,8 @@ Outside those totals:
   modes. Inspect `src/generated/smithplates/codegen/_otel*.py`, migrations
   and `tests/` below `language-test-harnesses/python-otel/target*/build/smithy/source/smithplates/`.
   Compare omitted, disabled and empty signals byte for byte and enabled
-  helpers against `templates/python/src/telemetry/` before formatting.
+  helpers against `templates/python/src/http/telemetry/` and
+  `templates/python/src/db/telemetry/` before formatting.
 - [Petstore](../../example/petstore-smithy-spec/) used `petstore/{api,db}`
   with `example/{python,typescript}/smithy-build.json.template`. Check
   `src/generated`, Python `db/migrations`, `tests/conftest.py` and

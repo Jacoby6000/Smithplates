@@ -41,7 +41,8 @@ else
   grep -Fxq projected
   destination="$4/src/generated/smithplates/codegen"
   mkdir -p "$destination"
-  cp "$SMITHY_ROOT_DIR"/templates/python/src/telemetry/_otel*.py "$destination/"
+  cp "$SMITHY_ROOT_DIR"/templates/python/src/http/telemetry/_otel*.py "$destination/"
+  cp "$SMITHY_ROOT_DIR"/templates/python/src/db/telemetry/_otel*.py "$destination/"
 fi
 SH
 chmod +x bin/*

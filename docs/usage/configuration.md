@@ -365,7 +365,8 @@ only metrics for the client:
 ```
 
 Omitted fields inherit independently. Disabling the target or both signals
-removes its telemetry dependency. Active targets share helpers under
+removes its telemetry dependency. Provider-owned HTTP and SQL helper decks
+share identical helper bytes, so active targets emit one copy under
 `<sourceOutputDir>/smithplates/codegen/` and require `opentelemetry-api>=1.30,<2`.
 Applications configure providers and exporters. Without providers nothing
 is exported, but W3C trace context can still propagate. Avoid overlapping
