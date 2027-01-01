@@ -152,5 +152,6 @@ and check the `src/generated/` paths in the [build listing](#run-smithy-build).
   and update the raw GET and printed path in `check_http.py`. The generated
   client now uses the new path without a change to `system.health_check()`.
 
-Reuse `model/api.smithy` to [generate a TypeScript client](../usage/typescript.md)
-or [add a Python module listing the operations](../usage/custom-templates.md#http-variant-add-a-python-module).
+To [generate a TypeScript client](../usage/typescript.md), restore `/health`
+in `model/api.smithy` first. The TypeScript test server expects that path.
+You can also [add a Python module listing the operations](../usage/custom-templates.md#http-variant-add-a-python-module).

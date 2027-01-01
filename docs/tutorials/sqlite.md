@@ -195,10 +195,11 @@ queries on the same connection.
 
 - **Data:** change `"demo"` and its assertion in `check_sql.py`. Rerun the
   Python command. Each run starts with an empty database.
-- **Schema:** edit `Widget` in `model/db.smithy` and
-  [regenerate](../usage/regeneration.md). The new `v1_initial_schema.sql`
-  is a complete snapshot for an empty database. For an existing database,
-  [plan an upgrade](../usage/sql/migrations.md) instead.
+- **Schema:** edit `Widget` in `model/db.smithy` and run
+  `smithy build --projection source --plugin smithplates` again. Update
+  `check_sql.py` for any changed arguments and rerun the Python command.
+  The new `v1_initial_schema.sql` is a complete snapshot for an empty
+  database. For an existing database, [plan an upgrade](../usage/sql/migrations.md).
 
 Next, [generate a README for this repository](../usage/custom-templates.md#tutorial-append-a-custom-artifact)
 or [connect the repository to an HTTP route](../usage/integration.md).
