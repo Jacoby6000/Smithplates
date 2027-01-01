@@ -667,8 +667,6 @@ def project_models(
         projected = json.loads(completed.stdout)
     except json.JSONDecodeError as error:
         raise ValueError(f"Smithy projection returned invalid JSON: {error}") from error
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(completed.stdout, encoding="utf-8")
     shapes = projected.get("shapes")
     if not isinstance(shapes, dict):
         raise ValueError("Smithy projection has no shapes object")
@@ -676,6 +674,7 @@ def project_models(
         "smithplates.codegen.http#httpService",
         "smithplates.codegen.http#modelPolicy",
         "smithplates.codegen.http#jsonRoot",
+        "smithplates.codegen.http#omitUnset",
         "smithplates.codegen.sql#sqlService",
         "smithplates.codegen.sql#sqlTable",
         "smithplates.codegen.sql#sqlPrimaryKey",
@@ -686,6 +685,9 @@ def project_models(
         "example#Inventory": [
             "smithplates.codegen.http#httpService",
             "smithplates.codegen.sql#sqlService",
+        ],
+        "example#Read": [
+            "smithplates.codegen.http#omitUnset",
         ],
         "example#Item": [
             "smithplates.codegen.http#modelPolicy",
@@ -705,6 +707,8 @@ def project_models(
     )
     if "smithplates.codegen.sql#sqlPrimaryKey" not in title_traits:
         raise ValueError("Smithy projection did not apply sqlPrimaryKey to Item.title")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(completed.stdout, encoding="utf-8")
     return projected
 
 

@@ -24,7 +24,9 @@ The fixture lives in:
   pinned Smithy CLI (`scripts/lib/smithy-version`, resolved like the existing
   Coursier/Java setup) with the staged package directories as imports.
 - `scripts/distribution/model-package-fixture.smithy`: the fixture model using
-  traits from all five package models.
+  traits from all five package models: `httpService` (HTTP core), `modelPolicy`
+  (HTTP model policies), `omitUnset` (HTTP client bindings), `sqlService` (SQL
+  service) and `sqlTable`/`sqlPrimaryKey` (SQL core).
 - `rust/generator/examples/model_package_provider.rs`: reads only the projected
   JSON via `--model PATH` and calls the five standalone provider crates
   directly (HTTP Python, TypeScript, Rust; SQL Python and JPA Java). It does

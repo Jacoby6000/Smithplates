@@ -4,6 +4,7 @@ namespace example
 
 use smithplates.codegen.http#httpService
 use smithplates.codegen.http#modelPolicy
+use smithplates.codegen.http#omitUnset
 use smithplates.codegen.sql#sqlService
 use smithplates.codegen.sql#sqlTable
 use smithplates.codegen.sql#sqlPrimaryKey
@@ -21,6 +22,7 @@ service Inventory {
 
 @readonly
 @tags(["items"])
+@omitUnset
 @http(method: "GET", uri: "/item", code: 200)
 operation Read {
     output: Item

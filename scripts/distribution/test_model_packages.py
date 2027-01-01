@@ -99,11 +99,16 @@ class ModelPackageFixtureTests(unittest.TestCase):
         self.assertIn("smithplates.codegen.http#httpService", projected["shapes"])
         self.assertIn("smithplates.codegen.http#modelPolicy", projected["shapes"])
         self.assertIn("smithplates.codegen.http#jsonRoot", projected["shapes"])
+        self.assertIn("smithplates.codegen.http#omitUnset", projected["shapes"])
         self.assertIn("smithplates.codegen.sql#sqlService", projected["shapes"])
         self.assertIn("smithplates.codegen.sql#sqlTable", projected["shapes"])
         self.assertIn(
             "smithplates.codegen.http#httpService",
             projected["shapes"]["example#Inventory"]["traits"],
+        )
+        self.assertIn(
+            "smithplates.codegen.http#omitUnset",
+            projected["shapes"]["example#Read"]["traits"],
         )
         self.assertIn(
             "smithplates.codegen.sql#sqlTable",
@@ -191,6 +196,15 @@ class ModelPackageFixtureTests(unittest.TestCase):
                 canonical_dir=canonical,
             )
         self.assertFalse(destination.exists())
+        destination.write_bytes(b"previous")
+        with self.assertRaisesRegex(ValueError, "Smithy projection failed"):
+            fixture.project_models(
+                http,
+                self.sql,
+                destination,
+                canonical_dir=canonical,
+            )
+        self.assertEqual(destination.read_bytes(), b"previous")
 
     def test_rejects_missing_extra_renamed_and_tampered_packages(self):
         def fresh(name):
