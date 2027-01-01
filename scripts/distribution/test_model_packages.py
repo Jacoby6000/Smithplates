@@ -34,37 +34,13 @@ def stage_package(
     version: str = VERSION,
     models: dict[str, bytes] | None = None,
 ) -> Path:
-    spec = fixture.FEATURES[feature]
-    names = spec["models"]
-    if models is None:
-        models = {name: (CANONICAL / name).read_bytes() for name in names}
-    directory.mkdir(parents=True)
-    for name in names:
-        if name in models:
-            (directory / name).write_bytes(models[name])
-    assets = {}
-    for name in names:
-        data = (directory / name).read_bytes()
-        assets[name] = {
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "size": len(data),
-        }
-    inventory = {
-        "schemaVersion": 1,
-        "feature": feature,
-        "version": version,
-        "assets": assets,
-    }
-    manifest = {
-        "schemaVersion": 1,
-        "name": spec["name"],
-        "feature": feature,
-        "version": version,
-        "models": [{"asset": name, **assets[name]} for name in names],
-    }
-    (directory / fixture.INVENTORY).write_bytes(json_bytes(inventory))
-    (directory / fixture.MANIFEST).write_bytes(json_bytes(manifest))
-    return directory
+    return fixture.stage_package(
+        directory,
+        feature,
+        version=version,
+        canonical_dir=CANONICAL if models is None else None,
+        models=models,
+    )
 
 
 class ModelPackageFixtureTests(unittest.TestCase):
@@ -357,6 +333,13 @@ class ModelPackageFixtureTests(unittest.TestCase):
         )
         self.assertEqual(result["version"], fixture.repo_version())
         self.assertEqual(len(result["models"]), 5)
+        parity = fixture.verify_packages_against_mirror(
+            http, sql, version=fixture.repo_version()
+        )
+        self.assertEqual(
+            [entry["asset"] for entry in parity["entries"]],
+            list(fixture.MODEL_ORDER),
+        )
 
     def test_manifest_schema_rejects_wrong_package_shape(self):
         manifest = json.loads((self.http / fixture.MANIFEST).read_text())
@@ -390,6 +373,285 @@ class ModelPackageFixtureTests(unittest.TestCase):
             mutate(document)
             with self.subTest(document=document), self.assertRaises(ValueError):
                 fixture.validate_inventory(document, "http", VERSION)
+
+
+class ModelMirrorParityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def fresh_packages(self, name: str):
+        base = self.root / name
+        http = fixture.stage_package(
+            base / "http", "http", version=VERSION, canonical_dir=CANONICAL
+        )
+        sql = fixture.stage_package(
+            base / "sql", "sql", version=VERSION, canonical_dir=CANONICAL
+        )
+        return http, sql
+
+    def mirror_copy(self, name: str) -> Path:
+        directory = self.root / name
+        directory.mkdir()
+        for model in ALL_MODELS:
+            (directory / model).write_bytes((CANONICAL / model).read_bytes())
+        return directory
+
+    def rewrite(self, path: Path, document: dict) -> None:
+        path.write_bytes(json_bytes(document))
+
+    def test_packages_from_mirror_are_deterministic_and_keep_canonical_order(self):
+        http, sql = self.fresh_packages("first")
+        second_http, second_sql = self.fresh_packages("second")
+        for first, second in ((http, second_http), (sql, second_sql)):
+            self.assertEqual(
+                sorted(path.name for path in first.iterdir()),
+                sorted(path.name for path in second.iterdir()),
+            )
+            for path in first.iterdir():
+                self.assertEqual(
+                    path.read_bytes(), (second / path.name).read_bytes(), path.name
+                )
+        parity = fixture.verify_packages_against_mirror(http, sql, version=VERSION)
+        self.assertEqual(parity["version"], VERSION)
+        entries = parity["entries"]
+        self.assertEqual(
+            [entry["asset"] for entry in entries], list(fixture.MODEL_ORDER)
+        )
+        self.assertEqual(list(fixture.MODEL_ORDER), list(ALL_MODELS))
+        for entry in entries:
+            data = (CANONICAL / entry["asset"]).read_bytes()
+            self.assertEqual(
+                entry,
+                {
+                    "asset": entry["asset"],
+                    "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                },
+            )
+            self.assertEqual(parity["models"][entry["asset"]], data)
+        for directory, feature in ((http, "http"), (sql, "sql")):
+            manifest = fixture.read_json(directory / fixture.MANIFEST)
+            inventory = fixture.read_json(directory / fixture.INVENTORY)
+            names = list(fixture.FEATURES[feature]["models"])
+            self.assertEqual(
+                [entry["asset"] for entry in manifest["models"]], names
+            )
+            self.assertEqual(list(inventory["assets"]), names)
+            for name in names:
+                data = (CANONICAL / name).read_bytes()
+                expected = {
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                }
+                self.assertEqual(inventory["assets"][name], expected)
+                self.assertEqual(
+                    manifest["models"][names.index(name)],
+                    {"asset": name, **expected},
+                )
+
+    def test_rejects_missing_extra_renamed_altered_and_symlinked_mirror_models(self):
+        cases = []
+        mirror = self.mirror_copy("mirror-missing")
+        (mirror / ALL_MODELS[0]).unlink()
+        cases.append((mirror, "must contain exactly"))
+
+        mirror = self.mirror_copy("mirror-extra")
+        (mirror / "extra.smithy").write_bytes(b"extra")
+        cases.append((mirror, "must contain exactly"))
+
+        mirror = self.mirror_copy("mirror-renamed")
+        (mirror / ALL_MODELS[0]).rename(mirror / "renamed.smithy")
+        cases.append((mirror, "must contain exactly"))
+
+        mirror = self.mirror_copy("mirror-tampered")
+        path = mirror / ALL_MODELS[-1]
+        path.write_bytes(path.read_bytes() + b"\n")
+        cases.append((mirror, "differs from aggregate mirror bytes"))
+
+        mirror = self.mirror_copy("mirror-symlink")
+        target = mirror / ALL_MODELS[0]
+        target.unlink()
+        target.symlink_to(CANONICAL / ALL_MODELS[1])
+        cases.append((mirror, "regular canonical model file"))
+
+        http, sql = self.fresh_packages("mirror-fault-packages")
+        for mirror, message in cases:
+            with self.subTest(mirror=mirror.name), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                fixture.verify_packages_against_mirror(
+                    http, sql, canonical_dir=mirror, version=VERSION
+                )
+
+    def test_rejects_missing_extra_renamed_altered_and_tampered_package_copies(self):
+        def fresh(name):
+            return self.fresh_packages(name)
+
+        cases = []
+
+        http, sql = fresh("pkg-missing")
+        (http / fixture.FEATURES["http"]["models"][0]).unlink()
+        cases.append((http, sql, "unexpected or missing"))
+
+        http, sql = fresh("pkg-extra")
+        (http / "extra.smithy").write_bytes(b"extra")
+        cases.append((http, sql, "unexpected or missing"))
+
+        http, sql = fresh("pkg-renamed")
+        name = fixture.FEATURES["http"]["models"][0]
+        (http / name).rename(http / "renamed.smithy")
+        cases.append((http, sql, "unexpected or missing"))
+
+        http, sql = fresh("pkg-altered")
+        name = fixture.FEATURES["http"]["models"][-1]
+        data = (http / name).read_bytes()
+        (http / name).write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        cases.append((http, sql, "SHA-256 or byte size"))
+
+        http, sql = fresh("pkg-rehashed")
+        name = fixture.FEATURES["http"]["models"][-1]
+        data = (http / name).read_bytes() + b"\n"
+        (http / name).write_bytes(data)
+        for metadata in (fixture.INVENTORY, fixture.MANIFEST):
+            path = http / metadata
+            document = json.loads(path.read_text())
+            if metadata == fixture.INVENTORY:
+                document["assets"][name] = {
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                }
+            else:
+                for item in document["models"]:
+                    if item["asset"] == name:
+                        item["sha256"] = hashlib.sha256(data).hexdigest()
+                        item["size"] = len(data)
+            self.rewrite(path, document)
+        cases.append((http, sql, "differs from aggregate mirror bytes"))
+
+        http, sql = fresh("pkg-duplicate-entry")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][1] = copy.deepcopy(document["models"][0])
+        self.rewrite(path, document)
+        cases.append((http, sql, "models must be exactly"))
+
+        http, sql = fresh("pkg-reordered")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0], document["models"][1] = (
+            document["models"][1],
+            document["models"][0],
+        )
+        self.rewrite(path, document)
+        cases.append((http, sql, "models must be exactly"))
+
+        http, sql = fresh("pkg-schema")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["schemaVersion"] = True
+        self.rewrite(path, document)
+        cases.append((http, sql, "unsupported schemaVersion"))
+
+        http, sql = fresh("pkg-version")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["version"] = MISMATCH_VERSION
+        self.rewrite(path, document)
+        cases.append((http, sql, f"expected version {VERSION}"))
+
+        http, sql = fresh("pkg-name")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["name"] = "wrong-models"
+        self.rewrite(path, document)
+        cases.append((http, sql, "expected package name"))
+
+        http, sql = fresh("pkg-feature")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["feature"] = "sql"
+        self.rewrite(path, document)
+        cases.append((http, sql, "expected feature"))
+
+        http, sql = fresh("pkg-manifest-sha")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0]["sha256"] = "0" * 64
+        self.rewrite(path, document)
+        cases.append((http, sql, "SHA-256 or byte size"))
+
+        http, sql = fresh("pkg-manifest-size")
+        path = http / fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0]["size"] += 1
+        self.rewrite(path, document)
+        cases.append((http, sql, "SHA-256 or byte size"))
+
+        http, sql = fresh("pkg-inventory-sha")
+        path = http / fixture.INVENTORY
+        document = json.loads(path.read_text())
+        document["assets"][next(iter(document["assets"]))]["sha256"] = "0" * 64
+        self.rewrite(path, document)
+        cases.append((http, sql, "SHA-256 or byte size"))
+
+        http, sql = fresh("pkg-inventory-size")
+        path = http / fixture.INVENTORY
+        document = json.loads(path.read_text())
+        document["assets"][next(iter(document["assets"]))]["size"] += 1
+        self.rewrite(path, document)
+        cases.append((http, sql, "SHA-256 or byte size"))
+
+        http, sql = fresh("pkg-inventory-missing")
+        path = http / fixture.INVENTORY
+        document = json.loads(path.read_text())
+        document["assets"].pop(next(iter(document["assets"])))
+        self.rewrite(path, document)
+        cases.append((http, sql, "unexpected or missing assets"))
+
+        http, sql = fresh("pkg-inventory-version")
+        path = sql / fixture.INVENTORY
+        document = json.loads(path.read_text())
+        document["version"] = MISMATCH_VERSION
+        self.rewrite(path, document)
+        cases.append((http, sql, f"expected version {VERSION}"))
+
+        http, sql = fresh("pkg-duplicate-json")
+        path = http / fixture.MANIFEST
+        original = path.read_text()
+        path.write_text('{"schemaVersion":1,' + original[1:])
+        cases.append((http, sql, "duplicate JSON key"))
+
+        for http, sql, message in cases:
+            with self.subTest(message=message), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                fixture.verify_packages_against_mirror(http, sql, version=VERSION)
+
+    def test_rejects_symlinked_package_assets_inventory_and_manifest(self):
+        targets = (
+            ("asset", fixture.FEATURES["http"]["models"][0]),
+            ("inventory", fixture.INVENTORY),
+            ("manifest", fixture.MANIFEST),
+        )
+        for label, name in targets:
+            http, sql = self.fresh_packages(f"pkg-symlink-{label}")
+            path = http / name
+            external = self.root / f"symlink-target-{label}"
+            external.write_bytes(path.read_bytes())
+            path.unlink()
+            path.symlink_to(external)
+            with self.subTest(label=label, check="package"), self.assertRaisesRegex(
+                ValueError, "regular package file"
+            ):
+                fixture.verify_package(http, "http", version=VERSION)
+            with self.subTest(label=label, check="parity"), self.assertRaisesRegex(
+                ValueError, "regular package file"
+            ):
+                fixture.verify_packages_against_mirror(
+                    http, sql, version=VERSION
+                )
 
 
 if __name__ == "__main__":

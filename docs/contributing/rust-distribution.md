@@ -49,6 +49,12 @@ source, not a sibling checkout or the latest branch head.
    `traits/models/`, `generator/resources/` and `generator/templates/` in
    both directions. Missing, extra or changed files fail the build.
    Aggregate-only `generator/templates/external/` fixtures are excluded.
+   The deterministic parity tests in
+   [`test_model_packages.py`](../../scripts/distribution/test_model_packages.py)
+   and [`test_manifest.py`](../../scripts/distribution/test_manifest.py) also
+   build feature-core-style HTTP/SQL packages from the mirror or staged
+   directories and compare mirror, package and distribution inventory/manifest
+   model names, order, sizes and SHA-256 digests.
 5. Verify the extracted source builds without adjacent checkouts. The
    archive doesn't vendor dependencies. The first locked build can fetch
    Git and registry sources; the frozen rebuild must use cached sources.
@@ -62,8 +68,17 @@ new executable. For a published package, follow [release recovery](#recover-from
 
 Feature-core model packages are owned by `smithplates-http-core` and
 `smithplates-sql-core`; see the [model package fixture](model-packages.md).
-Aggregate mirror and standalone provider prerequisite cutover remains tracked
-in #272/#273/#278.
+The aggregate owns only the `smithplates-traits` adapter exports and the
+checked `rust/traits/models` mirrors. Model package parity tests compare
+mirror and distribution model copies, inventory and manifest entries against
+the canonical feature-core format and reject missing, duplicate, extra,
+renamed, altered or tampered copies and mismatched package metadata.
+`check_mirrors` above remains the provider-source comparison and is kept
+separate from package parity. Keep aggregate provider/trait pins and package
+versions aligned; standalone provider prerequisite cutover remains tracked in
+#273/#278. Rollback restores matching feature-core revisions, aggregate
+manifests/lockfile, mirrors and distribution assets together; never mix
+package versions or move feature models into `smithplates-codegen-core`.
 
 ## Native package dry runs
 

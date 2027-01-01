@@ -1,5 +1,7 @@
 """Exercise the release checks without building or executing a generator."""
 
+import copy
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,6 +9,7 @@ from pathlib import Path
 
 import assets
 import manifest
+import model_packages as model_fixture
 import package
 
 
@@ -311,6 +314,367 @@ class ManifestTests(unittest.TestCase):
             self.path.write_text(json.dumps(document))
             with self.subTest(document=document), self.assertRaises(ValueError):
                 self.verify()
+
+
+class ModelPackageMirrorParityTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.canonical = model_fixture.ROOT / "rust/traits/models"
+        self.version = model_fixture.repo_version()
+
+    def fresh_packages(self, name: str):
+        base = self.root / name
+        http = model_fixture.stage_package(
+            base / "http",
+            "http",
+            version=self.version,
+            canonical_dir=self.canonical,
+        )
+        sql = model_fixture.stage_package(
+            base / "sql",
+            "sql",
+            version=self.version,
+            canonical_dir=self.canonical,
+        )
+        return http, sql
+
+    def stage_distribution(self, name: str, *, models=None) -> Path:
+        directory = self.root / name
+        directory.mkdir()
+        if models is None:
+            models = {
+                model: (self.canonical / model).read_bytes()
+                for model in model_fixture.MODEL_ORDER
+            }
+        files = {f"models/{model}": data for model, data in models.items()}
+        files["bin/smithplates"] = b"cli"
+        assets.stage(directory, self.version, TARGET, files)
+        manifest.stage(directory, self.version, TARGET)
+        return directory
+
+    def rewrite(self, path: Path, document: dict) -> None:
+        path.write_bytes(model_fixture.json_bytes(document))
+
+    def test_distribution_matches_feature_core_packages_mirror_and_manifest_order(self):
+        http, sql = self.fresh_packages("packages")
+        distribution = self.stage_distribution("distribution")
+        result = model_fixture.verify_distribution_models(
+            distribution,
+            http,
+            sql,
+            version=self.version,
+            target=TARGET,
+        )
+        self.assertEqual(result["version"], self.version)
+        entries = result["entries"]
+        names = [entry["asset"] for entry in entries]
+        self.assertEqual(names, list(model_fixture.MODEL_ORDER))
+        self.assertEqual(names, list(assets.MODELS))
+        self.assertEqual(
+            sorted(path.name for path in self.canonical.iterdir()), names
+        )
+        document = manifest.verify(distribution, self.version, TARGET)
+        self.assertEqual(
+            [entry["asset"] for entry in document["models"]], names
+        )
+        inventory = assets.verify(distribution, self.version, TARGET)
+        for entry in entries:
+            name = entry["asset"]
+            data = (self.canonical / name).read_bytes()
+            expected = {
+                "asset": name,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+            self.assertEqual(entry, expected)
+            self.assertEqual(
+                document["models"][names.index(name)],
+                {"asset": name, "sha256": expected["sha256"]},
+            )
+            self.assertEqual(
+                inventory["assets"][name],
+                {"sha256": expected["sha256"], "size": expected["size"]},
+            )
+            self.assertEqual((distribution / name).read_bytes(), data)
+        for feature, directory in (("http", http), ("sql", sql)):
+            package_manifest = model_fixture.verify_package(
+                directory, feature, version=self.version, verify_canonical=True
+            )
+            self.assertEqual(
+                [entry["asset"] for entry in package_manifest["models"]],
+                list(model_fixture.FEATURES[feature]["models"]),
+            )
+
+    def test_rejects_missing_duplicate_extra_renamed_and_tampered_distribution_models(self):
+        def fresh(name):
+            http, sql = self.fresh_packages(f"pkg-{name}")
+            return http, sql, self.stage_distribution(f"dist-{name}")
+
+        cases = []
+
+        http, sql, dist = fresh("missing-file")
+        (dist / model_fixture.MODEL_ORDER[0]).unlink()
+        cases.append((dist, http, sql, "unexpected, missing or reordered model files"))
+
+        http, sql, dist = fresh("extra-file")
+        (dist / "extra.smithy").write_bytes(b"extra")
+        cases.append((dist, http, sql, "unexpected, missing or reordered model files"))
+
+        http, sql, dist = fresh("renamed-file")
+        (dist / model_fixture.MODEL_ORDER[0]).rename(dist / "renamed.smithy")
+        cases.append((dist, http, sql, "unexpected, missing or reordered model files"))
+
+        http, sql, dist = fresh("symlink-file")
+        target = dist / model_fixture.MODEL_ORDER[0]
+        target.unlink()
+        target.symlink_to(dist / model_fixture.MODEL_ORDER[1])
+        cases.append((dist, http, sql, "regular distribution model file"))
+
+        http, sql, dist = fresh("altered-file")
+        name = model_fixture.MODEL_ORDER[-1]
+        data = (dist / name).read_bytes()
+        (dist / name).write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        cases.append(
+            (dist, http, sql, "distribution model differs from canonical package bytes")
+        )
+
+        http, sql, dist = fresh("rehashed-file")
+        name = model_fixture.MODEL_ORDER[-1]
+        data = (dist / name).read_bytes() + b"\n"
+        (dist / name).write_bytes(data)
+        inventory = dist / assets.INVENTORY
+        document = json.loads(inventory.read_text())
+        document["assets"][name] = {
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
+        }
+        self.rewrite(inventory, document)
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        for item in document["models"]:
+            if item["asset"] == name:
+                item["sha256"] = hashlib.sha256(data).hexdigest()
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "wrong SHA-256 or byte size"))
+
+        http, sql, dist = fresh("inventory-size")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        name = model_fixture.MODEL_ORDER[0]
+        document["assets"][name]["size"] += 1
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "wrong SHA-256 or byte size"))
+
+        http, sql, dist = fresh("inventory-sha")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        name = model_fixture.MODEL_ORDER[0]
+        document["assets"][name]["sha256"] = "0" * 64
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "wrong SHA-256 or byte size"))
+
+        http, sql, dist = fresh("inventory-extra")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        document["assets"]["extra.smithy"] = document["assets"][
+            model_fixture.MODEL_ORDER[0]
+        ]
+        self.rewrite(path, document)
+        cases.append(
+            (dist, http, sql, "unexpected, missing or reordered model assets")
+        )
+
+        http, sql, dist = fresh("inventory-missing")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        document["assets"].pop(model_fixture.MODEL_ORDER[0])
+        self.rewrite(path, document)
+        cases.append(
+            (dist, http, sql, "unexpected, missing or reordered model assets")
+        )
+
+        http, sql, dist = fresh("inventory-renamed")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        name = model_fixture.MODEL_ORDER[0]
+        document["assets"]["renamed.smithy"] = document["assets"].pop(name)
+        self.rewrite(path, document)
+        cases.append(
+            (dist, http, sql, "unexpected, missing or reordered model assets")
+        )
+
+        http, sql, dist = fresh("inventory-reordered")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        name = model_fixture.MODEL_ORDER[0]
+        reordered = {
+            key: value
+            for key, value in document["assets"].items()
+            if key != name
+        }
+        reordered[name] = document["assets"][name]
+        document["assets"] = reordered
+        path.write_text(json.dumps(document))
+        cases.append(
+            (dist, http, sql, "unexpected, missing or reordered model assets")
+        )
+
+        http, sql, dist = fresh("inventory-version")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        document["version"] = "9.9.9"
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, f"expected version {self.version}"))
+
+        http, sql, dist = fresh("inventory-target")
+        path = dist / assets.INVENTORY
+        document = json.loads(path.read_text())
+        document["target"] = "aarch64-unknown-linux-gnu"
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, f"expected target {TARGET}"))
+
+        http, sql, dist = fresh("inventory-duplicate-key")
+        path = dist / assets.INVENTORY
+        original = path.read_text()
+        path.write_text('{"version":"' + self.version + '",' + original[1:])
+        cases.append((dist, http, sql, "duplicate JSON key"))
+
+        http, sql, dist = fresh("manifest-missing")
+        (dist / assets.MANIFEST).unlink()
+        cases.append((dist, http, sql, "missing distribution manifest"))
+
+        http, sql, dist = fresh("manifest-missing-model")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"].pop()
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "expected exactly the canonical model set"))
+
+        http, sql, dist = fresh("manifest-duplicate-model")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][1] = copy.deepcopy(document["models"][0])
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "models must be exactly"))
+
+        http, sql, dist = fresh("manifest-extra-model")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"].append(copy.deepcopy(document["models"][0]))
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "expected exactly the canonical model set"))
+
+        http, sql, dist = fresh("manifest-renamed-model")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0]["asset"] = "renamed.smithy"
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "models must be exactly"))
+
+        http, sql, dist = fresh("manifest-reordered-model")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0], document["models"][1] = (
+            document["models"][1],
+            document["models"][0],
+        )
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "models must be exactly"))
+
+        http, sql, dist = fresh("manifest-sha")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0]["sha256"] = "0" * 64
+        self.rewrite(path, document)
+        cases.append(
+            (dist, http, sql, "SHA-256 differs from canonical package")
+        )
+
+        http, sql, dist = fresh("manifest-schema")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["schemaVersion"] = True
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "unsupported schemaVersion"))
+
+        http, sql, dist = fresh("manifest-version")
+        path = dist / assets.MANIFEST
+        document = json.loads(path.read_text())
+        document["version"] = "9.9.9"
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, f"expected version {self.version}"))
+
+        http, sql, dist = fresh("manifest-duplicate-key")
+        path = dist / assets.MANIFEST
+        original = path.read_text()
+        path.write_text('{"version":"' + self.version + '",' + original[1:])
+        cases.append((dist, http, sql, "duplicate JSON key"))
+
+        http, sql, dist = fresh("package-metadata-version")
+        path = http / model_fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["version"] = "9.9.9"
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, f"expected version {self.version}"))
+
+        http, sql, dist = fresh("package-metadata-sha")
+        path = http / model_fixture.MANIFEST
+        document = json.loads(path.read_text())
+        document["models"][0]["sha256"] = "0" * 64
+        self.rewrite(path, document)
+        cases.append((dist, http, sql, "SHA-256 or byte size"))
+
+        http, sql, dist = fresh("package-rehashed")
+        name = model_fixture.FEATURES["http"]["models"][-1]
+        data = (http / name).read_bytes() + b"\n"
+        (http / name).write_bytes(data)
+        for metadata in (model_fixture.INVENTORY, model_fixture.MANIFEST):
+            path = http / metadata
+            document = json.loads(path.read_text())
+            if metadata == model_fixture.INVENTORY:
+                document["assets"][name] = {
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                }
+            else:
+                for item in document["models"]:
+                    if item["asset"] == name:
+                        item["sha256"] = hashlib.sha256(data).hexdigest()
+                        item["size"] = len(data)
+            self.rewrite(path, document)
+        cases.append((dist, http, sql, "differs from aggregate mirror bytes"))
+
+        for dist, http, sql, message in cases:
+            with self.subTest(dist=dist.name, message=message), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                model_fixture.verify_distribution_models(
+                    dist,
+                    http,
+                    sql,
+                    version=self.version,
+                    target=TARGET,
+                )
+
+    def test_distribution_without_manifest_can_verify_inventory_only(self):
+        http, sql = self.fresh_packages("inventory-only-packages")
+        distribution = self.stage_distribution("inventory-only")
+        (distribution / assets.MANIFEST).unlink()
+        result = model_fixture.verify_distribution_models(
+            distribution,
+            http,
+            sql,
+            version=self.version,
+            target=TARGET,
+            require_manifest=False,
+        )
+        self.assertIsNone(result["manifest"])
+        self.assertEqual(
+            [entry["asset"] for entry in result["entries"]],
+            list(model_fixture.MODEL_ORDER),
+        )
 
 
 if __name__ == "__main__":
