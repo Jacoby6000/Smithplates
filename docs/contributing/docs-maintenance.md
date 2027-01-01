@@ -65,10 +65,9 @@ check should exit silently. Neither check executes snippets.
 ### Run the tutorials
 
 Install the [tutorial tools](../../CONTRIBUTING.md#tools-by-target).
-The Scala plugin needs Maven Central or a populated cache and `sun.misc.Unsafe`.
-Set up the [full JDK launcher](../tutorials/scala.md) in a separate directory,
-then return to the checkout in the same shell. Set `SMITHY_BIN` or
-`SMITHPLATES_BIN` to select a different executable.
+Use [Smithy CLI 1.71.0](../usage/getting-started.md) on `PATH` or set
+`SMITHY_BIN` to its executable. Build the CLI below, or set
+`SMITHPLATES_BIN` to the matching preview binary.
 
 ```bash
 (cd rust && cargo build --locked --bin smithplates --target-dir target)
@@ -78,7 +77,10 @@ bash scripts/docs/check-docs.sh
 After checking embeds and links, [tutorials.py](../../scripts/java/tutorials.py)
 builds fresh projects from the [shared setup](../usage/getting-started.md),
 [HTTP](../tutorials/http.md) and [SQLite](../tutorials/sqlite.md) examples.
-Expect both examples to pass with the Scala 0.12.1 plugin and Rust preview.
+Look for `GET /health: 200 ok` and `w1 created, read, renamed and deleted`.
+The HTTP check sends a raw request and calls the generated HTTPX client.
+The runner uses this checkout's traits and locked Python environment.
+Test the public download and setup instructions separately when they change.
 The [custom SQL template](../usage/custom-templates.md) check verifies that
 the new file and the bundled repository both exist.
 

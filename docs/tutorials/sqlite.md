@@ -1,23 +1,30 @@
-# SQLite quickstart
+# Use a generated Python repository with SQLite
 
-Generate a migration and a Python repository. Use them to create, read,
-rename and delete a widget in an in-memory SQLite database.
+Create a table in memory, then use a generated repository to change one
+row. Expect `w1 created, read, renamed and deleted`. You don't need a
+database server.
 
-Start with the [shared setup](../usage/getting-started.md). Run the commands
-beside `smithy-build.json` with `.venv` active.
+Complete the [project setup](../usage/getting-started.md) first. Stay in
+`widget-demo/` beside `smithy-build.json` with `.venv` active. You'll
+create `settings.json`, `model/db.smithy` and `check_sql.py`.
 
 ## Configure SQL generation
 
-The generated SQL uses `RETURNING`. Check that Python's SQLite version
-is **3.35 or newer**, then install the async driver. Installing `aiosqlite`
-won't upgrade SQLite.
+The generated SQL uses `RETURNING`. Check Python's SQLite version:
 
 ```sh
 python -c 'import sqlite3; print(sqlite3.sqlite_version)'
+```
+
+You need **3.35 or newer**. If it's older, recreate `.venv` with a Python
+build that includes a newer SQLite. The async driver won't upgrade SQLite.
+Install the driver:
+
+```sh
 python -m pip install aiosqlite==0.22.1
 ```
 
-Save `settings.json` ([inline for Scala 0.12.1](scala.md#1-use-the-released-plugin)).
+Save **`settings.json`**.
 `sqlite.enable` selects the driver implementation. `migrationLocation`
 sets the directory for the SQL that creates the tables.
 
@@ -36,7 +43,7 @@ sets the directory for the SQL that creates the tables.
 
 ## Author a SQL model
 
-Save `model/db.smithy`. `@sqlTable` maps `Widget` to `widgets`. The four
+Save **`model/db.smithy`**. `@sqlTable` maps `Widget` to `widgets`. The four
 `@sqlDerive…` traits select the queries. `DerivedStruct` lets Smithplates
 derive their inputs from the table and its primary key.
 
@@ -116,9 +123,8 @@ smithy build --projection source --plugin smithplates
 find build/smithy/source/smithplates -type f
 ```
 
-Smithy can report zero artifacts when an external command writes the files.
-Check that the build succeeded and the listing includes the migration,
-repository, SQLite helpers and tests:
+Smithy can report `0 artifacts` because the CLI writes the files.
+Check that the build succeeded and the listing includes:
 
 ```text
 build/smithy/source/smithplates/db/migrations/sqlite/v1_initial_schema.sql
@@ -131,9 +137,9 @@ build/smithy/source/smithplates/tests/conftest.py
 build/smithy/source/smithplates/tests/example/db/sqlite/test_widget_repository_derived_sql.py
 ```
 
-## Minimal SQL wiring (Python)
+## Check the repository
 
-Save `check_sql.py` beside `smithy-build.json`. Apply the migration before
+Save **`check_sql.py`**. Apply the initial schema before
 using the repository. Keep the same connection open for the whole check:
 each `:memory:` connection starts with an empty database.
 
@@ -146,7 +152,7 @@ from generated.example.db.sqlite.sqlite_migrations import SqliteMigrationService
 from generated.example.db.sqlite.widget_repository_aiosqlite import WidgetRepositoryAiosqliteService
 
 
-async def main():
+async def main() -> None:
     migrations = Path("build/smithy/source/smithplates/db/migrations/sqlite")
     async with aiosqlite.connect(":memory:") as connection:
         await SqliteMigrationService(connection, migrations).migrate_all()
@@ -175,8 +181,24 @@ Run from the project root so Python finds the migration directory:
 PYTHONPATH=build/smithy/source/smithplates/src python check_sql.py
 ```
 
-Expect `w1 created, read, renamed and deleted`. Each run uses a fresh
-database. If the check fails, see [troubleshooting](../usage/troubleshooting.md).
+Expected output:
+
+```text
+w1 created, read, renamed and deleted
+```
+
+For `no such table: widgets`, check the `v1_initial_schema.sql` path
+in the [build listing](#run-smithy-build). Run the migration and the
+queries on the same connection.
+
+## Change the data or schema
+
+- **Data:** change `"demo"` and its assertion in `check_sql.py`. Rerun the
+  Python command. Each run starts with an empty database.
+- **Schema:** edit `Widget` in `model/db.smithy` and
+  [regenerate](../usage/regeneration.md). The new `v1_initial_schema.sql`
+  is a complete snapshot for an empty database. For an existing database,
+  [plan an upgrade](../usage/sql/migrations.md) instead.
 
 Next, [generate a README for this repository](../usage/custom-templates.md#tutorial-append-a-custom-artifact)
-with the CLI preview or [integrate the generated files](../usage/regeneration.md).
+or [connect the repository to an HTTP route](../usage/integration.md).

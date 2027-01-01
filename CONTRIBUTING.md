@@ -80,4 +80,4 @@ Install the golden comparison tools plus the tools for your language.
 | TypeScript | Node.js 22 and npm |
 | Generated Rust | rustup with the [client harness toolchain](language-test-harnesses/rust/rust-toolchain.toml) |
 | [Petstore examples](example/README.md) | Generator and language tools, Python 3, JDK 17 and Java Smithy CLI 1.71.0 (`SMITHY_BIN`, `smithy` or Coursier). The reference build uses `curl` for OpenAPI Generator. |
-| [Runnable tutorials](docs/contributing/docs-maintenance.md#run-the-tutorials) | Generator tools, Java Smithy CLI 1.71.0 on a full JDK 17, Python 3.12+ and `uv` |
+| [Runnable tutorials](docs/contributing/docs-maintenance.md#run-the-tutorials) | Generator tools, Java Smithy CLI 1.71.0, Python 3.12+ with SQLite 3.35+ and `uv` |

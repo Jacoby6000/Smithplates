@@ -1,18 +1,31 @@
-# Run the Smithplates examples
+# Run the Petstore without installing Smithplates
 
-Run a request through a FastAPI route and a SQLite repository. The Petstore
-includes generated code, so you can try it before installing Smithplates.
-From the repository root with Bash 4+, Python 3.12 and `uv`, run:
+The Python Petstore uses **checked-in** FastAPI routes and SQLite repositories.
+You don't need Smithplates, Java, Rust or Docker for this test.
+
+Use Bash 4+, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Python 3.12 with SQLite 3.35+. `uv` needs access to PyPI or a populated
+cache. The test starts a server on `127.0.0.1` with a temporary database.
+
+From the **repository root**, run:
 
 ```bash
 ./example/tests/run-tests.sh python python pet-crud-lifecycle
 ```
 
-The runner starts FastAPI, creates a pet, reads it, updates it, deletes it
-and checks that the next read returns 404. Expect `PASS pet-crud-lifecycle`
-and `failed: 0`. If it fails before `Server ready`, [run the server
-directly](python/README.md#run-the-server). Otherwise, compare the failing
-response with the [expected result](tests/cases/pet-crud-lifecycle.case.json).
+The test creates Comet, reads the pet, renames it and deletes it. The final
+read must return **404**. Look for:
+
+```text
+PASS pet-crud-lifecycle
+
+Summary  passed: 1  failed: 0  skipped: 0
+```
+
+If `uv` picks an older Python, run `export UV_PYTHON=3.12` and retry.
+For failures before `Server ready`, [start the server directly](python/README.md#run-the-server)
+to see startup errors. Otherwise, compare the failed step with its
+[expected status and body](tests/cases/pet-crud-lifecycle.case.json).
 
 ## Follow an update
 
@@ -27,7 +40,9 @@ response with the [expected result](tests/cases/pet-crud-lifecycle.case.json).
 4. The generated repository runs the update from the
    [SQL model](petstore-smithy-spec/petstore/db/database.smithy).
 
-Use the same [separation in your application](../docs/usage/integration.md).
+Edit mappings in `repository_service.py`. Changes to the HTTP or SQL
+model require [regenerating the Petstore](petstore-smithy-spec/README.md#regenerate-the-petstore-examples).
+To generate a smaller example, [start a new project](../docs/usage/getting-started.md).
 
 ## Choose an example
 
@@ -43,6 +58,7 @@ and [HTTP cases](tests/). The telemetry demo has its own model and build.
 
 ## Build tools
 
+You need these tools only to regenerate or validate the examples.
 Start with a clean working tree. The builder clears `build/smithy/` for
 every selected project before generating the first one. It replaces generated
 files and runs Ruff on Python's entire `tests/` directory. Edit
