@@ -83,10 +83,26 @@ depend on codegen core, not on a renderer or the aggregate. Don't add a
 dependency from SQL Python to HTTP Python for shared names or helpers.
 
 HTTP and SQL feature cores own the canonical trait model bytes and their
-model-only packages. `smithplates-traits` owns only the five-import adapter
-(`MODELS`, `VERSION` and combined `validate_trait`) and the checked
-`rust/traits/models` mirrors; distribution model lists follow the
-feature-core package order. The deterministic parity tests in
+model-only packages. Standalone provider release packages depend only on those
+feature-core model packages: the three HTTP providers require
+`Smithplates/smithplates-http-core:v0.1.0` (`smithplates-http-models` 0.1.0)
+and `smithplates-sql-python`/`smithplates-jpa-java` require
+`Smithplates/smithplates-sql-core:v0.1.0` (`smithplates-sql-models` 0.1.0).
+No standalone provider depends on `Smithplates/Smithplates` or installs the
+aggregate executable. Runtime libraries stay separate application
+prerequisites. The guarded provider `Release` workflows build, stage, validate
+and offline-smoke their own binaries; publish and registry-request jobs remain
+disabled unless the existing release guards and environments are approved.
+[`provider_packages.py`](../../scripts/distribution/provider_packages.py) and
+[`test_provider_packages.py`](../../scripts/distribution/test_provider_packages.py)
+verify workflow dependency declarations, manifests, dependency graphs and
+offline feature-isolated generation, rejecting missing, tampered, rehashed or
+version-mismatched model packages before execution.
+
+`smithplates-traits` owns only the five-import adapter (`MODELS`, `VERSION` and
+combined `validate_trait`) and the checked `rust/traits/models` mirrors;
+distribution model lists follow the feature-core package order. The
+deterministic parity tests in
 [`test_model_packages.py`](../../scripts/distribution/test_model_packages.py)
 and [`test_manifest.py`](../../scripts/distribution/test_manifest.py) build
 feature-core-style packages from that mirror or accept staged package
@@ -94,10 +110,11 @@ directories, then compare mirror, package and distribution inventory/manifest
 names, order, sizes and SHA-256 digests. They reject missing, duplicate,
 extra, renamed, altered or tampered copies and mismatched package metadata;
 `check_mirrors` in [package.py](../../scripts/distribution/package.py)
-continues to compare provider source trees. Rollback restores matching
-feature-core revisions, aggregate manifests/lockfile, mirrors and
-distribution assets together; never mix package versions or move feature
-models into `smithplates-codegen-core`.
+continues to compare provider source trees. Aggregate bundled pin/mirror
+cutover remains #278; rollback restores matching feature-core revisions,
+aggregate manifests/lockfile, mirrors, distribution assets and provider
+prerequisites together; never mix package versions or move feature models into
+`smithplates-codegen-core`.
 
 ### Invocation
 

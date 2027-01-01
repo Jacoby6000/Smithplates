@@ -43,7 +43,10 @@ build feature-core-style HTTP/SQL packages from the aggregate mirror or
 accept staged package directories, compare names, order, sizes and SHA-256
 digests with the mirror and generated distribution inventory/manifest entries,
 and reject missing, duplicate, extra, renamed, altered or tampered copies and
-mismatched package metadata. `check_mirrors` in
+mismatched package metadata. Standalone provider prerequisite and workflow
+checks live in
+[`test_provider_packages.py`](../../scripts/distribution/test_provider_packages.py).
+`check_mirrors` in
 [package.py](../../scripts/distribution/package.py) remains the provider-source
 tree comparison. Rollback restores matching feature-core revisions, aggregate
 manifests/lockfile, mirrors and distribution assets together; don't mix

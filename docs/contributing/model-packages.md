@@ -9,9 +9,10 @@ sizes and SHA-256 digests). `smithplates-codegen-core` owns shared APIs only
 and must remain free of HTTP and SQL `.smithy` files.
 
 Dependency order is codegen core, feature core/trait crates, model-only
-package, then standalone providers (#273) and aggregate mirrors (#272).
-Keep HTTP and SQL package versions aligned; standalone provider prerequisite
-cutover remains #273/#278.
+package, then standalone providers and aggregate mirrors. Standalone provider
+release prerequisites are feature-core-only (#273); aggregate bundled pin and
+mirror cutover remains #278. Keep HTTP and SQL package versions, provider
+release prerequisites and aggregate pins aligned.
 
 ## Local package fixture
 
@@ -76,6 +77,89 @@ best-effort precheck; canonical byte equality and Smithy projection are the
 authoritative model checks. `scripts/distribution/verify-linux.sh` runs this
 test in CI.
 
+## Standalone provider packages
+
+The five standalone provider repositories declare only their feature-core
+model package in release metadata and release workflows:
+
+- `smithplates-http-rust`, `smithplates-http-python` and
+  `smithplates-http-typescript` depend on
+  `Smithplates/smithplates-http-core:v0.1.0` (`smithplates-http-models` 0.1.0,
+  three HTTP trait models).
+- `smithplates-sql-python` and `smithplates-jpa-java` depend on
+  `Smithplates/smithplates-sql-core:v0.1.0` (`smithplates-sql-models` 0.1.0,
+  two SQL trait models).
+
+No provider dependency graph includes `Smithplates/Smithplates`. The model
+package supplies only trait IDLs for Smithy projection; each provider release
+ships only its standalone executable and reads projected JSON on stdin.
+Runtime libraries remain separate application prerequisites documented in each
+provider README.
+
+Each provider adds `.github/workflows/release.yml` following the guarded plugin
+release pattern: `pull_request`, `workflow_dispatch` and protected exact
+`vX.Y.Z` tags build the release binary, stage it with the pinned
+`rusty-smithy-registry-impl` actions and its exact model package dependency,
+validate the manifest version, dependencies, asset SHA-256, protocol and
+arguments with `jq`, run the staged binary offline against an existing small
+fixture with an expected output grep, and upload `dist/`. Publication and
+registry request stay gated by `vars.SMITHPLATES_RELEASES_ENABLED == 'true'`,
+protected created tag and repository identity checks, `plugin-release` and
+`registry-request` environments and the pinned repository IDs. This change does
+not create tags, publish releases, submit registry packages or enable
+variables.
+
+The standalone provider fixture lives in:
+
+- `scripts/distribution/provider_packages.py`: validates provider staged
+  manifests, binary SHA-256 and assets, release workflow dependency
+  declarations and the dependency graph, stages feature-core model packages
+  with explicit feature-core checkout scripts or `model_packages.stage_package`,
+  rejects missing, tampered, rehashed or version-mismatched model packages
+  before any provider runs, projects feature-specific fixture models through
+  the pinned Smithy CLI using only the feature model package, and executes
+  standalone provider binaries offline with no aggregate executable invocation.
+- `scripts/distribution/provider-http-fixture.smithy` and
+  `scripts/distribution/provider-sql-fixture.smithy`: feature-isolated fixture
+  models using only the HTTP or SQL trait models.
+- `scripts/distribution/test_provider_packages.py`: deterministic tests for
+  workflows, manifests, dependency closure, rejections before execution and
+  offline fixture runs without sibling checkouts; when sibling provider
+  checkouts and release binaries exist locally, it also validates the real
+  workflows and binaries.
+
+Pass explicit staged model packages and provider checkouts, or let the fixture
+stage feature-core packages with the feature-core scripts:
+
+```sh
+python3 scripts/distribution/provider_packages.py \
+  --http-core-checkout /path/to/smithplates-http-core \
+  --sql-core-checkout /path/to/smithplates-sql-core \
+  --provider-checkout smithplates-http-rust=/path/to/smithplates-http-rust \
+  --provider-checkout smithplates-http-python=/path/to/smithplates-http-python \
+  --provider-checkout smithplates-http-typescript=/path/to/smithplates-http-typescript \
+  --provider-checkout smithplates-sql-python=/path/to/smithplates-sql-python \
+  --provider-checkout smithplates-jpa-java=/path/to/smithplates-jpa-java \
+  --stage-script /path/to/rusty-smithy-registry-impl/scripts/stage.py
+python3 scripts/distribution/test_provider_packages.py
+```
+
+Use `--http-package` and `--sql-package` for already staged model package
+directories, `--provider-package NAME=DIR` for staged release `dist/`
+directories, `--provider-binary NAME=PATH` for explicit binaries,
+`--verify-only` to validate packages, workflows and manifests without
+projection or execution, and `--projection-dir` to keep projected fixture JSON.
+Without core checkouts the fixture stages deterministic feature-core-style
+packages from the aggregate mirror through `model_packages` helpers; the
+canonical byte comparison still rejects rehashed packages. `verify-linux.sh`
+runs the tests in CI without sibling checkouts.
+
+Keep provider release version/tag, the `v0.1.0` feature-core model package and
+runtime pins aligned. Rollback restores the previous provider executable and
+the matching feature-core model package together, then regenerates into a fresh
+output directory and compares it before switching. Never mix model package
+versions or restore `Smithplates/Smithplates` as a provider dependency.
+
 ## Aggregate mirror and distribution parity
 
 `smithplates-http-core` and `smithplates-sql-core` own the canonical model
@@ -106,7 +190,9 @@ distribution model entries. `smithplates-codegen-core` must stay free of
 feature model files.
 
 Rollback restores matching feature-core revisions and staged packages,
-aggregate manifests and lockfile, `rust/traits/models` mirrors, and
-distribution assets together. Never mix package versions or provider pins,
-and never patch an aggregate mirror alone. Feature-model changes stay in the
-HTTP/SQL cores; do not move them into codegen core.
+aggregate manifests and lockfile, `rust/traits/models` mirrors, distribution
+assets and provider release prerequisites together. Never mix package versions
+or provider pins, and never patch an aggregate mirror alone. Feature-model
+changes stay in the HTTP/SQL cores; do not move them into codegen core. The
+aggregate bundled pin cutover remains #278; standalone providers already use
+feature-core model packages only.

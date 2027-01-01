@@ -57,6 +57,38 @@ The CLI reads those files; it doesn't run the providers.
 `--inspect` applies to bundled templates only. Existing language-only
 settings work without providers.
 
+### Standalone provider prerequisites
+
+Keep aggregate installation separate from standalone language provider
+packages. Installing the [aggregate CLI](rust-install.md) provides all five
+bundled generators and their five trait models; bundled targets need no
+provider package or model prerequisite. A standalone provider release installs
+only one executable and declares only its feature-core model package:
+
+| Standalone provider | Required model package | Model-only package |
+| --- | --- | --- |
+| `smithplates-http-rust`, `smithplates-http-python`, `smithplates-http-typescript` | `Smithplates/smithplates-http-core:v0.1.0` | `smithplates-http-models` 0.1.0 (three HTTP trait models) |
+| `smithplates-sql-python`, `smithplates-jpa-java` | `Smithplates/smithplates-sql-core:v0.1.0` | `smithplates-sql-models` 0.1.0 (two SQL trait models) |
+
+Import the model package's `.smithy` files through Java Smithy before
+projection. The model package contains no executable, and no standalone
+provider depends on `Smithplates/Smithplates` or installs the aggregate CLI.
+Runtime libraries remain separate application prerequisites: Pydantic/FastAPI
+or HTTPX/WebSockets and OpenTelemetry for Python HTTP, Pydantic and
+`aiosqlite`/`psycopg` and OpenTelemetry for Python SQL, Fetch/axios and
+Node.js for TypeScript, ureq/reqwest and serde for Rust, and Jakarta
+Persistence 3.2 with a provider and JDBC driver for Java. Each provider README
+lists its exact runtime requirements.
+
+Keep the provider release version, its model package coordinate/version and
+runtime pins aligned. To upgrade or roll back, replace the provider executable
+and matching feature-core model package together, regenerate into a fresh
+directory and compare before switching. Never mix model package versions or
+restore the aggregate package as a provider dependency. Standalone provider
+releases publish only through their guarded `Release` workflows after
+maintainer approval; a local checkout or fixture never creates tags, publishes
+releases or submits registry packages.
+
 ## Common layouts
 
 Each example here is a complete **`settings.json`**. With a projected
