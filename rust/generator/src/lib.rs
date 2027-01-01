@@ -10,11 +10,39 @@ pub mod model;
 pub mod providers;
 pub mod settings;
 pub mod strategy;
-pub use smithplates_codegen_core::{Diagnostic, Generation, View, name, namespace, neutral};
+pub use smithplates_codegen_core::{Diagnostic, Generation, name, namespace, neutral};
 pub use smithplates_http_core::openapi;
 pub use smithplates_sql_core::sql_ir;
 pub use smithplates_traits as traits;
 pub use strategy::Strategy;
+
+/// One planned render. The aggregate view borrows the aggregate [`Strategy`].
+/// All IDs are absolute Smithy shape IDs.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    pub model: &'a Value,
+    pub language: &'a str,
+    pub settings: &'a Value,
+    pub output: &'a Value,
+    pub service: &'a str,
+    pub operations: &'a [String],
+    pub models: &'a [String],
+    pub subject: Option<&'a str>,
+    pub tag: Option<&'a str>,
+    pub role: &'a str,
+    pub variant: &'a str,
+    pub template: &'a str,
+    pub id: &'a str,
+    pub package: &'a str,
+    pub strategy: &'a Strategy,
+    pub root: &'a Path,
+}
+
+impl View<'_> {
+    pub fn shape(&self, id: &str) -> &Value {
+        &self.model["shapes"][id]
+    }
+}
 
 /// Generate from a projected Smithy 2.0 JSON AST and unwrapped language settings.
 /// `root` resolves the template directories explicitly enabled by the caller.

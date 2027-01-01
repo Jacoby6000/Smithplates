@@ -1,7 +1,8 @@
 # Codegen core
 
 The shared types and planner live in [codegen core](https://github.com/Smithplates/smithplates-codegen-core).
-The aggregate `smithplates` crate re-exports the public types. See the
+The aggregate `smithplates` crate re-exports neutral types and provides
+its own `Strategy` and `View` for embedding compatibility. See the
 [workspace map](module-layout.md) for renderer ownership and the
 [embedding guide](../docs/usage/rust-embedding.md) for the public API.
 

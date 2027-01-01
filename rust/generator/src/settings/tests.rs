@@ -61,7 +61,7 @@ fn migration_engine_replaces_only_enabled_runners() {
                 language: "python",
                 settings: python,
                 root: Path::new("."),
-                strategy: &crate::Strategy::new("python").unwrap(),
+                strategy: &smithplates_codegen_core::Strategy::new("python").unwrap(),
                 asset: crate::planner::asset,
                 include: smithplates_http_core::deck::include,
                 protection: None,

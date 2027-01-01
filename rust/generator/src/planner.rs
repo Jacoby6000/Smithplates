@@ -76,7 +76,7 @@ pub fn generate(
     let mut python = Python::default();
     let mut java = Java::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
-        let strategy = Strategy::configured(language, settings, root)?;
+        let strategy = Strategy::configured(language, settings, root)?.into();
         let sql_capabilities = capabilities(language);
         let backend = HTTP.iter().copied().find(|b| b.language == language);
         let target = http::Target {
@@ -166,6 +166,25 @@ mod tests {
     use super::*;
     use smithplates_codegen_core::Lookup;
     use std::fs;
+
+    #[test]
+    fn legacy_telemetry_classpath_includes_both_database_helpers() {
+        use smithplates_codegen_core::deck::{Directory, Source};
+
+        let dir = Directory::Builtin("python/src/telemetry".into(), asset);
+        let artifacts = dir
+            .load()
+            .unwrap()
+            .expand(&dir, "sql", &["sql".into()], true)
+            .unwrap();
+        let names = ["_otel.py", "_otel_db.py", "_otel_db_metrics.py"];
+        assert_eq!(artifacts.len(), names.len());
+        for (artifact, name) in artifacts.iter().zip(names) {
+            assert_eq!(artifact.path, format!("smithplates/codegen/{name}"));
+            let expected = Python::asset(&format!("python/src/db/telemetry/{name}")).unwrap();
+            assert!(matches!(&artifact.source, Source::Copy(bytes) if bytes == expected));
+        }
+    }
 
     fn check(root: &Path, dir: &Path, lookup: Lookup) {
         if dir.is_dir() {

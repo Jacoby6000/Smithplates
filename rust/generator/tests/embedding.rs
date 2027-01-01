@@ -215,15 +215,46 @@ fn aggregate_strategy_constructors_keep_their_signatures() {
     assert_eq!(checked.file("__path__"), "model__path__.py");
     let base = strategy::base_config("python/base_config.json").unwrap();
     let parsed: Strategy = serde_json::from_slice(base).unwrap();
-    let inner: &strategy::CoreStrategy = &parsed;
-    assert_eq!(inner.file("Item"), plain.file("Item"));
+    assert_eq!(parsed.file("Item"), plain.file("Item"));
     let member: fn(&Strategy, &str) -> String = Strategy::member;
-    assert_eq!(member(&parsed, "Item"), inner.member("Item"));
+    assert_eq!(member(&parsed, "Item"), plain.member("Item"));
+    let prefix: String = parsed.comment_prefix;
+    assert_eq!(prefix, plain.comment_prefix);
     let from_json = Strategy::from_json(std::str::from_utf8(base).unwrap()).unwrap();
     assert_eq!(
         from_json.member("Item"),
         Strategy::new("python").unwrap().member("Item")
     );
+}
+
+#[test]
+fn aggregate_view_borrows_the_public_strategy() {
+    use smithplates::{Strategy, View};
+
+    let input = model();
+    let settings = config();
+    let strategy = Strategy::new("python").unwrap();
+    let view = View {
+        model: &input,
+        language: "python",
+        settings: &settings["python"],
+        output: &settings["python"]["http"]["outputs"][0],
+        service: "sample#Inventory",
+        operations: &[],
+        models: &[],
+        subject: None,
+        tag: None,
+        role: "server",
+        variant: "fastapi",
+        template: "example.txt",
+        id: "example",
+        package: "sample",
+        strategy: &strategy,
+        root: Path::new("."),
+    };
+    let borrowed: &Strategy = view.strategy;
+    assert!(std::ptr::eq(borrowed, &strategy));
+    assert_eq!(view.shape(view.service)["type"], "service");
 }
 
 #[test]

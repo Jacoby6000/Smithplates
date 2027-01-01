@@ -14,8 +14,9 @@ See [validation targets](../CONTRIBUTING.md) and the [pipeline diagram](../docs/
   Keep the three HTTP imports before the two SQL imports. The host imports
   the set once. See [trait packaging](../docs/contributing/rust-traits.md).
 - [`smithplates`](../rust/generator/) provides the generator library and CLI.
-  [`lib.rs`](../rust/generator/src/lib.rs) owns `Generator` and re-exports
-  `Generation`, `Diagnostic` and `View` from codegen core.
+  [`lib.rs`](../rust/generator/src/lib.rs) owns `Generator` and `View` and
+  re-exports `Generation` and `Diagnostic` from codegen core. `View` borrows
+  the [aggregate strategy](../rust/generator/src/strategy.rs).
   [`main.rs`](../rust/generator/src/main.rs) connects the shared CLI to
   [explicit composition](../rust/generator/src/providers.rs) and inspection.
   [`openapi`](https://github.com/Smithplates/smithplates-http-core/blob/main/src/openapi.rs) transforms a separate projection
