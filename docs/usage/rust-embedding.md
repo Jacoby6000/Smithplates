@@ -39,6 +39,17 @@ without writing those files.
 
 ## Connect your host
 
+`smithplates::Strategy` keeps the aggregate constructors
+`configured(language, settings, root)` and `python_http(model)`. Its
+`comment_prefix` is an owned `String`. `smithplates::View::strategy` borrows
+that same aggregate type.
+
+If you also use `smithplates-codegen-core` directly, `Strategy` and `View`
+are now distinct types in the two crates. Convert an owned strategy with
+`let core: smithplates::strategy::CoreStrategy = strategy.into();` before
+passing `&core` to a provider. Use `.into()` to convert it back. Construct
+each view with the strategy type from the same crate.
+
 Keep the two crates together. For a host beside the extracted workspace,
 merge this **`Cargo.toml` fragment** into its dependencies. The host owns
 its own lockfile.

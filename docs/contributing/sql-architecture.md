@@ -21,8 +21,10 @@ for the retired Scala plugin.
 
 ## Pipeline
 
-The [aggregate](../../rust/generator/src/settings.rs) runs [SQL settings checks](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs)
-across languages before generation. For each configured SQL language, follow the
+The [aggregate](../../rust/generator/src/settings.rs) registers the Python and
+Java backends with the [SQL settings reader](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs).
+It validates all language blocks together before generation. Each backend
+supplies its defaults and checks. For each configured SQL language, follow the
 [SQL planner](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/planner.rs)
 from the normalized projection to the artifact map:
 
@@ -112,7 +114,8 @@ reads the database. Check these invariants when modifying the renderer:
 ### Forward migrations
 
 Trace [`python.sql.migrationDiff`](../usage/sql-plugin.md#forward-migrations)
-through [settings validation](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs),
+through [Python settings validation](https://github.com/Smithplates/smithplates-sql-python/blob/main/settings/src/lib.rs),
+[location checks](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/settings.rs),
 [baseline loading](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/diff.rs) and
 [comparison](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/ddl/diff/changes.rs).
 
@@ -203,9 +206,10 @@ The [default runner](https://github.com/Smithplates/smithplates-sql-python/blob/
 knows only `v1_initial_schema.sql`. Its history has three columns. Don't
 teach it to replay arbitrary files by changing file discovery alone.
 
-`python.sql.migrationEngine.enabled` adds the [migration deck](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/outputs.json)
-in [SQL deck composition](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/deck.rs) before resolving
-overrides. Its verbatim driver files replace the default entries by ID.
+When `python.sql.migrationEngine.enabled` is true, the [Python backend](https://github.com/Smithplates/smithplates-sql-python/blob/main/src/policy.rs)
+selects the [migration deck](https://github.com/Smithplates/smithplates-sql-python/blob/main/resources/python/src/db/migrations/outputs.json).
+The [SQL planner](https://github.com/Smithplates/smithplates-sql-core/blob/main/src/deck.rs)
+adds it before resolving overrides. Its verbatim driver files replace the default entries by ID.
 The shared module orders files and checks the entire applied prefix and
 live schema, including no-op runs. A replacement `templateDirectory`
 must supply its own runners.

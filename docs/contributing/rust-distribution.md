@@ -28,7 +28,9 @@ source, not a sibling checkout or the latest branch head.
    [generator dependencies](../../rust/generator/Cargo.toml) and
    [trait dependencies](../../rust/traits/Cargo.toml) together with
    [Cargo.lock](../../rust/Cargo.lock). A trait crate and its feature
-   core must come from the same revision.
+   core must come from the same revision. Pin SQL Python before JPA: the
+   `smithplates-sql-python-settings` dependency in JPA must resolve to the
+   aggregate's SQL Python revision.
 2. From `rust/`, inspect `cargo metadata --locked --format-version 1` and
    `cargo tree --locked --duplicates`. Require one Cargo identity for each
    shared crate. Check the resolved Git commits, not just package versions.
@@ -40,7 +42,11 @@ source, not a sibling checkout or the latest branch head.
    they reference. From `rust/`, run `cargo test --workspace --locked`. The [trait tests](../../rust/traits/tests/traits.rs)
    compare the imports with `MODELS`. The [planner test](../../rust/generator/src/planner.rs)
    compares the local copies with bytes from the linked crates. It can't
-   detect a new provider file that nobody copied.
+   detect a new provider file that nobody copied. Provider-owned telemetry
+   helpers mirror under `templates/python/src/http/telemetry/` and
+   `templates/python/src/db/telemetry/`. The aggregate resolves the legacy
+   `classpath:python/src/telemetry` from those two providers. Keep only the
+   two provider directories in the source archive.
 4. Check [raw output and diagnostics](rust-generator.md#host-checks), then
    run `./validate` and [verify the distribution](#check-the-build) from
    the repository root. Before building the packaged CLI, `check_mirrors`
@@ -66,8 +72,9 @@ source, not a sibling checkout or the latest branch head.
    Run the packaged CLI offline and compare edited Python HTTP and SQL,
    TypeScript and Rust pages as well as bundled output.
 
-If any check fails, stop. Restore the previous aggregate manifests,
-lockfile and mirrors together. Rebuild from clean sources and repeat the
+If any check fails, stop. Revert the complete integration change, including
+the Rust adapters, manifests, lockfile, mirrors, packaging checks and test
+harnesses. Rebuild from clean sources and repeat the
 comparisons and offline checks. Don't move a tag or mix old pages with a
 new executable. For a published package, follow [release recovery](#recover-from-a-failure).
 
@@ -89,11 +96,11 @@ the canonical feature-core format and reject missing, duplicate, extra,
 renamed, altered or tampered copies and mismatched package metadata.
 `check_mirrors` above remains the provider-source comparison and is kept
 separate from package parity. Keep aggregate provider/trait pins, provider
-release versions and package versions aligned; aggregate bundled pin cutover
-remains tracked in #278. Rollback restores matching feature-core revisions,
-aggregate manifests/lockfile, mirrors, distribution assets and standalone
-provider prerequisites together; never mix package versions or move feature
-models into `smithplates-codegen-core`.
+release versions and package versions aligned. Roll back the whole aggregate
+integration together with matching feature-core revisions, distribution
+assets and standalone provider prerequisites; never mix package
+versions or move feature models or telemetry resources into
+`smithplates-codegen-core`.
 
 ## Native package dry runs
 

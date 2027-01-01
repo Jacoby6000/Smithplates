@@ -14,7 +14,8 @@ checks and packaging. A mirror edit alone doesn't change a linked renderer.
 | Source | Aggregate checkout |
 | --- | --- |
 | Codegen core [base configurations](https://github.com/Smithplates/smithplates-codegen-core/tree/main/config) | `templates/<language>/base_config.json` |
-| HTTP Python [`http/telemetry`](https://github.com/Smithplates/smithplates-http-python/tree/main/resources/python/src/http/telemetry) and SQL Python [`db/telemetry`](https://github.com/Smithplates/smithplates-sql-python/tree/main/resources/python/src/db/telemetry) | `templates/python/src/telemetry/` |
+| HTTP Python [`http/telemetry`](https://github.com/Smithplates/smithplates-http-python/tree/main/resources/python/src/http/telemetry) | `templates/python/src/http/telemetry/` |
+| SQL Python [`db/telemetry`](https://github.com/Smithplates/smithplates-sql-python/tree/main/resources/python/src/db/telemetry) | `templates/python/src/db/telemetry/` |
 | Language provider `resources/<language>/src/` decks and verbatim assets | [`templates/<language>/src/`](../../templates/) |
 | Language provider `templates/<group>/` pages and includes | [`rust/generator/templates/<group>/`](../../rust/generator/templates/) |
 | [ureq runtime](https://github.com/Smithplates/smithplates-http-rust/blob/main/crates/ureq/src/runtime.rs) | `templates/rust/src/http/client/ureq/runtime.rs` |

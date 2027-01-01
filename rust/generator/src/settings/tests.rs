@@ -61,12 +61,20 @@ fn migration_engine_replaces_only_enabled_runners() {
                 language: "python",
                 settings: python,
                 root: Path::new("."),
-                strategy: &crate::Strategy::new("python").unwrap(),
+                strategy: &smithplates_codegen_core::Strategy::new("python").unwrap(),
                 asset: crate::planner::asset,
                 include: smithplates_http_core::deck::include,
                 protection: None,
             };
-            let artifacts = compose(&target, &python["sql"]["outputs"][0]).unwrap();
+            let artifacts =
+                compose(
+                    &target,
+                    &python["sql"]["outputs"][0],
+                    smithplates_sql_core::Capabilities::for_backend::<
+                        smithplates_sql_python::Generator,
+                    >(),
+                )
+                .unwrap();
             let names = artifacts
                 .iter()
                 .filter(|a| a.id.contains("migration"))
@@ -477,6 +485,119 @@ fn filesystem_opt_in_is_per_language_and_custom_decks_choose_variants() {
     rejected(
         client("custom", json!({})),
         &["custom.http.client requires `templateDirectory`"],
+    );
+}
+
+#[test]
+fn sql_provider_policy_hooks_apply_to_combined_settings() {
+    let config = json!({"java":{"sql":{"outputs":outputs()}}});
+    assert_eq!(
+        normalize(&config).unwrap()["java"]["sql"]["rootNamespace"],
+        "generated"
+    );
+    let mut replacement = json!({"java":{
+        "enableExternalTemplates":true,
+        "sql":{"templateDirectory":".","outputs":outputs()}
+    }});
+    let normalized = normalize(&replacement).unwrap();
+    assert!(normalized["java"]["sql"].get("rootNamespace").is_none());
+    replacement["java"]["sql"]["rootNamespace"] = "custom".into();
+    assert_eq!(
+        normalize(&replacement).unwrap()["java"]["sql"]["rootNamespace"],
+        "custom"
+    );
+
+    let error = normalize(&json!({"java":{"sql":{
+        "outputs":outputs(), "openTelemetry":{"enabled":true}
+    }}}))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "smithplates.java.sql.openTelemetry is supported only for python"
+    );
+    let error = normalize(&json!({"java":{
+        "sql":{"outputs":outputs()}, "openTelemetry":{"enabled":true}
+    }}))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "smithplates.java.openTelemetry is supported only for python"
+    );
+
+    let config = json!({
+        "python":{"sql":{
+            "outputs":outputs(),
+            "sqlite":{"enable":true,"migrationLocation":"schema/sqlite"},
+            "migrationDiff":{
+                "baseline":"old.json",
+                "outputDirectory":"schema/sqlite",
+                "version":2
+            }
+        }},
+        "custom":{"sql":{
+            "templateDirectory":"classpath:custom/db",
+            "sqlite":{"enable":true,"migrationLocation":"schema/sqlite"},
+            "outputs":outputs()
+        }}
+    });
+    let error = normalize(&config).unwrap_err();
+    for target in ["python", "custom"] {
+        assert!(
+            error.contains(&format!(
+                "smithplates.python.sql.migrationDiff.outputDirectory must be separate from {target}.sql.sqlite.migrationLocation"
+            )),
+            "{error}"
+        );
+    }
+
+    let error = normalize(&json!({"python":{"sql":{
+        "outputs":outputs(),
+        "sqlite":{"enable":true,"migrationLocation":"db"},
+        "migrationDiff":{
+            "baseline":"old.json",
+            "outputDirectory":"changes",
+            "version":1
+        }
+    }}}))
+    .unwrap_err();
+    assert!(
+        error.contains("smithplates.python.sql.migrationDiff: version must be an Integer >= 2"),
+        "{error}"
+    );
+}
+
+#[test]
+fn shared_sql_model_decks_keep_bundled_defaults_and_errors() {
+    let config = json!({"rust":{"sql":{
+        "templateDirectory":"classpath:rust/src/http/models",
+        "outputs":outputs()
+    }}});
+    let normalized = normalize(&config).unwrap();
+    assert_eq!(normalized["rust"]["sql"]["rootNamespace"], "generated");
+    let error = normalize(&json!({
+        "rust":{"sql":{"outputs":outputs()}},
+        "Python":{"sql":{"outputs":outputs()}},
+        "typescript":{"sql":{"outputs":outputs()}}
+    }))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        concat!(
+            "smithplates.rust.sql: missing codegen output deck: classpath:rust/src/db/outputs.json; specify `templateDirectory`\n",
+            "smithplates.Python.sql: missing codegen output deck: classpath:Python/src/db/outputs.json; specify `templateDirectory`\n",
+            "smithplates.typescript.sql: missing codegen output deck: classpath:typescript/src/db/outputs.json; specify `templateDirectory`"
+        )
+    );
+}
+
+#[test]
+fn sql_appends_namespace_after_inherited_telemetry() {
+    let config = json!({"python":{"sql":{"outputs":outputs()}}});
+    let normalized = normalize(&config).unwrap();
+    let sql = normalized["python"]["sql"].as_object().unwrap();
+    assert_eq!(
+        sql.keys().collect::<Vec<_>>(),
+        ["outputs", "openTelemetry", "rootNamespace"]
     );
 }
 

@@ -8,8 +8,8 @@ repository = "https://github.com/Smithplates/Smithplates"
 include = ["src/", "models/"]
 
 [dependencies]
-smithplates-sql-traits = { git = "https://github.com/Smithplates/smithplates-sql-core.git", rev = "c98c3281e28f920472e679ca20575b724018fb11" }
-smithplates-http-traits = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "b3f93de1a491312a57846b48afcbee4d289b7475" }
+smithplates-sql-traits = { git = "https://github.com/Smithplates/smithplates-sql-core.git", rev = "837eb8e6a382e4b464ecb3a13e0bafe044cca47a" }
+smithplates-http-traits = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "e69775d504fef45277ea3a6218e4fd7203d1d27c" }
 serde_json = "1"
 
 [dev-dependencies]

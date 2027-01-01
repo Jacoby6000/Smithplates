@@ -81,6 +81,9 @@ Each of the five language generators exposes a Rust library and a
 The aggregate links the libraries, not the executables. Feature cores
 depend on codegen core, not on a renderer or the aggregate. Don't add a
 dependency from SQL Python to HTTP Python for shared names or helpers.
+SQL Python owns the `smithplates-sql-python-settings` Rust crate. The Java
+executable uses it to report invalid fields in shared settings before it
+requires one `java.sql` target. This adds no Python renderer or runtime to Java.
 
 HTTP and SQL feature cores own the canonical trait model bytes and their
 model-only packages. Standalone provider release packages depend only on those
@@ -110,11 +113,9 @@ directories, then compare mirror, package and distribution inventory/manifest
 names, order, sizes and SHA-256 digests. They reject missing, duplicate,
 extra, renamed, altered or tampered copies and mismatched package metadata;
 `check_mirrors` in [package.py](../../scripts/distribution/package.py)
-continues to compare provider source trees. Aggregate bundled pin/mirror
-cutover remains #278; rollback restores matching feature-core revisions,
-aggregate manifests/lockfile, mirrors, distribution assets and provider
-prerequisites together; never mix package versions or move feature models into
-`smithplates-codegen-core`.
+continues to compare provider source trees, including provider-owned telemetry
+resources. For rollback, [revert the full integration](rust-distribution.md#update-provider-pins)
+and restore matching distribution assets and provider prerequisites.
 
 ### Invocation
 

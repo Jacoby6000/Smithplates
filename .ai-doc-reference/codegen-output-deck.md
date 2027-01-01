@@ -38,8 +38,9 @@ decoding.
 - Per HTTP output entry, the first bundled side (server before client)
   also loads `http/models`, except for Rust bindings and ureq.
   A filesystem side does not consume this slot.
-  Next comes `additionalTemplatesDirectory`, then the [Python telemetry
-  deck](../templates/python/src/telemetry/outputs.json) when active.
+  Next comes `additionalTemplatesDirectory`, then the active provider
+  telemetry deck ([HTTP](../templates/python/src/http/telemetry/outputs.json)
+  or [SQL](../templates/python/src/db/telemetry/outputs.json)).
   Model and additional decks use the main deck's keys and skip missing
   variants. A main deck with variants must define each requested key.
 - SQL migration DDL and the default Python DB deck's standalone string and

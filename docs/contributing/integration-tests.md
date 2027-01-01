@@ -77,8 +77,9 @@ Put ordinary runtime tests beside a fixture's `smithy-build.json`. Use
 runner moves those tests beside the regular tests after staging output.
 
 For instrumentation alone, run `./language-test-harnesses/python-otel/run-tests.sh`
-with the Python and example build tools. Check that [telemetry helpers](../../templates/python/src/telemetry/)
-stay byte-identical across enabled targets. Pass signal flags at call sites,
+with the Python and example build tools. Check that provider telemetry helpers
+stay byte-identical across enabled targets and match both mirrors
+([HTTP](../../templates/python/src/http/telemetry/) and [SQL](../../templates/python/src/db/telemetry/)). Pass signal flags at call sites,
 not in shared helpers. The harness generates its own variants for
 API-only use, both signals, HTTPX2, metrics only and traces only. The
 [strict mypy test](../../language-test-harnesses/python-otel/tests/test_client_mypy.py)

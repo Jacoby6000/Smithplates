@@ -4,8 +4,8 @@ Edit IDLs and supplemental checks in the owning feature repository:
 
 | Owner | Files in `smithplates_traits::MODELS` order |
 | --- | --- |
-| [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits) | `smithplates.codegen.http.client-bindings.smithy`, `smithplates.codegen.http.model-policies.smithy`, `smithplates.codegen.http.smithy` |
-| [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.service.smithy`, `smithplates.codegen.sql.smithy` |
+| [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits) | `smithplates.codegen.http.smithy`, `smithplates.codegen.http.model-policies.smithy`, `smithplates.codegen.http.client-bindings.smithy` |
+| [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.smithy`, `smithplates.codegen.sql.service.smithy` |
 
 The [aggregate adapter](../../rust/traits/src/lib.rs) combines those imports
 and checks in the same order as the feature trait crate slices: the three
@@ -16,8 +16,8 @@ assert the slice order, embedded bytes, version alignment and identical
 HTTP/SQL validation results and diagnostics. Feature cores own the canonical
 model bytes and model packages; the aggregate owns the adapter and the
 [checked `rust/traits/models` mirrors](../../rust/traits/models/) used by Java
-assembly, fixtures and packaging. Distribution inventory and manifest model
-order follows the feature-core package order (HTTP three then SQL two).
+assembly, fixtures and packaging. The distribution inventory and manifest
+list HTTP before SQL and sort filenames alphabetically within each package.
 Import the five files **once** before assembling an application model so
 supporting shapes such as `DerivedStruct` resolve. No Smithplates JAR or JVM
 trait provider is needed.

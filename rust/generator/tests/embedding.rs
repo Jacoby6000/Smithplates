@@ -202,6 +202,128 @@ fn sql_and_http_model() -> Value {
 }
 
 #[test]
+fn aggregate_strategy_constructors_keep_their_signatures() {
+    use smithplates::{Strategy, strategy};
+
+    let root = Path::new(".");
+    let plain: strategy::Strategy =
+        Strategy::configured("python", &config()["python"], root).unwrap();
+    assert_eq!(plain.file("__path__"), "__path__.py");
+    let mut input = model();
+    input["shapes"]["sample#__path__"] = json!({"type":"structure"});
+    let checked: Strategy = strategy::Strategy::python_http(&input).unwrap();
+    assert_eq!(checked.file("__path__"), "model__path__.py");
+    let base = strategy::base_config("python/base_config.json").unwrap();
+    let parsed: Strategy = serde_json::from_slice(base).unwrap();
+    assert_eq!(parsed.file("Item"), plain.file("Item"));
+    let member: fn(&Strategy, &str) -> String = Strategy::member;
+    assert_eq!(member(&parsed, "Item"), plain.member("Item"));
+    let prefix: String = parsed.comment_prefix;
+    assert_eq!(prefix, plain.comment_prefix);
+    let from_json = Strategy::from_json(std::str::from_utf8(base).unwrap()).unwrap();
+    assert_eq!(
+        from_json.member("Item"),
+        Strategy::new("python").unwrap().member("Item")
+    );
+}
+
+#[test]
+fn aggregate_view_borrows_the_public_strategy() {
+    use smithplates::{Strategy, View};
+
+    let input = model();
+    let settings = config();
+    let strategy = Strategy::new("python").unwrap();
+    let view = View {
+        model: &input,
+        language: "python",
+        settings: &settings["python"],
+        output: &settings["python"]["http"]["outputs"][0],
+        service: "sample#Inventory",
+        operations: &[],
+        models: &[],
+        subject: None,
+        tag: None,
+        role: "server",
+        variant: "fastapi",
+        template: "example.txt",
+        id: "example",
+        package: "sample",
+        strategy: &strategy,
+        root: Path::new("."),
+    };
+    let borrowed: &Strategy = view.strategy;
+    assert!(std::ptr::eq(borrowed, &strategy));
+    assert_eq!(view.shape(view.service)["type"], "service");
+}
+
+#[test]
+fn telemetry_decks_share_one_helper_and_reject_conflicting_content() {
+    use smithplates::providers::Composition;
+
+    let input = sql_and_http_model();
+    let outputs = json!([{"sourceOutputDir":"src","testOutputDir":"tests"}]);
+    let mut settings = json!({"python":{
+        "openTelemetry":{"enabled":true},
+        "sql":{"outputs":outputs,"sqlite":{"enable":true,"migrationLocation":"db"}},
+        "http":{"client":{},"outputs":outputs}
+    }});
+    let root = Path::new(".");
+    let combined = generate(&input, &settings, root).unwrap();
+    let helper = Path::new("src/smithplates/codegen/_otel.py");
+    for (feature, name) in [("http", "_otel_http.py"), ("sql", "_otel_db.py")] {
+        let single = json!({"python":{
+            "openTelemetry":{"enabled":true}, (feature):settings["python"][feature]
+        }});
+        let output = generate(&input, &single, root).unwrap();
+        assert_eq!(output.artifacts[helper], combined.artifacts[helper]);
+        let path = helper.with_file_name(name);
+        assert_eq!(output.artifacts[&path], combined.artifacts[&path]);
+    }
+    settings["providers"] = json!({"extra":{"output":"src","settings":{}}});
+    let composition = Composition::new(&settings, root).unwrap();
+    let merge = |bytes: &[u8]| {
+        composition.generate(&input, |_| {
+            Ok(vec![(
+                "smithplates/codegen/_otel.py".into(),
+                bytes.to_vec(),
+            )])
+        })
+    };
+    assert_eq!(merge(&combined.artifacts[helper]).unwrap(), combined);
+    assert_eq!(
+        merge(b"changed").unwrap_err(),
+        "generation: path collision: src/smithplates/codegen/_otel.py has different content"
+    );
+}
+
+#[test]
+fn explicit_telemetry_classpath_resolves_during_inspection_and_generation() {
+    let settings = json!({"python":{"http":{
+        "client":{"httpLibrary":"httpx2","additionalTemplatesDirectory":"classpath:python/src/telemetry"},
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}});
+    let generator = smithplates::Generator::new(&settings, ".").unwrap();
+    let input = model();
+    let generated = generator.generate(&input).unwrap();
+    let path = "src/shared/item.py";
+    assert!(generated.artifacts.contains_key(Path::new(path)));
+    assert!(
+        !generator
+            .inspect(&input, path)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let helper = Path::new("src/smithplates/codegen/_otel.py");
+    assert_eq!(
+        generated.artifacts[helper],
+        include_bytes!("../../../templates/python/src/http/telemetry/_otel.py")
+    );
+}
+
+#[test]
 fn python_http_escapes_path_modules_with_a_model_package_override() {
     let mut input = sql_and_http_model();
     input["shapes"]["sample#__path__"] = json!({"type":"enum","members":{
@@ -329,6 +451,22 @@ fn sql_can_append_the_shared_rust_runtime_with_or_without_a_dialect() {
     }
     settings["rust"]["sql"]["sqlite"] = json!({"enable":true,"migrationLocation":"db"});
     assert_eq!(run(&settings), expected);
+}
+
+#[test]
+fn rust_client_deck_checks_sql_selection_before_expansion() {
+    let mut input = sql_and_http_model();
+    input["shapes"]["sample#Other"] = input["shapes"]["sample#Inventory"].clone();
+    let config = json!({"rust":{"sql":{
+        "templateDirectory":"classpath:rust/src/http/client",
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}});
+    assert_eq!(
+        generate(&input, &config, Path::new("."))
+            .unwrap_err()
+            .message,
+        "bundled Rust client requires exactly one selected service per output"
+    );
 }
 
 #[test]
@@ -713,6 +851,54 @@ fn sql_deck_respects_http_namespace_packages() {
             );
         }
     }
+}
+
+#[test]
+fn mixed_case_sql_replacement_keeps_the_shared_namespace() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    deck(
+        root,
+        json!([{
+            "id":"report", "artifactKind":"src", "template":"api.txt",
+            "outputPath":"{{rootNamespaceDir}}/report.txt", "binding":{"type":"service"}
+        }]),
+    );
+    fs::write(root.join("views/api.txt"), "{{ service.name }}").unwrap();
+    fs::write(
+        root.join("views/base_config.json"),
+        smithplates::strategy::base_config("python/base_config.json").unwrap(),
+    )
+    .unwrap();
+    for language in ["Rust", "Python", "TypeScript"] {
+        let config = json!({(language):{"enableExternalTemplates":true,"sql":{
+            "templateDirectory":"views","outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+        }}});
+        let output = generate(&sql_and_http_model(), &config, root).unwrap();
+        assert_eq!(
+            output.artifacts[Path::new("src/generated/report.txt")],
+            b"Inventory"
+        );
+    }
+}
+
+#[test]
+fn sql_deck_cannot_override_bundled_java_entity_on_another_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut replacement = template();
+    replacement["overrides"] = "java.sql.entity".into();
+    deck(root, json!([replacement]));
+    fs::write(root.join("views/api.txt"), "replacement").unwrap();
+    let settings = json!({"python":{"enableExternalTemplates":true,"sql":{
+        "templateDirectory":"classpath:java/src/db","additionalTemplatesDirectory":"views",
+        "outputs":[{"sourceOutputDir":"src","testOutputDir":"tests"}]
+    }}});
+    let error = generate(&sql_and_http_model(), &settings, root).unwrap_err();
+    assert_eq!(
+        error.message,
+        "api: overriding java.sql.entity is unsupported; entity jobs require a table context"
+    );
 }
 
 #[test]

@@ -17,8 +17,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let model = serde_json::from_reader(io::stdin().lock())?;
-    let settings = serde_json::from_slice(&fs::read("settings.json")?)?;
-    let generation = smithplates::generate(&model, &settings, Path::new("/project"))?;
+    let settings: serde_json::Value = serde_json::from_slice(&fs::read("settings.json")?)?;
+    // Check borrowed and owned strategy access against the public source package.
+    let _: for<'a> fn(smithplates::View<'a>) -> &'a smithplates::Strategy = |view| view.strategy;
+    let strategy: smithplates::Strategy = smithplates::strategy::Strategy::python_http(&model)?;
+    let _: String = strategy.comment_prefix;
+    let root = Path::new("/project");
+    for (language, block) in settings.as_object().ok_or("expected language settings")? {
+        let _ = smithplates::Strategy::configured(language, block, root)?;
+    }
+    let generation = smithplates::generate(&model, &settings, root)?;
     for (relative, bytes) in generation.artifacts {
         let file = Path::new("/output").join(relative);
         fs::create_dir_all(file.parent().ok_or("missing artifact parent")?)?;

@@ -8,7 +8,7 @@ update its revision, lockfile and copies here together.
 | --- | --- |
 | `base_config.json` | Naming and type mappings |
 | `src/**/outputs.json` | Artifact IDs, bindings, selection and destination paths. Bundled `.ssp` names are dispatch keys, not Scala templates to edit. |
-| Helper files under `src/` | Resources copied verbatim, such as the [Python telemetry helpers](python/src/telemetry/) |
+| Helper files under `src/` | Resources copied verbatim, such as the [HTTP Python telemetry](python/src/http/telemetry/) and [SQL Python telemetry](python/src/db/telemetry/) helpers |
 | `tests/<fixture>/` | Smithy inputs, generator settings, expected files and, where present, executable checks |
 
 The [aggregate tests](../rust/generator/src/planner.rs) check the resources

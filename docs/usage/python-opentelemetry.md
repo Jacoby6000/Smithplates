@@ -42,9 +42,11 @@ off both signals disables instrumentation for that target.
 
 3. [Regenerate](rust-run.md) into clean output directories. Package the
    new call sites and the `_otel*.py` helpers under `smithplates/codegen/`
-   together. With [split HTTP output](http-plugin.md#split-http-output),
-   include the runtime distribution. Your handlers, verifiers and
-   repository methods need no extra telemetry arguments.
+   together. The HTTP and SQL providers own their telemetry decks; shared
+   `_otel.py` bytes are identical, so identical generated paths combine once.
+   With [split HTTP output](http-plugin.md#split-http-output), include the
+   runtime distribution. Your handlers, verifiers and repository methods need
+   no extra telemetry arguments.
 4. Add `opentelemetry-api>=1.30,<2` to the application's normal
    [HTTP](support.md#http-bindings-and-runtime-requirements) or
    [SQL](sql-plugin.md) dependencies. For Python WebSocket clients use

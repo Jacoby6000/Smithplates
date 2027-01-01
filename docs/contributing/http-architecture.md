@@ -88,7 +88,7 @@ mapping per model for typed and dynamic parsing. Client response keys use
 the Smithy name, except a model named `__empty__` uses its full ID so it
 cannot collide with an empty success.
 
-[`Strategy::python_http`](https://github.com/Smithplates/smithplates-codegen-core/blob/main/src/strategy.rs) reserves
+The Python provider's [`python_strategy`](https://github.com/Smithplates/smithplates-http-python/blob/main/src/lib.rs) reserves
 classes and modules across the projection **before** filtering services.
 Use `class` for model annotations and imports, `base_class` for non-models
 and `file` for both filenames and imports. Test `__name__`, `__file__` and

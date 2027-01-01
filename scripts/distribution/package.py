@@ -62,7 +62,15 @@ def check_resources(files: dict[str, bytes], language: str) -> None:
     root = PurePosixPath("generator/resources") / language / "src"
     directories = ["db"] if language == "java" else ["http/client", "http/models"]
     if language == "python":
-        directories.extend(["http/server", "db", "db/migrations", "telemetry"])
+        directories.extend(
+            [
+                "http/server",
+                "http/telemetry",
+                "db",
+                "db/migrations",
+                "db/telemetry",
+            ]
+        )
     decks = [root / directory / "outputs.json" for directory in directories]
     if language == "rust":
         decks.append(root / "http/client/get.json")
@@ -209,7 +217,12 @@ def check_mirrors(packages: list[dict], workspace: Path) -> None:
 
     core = roots["smithplates-codegen-core"]
     resources = inventory(core / "config", ASSET_SUFFIXES)
-    resources.update(inventory(core / "resources", ASSET_SUFFIXES))
+    # Language decks, helpers and telemetry belong to their provider crates.
+    misplaced = inventory(core / "resources", ASSET_SUFFIXES)
+    if misplaced:
+        raise ValueError(
+            f"provider resource belongs in its language provider: smithplates-codegen-core/resources/{sorted(misplaced)[0]}"
+        )
     pages = {}
     for name in ("http-python", "http-rust", "http-typescript", "jpa-java", "sql-python"):
         provider = roots[f"smithplates-{name}"]
