@@ -56,9 +56,9 @@ combined policy. Pass the same `Capabilities::for_backend::<B>()` value to
 `Schema::extract_with_capabilities` and `Schema::render`. Rendering passes
 it to `deck::compose`; supply it there too if you compose decks directly.
 
-With Python capabilities, migration baseline errors retain
-`python.sql.migrationDiff`. `Schema::extract` uses generic defaults and
-reports `sql.migrationDiff`.
+If loading a migration baseline or extracting its schema fails, Python
+capabilities preserve the `python.sql.migrationDiff` prefix. The generic
+`Schema::extract` reports `sql.migrationDiff` for those failures.
 
 ## Publication
 

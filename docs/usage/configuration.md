@@ -410,7 +410,10 @@ renderers. Consumer `.askama`, `.j2` and `.txt` sources use the
 For `"additionalTemplatesDirectory": "classpath:python/src/telemetry"`,
 the aggregate `smithplates` preserves the legacy deck with both HTTP and
 SQL variants. The standalone Python HTTP and SQL generators each supply
-their own helpers at this path.
+their own helpers at this path. Appending this deck to a default target
+copies only `_otel.py`. For Python instrumentation, use
+[`openTelemetry`](#python-opentelemetry) alone. Appending the deck to an
+instrumented target duplicates the `python.telemetry.core` output ID.
 
 Standalone Rust HTTP, TypeScript HTTP and Java JPA no longer fall back to
 Python resources. If you use this path with one of those targets, run
