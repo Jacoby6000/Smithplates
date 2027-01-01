@@ -200,8 +200,8 @@ step, not just the presence of archives left by earlier runs:
    including hashes and inventory sizes. Both builds must produce identical
    manifests. The [draft v1 schemas](../../scripts/distribution/schemas/v1/)
    omit upstream `$id` lines; local file URIs resolve references offline.
-   The snapshots use `af5abb5b8b98462e424e75a1e272607395e78afe` as their
-   base and include the optional `plugins[].docsDir` declaration.
+   Update both snapshots and their pin `a30ab84d413c9a1fea4f88b0a8da13874d956bbf`
+   together.
 2. The installation test imports all five declared IDLs into Java Smithy,
    checks one shape from each, then uses the declared arguments in an empty
    output directory under Bubblewrap. Compare the standalone results with

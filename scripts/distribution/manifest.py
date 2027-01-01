@@ -19,7 +19,7 @@ SCHEMAS = Path(__file__).resolve().parent / "schemas/v1"
 
 @cache
 def validator() -> Draft202012Validator:
-    # Draft v1 based on af5abb5b8b98462e424e75a1e272607395e78afe, with docsDir and local IDs.
+    # Registry v1 at a30ab84d413c9a1fea4f88b0a8da13874d956bbf, with local schema IDs.
     def schema(name):
         path = SCHEMAS / name
         document = assets.read_json(path) | {"$id": path.as_uri()}
