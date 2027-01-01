@@ -629,6 +629,30 @@ class ModelMirrorParityTests(unittest.TestCase):
             ):
                 fixture.verify_packages_against_mirror(http, sql, version=VERSION)
 
+    def test_rejects_symlinked_package_assets_inventory_and_manifest(self):
+        targets = (
+            ("asset", fixture.FEATURES["http"]["models"][0]),
+            ("inventory", fixture.INVENTORY),
+            ("manifest", fixture.MANIFEST),
+        )
+        for label, name in targets:
+            http, sql = self.fresh_packages(f"pkg-symlink-{label}")
+            path = http / name
+            external = self.root / f"symlink-target-{label}"
+            external.write_bytes(path.read_bytes())
+            path.unlink()
+            path.symlink_to(external)
+            with self.subTest(label=label, check="package"), self.assertRaisesRegex(
+                ValueError, "regular package file"
+            ):
+                fixture.verify_package(http, "http", version=VERSION)
+            with self.subTest(label=label, check="parity"), self.assertRaisesRegex(
+                ValueError, "regular package file"
+            ):
+                fixture.verify_packages_against_mirror(
+                    http, sql, version=VERSION
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

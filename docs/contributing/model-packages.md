@@ -10,8 +10,8 @@ and must remain free of HTTP and SQL `.smithy` files.
 
 Dependency order is codegen core, feature core/trait crates, model-only
 package, then standalone providers (#273) and aggregate mirrors (#272).
-Keep HTTP and SQL package versions aligned; aggregate mirror and provider
-prerequisite cutover remains #272/#273/#278, not part of this fixture change.
+Keep HTTP and SQL package versions aligned; standalone provider prerequisite
+cutover remains #273/#278.
 
 ## Local package fixture
 

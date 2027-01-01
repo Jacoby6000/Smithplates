@@ -4,8 +4,8 @@ Edit IDLs and supplemental checks in the owning feature repository:
 
 | Owner | Files in `smithplates_traits::MODELS` order |
 | --- | --- |
-| [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits) | `smithplates.codegen.http.smithy`, `smithplates.codegen.http.model-policies.smithy`, `smithplates.codegen.http.client-bindings.smithy` |
-| [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.smithy`, `smithplates.codegen.sql.service.smithy` |
+| [HTTP traits](https://github.com/Smithplates/smithplates-http-core/tree/main/traits) | `smithplates.codegen.http.client-bindings.smithy`, `smithplates.codegen.http.model-policies.smithy`, `smithplates.codegen.http.smithy` |
+| [SQL traits](https://github.com/Smithplates/smithplates-sql-core/tree/main/traits) | `smithplates.codegen.sql.service.smithy`, `smithplates.codegen.sql.smithy` |
 
 The [aggregate adapter](../../rust/traits/src/lib.rs) combines those imports
 and checks in the same order as the feature trait crate slices: the three
