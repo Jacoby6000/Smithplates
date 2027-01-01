@@ -1,14 +1,13 @@
-# HTTP plugin
+# Generate HTTP routes and clients
 
-Define the wire contract in Smithy, generate the server or clients you
-need, then implement your application **outside** the output tree.
-For a first build, follow the [HTTP quickstart](../tutorials/http.md).
-This guide uses its `WidgetApi` to connect FastAPI to a generated Python
-client. For other clients, see [TypeScript Fetch or axios](typescript.md)
-or [Rust clients and request bindings](rust-http-client.md).
+To call `GET /health` without running a server, start in the
+[HTTP quickstart](../tutorials/http.md) project with its virtual environment
+active. [Generate both Python clients](#configuration), [wire FastAPI](#application-wiring)
+and [run the async client](#generated-client-output). Expect `ok`.
 
 | If you already have a service… | Start here |
 | --- | --- |
+| Select a client | [Python HTTPX or HTTPX2](#generated-client-output) · [TypeScript Fetch or axios](typescript.md) · [Rust reqwest, bindings or ureq](rust-http-client.md) |
 | Change what goes on the wire | [Path, query, headers and body](#bind-path-query-headers-and-body) · [Python validation](#python-request-validation) |
 | Protect an endpoint | [Authentication](#authentication) · [Signed requests](http/authentication.md#signed-request-payloads) |
 | Transfer files or model errors | [Binary and streaming payloads](http/payloads.md#binary-and-streaming-payloads) · [Problem details](http/payloads.md#problem-details) |
@@ -38,26 +37,25 @@ The **first** tag selects the route group, Python protocol and client
 module. Other tags don't create extra routes. Choose groups you can
 implement together.
 
-For the examples below, use the [complete `model/api.smithy`](../tutorials/http.md#author-an-http-model)
-without adding other operations. Its `HealthCheck` operation binds
-`GET /health` to `@tags(["system"])`. That gives you
+In the [WidgetApi model](../tutorials/http.md#author-an-http-model),
+`HealthCheck` binds `GET /health` to `@tags(["system"])`. That gives you
 `apis/system_api_base.py` on the server and `client/system_client.py` on
 the async Python client. The method is `health_check()` in Python and
 `healthCheck()` in TypeScript.
 
 ## Configuration
 
-Check the [runtime requirements](support.md#http-bindings-and-runtime-requirements).
-For a FastAPI server and both Python REST modes, save this as `settings.json`.
-Omit `server` or `client` if you need only one side. See
-[HTTP settings](configuration.md#http-settings) for defaults and overrides.
+For a FastAPI server and both sync and async HTTPX clients, replace
+`settings.json` in the tutorial project. Omit `server` or `client` to
+disable that side. See [HTTP settings](configuration.md#http-settings)
+for defaults and [runtime requirements](support.md#http-bindings-and-runtime-requirements).
 
 ```json
 {
   "python": {
     "http": {
-      "server": { "webFramework": "fastapi" },
-      "client": { "httpLibrary": "httpx", "mode": "both" },
+      "server": {},
+      "client": { "mode": "both" },
       "outputs": [
         { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
       ]
@@ -66,10 +64,16 @@ Omit `server` or `client` if you need only one side. See
 }
 ```
 
-[Run the generator](rust-run.md) into a clean directory. Resolve paths
-relative to `--output` or the Smithy alias directory, normally
-`build/smithy/source/smithplates/` for `run::smithplates`. Put the
-generated **`src/`**, not `src/generated/`, on the Python import path.
+Run beside `smithy-build.json`. Use a new `http/` directory to avoid stale
+files:
+
+```sh
+smithy build --projection source --plugin smithplates --output http
+ls http/source/smithplates/src/generated/example/api/widget_api/client/
+```
+
+Expect `system_client.py` and `system_sync_client.py`. Continue with
+[application wiring](#application-wiring) for the unchanged `WidgetApi` model.
 
 ### Output entries
 
@@ -110,7 +114,7 @@ first, then labels in URI order, then queries to avoid an ordering warning.
 Bundled targets reject `@httpQueryParams`, `@httpPrefixHeaders` and
 `@httpResponseCode`. Custom filesystem decks can still use these traits.
 
-**Fragment — separate example.** Add `UpdateShelf` to a service's
+**Smithy fragment for a separate service.** Add `UpdateShelf` to its
 operations and define these shapes:
 
 ```smithy
@@ -161,8 +165,8 @@ underscores as needed.
 
 ## Application wiring
 
-For `WidgetApi`, open `src/generated/example/api/widget_api/`. The shared
-`health_check_output.py` model lives one level above it. To check which
+Under `http/source/smithplates/`, open `src/generated/example/api/widget_api/`.
+The shared `health_check_output.py` model lives one level above it. To check which
 status, headers and body a result produces, read `operation_bindings.py`
 and `api_response.py` in the service directory.
 
@@ -181,25 +185,10 @@ and `api_response.py` in the service directory.
 with a sanitized 500 response. `DefaultFallbackApiExceptionHandler` in
 `api_exception_handler.py` includes traceback text in unexpected-error details.
 
-For a local check using FastAPI's own handlers, save `app.py` outside
-`src/generated/`:
-
-```python
-from fastapi import FastAPI
-from generated.example.api.health_check_output import HealthCheckOutput
-from generated.example.api.widget_api.apis.system_api_base import SystemApiServiceProtocol
-from generated.example.api.widget_api.app_factory import configure_services
-from generated.example.api.widget_api.app_services import ApiServices
-
-
-class SystemApi(SystemApiServiceProtocol):
-    async def health_check(self) -> HealthCheckOutput:
-        return HealthCheckOutput(status="ok")
-
-
-app = FastAPI()
-configure_services(app, ApiServices(system_api=SystemApi()))
-```
+For the local check, copy the [tutorial's `check_http.py`](../tutorials/http.md#minimal-http-wiring-python)
+to `app.py` beside `smithy-build.json`. Keep the imports, `SystemApi`, `app`
+and `configure_services(...)`. Remove the `with TestClient(app)` block so
+importing `app` doesn't send a request.
 
 For files, custom statuses or partial servers, see
 [FastAPI routing](python-fastapi-routing.md). Register
@@ -224,8 +213,7 @@ package, not the model namespace. Open and close your own transport.
 | Async | `client_registry.create_api_clients` | `system_client.py` | `AsyncClient` |
 | Sync | `sync_client_registry.create_sync_api_clients` | `system_sync_client.py` | `Client` |
 
-With the generated `src/` on your import path, save `check_client.py`
-beside `app.py` and run `python check_client.py`:
+Save `check_client.py` beside [the local `app.py`](#application-wiring):
 
 ```python
 import asyncio
@@ -246,6 +234,12 @@ async def check() -> None:
 asyncio.run(check())
 ```
 
+Run with the parent of `generated/` on the import path:
+
+```sh
+PYTHONPATH=http/source/smithplates/src python check_client.py
+```
+
 Expect `ok`. The server sends HTTP 200 with `{"status":"ok"}`. The client
 returns `HealthCheckOutput`, not a raw response. If the generated modules
 are missing, see [troubleshooting](troubleshooting.md).
@@ -260,13 +254,14 @@ to typed values. **Modeled errors can be return values.** Check the
 [response and exception rules](python-client-bindings.md#handle-errors-at-the-call-site)
 before using a result.
 
-### TypeScript / fetch or axios
+### TypeScript Fetch or axios
 
 [Call the same route from TypeScript](typescript.md). Pass a custom Fetch
 implementation or axios instance as the second argument to `createApiClients`.
 The Fetch client binds native fetch to `globalThis` so `window.fetch` works
 in Firefox. A pre-bound function keeps its receiver. Treat empty success
-as `void`. For modeled errors, check [how each transport handles statuses](typescript.md#handle-errors-and-authentication).
+as `void`. For modeled errors, check [how each transport handles statuses](typescript.md#handle-response-errors).
+Use [Fetch for authenticated REST calls](typescript.md#authenticate-a-fetch-request).
 
 ## Python request validation
 
@@ -369,21 +364,13 @@ An override keeps the original target even through a chain of overrides.
 
 ## Python model imports
 
-When [migrating](rust-migration.md), [regenerate](regeneration.md) models,
-runtime, servers and clients together in a clean tree. Don't overlay old
-files: importing a stale `__path__.py` replaces the package search path
-and can break later submodule imports.
+[Regenerate](regeneration.md) models, runtime, servers and clients together
+in a clean tree. A stale `__path__.py` can replace the package search path
+and break submodule imports.
 
-Update direct imports for these Smithy shapes. For namespace `sample`
-and the default import root:
-
-| Shape | Previous module and class | New module and class |
-| --- | --- | --- |
-| `sample#__path__` | `__path__.__path__` | `model__path__.__path__` |
-| `sample#__name__` | `__name__.__name__` | `__name__.Model__name__` |
-| `sample#__file__` | `__file__.__file__` | `__file__.Model__file__` |
-
-**Fragment — application imports** when no generated names collide:
+For shapes `sample#__path__`, `sample#__name__` and `sample#__file__`,
+Smithplates avoids Python module attributes. **Application imports** with
+the default root and no name collisions:
 
 ```python
 from generated.sample.model__path__ import __path__ as PathModel

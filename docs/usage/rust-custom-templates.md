@@ -1,8 +1,5 @@
 # Template language reference
 
-<a id="custom-templates-for-the-rust-generator"></a>
-<a id="write-type-checked-templates"></a>
-
 The [output deck](template-reference.md#bindings) selects the typed data
 available to a template. [Inspect a planned file](rust-inspect.md) to see
 its values. For a first example, start with [Custom templates](custom-templates.md).
@@ -120,7 +117,7 @@ for the complete JSON representation, including nested objects and numbers.
 To read part of the value, unpack each optional result: `.get(key)`,
 `.as_str()`, `.as_bool()` or `.as_array()` (a list of nodes).
 
-**Fragment:** Inside the [HTTP module's](custom-templates.md#add-a-file)
+**Fragment:** Inside the [HTTP module's](custom-templates.md#http-variant-add-a-python-module)
 `for op in operations` loop, print the HTTP method as a Python comment
 if present:
 

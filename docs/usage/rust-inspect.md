@@ -1,4 +1,4 @@
-# Inspect and port a template
+# Inspect template values before rendering
 
 Use `--inspect` to find the variables available to one generated file.
 The [prebuilt CLI preview](rust-install.md) plans the files and prints
@@ -6,15 +6,15 @@ the matching [view](rust-custom-templates.md#variables-and-fields) as JSON.
 It skips template evaluation and writes no generated files. You can inspect
 a view even when an expression in the template fails to type-check.
 
-Porting a Scala `.ssp` file? [Try a structure override](#try-a-structure-override)
-in a separate directory. That example includes its own model and settings.
+To try this without an existing project model, [override a structure](#try-a-structure-override)
+in a separate directory.
 
 ## Inspect a file from your project
 
 Start beside `smithy-build.json` after adding the
 [SQL README](custom-templates.md#tutorial-append-a-custom-artifact)
-or [HTTP operation list](custom-templates.md#add-a-file).
-Use Java Smithy 1.71.0 to assemble the tutorial sources and traits:
+or [HTTP operation list](custom-templates.md#http-variant-add-a-python-module).
+Use Java Smithy to assemble the tutorial sources and traits:
 
 ```sh
 smithy ast --no-config traits/*.smithy model > model.json
@@ -76,15 +76,13 @@ for page-specific fields.
 
 ## Try a structure override
 
-Port a [Scala 0.12.1 SSP template](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/custom_structure.ssp)
-for a [Ping response](../../templates/python/tests/http-additional-templates-override/smithy/).
-The [override](template-reference.md#overrides) replaces the generated
-Python class with comments showing its field types. Don't use this output
-in your application.
+For a `Ping` response, [replace the generated Python class](template-reference.md#overrides)
+with comments showing its field types. Don't use this output in your
+application.
 
-Use Java Smithy 1.71.0 and a project with `tools/smithplates` and `traits/`
-from [installation](rust-install.md). From the project root, create a
-directory and stay there for the rest of the exercise:
+Use [Java Smithy](getting-started.md#check-prerequisites) and the
+[installed CLI and traits](rust-install.md). From the project root,
+create a directory and stay there for the rest of the exercise:
 
 ```sh
 mkdir inspect-demo
@@ -147,11 +145,10 @@ Save `settings.json` inside `inspect-demo`:
 }
 ```
 
-### Keep the binding and change the source
+### Select structures in the output deck
 
-Save `views/outputs.json`. Keep the [old deck's](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/modules/smithplates-plugin/src/test/resources/additional-templates/python/src/http/server-override/outputs.json)
-ID, override target, path and binding. Change the source extension from
-`.ssp` to `.askama`.
+Save `views/outputs.json`. `overrides` names the bundled output to replace.
+The `model` binding selects one structure per file.
 
 ```json
 {
@@ -188,10 +185,9 @@ Expect `types.model` to be `Model` and `values.model.id` to be
 with `ty` equal to `str` and `optional` equal to `false`. This binding
 selects one structure at a time, so the template can use `model` directly.
 
-### Replace the Scala expression and render
+### Render the inspected fields
 
-Replace `ctx.conventions.className(ctx.subject.id)` with
-`class(model.name)`. Move the field line to an include. The loop makes
+Use `class(model.name)` to print the generated class name. The loop makes
 `field` available inside `field.txt`.
 
 ```sh
@@ -235,8 +231,8 @@ echo '{% if false %}{{ field.missing }}{% endif %}' > views/field.txt
 render
 ```
 
-Expect a nonzero exit. Find `field.txt:1:` and the unknown field in
-stderr, then the include site in `custom_structure.askama`. Smithplates
+Expect a nonzero exit. Look for ``field.txt:1:24: no field `missing` on Field``
+in stderr, then the include site in `custom_structure.askama`. Smithplates
 [checks inactive branches](rust-custom-templates.md#diagnosing-errors).
 The previous output remains on disk. Check the command's exit status
 before using it.

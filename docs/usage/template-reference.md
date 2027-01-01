@@ -104,9 +104,9 @@ set [`overrides`](#overrides). Choose one set of remaining keys:
 
 Source paths start in the deck directory. External `.askama`, `.j2` and
 `.txt` templates use the [checked language](rust-custom-templates.md#expressions-and-control-flow).
-Bundled `.ssp` names identify built-in renderers; external `.ssp` templates
-require [migration](rust-inspect.md#try-a-structure-override). Other
-extensions copy verbatim.
+Bundled `.ssp` names identify built-in renderers, not external template
+sources. For an [external override](rust-inspect.md#try-a-structure-override),
+use `.askama`, `.j2` or `.txt`. Other supported extensions copy verbatim.
 
 **Fragment:** To copy `notice.txt` literally, including any `{{ ... }}`,
 put it beside `outputs.json` and add this object to `shared`:

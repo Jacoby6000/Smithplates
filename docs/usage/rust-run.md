@@ -1,4 +1,4 @@
-# Run the Rust generator
+# Run the Smithplates CLI
 
 Use the same [installed CLI](rust-install.md) and settings in either build:
 
@@ -9,30 +9,10 @@ Use the same [installed CLI](rust-install.md) and settings in either build:
 
 The CLI reads **one Smithy 2.0 JSON model on stdin**. It doesn't read
 `.smithy` files, resolve Maven dependencies or run Smithy projections.
-For the old `0.12.1` Maven plugin, see [migration](rust-migration.md).
+Run these examples from the project root. Use a new `out/` directory:
+the CLI [doesn't remove obsolete files](#output-and-errors).
 
 ## Prepare the command and settings
-
-Run from the project root. Check that `./tools/smithplates --version`
-prints `smithplates 0.1.0` for this preview. If you're following the
-[tutorial](getting-started.md), keep its settings and commands instead.
-
-<details>
-<summary>Alternative: build the CLI from a source checkout</summary>
-
-This option requires a compiler and the [pinned Rust toolchain](../../rust/rust-toolchain.toml).
-From the Smithplates repository root:
-
-```sh
-cd rust
-cargo build --locked --release --bin smithplates
-```
-
-Copy `target/release/smithplates` to `tools/smithplates` in your project.
-Copy the five files from `traits/models/` in the same checkout's `rust/`
-directory to your project's `traits/`. Return to your project root.
-
-</details>
 
 For a TypeScript Fetch client, save this complete **`client.json`**.
 It selects the [tutorial's HTTP service](../tutorials/http.md#author-an-http-model).
@@ -53,18 +33,15 @@ For your own model, substitute the full ID of your `@httpService`.
 }
 ```
 
-This is the [generator settings object](configuration.md), not
-`smithy-build.json`. Don't wrap it in `plugins` or `smithplates`.
-Imports start with `generated/`. In your application, map `generated/*`
-to `src/generated/*` as in the [example tsconfig](../../example/typescript/tsconfig.json).
-Configure your bundler or runtime to resolve the same paths.
+Keep [settings](configuration.md) separate from `smithy-build.json`.
+After generation, [map `generated/*` in the compiler and runtime](typescript.md#resolve-generated-imports).
 
 ## Run with Java Smithy
 
-Use Java Smithy CLI `1.71.0`. Put your sources in `model/` and the five
-matching IDLs in `traits/`. Save this **`smithy-build.json`** next to
-`client.json`. When adapting an existing build, retain its other imports
-and dependencies.
+Use [Java Smithy](getting-started.md#check-prerequisites), your sources in
+`model/` and the [installed traits](rust-install.md) in `traits/`. Save this
+**`smithy-build.json`** next to `client.json`. Retain any other imports
+and dependencies your build needs.
 
 ```json
 {
@@ -89,8 +66,9 @@ launches the command in the alias's artifact directory. **Omit `--output`
 from the command array** so Smithy controls that directory. The CLI accepts
 both the default `sendPrelude: false` and `true`.
 
-Smithy 1.71.0 can report `0 artifacts` because the external command writes
-the files. Check the exit status and the registry path above.
+Smithy can report `0 artifacts` because the external command writes the
+files. Check the exit status and the registry path above. For
+`No files generated`, [correct the service ID](troubleshooting.md#no-files-generated).
 
 For two configurations, add another alias such as `run::server` with its
 own settings file. Omit `--plugin client` to run both in separate directories.
@@ -119,26 +97,12 @@ should print nothing. Use fresh destinations for this comparison.
 
 ## Run one generator
 
-The `smithplates` executable includes all five generators. Use it for
-mixed output, custom languages, `--openapi` or [installed providers](configuration.md#installed-providers).
-The aggregate doesn't launch the individual executables. Installing the
-aggregate CLI provides all five trait models; no standalone provider package
-or provider model prerequisite is needed for bundled targets.
+The `smithplates` executable includes all five generators. It doesn't
+launch the executables below. Use it for mixed output, custom languages,
+`--openapi` or [host-supplied provider results](configuration.md#installed-providers).
 
-For just one target, you can use the corresponding standalone provider
-executable from its repository or guarded release package instead. Keep the
-language key and only that feature in the settings file. Keep any
-language-level options that apply to it. Standalone HTTP providers require
-only `Smithplates/smithplates-http-core:v0.1.0` (`smithplates-http-models`
-0.1.0); `smithplates-sql-python` and `smithplates-jpa-java` require only
-`Smithplates/smithplates-sql-core:v0.1.0` (`smithplates-sql-models` 0.1.0).
-Import those model package IDLs in Java Smithy before projection. Standalone
-packages do not depend on or install `Smithplates/Smithplates` or the aggregate
-executable, and runtime libraries stay separate application prerequisites.
-Keep the provider version, model package version/tag and runtime pins aligned.
-To upgrade or roll back, replace the provider executable and matching model
-package together, regenerate into a fresh directory and compare; generate
-only through the guarded release workflow after approval.
+To run one executable independently, [install its matching model package](rust-install.md#standalone-provider-packages).
+Keep the language key and its options, but only the feature in this table.
 
 | Executable and source | Settings |
 | --- | --- |
@@ -162,11 +126,7 @@ across targets before writing.
 
 ## Output and errors
 
-- A relative `--settings` or template path starts at `SMITHY_ROOT_DIR`,
-  otherwise the working directory. An explicit relative `--output` always
-  starts at the working directory. Without `--output`, the CLI uses
-  `SMITHY_PLUGIN_DIR` (relative to the project root if not absolute), or
-  the working directory if unset. See [output paths](configuration.md#output-root).
+- Resolve settings and generated files against their [respective roots](configuration.md#output-root).
 - Use regular settings files and real directories. The CLI rejects
   symlinks along settings and output paths. On Linux, it holds directories
   open through `/proc/self/fd`. Generated paths must be relative, without `..`.
@@ -178,7 +138,8 @@ across targets before writing.
   the recovery directory.
 - Check the exit status before using any files. Errors and warnings go to
   stderr. Invalid JSON, bad settings, failed rendering, write errors and
-  an empty selection normally fail. A [migration diff](sql-plugin.md#forward-migrations)
+  [empty selections](troubleshooting.md#no-files-generated) normally fail.
+  A [migration diff](sql-plugin.md#forward-migrations)
   with no files and no warnings can succeed, for example after a documented
   drop of the last table.
 

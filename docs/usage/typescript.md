@@ -1,8 +1,8 @@
 # Call an HTTP service from TypeScript
 
-Generate a Fetch or axios client for `WidgetApi` and call `GET /health`.
-The check starts a local Node.js server on a free port and closes it after
-one request. You don't need a running application server or a Rust toolchain.
+Generate a client for `WidgetApi` and call `GET /health` against a local
+Node.js server. Choose **Fetch** for [authenticated REST requests](#authenticate-a-fetch-request).
+Both Fetch and axios support the anonymous check below.
 
 Use Node.js 22 or newer and npm. Start in the [HTTP tutorial](../tutorials/http.md)
 project root. If you only need TypeScript, follow the [CLI setup](getting-started.md),
@@ -11,15 +11,13 @@ to `model/api.smithy`.
 
 ## Choose a client and generate it
 
-Use this `settings.json` for Node's built-in Fetch. To keep generating
-Python too, add the `typescript` key alongside `python` instead of
-replacing the file.
+Save `settings.json` for Node's built-in Fetch. To keep generating Python
+too, [put both languages in the same file](configuration.md#http-only).
 
 ```json
 {
   "typescript": {
     "http": {
-      "rootNamespace": "generated",
       "client": { "httpLibrary": "fetch" },
       "outputs": [
         { "sourceOutputDir": "src/generated", "testOutputDir": "tests" }
@@ -29,8 +27,8 @@ replacing the file.
 }
 ```
 
-For axios, change `"fetch"` to `"axios"` before building. Choose Fetch if
-your service uses modeled authentication.
+For axios, change `"fetch"` to `"axios"` before building. Use a fresh
+output directory when switching clients to avoid stale modules.
 
 ```sh
 smithy build --projection source --plugin smithplates
@@ -120,7 +118,42 @@ Expect no type errors and `GET /health: ok`. If `generated/...` doesn't
 resolve, check the build path and run both commands from the directory
 containing `tsconfig.json`.
 
-## Handle errors and authentication
+## Authenticate a Fetch request
+
+In a copy of the example, add `@httpBearerAuth` just above `service WidgetApi`
+in `model/api.smithy`. Keep `@httpService`. Set `typescript.http.client.httpLibrary`
+to `"fetch"` and [regenerate](#choose-a-client-and-generate-it). The anonymous
+client has no credential argument. With axios, generation fails with
+`authenticated REST operation 'HealthCheck' is not supported by HTTP target 'axios'`.
+
+**Local test only:** replace the `const clients` line in `check.mts`:
+
+```typescript
+const clients = createApiClients(`http://127.0.0.1:${address.port}`, fetch, {
+  resolveAuth(schemeId) {
+    return schemeId === "smithy.api#httpBearerAuth"
+      ? { schemeId, value: "test-only" }
+      : undefined;
+  },
+});
+```
+
+In the server callback, insert this check before `res.writeHead(200, ...)`:
+
+```typescript
+assert.equal(req.headers.authorization, "Bearer test-only");
+```
+
+[Type-check and run](#send-a-typed-request) again. Expect `GET /health: ok`.
+The client adds `Bearer` itself. If the provider returns `undefined` for
+this required scheme, the call fails before sending.
+
+In your application, supply a token at runtime and use HTTPS. See
+[client credentials](http/authentication.md#supply-credentials-on-clients)
+for API keys and browser-managed cookies. TypeScript WebSockets support
+anonymous connections only.
+
+## Handle response errors
 
 In your app, pass the service base URL to `createApiClients`. Catch
 request failures around `await` and check the returned data: `status` is
@@ -136,11 +169,5 @@ For operations with modeled error bodies, the parser can **return** an
 error model. To let it handle those statuses with axios, pass an instance
 with a matching `validateStatus` as the second argument to `createApiClients`.
 
-Use Fetch for [modeled authentication](http/authentication.md). For bearer
-tokens or API keys, an authenticated client accepts
-`createApiClients(baseUrl, fetch, provider)`. Cookie auth relies on the
-browser. Authenticated axios operations and authenticated TypeScript
-WebSockets aren't supported.
-
-See the [HTTP plugin](http-plugin.md) for wire bindings and the
+See the [HTTP bindings](http-plugin.md#bind-path-query-headers-and-body) and the
 [TypeScript Petstore example](../../example/typescript/) for a larger client.

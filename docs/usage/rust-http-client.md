@@ -1,9 +1,8 @@
 # Rust HTTP clients and request bindings
 
-<a id="rust-async-http-clients"></a>
-
-Choose one `rust.http.client` object for your crate. Select **one service
-per output entry**. The generator doesn't create a Cargo project.
+Start with an existing crate and [Smithplates](rust-install.md).
+Select **one service per output entry**. Choose `rust.http.client`
+by the response the service sends:
 
 | Goal | `client` | What to include |
 | --- | --- | --- |
@@ -11,27 +10,24 @@ per output entry**. The generator doesn't create a Cargo project.
 | Build [GET requests](#get-payloads) for your own transport | `{"bindingsOnly": true}` | `bindings.rs` alone; standard library only |
 | Make [blocking GET calls](#blocking-ureq) | `{"httpLibrary": "ureq", "mode": "sync"}` | `mod.rs` with bindings, client and runtime |
 
-The catalog example below uses reqwest. The other two choices require a
-[narrower model](#get-payloads); switching the setting alone won't convert
-a general JSON service.
+An ordinary JSON `GET` such as the [tutorial's `HealthCheck`](../tutorials/http.md#author-an-http-model)
+needs **reqwest**. The other two choices require an unauthenticated GET
+with one required `Document` or `Blob` payload. [Check all GET limits](#get-payloads)
+before switching.
 
 ## Configuration
 
-1. Mark the service with `@httpService`. Include at least one represented
-   input, output or error model. The examples use
-   [`example#Catalog`](../../templates/rust/tests/http-json-client-api/smithy/smithy-files.smithy).
-2. Save the following as `settings.json` and [run Smithplates](rust-run.md).
-   Select **one service per output entry**. For another service, add an
-   entry with a different output directory. See
-   [HTTP settings](configuration.md#http-settings) and
-   [output filters](configuration.md#output-entry-fields).
+Use the [`example#Catalog` model](../../templates/rust/tests/http-json-client-api/smithy/smithy-files.smithy)
+or an `@httpService` with at least one supported input, output or error
+model. For another service, [add an entry](configuration.md#output-entry-fields)
+with a different directory. Save **`settings.json`** for the catalog:
 
 ```json
 {
   "rust": {
     "http": {
       "rootNamespace": "catalog",
-      "client": { "httpLibrary": "reqwest", "mode": "async" },
+      "client": {},
       "outputs": [{
         "services": ["example#Catalog"],
         "sourceOutputDir": "src/generated",
@@ -42,19 +38,17 @@ a general JSON service.
 }
 ```
 
-3. Under the generator's output root, find `src/generated/catalog/`.
-   Copy the whole directory to that relative path in your crate. Keep
-   `mod.rs`, `client.rs`, `models.rs`, `http_problem.rs` and the internal
-   `runtime.rs` together. `rootNamespace` supplies the last directory;
-   `packageName` doesn't create or name a crate.
-4. Add dependencies to your own `Cargo.toml`. These versions work with
-   Rust 1.101.0, edition 2024.
+[Generate into a new directory](rust-run.md) and copy `src/generated/catalog/`
+from the output root to that relative path in your crate. Keep `mod.rs`,
+`client.rs`, `models.rs`, `http_problem.rs` and `runtime.rs` together.
+`rootNamespace` supplies the last directory. The generator doesn't create
+a crate.
 
-**Fragment — `Cargo.toml`, under `[dependencies]`:**
+**`Cargo.toml` fragment under `[dependencies]`** for Rust 1.101.0, edition 2024:
 
 ```toml
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "query", "rustls"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.151"
 tokio = { version = "=1.53.1", features = ["rt-multi-thread", "macros", "time"] }
 ```
@@ -204,7 +198,7 @@ the only exception for raw response payloads is [GET payloads](#get-payloads).
 
 | Area | Use | Generation rejects |
 | --- | --- | --- |
-| JSON values | Structures, optional members, string enums, externally tagged unions, lists, string-keyed maps, strings, booleans, integers, longs and documents | Recursion, sparse collections, sets, blobs, timestamps, byte, short, float, double, big numbers, `intEnum` and legacy `@enum` |
+| JSON values | Structures, optional members, string enums, externally tagged unions, lists, string-keyed maps, strings, booleans, integers, longs and documents | Recursion, sparse collections, sets, blobs, timestamps, byte, short, float, double, big numbers, `intEnum` and `@enum` |
 | Members | Serde wire names, `@jsonName`, Rust keyword remapping, aliases resolved to underlying JSON types rather than newtypes | Defaults, `@length`, `@range`, `@pattern`, `@uniqueItems` |
 | Requests | String, boolean, integer or long labels, headers and queries, repeated scalar queries, static headers, JSON documents, no body or a structure with `@httpPayload` and `@nestedProperties` | Enums as transport scalars, greedy labels, URI query literals, percent-escaped literal paths, query maps, prefix headers, raw or streaming payloads, signing, checksums and `@mediaType` |
 | Responses | JSON structures, scalar and static headers, fixed status codes | Dynamic status codes, ambiguous statuses and response payload wrappers, even with header siblings |
@@ -219,26 +213,25 @@ constraint validator. If you need an excluded binding, compare the
 
 ## GET payloads
 
-Use the following subset for request-only output or blocking ureq. Async
-reqwest builds the same requests but returns the modeled output structure
-and keeps its typed error API.
+Use this checklist for [request-only bindings](#build-requests-without-a-transport)
+and [blocking ureq](#blocking-ureq). Async reqwest also supports these
+payloads, but returns the modeled structure and keeps typed errors.
 
-- Give each operation `@tags` and an unauthenticated `GET` with one
-  body-bearing 2xx status, not 204, 205 or an extra empty success.
-  For bindings only and ureq, omit operation and service errors.
-- Use required string labels and string headers only. Optional headers
-  can have string defaults. Use printable ASCII header values and leave
-  `Host`, `Content-Length` and other transport headers unset. A static
-  request header must not conflict with another header.
-- Omit queries, URI fragments, percent escapes, request bodies, signing
-  and WebSockets.
-- Give the output one `@required @httpPayload` member targeting `Document`
-  or `Blob`. Don't add response headers, a payload default, `@mediaType`
-  or `@streaming`.
+| Check | Required contract |
+| --- | --- |
+| Operation | `@tags` and unauthenticated `GET`. No signing or WebSockets. Omit service and operation errors for bindings and ureq. |
+| Request | Required string labels and string headers only. Optional headers can have string defaults. No body, queries, URI fragments or percent escapes. |
+| Headers | Printable ASCII values. Leave `Host`, `Content-Length` and other transport headers unset. Avoid static header conflicts. |
+| Status | One 2xx status with a body. No 204, 205 or extra empty success. |
+| Response | One `@required @httpPayload` member targeting `Document` or `Blob`. No response headers, payload default, `@mediaType` or `@streaming`. |
+
+If you see `expected a required document or blob @httpPayload without response headers`
+for a JSON structure like `HealthCheckOutput`, use [async reqwest](#configuration)
+with your service ID instead.
 
 ### Build requests without a transport
 
-Save the [Files projection](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/fixtures/files.json)
+Save the raw [Files projection](https://github.com/Smithplates/smithplates-http-rust/blob/e77ea880ad9e08fd32d5b032ae6fd42f495e2c71/tests/fixtures/files.json)
 as `model.json` and use this **`settings.json`**. Omit `httpLibrary` and
 `mode`; `bindingsOnly` takes a Boolean, not a library name.
 
@@ -298,14 +291,14 @@ decodes `payload` as JSON or raw bytes.
 
 ### Blocking ureq
 
-For the same Files model, replace `client` with
-`{"httpLibrary": "ureq", "mode": "sync"}`. Both fields are required.
-`ureq.sync` is a deck key, not an `httpLibrary` value. Neither Rust
-transport accepts `mode: "both"`.
+For the same Files model, replace `rust.http.client` with
+`{"httpLibrary": "ureq", "mode": "sync"}`. If you see `unknown deck variant 'ureq'`,
+check `mode`. Don't put `ureq.sync` in `httpLibrary`. See
+[Rust client options](configuration.md#http-settings).
 
 Regenerate into a clean directory. Keep `bindings.rs`, `client.rs`,
 `runtime.rs` and `mod.rs` together in `src/files/`. Add `ureq` and
-`serde_json` to your crate as in the [blocking harness](https://github.com/Smithplates/smithplates-http-rust/blob/main/tests/sync/Cargo.toml).
+`serde_json` to your crate as in the [blocking harness](https://github.com/Smithplates/smithplates-http-rust/blob/e77ea880ad9e08fd32d5b032ae6fd42f495e2c71/tests/sync/Cargo.toml).
 You don't need Tokio or reqwest. Replace the scratch **`src/lib.rs`**
 with this code and run `cargo check`:
 

@@ -5,12 +5,7 @@ or a client. Give that model to Java Smithy's `openapi` plugin in a second
 build. For application code, run Smithplates on the original projection:
 the staged copy loses traits that the server and clients need.
 
-These instructions use the [unreleased Rust CLI](rust-run.md) and Java
-Smithy CLI 1.71.0. If you still use the Scala plugin, follow the
-[v0.12.1 transforms](https://github.com/Jacoby6000/Smithplates/blob/v0.12.1/docs/usage/openapi.md)
-or [migrate to the preview](rust-migration.md).
-
-<a id="source-separation"></a>
+Use the [preview CLI](rust-install.md) and [Java Smithy](getting-started.md#check-prerequisites).
 
 ## 1. Stage only the HTTP API
 
@@ -23,11 +18,11 @@ If you already have a projected Smithy 2.0 JSON AST with mixins flattened,
 run this command and use `stage/model.json` in step 2:
 
 ```sh
-smithplates --openapi --output stage < api-model.json
+./tools/smithplates --openapi --output stage < api-model.json
 ```
 
-Otherwise, put the CLI at `tools/smithplates`, its matching trait models
-in `traits/` and your HTTP sources in `model/api/`. Save this as `stage.json`:
+Otherwise, put your HTTP sources in `model/api/` and save `stage.json`
+beside the installed `tools/` and `traits/` directories:
 
 ```json
 {
@@ -70,8 +65,6 @@ Check a service and an error structure in the staged copy:
   including `@httpService`, `@httpProblem` and `@httpStaticHeader`. It keeps
   trait definitions, `@websocket`, `@httpCookieAuth` and unrelated traits.
   A stripped static header doesn't become an OpenAPI header automatically.
-
-<a id="build-classpath-dependencies"></a>
 
 ## 2. Export the staged model
 

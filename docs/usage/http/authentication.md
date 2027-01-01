@@ -79,7 +79,7 @@ inherits required authentication.
   without `Bearer` or another prefix. Python can supply a cookie explicitly.
   It tries alternatives in order and raises `RuntimeError` before I/O if
   required auth has no usable credential.
-- **[TypeScript Fetch](../typescript.md):** call
+- **[TypeScript Fetch](../typescript.md#authenticate-a-fetch-request):** call
   `createApiClients(baseUrl, fetch, provider)`. For bearer or API keys,
   implement `resolveAuth(schemeId)` returning `{ schemeId, value }`,
   `null` or `undefined`. Cookie auth sets `credentials: "include"` and
