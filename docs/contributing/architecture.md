@@ -61,8 +61,8 @@ jobs use physical tables and need no service when unfiltered.
 
 ## Provider boundaries
 
-Change a renderer in its own repository. The source links below follow
-`main`; for an exact build, use the revisions in [Cargo.lock](../../rust/Cargo.lock).
+Change a renderer in its own repository. To reproduce the aggregate build,
+check out the provider revisions in [Cargo.lock](../../rust/Cargo.lock).
 
 | Repository | Owns |
 | --- | --- |
