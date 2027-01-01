@@ -96,6 +96,13 @@ ships only its standalone executable and reads projected JSON on stdin.
 Runtime libraries remain separate application prerequisites documented in each
 provider README.
 
+In either feature-core checkout, run `python3 scripts/model_package.py release DIR`
+to stage the registry v1 upload locally. Use a fresh directory. It contains
+`rusty-smithy.json` and the ordered model assets listed in that manifest.
+The `stage` and `verify` commands use a separate internal format with sizes,
+an inventory and `smithplates-model-manifest.json`. Use the internal format
+for the projection and mirror checks below. All three commands run locally.
+
 Each provider adds `.github/workflows/release.yml` following the guarded plugin
 release pattern: `pull_request`, `workflow_dispatch` and protected exact
 `vX.Y.Z` tags build the release binary, stage it with the pinned
@@ -183,16 +190,15 @@ also verifies packages staged by those scripts. Missing, duplicate, extra,
 renamed, symlinked, altered or rehashed model copies, tampered inventory or
 manifest hashes/sizes/versions/order, and mismatched package metadata all
 fail. `check_mirrors` in
-[package.py](../../scripts/distribution/package.py) is unchanged and continues
+[package.py](../../scripts/distribution/package.py) continues
 to compare the provider source trees, including the feature trait crate
 `models/` directories; the package parity tests cover package format and
 distribution model entries. `smithplates-codegen-core` must stay free of
 feature model files.
 
-Rollback restores matching feature-core revisions and staged packages,
-aggregate manifests and lockfile, `rust/traits/models` mirrors, distribution
-assets and provider release prerequisites together. Never mix package versions
-or provider pins, and never patch an aggregate mirror alone. Feature-model
-changes stay in the HTTP/SQL cores; do not move them into codegen core. Both
-the aggregate bundled pins and standalone providers use feature-core model
-packages only.
+For rollback, [revert the full integration](rust-distribution.md#update-provider-pins)
+and restore the matching staged packages, distribution assets and provider
+prerequisites. The aggregate embeds the models from the Git-pinned trait
+crates. Standalone installations resolve the feature-core model packages
+before projection. Change canonical models in the HTTP or SQL core and
+refresh the aggregate mirrors from those sources.

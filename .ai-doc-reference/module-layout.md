@@ -32,13 +32,13 @@ the exact revisions; repository links show the current sources.
 | Source | Responsibilities |
 | --- | --- |
 | [Aggregate](../rust/generator/src/) | [Settings](plugin-consumer-config.md), trait hooks, in-process dispatch, custom languages, host-supplied files and final checks |
-| [Codegen core](https://github.com/Smithplates/smithplates-codegen-core) | `model`, `neutral`, `strategy`, [decks](codegen-output-deck.md), `planner`, `external`, `cli` and Python telemetry; [core guide](codegen-core.md) |
+| [Codegen core](https://github.com/Smithplates/smithplates-codegen-core) | `model`, `neutral`, `strategy`, [decks](codegen-output-deck.md), `planner`, `external`, generic settings traversal and `cli`; [core guide](codegen-core.md) |
 | [HTTP core](https://github.com/Smithplates/smithplates-http-core) | HTTP settings, `http_validate`, checked operations, planner and OpenAPI |
-| [HTTP Python](https://github.com/Smithplates/smithplates-http-python) | `py_models`, `py_bindings`, `fastapi`, `httpx`; [HTTP change map](../docs/contributing/http-architecture.md#change-map) |
+| [HTTP Python](https://github.com/Smithplates/smithplates-http-python) | `py_models`, `py_bindings`, `fastapi`, `httpx`, Python HTTP naming and telemetry; [HTTP change map](../docs/contributing/http-architecture.md#change-map) |
 | [HTTP TypeScript](https://github.com/Smithplates/smithplates-http-typescript) | `ts_client`, `ts_models`, client and model decks |
 | [HTTP Rust](https://github.com/Smithplates/smithplates-http-rust) | Shared GET bindings, `crates/reqwest`, `crates/ureq`; [client checks](../docs/contributing/rust-http-client.md) |
 | [SQL core](https://github.com/Smithplates/smithplates-sql-core) | SQL settings, `ddl`, `sql_ir` and migrations; [SQL change map](../docs/contributing/sql-architecture.md#change-map) |
-| [SQL Python](https://github.com/Smithplates/smithplates-sql-python) | `sql_models`, `sql_repo`, `sql_support`, migration runners and `sql_protocol` |
+| [SQL Python](https://github.com/Smithplates/smithplates-sql-python) | `sql_models`, `sql_repo`, `sql_support`, migration policy and runners, SQL telemetry, `sql_protocol` and `settings/` validation shared with JPA |
 | [JPA Java](https://github.com/Smithplates/smithplates-jpa-java) | `jpa`, class registry, entity deck and page |
 
 ## Template sources and packaging

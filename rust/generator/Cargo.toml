@@ -7,13 +7,14 @@ publish = false
 [dependencies]
 smithplates-traits = { path = "../traits", version = "0.1.0" }
 smithplates-codegen-core = { git = "https://github.com/Smithplates/smithplates-codegen-core.git", rev = "0a668730247310811a3a323746a457d0dd33046d" }
-smithplates-http-core = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "663d19d01704a41c54dc5b170cdd12c7c6c51cc3" }
-smithplates-http-python = { git = "https://github.com/Smithplates/smithplates-http-python.git", rev = "c9bcd854cfd151e61fa4e586bc27830c1378327b" }
-smithplates-http-rust = { git = "https://github.com/Smithplates/smithplates-http-rust.git", rev = "bc26ed0cb69ec10ef296a9284a6092cb5c682dbf" }
-smithplates-http-typescript = { git = "https://github.com/Smithplates/smithplates-http-typescript.git", rev = "dd0fbeeb8f384c019228007d71a7aacdc0788552" }
-smithplates-sql-core = { git = "https://github.com/Smithplates/smithplates-sql-core.git", rev = "129509792c8099bd75f2b883bdf5626acee8b6cb" }
-smithplates-sql-python = { git = "https://github.com/Smithplates/smithplates-sql-python.git", rev = "d2625e5a28b5375bebad7f02e9b9b8fe358aeaab" }
-smithplates-jpa-java = { git = "https://github.com/Smithplates/smithplates-jpa-java.git", rev = "729e547d6b1b4d35f3bdbb7b8c10f59e3b20c035" }
+smithplates-http-core = { git = "https://github.com/Smithplates/smithplates-http-core.git", rev = "e69775d504fef45277ea3a6218e4fd7203d1d27c" }
+smithplates-http-python = { git = "https://github.com/Smithplates/smithplates-http-python.git", rev = "78375b12fa74fba78c0732e2f1db0dfca68c8759" }
+smithplates-http-rust = { git = "https://github.com/Smithplates/smithplates-http-rust.git", rev = "e77ea880ad9e08fd32d5b032ae6fd42f495e2c71" }
+smithplates-http-typescript = { git = "https://github.com/Smithplates/smithplates-http-typescript.git", rev = "9edc0a51d77e3605d48c239d297d78f1cb03b36d" }
+smithplates-sql-core = { git = "https://github.com/Smithplates/smithplates-sql-core.git", rev = "837eb8e6a382e4b464ecb3a13e0bafe044cca47a" }
+smithplates-sql-python = { git = "https://github.com/Smithplates/smithplates-sql-python.git", rev = "04c8eafdad4b89e2f53e6eb9ac254a0cef065314" }
+smithplates-jpa-java = { git = "https://github.com/Smithplates/smithplates-jpa-java.git", rev = "554bc783448ab7322ab18d8cd28ab793c3bc53f6" }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 unicode-normalization = "0.1"
 

@@ -9,7 +9,7 @@ use std::path::Path;
 
 pub use smithplates_codegen_core::planner::Inspection;
 
-const HTTP: [Backend; 3] = [
+pub(crate) const HTTP: [Backend; 3] = [
     smithplates_http_python::BACKEND,
     smithplates_http_typescript::BACKEND,
     smithplates_http_rust::BACKEND,
@@ -17,30 +17,45 @@ const HTTP: [Backend; 3] = [
 
 // An additional deck can refer to another language or feature by classpath.
 pub(crate) fn asset(key: &str) -> Option<&'static [u8]> {
+    if key == "python/src/telemetry/outputs.json" {
+        return LEGACY_TELEMETRY.as_deref();
+    }
     smithplates_codegen_core::asset(key)
         .or_else(|| HTTP.iter().find_map(|b| (b.asset)(key)))
         .or_else(|| Python::asset(key))
         .or_else(|| Java::asset(key))
 }
 
+// Old classpath references see the combined variants. The two providers
+// supply the deck entries and resolve their own legacy helper paths.
+static LEGACY_TELEMETRY: std::sync::LazyLock<Option<Vec<u8>>> = std::sync::LazyLock::new(|| {
+    let load = |path| serde_json::from_slice::<Value>(asset(path)?).ok();
+    let mut http = load("python/src/http/telemetry/outputs.json")?;
+    let mut sql = load("python/src/db/telemetry/outputs.json")?;
+    http["variants"]["sql"] = sql["variants"]["sql"].take();
+    serde_json::to_vec_pretty(&http).ok()
+});
+
 fn http_page(key: &str) -> Option<&'static [u8]> {
     HTTP.iter().find_map(|b| (b.http_page)(key))
 }
 
-fn uses_bundled_strategy(language: &str, settings: &Value) -> bool {
-    match language {
-        Python::LANGUAGE => <Python as SqlBackend>::uses_bundled_strategy(settings),
-        Java::LANGUAGE => <Java as SqlBackend>::uses_bundled_strategy(settings),
-        _ => matches!(language, "rust" | "typescript"),
-    }
-}
-
 fn capabilities(language: &str) -> Capabilities {
+    // A classpath deck can reference entity artifacts even on another backend.
     match language {
         Python::LANGUAGE => Capabilities::for_backend::<Python>(),
-        Java::LANGUAGE => Capabilities::for_backend::<Java>(),
+        Java::LANGUAGE => return Capabilities::for_backend::<Java>(),
+        "rust" => Capabilities::default().with_service_check(|count| {
+            if count > 1 {
+                return Err(
+                    "bundled Rust client requires exactly one selected service per output".into(),
+                );
+            }
+            Ok(())
+        }),
         _ => Capabilities::default(),
     }
+    .with_shared_override(check_override)
 }
 
 fn check_override(
@@ -61,17 +76,7 @@ pub fn generate(
     let mut python = Python::default();
     let mut java = Java::default();
     for (language, settings) in config.as_object().ok_or("invalid language settings")? {
-        let strategy = Strategy::configured(
-            language,
-            uses_bundled_strategy(language, settings),
-            settings["enableExternalTemplates"] == true,
-            &[
-                &settings["http"]["server"],
-                &settings["http"]["client"],
-                &settings["sql"],
-            ],
-            root,
-        )?;
+        let strategy = Strategy::configured(language, settings, root)?;
         let sql_capabilities = capabilities(language);
         let backend = HTTP.iter().copied().find(|b| b.language == language);
         let target = http::Target {

@@ -39,6 +39,12 @@ without writing those files.
 
 ## Connect your host
 
+`smithplates::Strategy` wraps `smithplates::strategy::CoreStrategy` to keep
+the aggregate constructors `configured(language, settings, root)` and
+`python_http(model)`. Pass `&strategy` to code that borrows a core strategy.
+Use `.into()` to convert an owned strategy in either direction. The
+`View::strategy` field borrows the core type.
+
 Keep the two crates together. For a host beside the extracted workspace,
 merge this **`Cargo.toml` fragment** into its dependencies. The host owns
 its own lockfile.

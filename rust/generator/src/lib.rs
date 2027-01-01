@@ -9,12 +9,12 @@ use smithplates_codegen_core::deck;
 pub mod model;
 pub mod providers;
 pub mod settings;
-pub use smithplates_codegen_core::{
-    Diagnostic, Generation, Strategy, View, name, namespace, neutral, strategy,
-};
+pub mod strategy;
+pub use smithplates_codegen_core::{Diagnostic, Generation, View, name, namespace, neutral};
 pub use smithplates_http_core::openapi;
 pub use smithplates_sql_core::sql_ir;
 pub use smithplates_traits as traits;
+pub use strategy::Strategy;
 
 /// Generate from a projected Smithy 2.0 JSON AST and unwrapped language settings.
 /// `root` resolves the template directories explicitly enabled by the caller.
@@ -51,7 +51,10 @@ impl Generator {
 
     /// An incremental migration can intentionally produce no artifacts.
     pub fn migration_diff_enabled(&self) -> bool {
-        self.settings["python"]["sql"]["migrationDiff"].is_object()
+        use smithplates_sql_core::Backend;
+        use smithplates_sql_python::Generator as Python;
+
+        Python::migration_diff_requested(&self.settings[Python::LANGUAGE])
     }
 
     /// Show the checked template bindings for a planned relative output path.

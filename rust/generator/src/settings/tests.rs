@@ -574,10 +574,30 @@ fn shared_sql_model_decks_keep_bundled_defaults_and_errors() {
     }}});
     let normalized = normalize(&config).unwrap();
     assert_eq!(normalized["rust"]["sql"]["rootNamespace"], "generated");
-    let error = normalize(&json!({"rust":{"sql":{"outputs":outputs()}}})).unwrap_err();
-    assert!(
-        error.contains("smithplates.rust.sql requires `templateDirectory` because bundled templates are not available for 'rust'"),
-        "{error}"
+    let error = normalize(&json!({
+        "rust":{"sql":{"outputs":outputs()}},
+        "Python":{"sql":{"outputs":outputs()}},
+        "typescript":{"sql":{"outputs":outputs()}}
+    }))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        concat!(
+            "smithplates.rust.sql: missing codegen output deck: classpath:rust/src/db/outputs.json; specify `templateDirectory`\n",
+            "smithplates.Python.sql: missing codegen output deck: classpath:Python/src/db/outputs.json; specify `templateDirectory`\n",
+            "smithplates.typescript.sql: missing codegen output deck: classpath:typescript/src/db/outputs.json; specify `templateDirectory`"
+        )
+    );
+}
+
+#[test]
+fn sql_appends_namespace_after_inherited_telemetry() {
+    let config = json!({"python":{"sql":{"outputs":outputs()}}});
+    let normalized = normalize(&config).unwrap();
+    let sql = normalized["python"]["sql"].as_object().unwrap();
+    assert_eq!(
+        sql.keys().collect::<Vec<_>>(),
+        ["outputs", "openTelemetry", "rootNamespace"]
     );
 }
 
