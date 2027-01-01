@@ -33,6 +33,33 @@ the templates. It does not verify the resulting code or describe copied
 assets, schema SQL or Java entity jobs. `--openapi` follows a
 [separate transform](rust-openapi.md), not this renderer path.
 
+## Calling the Rust core crates directly
+
+For standard generation, use the aggregate `smithplates::Generator` or a
+provider's `generate(model, settings, root)`. See [Connect your host](../usage/rust-embedding.md#connect-your-host)
+for the differences between aggregate and core `Strategy` and `View` types.
+
+When calling `smithplates-codegen-core` directly:
+
+- Pass `&[Feature]` and `&LanguageRules` to `settings::normalize_with`.
+  If callbacks need provider state, use `settings::normalize_with_context`
+  with `&mut context` as the fourth argument.
+- Call `Strategy::configured(language, bundled, external, sections, root)`.
+  Set `bundled` to `true` for a built-in `base_config.json`. Take
+  `external` from `enableExternalTemplates`. Pass the relevant
+  `http.server`, `http.client` or `sql` sections as `&[&Value]`.
+- Pass the artifact's role as the last argument to `Plan::view`.
+
+In `smithplates-sql-core`, use `settings::normalize_for::<B>(settings)` for
+one backend or `settings::normalize_with_policy(settings, policy)` for a
+combined policy. Pass the same `Capabilities::for_backend::<B>()` value to
+`Schema::extract_with_capabilities` and `Schema::render`. Rendering passes
+it to `deck::compose`; supply it there too if you compose decks directly.
+
+If loading a migration baseline or extracting its schema fails, Python
+capabilities preserve the `python.sql.migrationDiff` prefix. The generic
+`Schema::extract` reports `sql.migrationDiff` for those failures.
+
 ## Publication
 
 `Generator::generate` returns a `Generation` containing relative paths,

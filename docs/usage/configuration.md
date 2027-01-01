@@ -377,7 +377,8 @@ automatic instrumentation. See the [instrument catalog](python-opentelemetry.md)
 A deck is an `outputs.json` file describing which files to generate. Set
 `enableExternalTemplates: true` **on the language** for trusted filesystem
 sources. Relative input paths start at the project root. `classpath:`
-refers to embedded resources, not a user JVM classpath.
+looks up resources embedded by linked providers. It doesn't search the
+JVM classpath.
 
 ### `additionalTemplatesDirectory` (append to bundled outputs)
 
@@ -405,6 +406,19 @@ and [Rust](../../templates/rust/src/) decks. Bundled `.ssp` names identify
 renderers. Consumer `.askama`, `.j2` and `.txt` sources use the
 [checked Askama subset](rust-custom-templates.md). Use a
 [static entry](template-reference.md#output-objects) for literal bytes.
+
+For `"additionalTemplatesDirectory": "classpath:python/src/telemetry"`,
+the aggregate `smithplates` preserves the legacy deck with both HTTP and
+SQL variants. The standalone Python HTTP and SQL generators each supply
+their own helpers at this path. Appending this deck to a default target
+copies only `_otel.py`. For Python instrumentation, use
+[`openTelemetry`](#python-opentelemetry) alone. Appending the deck to an
+instrumented target duplicates the `python.telemetry.core` output ID.
+
+Standalone Rust HTTP, TypeScript HTTP and Java JPA no longer fall back to
+Python resources. If you use this path with one of those targets, run
+`smithplates` with the same language settings to keep the helper files.
+No extra keys or provider settings files are needed.
 
 ### `templateDirectory` (full deck replacement)
 

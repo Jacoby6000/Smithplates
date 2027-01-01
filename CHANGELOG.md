@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CLI and `Generator` now link [separate HTTP, SQL and JPA generators](docs/contributing/architecture.md#provider-boundaries).
   Keep existing language settings, the five trait imports and editable page
   paths. Rust clients still default to async reqwest.
+- Standalone Rust HTTP, TypeScript HTTP and Java JPA no longer resolve the
+  [legacy Python telemetry deck](docs/usage/configuration.md#custom-codegen-outputs).
+  To keep those files, run `smithplates` with the same language settings.
 - Bundled HTTP targets reject unsupported [wire bindings](docs/usage/http-plugin.md#bind-path-query-headers-and-body).
   Fetch and axios check [response payloads and statuses](docs/usage/http/payloads.md#binary-and-streaming-payloads)
   before generation. For synchronous Python clients, use `mode: "sync"`
